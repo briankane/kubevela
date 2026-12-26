@@ -3276,7 +3276,7 @@ A `ClusterPool` keeps a number of clusters made from one template. Each member i
 | Which goes when there are too many | Sets up the planes of its blueprint, and says how it is |
 | When a member is drained, and deleted | Takes down its planes, then the real cluster |
 
-> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [Provision planes](#mode-1-provision---create-new-cluster) are there. `shared` is built.
+> **Status:** built in the POC and proved on k3d with vClusters: members that make themselves, scaling, replacement, `properties` changed on the members with none replaced, and a rollout that has the pool replace them. Not tried: autoscaling on this engine.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -3311,7 +3311,7 @@ spec:
           config: { clusterName: $(context.planes.cluster.clusterName), region: eu-west-1 }
 ```
 
-**The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. It does the same with `$(context.shared...)`, for [what they share](#what-a-pools-clusters-share). `$(context.planes...)` is left for the member, which knows it only once its cluster exists. When such a value changes later, that member takes it, and no other is made.
+**The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. `$(context.shared...)`, for [what they share](#what-a-pools-clusters-share), and `$(context.planes...)` are left as they are for the member to read. A changed output so reaches a member without the template changing.
 
 A member that can't be provisioned stays, and its status says why. The pool counts it as not available, so a replacement goes no further.
 
@@ -3369,7 +3369,7 @@ spec:
       credential: { ... }
 ```
 
-The pool fills in `$(context.shared...)` as it makes a member. It makes and replaces none while something it names is missing or unhealthy, and `status.message` says which. What is shared outlives the pool, and other pools may use it.
+The pool makes and replaces none while something it names is missing or unhealthy, and `status.message` says which. What is shared outlives the pool, and other pools may use it.
 
 Naming another one, or a changed output, makes the members whose Provision planes read it outdated. They are replaced as `updateStrategy` says, unless the plane that takes the value [can change it in place](#in-place-or-a-new-cluster). Where only Deploy planes read it, no member is replaced.
 
@@ -3577,7 +3577,7 @@ The lifecycle phase determines where each ClusterPlane's resources are reconcile
 
 #### Mode 1: Provision - Create New Cluster
 
-> **Status:** designed, not built. In the POC only a [ClusterPool](#6-clusterpool) makes clusters, from components in its template. Connecting with a kubeconfig Secret or a credential provider, and taking up a changed kubeconfig, are built.
+> **Status:** built in the POC and proved on k3d with vClusters and the vCluster credential provider, with a stand-in for the service that hands out accounts. Nothing here has run against a real cloud.
 
 A `SpokeCluster` in `provision` mode makes its own cluster. Its blueprint has the planes that make the cluster, run on the hub, and the planes that go on it.
 
@@ -3791,6 +3791,8 @@ spec:
 | To Provision planes, with `inPlace` covering each one it touches | Made on the cluster | Made on the cluster |
 | Any other, to the cluster's `properties` or `shared` | Replaced, as the pool's `updateStrategy` says | Refused, with the reason |
 | Any other, from a rollout of a new version | Replaced, when the rollout gets to it | Stays on the version it has, and the rollout says why |
+
+`parameters` covers a parameter whatever its value comes from, a shared output included. What a Provision plane reads straight in a component can't be marked as safe. For a label of the cluster, make it a parameter. For an output of another plane there is no way yet. A default that comes with a new version is for `from` to allow.
 
 The plane's team decides, since only they know what the tool underneath does with a change. A Provision plane that a version adds or takes away is not covered by any `inPlace`, so it takes a new cluster.
 
