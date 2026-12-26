@@ -64,7 +64,7 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 
 	// Others would lose what they require. The blueprint controller says so in the status.
 	if !clusterrequires.MayBreak(sc) {
-		fleet, err := clusterrequires.Load(ctx, r.Client, sc.Namespace)
+		fleet, err := clusterrequires.Load(ctx, r.hubReader(), sc.Namespace)
 		if err != nil {
 			return ctrl.Result{}, err
 		}

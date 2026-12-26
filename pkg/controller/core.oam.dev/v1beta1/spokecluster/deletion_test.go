@@ -434,6 +434,17 @@ var _ = It("ReconcileDeleteWaitsWhileOthersRequireIt", func() {
 	app.Status.Requirements = []v1beta1.SpokeClusterRequirement{{Name: "db", Revision: "app-v1.0.0", Blueprint: "data", Version: "^1.0", Met: true,
 		Clusters: []v1beta1.SpokeRequiredCluster{{Name: sc.Name}}}}
 	r := newTestReconciler(t, sc, app, gatewaySecret(sc.Name))
+	base := r.Client.(client.WithWatch)
+	r.SecretReader = base
+	r.Client = interceptor.NewClient(base, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			switch list.(type) {
+			case *v1beta1.ClusterPoolList, *v1beta1.SharedInfrastructureList:
+				return errors.New("the manager may not watch these, so they can't be read through its cache")
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
 
 	res, err := r.reconcileDelete(context.Background(), sc)
 	Expect(err).NotTo(HaveOccurred())

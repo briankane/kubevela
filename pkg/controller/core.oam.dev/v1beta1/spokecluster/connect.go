@@ -335,10 +335,10 @@ func gatewaySecretKey(sc *v1beta1.SpokeCluster) apitypes.NamespacedName {
 	return apitypes.NamespacedName{Name: sc.Name, Namespace: multicluster.ClusterGatewaySecretNamespace}
 }
 
-// secretReader returns the uncached hub reader for source Secrets, falling back to the
+// hubReader returns the uncached hub reader, for source Secrets and what the manager may not watch, falling back to the
 // embedded Client so unit tests that construct a Reconciler with only a fake client keep
 // working.
-func (r *Reconciler) secretReader() client.Reader {
+func (r *Reconciler) hubReader() client.Reader {
 	if r.SecretReader != nil {
 		return r.SecretReader
 	}

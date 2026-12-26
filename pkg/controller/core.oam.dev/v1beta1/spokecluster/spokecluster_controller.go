@@ -190,7 +190,7 @@ func (r *Reconciler) reconcileConnect(ctx context.Context, sc *v1beta1.SpokeClus
 			// gateway Secret keeps its last config. A missing object or key waits for the
 			// ConfigMap or Secret watch or the next pass; a failed read or a bad value is
 			// retried with backoff.
-			if ref.Config, err = credential.MergedConfig(ctx, r.secretReader(), sc); err != nil {
+			if ref.Config, err = credential.MergedConfig(ctx, r.hubReader(), sc); err != nil {
 				// A value that is not an object is ConfigInvalid; a missing or unreadable
 				// source is ConfigRefNotFound.
 				reason := reasonConfigRefNotFound
@@ -240,7 +240,7 @@ func (r *Reconciler) reconcileConnect(ctx context.Context, sc *v1beta1.SpokeClus
 		// Read before Materialize: a source-Secret event that lands while it runs
 		// invalidates the spoke, and the credential read before that event is not stored.
 		epoch := r.credentials.Epoch(client.ObjectKeyFromObject(sc))
-		materialized, err = provider.Materialize(ctx, r.secretReader(), sc)
+		materialized, err = provider.Materialize(ctx, r.hubReader(), sc)
 		// Counted here and not on the cache-hit path: the counter measures real provider
 		// work (a read and parse of the source kubeconfig Secret), not reconcile passes.
 		observeCredentialRefresh(sc, err)
