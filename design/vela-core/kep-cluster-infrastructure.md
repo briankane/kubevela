@@ -6057,7 +6057,7 @@ A Kubernetes upgrade is a new version of the plane that makes the cluster, and o
 
 Three production EKS clusters in `us-east-1` share one VPC, and each has its own control plane and nodes. Why it works this way is in [Shared Infrastructure](#shared-infrastructure).
 
-> **Status:** designed, not built.
+> **Status:** `SharedInfrastructure` and pools that name it are built in the POC and proved on k3d with a stand-in for the VPC. This AWS example has not been run.
 
 ```
 us-east-1
