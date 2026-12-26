@@ -32,6 +32,7 @@ import (
 	ctrlrec "github.com/kubevela/pkg/controller/reconciler"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/tools/record"
@@ -62,6 +63,8 @@ const (
 	Finalizer = "cluster.oam.dev/blueprint"
 	// retry is how soon a cluster with planes on their way is looked at again.
 	retry = 10 * time.Second
+	// takingDown is how soon a cluster that is taken down is looked at again: each plane takes a few looks.
+	takingDown = 2 * time.Second
 	// clustersAtOnce bounds the clusters worked on together.
 	clustersAtOnce = 8
 )
@@ -127,7 +130,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		letGo = true
 		if (shared != nil && shared.Spec.DeletionPolicy != v1beta1.SharedDeletionPolicyOrphan) || (shared == nil && sc.TakesDown()) {
 			if left, err := r.takeDown(ctx, sc); err != nil || left {
-				return reconcile.Result{RequeueAfter: retry}, err
+				return reconcile.Result{RequeueAfter: takingDown}, err
 			}
 		}
 		// Letting go of a cluster leaves it running as it is.
@@ -191,7 +194,14 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if ref := sc.Spec.BlueprintRef; ref != nil {
 		rev, err := pub.blueprint(sc.Namespace, v1beta1.BlueprintReference{Name: ref.Name, Revision: sc.Assigned()})
 		if err != nil {
-			next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: err.Error()}
+			why := err.Error()
+			bp := &v1beta1.ClusterBlueprint{}
+			if r.Client.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: ref.Name}, bp) == nil && bp.Status.LatestRevision == "" {
+				if c := meta.FindStatusCondition(bp.Status.Conditions, "Published"); c != nil && c.Message != "" {
+					why += ": " + c.Message
+				}
+			}
+			next.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: why}
 			return r.unmoved(ctx, sc, next, 0)
 		}
 		revision, want = rev.Name, inStages(inOrder(rev.Spec.Blueprint.Planes), find)

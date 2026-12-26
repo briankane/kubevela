@@ -534,7 +534,7 @@ func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *m
 	if sc.DeletionTimestamp == nil {
 		return client.IgnoreNotFound(r.Delete(ctx, sc))
 	}
-	if h := sc.Status.Health; h != nil && strings.HasPrefix(h.Message, "delet") {
+	if h := sc.Status.Health; h != nil && strings.HasPrefix(h.Message, "deleting") {
 		m.message = h.Message
 	}
 	return nil

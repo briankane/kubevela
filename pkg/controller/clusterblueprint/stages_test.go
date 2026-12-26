@@ -285,3 +285,14 @@ func TestTriggerOfAProvisionPlane(t *testing.T) {
 	require.Len(t, ops, 1)
 	require.Equal(t, []string{"local"}, ops[0].Spec.Clusters)
 }
+
+// A cluster says why the blueprint it follows has no version yet.
+func TestWhyABlueprintIsNotPublished(t *testing.T) {
+	e := start(t)
+	bp := e.blueprint("1.0.0", in("net", ""))
+	bp.Spec.Planes[0].Properties = raw(`{"a":"$(context.planes.x.y)"}`)
+	e.create(e.plane("net", "1.0.0", "a: string", cm("web", `{}`)), bp)
+	e.follow("")
+	e.pass()
+	require.Contains(t, e.spoke().Status.Health.Message, "ClusterBlueprint std has no published revision: plane net: properties can read")
+}
