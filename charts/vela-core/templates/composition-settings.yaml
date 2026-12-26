@@ -1,3 +1,4 @@
+{{- if not .Values.agent.only }}
 apiVersion: config.oam.dev/v1alpha1
 kind: ConfigTemplate
 metadata:
@@ -10,3 +11,4 @@ spec:
   description: Namespaces, besides vela-system, whose composition definitions the controller honours.
   template: |
 {{ .Files.Get "config-templates/composition-settings.cue" | indent 4 }}
+{{- end }}

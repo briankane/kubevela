@@ -71,9 +71,10 @@ func (s compositionStore) Remove(ctx context.Context, path, cluster string) erro
 
 // write replaces or drops one entry with a merge patch of the root tracker,
 // under the keeper's lock, so parallel components' writes do not race the
-// keeper's own.
+// keeper's own, and as the keeper: whoever the Application acts for may not write trackers.
 func (s compositionStore) write(ctx context.Context, path, cluster string, entry *v1beta1.CompositionEntry, create bool) error {
 	h := s.h
+	ctx = asSelf(ctx)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h._rootRT == nil {

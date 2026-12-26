@@ -259,6 +259,7 @@ featureGates:
   enableSourceAutoUpdate: false
   enableCelExpressions: false
   enableApplicationTriggers: false
+  enableCompositions: false
   requireCelExpressionOptIn: true
   validateUndeclaredParameters: false
   enableCueExpVariable: true

@@ -1,4 +1,4 @@
-{{- if .Values.multicluster.enabled }}
+{{- if include "kubevela.multicluster" . }}
 # cluster-gateway runs under its own ServiceAccount, not vela-core's. The name is fixed
 # because a credential provider accepts calls only from this ServiceAccount, and the
 # provider chart names it by default. It is created whatever serviceAccount.create says.

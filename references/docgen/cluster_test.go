@@ -365,7 +365,7 @@ schema: {v: string}
 output: {v: "x"}
 `)
 		assert.Equal(t, map[string]bool{
-			"components": true, "traits": true, "workflow steps": true, "policies": true,
+			"components": true, "traits": true, "workflow steps": true, "policies": true, "triggers": true,
 		}, consumableBySurface(surfaces))
 		for _, sfc := range surfaces {
 			assert.Empty(t, sfc.Reason, "a consumable surface needs no reason")
@@ -381,11 +381,11 @@ output: {v: "x"}
 `)
 		// Every surface is listed either way - the unreachable ones are the point.
 		assert.Equal(t, map[string]bool{
-			"components": true, "traits": true, "workflow steps": false, "policies": false,
+			"components": true, "traits": true, "workflow steps": false, "policies": false, "triggers": false,
 		}, consumableBySurface(surfaces))
 		assert.Equal(t, map[string]string{
 			"components": "", "traits": "",
-			"workflow steps": "not in consumableFrom", "policies": "not in consumableFrom",
+			"workflow steps": "not in consumableFrom", "policies": "not in consumableFrom", "triggers": "not in consumableFrom",
 		}, reasonBySurface(surfaces))
 	})
 
@@ -394,7 +394,7 @@ output: {v: "x"}
 	t.Run("consumableFrom that restricts nothing is not reported", func(t *testing.T) {
 		surfaces := sourceSurfaces(`
 $internal: {key: "s", keyInputs: []}
-consumableFrom: ["component", "trait", "workflowstep", "policy-rendered"]
+consumableFrom: ["component", "trait", "workflowstep", "policy-rendered", "trigger"]
 schema: {v: string}
 output: {v: "x"}
 `)
@@ -415,12 +415,13 @@ schema: {v: string}
 output: {v: context.componentName}
 `)
 		assert.Equal(t, map[string]bool{
-			"components": true, "traits": true, "workflow steps": false, "policies": false,
+			"components": true, "traits": true, "workflow steps": false, "policies": false, "triggers": false,
 		}, consumableBySurface(surfaces))
 		assert.Equal(t, map[string]string{
 			"components": "", "traits": "",
 			"workflow steps": "reads context.componentName",
 			"policies":       "reads context.componentName",
+			"triggers":       "reads context.componentName",
 		}, reasonBySurface(surfaces))
 	})
 

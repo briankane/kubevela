@@ -1,3 +1,4 @@
+{{- if not .Values.agent.only }}
 apiVersion: config.oam.dev/v1alpha1
 kind: ConfigTemplate
 metadata:
@@ -11,3 +12,4 @@ spec:
   description: The kinds an Application's resource-watcher triggers may watch.
   template: |
 {{ .Files.Get "config-templates/trigger-kinds.cue" | indent 4 }}
+{{- end }}

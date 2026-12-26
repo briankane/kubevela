@@ -97,7 +97,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
 			ReadInterval: composition.DefaultReadInterval}
-		for _, cluster := range clustersOf(store, comp.Name) {
+		for _, cluster := range rootClustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
 			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
 				composition.Placement{Cluster: cluster, Namespace: app.Namespace})
@@ -121,8 +121,8 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	return out, nil
 }
 
-// clustersOf are the clusters store has comp's root entry at, or the hub.
-func clustersOf(store composition.Store, comp string) []string {
+// rootClustersOf are the clusters store has comp's root entry at, or the hub.
+func rootClustersOf(store composition.Store, comp string) []string {
 	var clusters []string
 	for _, e := range store.List() {
 		if e.Path == comp {

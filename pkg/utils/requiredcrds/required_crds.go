@@ -112,6 +112,9 @@ var Required = []CRD{
 // rather than omitted so that adding a CRD to the chart forces a decision about
 // it: TestEveryChartCRDIsClassified fails on anything in neither list.
 var Optional = []CRD{
+	// Read as a trigger needs them, with the EnableApplicationTriggers gate on.
+	core("actiondefinitions", "ActionDefinition", "v1alpha1"),
+	core("triggerdefinitions", "TriggerDefinition", "v1alpha1"),
 	// Watched only with the EnableOperations gate on.
 	core("operations", "Operation", "v2alpha1"),
 	core("operationtemplates", "OperationTemplate", "v2alpha1"),

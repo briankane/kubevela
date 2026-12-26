@@ -532,6 +532,7 @@ spec:
             - "--feature-gates=EnableSourceAutoUpdate={{- .Values.featureGates.enableSourceAutoUpdate | toString -}}"
             - "--feature-gates=EnableCelExpressions={{- .Values.featureGates.enableCelExpressions | toString -}}"
             - "--feature-gates=EnableApplicationTriggers={{- .Values.featureGates.enableApplicationTriggers | toString -}}"
+            - "--feature-gates=EnableCompositions={{- .Values.featureGates.enableCompositions | toString -}}"
             - "--feature-gates=RequireCelExpressionOptIn={{- .Values.featureGates.requireCelExpressionOptIn | toString -}}"
             - "--feature-gates=ValidateUndeclaredParameters={{- .Values.featureGates.validateUndeclaredParameters | toString -}}"
             - "--feature-gates=EnableDefinitionInheritance={{- .Values.featureGates.enableDefinitionInheritance | toString -}}"

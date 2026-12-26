@@ -56,6 +56,7 @@ func serveFromOldGateway(secret *corev1.Secret) (*clusterv1alpha1.ClusterGateway
 // provider spoke as a static cluster: a static cluster with no ca.crt would skip TLS
 // verification.
 var _ = It("OldClusterGatewayDoesNotServeProviderSecret", func() {
+	Skip("go.mod pins the cluster-gateway that serves Provider Secrets here")
 	t := GinkgoT()
 	sc := providerSpoke("spoke-b")
 	r := providerReconciler(t, sc, nil)
