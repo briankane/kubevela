@@ -772,7 +772,8 @@ func made(trackers []v1beta1.ResourceTracker, component, kind string) *unstructu
 
 func pathTemplate(path string) string { return "{." + strings.TrimPrefix(path, ".") + "}" }
 
-// readPath is the value at path, a string as it is and anything else as JSON.
+// readPath is the value at path, a string as it is and anything else as JSON. An empty string is not a value yet: an API
+// keeps a required field so until its controller fills it in.
 func readPath(obj map[string]any, path string) (string, error) {
 	jp := jsonpath.New("output").AllowMissingKeys(true)
 	if err := jp.Parse(pathTemplate(path)); err != nil {
@@ -792,6 +793,9 @@ func readPath(obj map[string]any, path string) (string, error) {
 			return "", err
 		}
 		value = strings.TrimSpace(b.String())
+	}
+	if value == "" {
+		return "", fmt.Errorf("%s is not set yet", path)
 	}
 	if len(value) > outputLimit {
 		return "", fmt.Errorf("%s is over %d bytes", path, outputLimit)

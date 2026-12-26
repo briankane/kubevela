@@ -896,13 +896,13 @@ func TestCarriedRefused(t *testing.T) {
 }
 
 func TestReadPath(t *testing.T) {
-	obj := map[string]any{"status": map[string]any{"ip": "10.0.0.1", "n": int64(3), "list": []any{"a", "b"}, "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}, "big": strings.Repeat("x", outputLimit+1)}}
+	obj := map[string]any{"status": map[string]any{"ip": "10.0.0.1", "host": "", "n": int64(3), "list": []any{"a", "b"}, "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}, "big": strings.Repeat("x", outputLimit+1)}}
 	for path, want := range map[string]string{"status.ip": "10.0.0.1", ".status.n": "3", "status.list": `["a","b"]`, `status.conditions[?(@.type=="Ready")].status`: "True"} {
 		got, err := readPath(obj, path)
 		require.NoError(t, err, path)
 		require.Equal(t, want, got, path)
 	}
-	for path, want := range map[string]string{"status.gone": "is not set yet", "status.big": "is over 1024 bytes"} {
+	for path, want := range map[string]string{"status.gone": "is not set yet", "status.host": "is not set yet", "status.big": "is over 1024 bytes"} {
 		_, err := readPath(obj, path)
 		require.ErrorContains(t, err, want, path)
 	}
