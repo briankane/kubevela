@@ -100,8 +100,8 @@ func (r *Reconciler) takeDown(ctx context.Context, sc *v1beta1.SpokeCluster) (bo
 // wanted says why sc, which is being deleted, has to stay: others require it, or use it.
 func (r *Reconciler) wanted(ctx context.Context, sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet) (string, error) {
 	if !clusterrequires.IsShared(sc) {
-		if why := r.inUse(sc, fleet, "", ""); why != "" || !sc.TakesDown() || sc.Labels[v1beta1.LabelClusterPool] != "" {
-			// A pool has had Applications leave its member already, or has waited for them long enough.
+		if why := r.inUse(sc, fleet, "", ""); why != "" || !sc.TakesDown() || sc.Annotations[v1beta1.AnnotationPoolMemberDrained] != "" {
+			// A pool has had Applications leave its member, or has waited for them long enough.
 			return why, nil
 		}
 		return r.occupied(ctx, sc)

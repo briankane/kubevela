@@ -222,47 +222,20 @@ type Replaced struct {
 	Gone bool `json:"gone"`
 }
 
-type member struct {
-	app   *v1beta1.Application
-	spoke *v1beta1.SpokeCluster
-}
-
 // members are those of p that anything is left of.
-func (c *caller) members(ctx context.Context, p *v1beta1.ClusterPool) (map[string]member, error) {
-	of := map[string]string{v1beta1.LabelClusterPool: p.Name}
-	var apps v1beta1.ApplicationList
+func (c *caller) members(ctx context.Context, p *v1beta1.ClusterPool) (map[string]*v1beta1.SpokeCluster, error) {
 	var spokes v1beta1.SpokeClusterList
-	if err := c.list(ctx, v1beta1.ApplicationKind, p.Namespace, of, &apps); err != nil {
+	if err := c.list(ctx, v1beta1.SpokeClusterKind, p.Namespace, map[string]string{v1beta1.LabelClusterPool: p.Name}, &spokes); err != nil {
 		return nil, err
 	}
-	if err := c.list(ctx, v1beta1.SpokeClusterKind, p.Namespace, of, &spokes); err != nil {
-		return nil, err
-	}
-	out := map[string]member{}
-	// The label alone could be put on anything.
-	for i := range apps.Items {
-		if a := &apps.Items[i]; metav1.IsControlledBy(a, p) {
-			out[a.Name] = member{app: a}
-		}
-	}
+	out := map[string]*v1beta1.SpokeCluster{}
 	for i := range spokes.Items {
+		// The label alone could be put on anything.
 		if s := &spokes.Items[i]; metav1.IsControlledBy(s, p) {
-			out[s.Name] = member{app: out[s.Name].app, spoke: s}
+			out[s.Name] = s
 		}
 	}
 	return out, nil
-}
-
-func (m member) index() *int32 {
-	if m.app != nil {
-		if i := clusterpool.Index(m.app); i != nil {
-			return i
-		}
-	}
-	if m.spoke != nil {
-		return clusterpool.Index(m.spoke)
-	}
-	return nil
 }
 
 // replace marks a member of v's pool to go, once: later looks of the step go by the name that was recorded, since the member
@@ -291,7 +264,7 @@ func (c *caller) replace(ctx context.Context, v ReplaceVars) (Replaced, outcome,
 		out.Member = kept
 	} else if v.Index != nil {
 		for name, m := range members {
-			if i := m.index(); i != nil && *i == *v.Index {
+			if i := clusterpool.Index(m); i != nil && *i == *v.Index {
 				out.Member = name
 			}
 		}
@@ -307,15 +280,11 @@ func (c *caller) replace(ctx context.Context, v ReplaceVars) (Replaced, outcome,
 		out.Gone = true
 		return out, outcome{Message: out.Member + " is gone"}, nil
 	}
-	if !clusterpool.Leaving(m.app, m.spoke) {
-		kind := v1beta1.SpokeClusterKind
-		if m.spoke == nil {
-			kind = v1beta1.ApplicationKind
-		}
-		if err := c.may(ctx, kind, p.Namespace, out.Member); err != nil {
+	if !clusterpool.Leaving(m) {
+		if err := c.may(ctx, v1beta1.SpokeClusterKind, p.Namespace, out.Member); err != nil {
 			return out, outcome{}, err
 		}
-		if err := clusterpool.Leave(ctx, c.Client, m.app, m.spoke); err != nil {
+		if err := clusterpool.Leave(ctx, c.Client, m); err != nil {
 			return out, outcome{}, fmt.Errorf("%s: %w", c.do, err)
 		}
 	}

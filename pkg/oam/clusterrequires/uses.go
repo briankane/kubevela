@@ -125,7 +125,7 @@ func names(shared map[string]v1beta1.SharedInfrastructureReference, name string)
 }
 
 // UsedBy are those who use the SharedInfrastructure called name: clusters and other shared infrastructure until they are gone,
-// pools whether they have members or not, and members that have no SpokeCluster yet, or no longer.
+// and pools whether they have members or not.
 func (f Fleet) UsedBy(name string) []string {
 	var out []string
 	for i := range f.Clusters {
@@ -138,11 +138,6 @@ func (f Fleet) UsedBy(name string) []string {
 		p := &f.Pools[i]
 		if names(p.Spec.Template.Spec.Shared, name) {
 			out = append(out, "pool "+p.Name)
-		}
-		for _, m := range p.Status.Members {
-			if slices.Contains(m.Shared, name) && !slices.Contains(out, m.Name) {
-				out = append(out, m.Name)
-			}
 		}
 	}
 	slices.Sort(out)

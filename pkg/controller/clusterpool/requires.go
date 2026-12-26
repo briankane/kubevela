@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/equality"
-	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -37,46 +36,36 @@ import (
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
-// given is what a member made now gets of what the template's blueprint requires, and of what it shares.
+// given is what a member made now gets of what the template's blueprint requires.
 type given struct {
-	// values are what the template reads as context.requires and context.shared.
+	// values are what the template reads as context.requires.
 	values map[string]any
 	// mark tells what the template reads of values from other values, and is "" where it reads none.
 	mark string
-	// shared names the shared infrastructure that it uses.
-	shared []string
 	// held says why no member can be made.
 	held string
 }
 
-// sharedRoot is what the paths of all that is shared start with.
-const sharedRoot = "context.shared"
-
-// readPaths are the paths of requirements and of what is shared that a member of pool is made with, and which of them it can't
-// do without. What the properties read of what is shared, the member's SpokeCluster reads itself.
+// readPaths are the paths of requirements that a member of pool is made with, and which of them it can't do without.
 func readPaths(pool *v1beta1.ClusterPool) (out []string, needs map[string]bool, err error) {
 	needs = map[string]bool{}
-	with := pool.Spec.Template.Spec
-	with.Properties = nil
-	for i, from := range []parts{{pool.Spec.Template.Components, with}, {Spec: v1beta1.SpokeClusterSpec{Properties: pool.Spec.Template.Spec.Properties}}} {
-		raw, err := json.Marshal(from)
-		if err != nil {
-			return nil, nil, err
+	raw, err := json.Marshal(pool.Spec.Template.Spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	plan, err := celexpr.Vela.PlanJSON(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, read := range plan.Reads(propexpr.ContextIdent) {
+		path := strings.Join(append([]string{read.Root}, read.Path...), ".")
+		if !clusterrequires.Path(path) {
+			continue
 		}
-		plan, err := celexpr.Vela.PlanJSON(raw)
-		if err != nil {
-			return nil, nil, err
+		if !slices.Contains(out, path) {
+			out = append(out, path)
 		}
-		for _, read := range plan.Reads(propexpr.ContextIdent) {
-			path := strings.Join(append([]string{read.Root}, read.Path...), ".")
-			if !clusterrequires.Path(path) && (i > 0 || path != sharedRoot && !strings.HasPrefix(path, sharedRoot+".")) {
-				continue
-			}
-			if !slices.Contains(out, path) {
-				out = append(out, path)
-			}
-			needs[path] = needs[path] || !read.Defaulted
-		}
+		needs[path] = needs[path] || !read.Defaulted
 	}
 	slices.Sort(out)
 	return out, needs, nil
@@ -88,12 +77,11 @@ func (r *Reconciler) given(ctx context.Context, pool *v1beta1.ClusterPool) (give
 	if err != nil {
 		return given{held: "the template: " + err.Error()}, nil //nolint:nilerr // it is the template's to fix
 	}
-	required := slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !clusterrequires.Path(path) })
-	all, held, err := r.requirements(ctx, pool, required)
+	all, held, err := r.requirements(ctx, pool, paths)
 	if err != nil {
 		return given{}, err
 	}
-	shared, why, err := r.shared(ctx, pool)
+	why, err := r.shared(ctx, pool)
 	if err != nil {
 		return given{}, err
 	}
@@ -103,28 +91,27 @@ func (r *Reconciler) given(ctx context.Context, pool *v1beta1.ClusterPool) (give
 	if held != "" {
 		return given{held: held}, nil
 	}
-	return gives(all, shared, paths, needs)
+	return gives(all, paths, needs)
 }
 
-// shared works out what the members of pool share. held says why none can be made with it.
-func (r *Reconciler) shared(ctx context.Context, pool *v1beta1.ClusterPool) (all []v1beta1.SharedInfrastructureUse, held string, err error) {
+// shared says why no member can be made with what the members of pool share, or "".
+func (r *Reconciler) shared(ctx context.Context, pool *v1beta1.ClusterPool) (string, error) {
 	t := pool.Spec.Template
-	read, err := clusterrequires.SharedReads(parts{t.Components, t.Spec})
+	read, err := clusterrequires.SharedReads(t.Spec)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	if why := clusterrequires.Missing(read, t.Spec.Shared); why != "" {
-		return nil, "the template: " + why, nil
+		return "the template: " + why, nil
 	}
 	if len(t.Spec.Shared) == 0 {
-		return nil, "", nil
+		return "", nil
 	}
 	fleet, err := clusterrequires.Load(ctx, r.APIReader, pool.Namespace)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
-	all = fleet.Uses(t.Spec.Shared, nil)
-	return all, clusterrequires.Unready(all, false), nil
+	return clusterrequires.Unready(fleet.Uses(t.Spec.Shared, nil), false), nil
 }
 
 // requirements works out what the blueprint of new members requires, for a cluster with the template's labels, and records
@@ -179,14 +166,9 @@ func (r *Reconciler) requirements(ctx context.Context, pool *v1beta1.ClusterPool
 	}
 }
 
-// gives is what a member gets of all, which are met, and of shared, which is ready.
-func gives(all []v1beta1.SpokeClusterRequirement, shared []v1beta1.SharedInfrastructureUse, paths []string, needs map[string]bool) (given, error) {
-	out := given{values: map[string]any{"requires": clusterrequires.Values(all), "shared": clusterrequires.SharedValues(shared)}}
-	for _, u := range shared {
-		out.shared = append(out.shared, u.Infrastructure)
-	}
-	slices.Sort(out.shared)
-	out.shared = slices.Compact(out.shared)
+// gives is what a member gets of all, which are met.
+func gives(all []v1beta1.SpokeClusterRequirement, paths []string, needs map[string]bool) (given, error) {
+	out := given{values: map[string]any{"requires": clusterrequires.Values(all)}}
 	if len(paths) == 0 {
 		return out, nil
 	}
@@ -211,52 +193,61 @@ func gives(all []v1beta1.SpokeClusterRequirement, shared []v1beta1.SharedInfrast
 	return out, nil
 }
 
-// propertiesOf works out the properties of a member. What reads context.shared stays as it is written, for its SpokeCluster to
-// follow as it changes.
-func propertiesOf(given *runtime.RawExtension, over map[string]any) (*runtime.RawExtension, error) {
-	if given == nil {
-		return nil, nil
+// owns are the paths that a member works out for itself, and follows as they change.
+var owns = []string{"context.shared.", "context.planes."}
+
+func own(path string) bool {
+	return slices.ContainsFunc(owns, func(of string) bool { return strings.HasPrefix(path, of) })
+}
+
+// evaluateButOwn works out the expressions in what is given, over context, into out. Those of the member's own stay as they are
+// written.
+func evaluateButOwn(given any, over map[string]any, out any) error {
+	raw, err := json.Marshal(given)
+	if err != nil {
+		return err
 	}
 	var is any
-	if err := json.Unmarshal(given.Raw, &is); err != nil {
-		return nil, err
+	if err := json.Unmarshal(raw, &is); err != nil {
+		return err
 	}
 	kept := map[string]string{}
-	is, err := leaves(is, func(s string) (string, error) {
-		read, err := clusterrequires.SharedReads(s)
-		if err != nil || len(read) == 0 {
-			return s, err
+	is, err = leaves(is, func(s string) (string, error) {
+		if !slices.ContainsFunc(owns, func(of string) bool { return strings.Contains(s, of) }) {
+			return s, nil
 		}
 		paths, err := tenancy.Expressions(s)
-		if err != nil {
-			return "", err
+		if err != nil || !slices.ContainsFunc(paths, own) {
+			return s, err
 		}
 		for _, path := range paths {
-			if !strings.HasPrefix(path, sharedRoot+".") && path != "context.cluster.name" && !strings.HasPrefix(path, "context.cluster.labels.") {
-				return "", fmt.Errorf("%s: with context.shared, only the name and labels of the cluster can be read, not %s", s, path)
+			if !own(path) && path != "context.cluster.name" && !strings.HasPrefix(path, "context.cluster.labels.") {
+				return "", fmt.Errorf("%s: with context.shared or context.planes, only the name and labels of the cluster can be read, not %s", s, path)
 			}
 		}
-		as := fmt.Sprintf("\x00shared:%d", len(kept))
+		as := fmt.Sprintf("\x00own:%d", len(kept))
 		kept[as] = s
 		return as, nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var out any
-	if err := evaluate(is, over, &out); err != nil {
-		return nil, err
+	var worked any
+	if err := evaluate(is, over, &worked); err != nil {
+		return err
 	}
-	if out, err = leaves(out, func(s string) (string, error) {
+	if worked, err = leaves(worked, func(s string) (string, error) {
 		if as, ok := kept[s]; ok {
 			return as, nil
 		}
 		return s, nil
 	}); err != nil {
-		return nil, err
+		return err
 	}
-	raw, err := json.Marshal(out)
-	return &runtime.RawExtension{Raw: raw}, err
+	if raw, err = json.Marshal(worked); err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }
 
 // leaves is v with change made to each string in it.

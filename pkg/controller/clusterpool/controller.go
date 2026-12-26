@@ -21,7 +21,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -32,6 +31,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -59,6 +59,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
@@ -96,20 +97,17 @@ func (r *Reconciler) clock() time.Time {
 	return time.Now()
 }
 
-// member is a cluster of the pool: the Application that makes it, and the SpokeCluster that joins it.
+// member is a cluster of the pool.
 type member struct {
 	name string
-	// index is nil when neither part has one.
+	// index is nil when it has none.
 	index *int32
-	app   *v1beta1.Application
 	spoke *v1beta1.SpokeCluster
 	phase v1beta1.ClusterPoolMemberPhase
 	// message says what it waits for.
 	message string
 	// outdated says that it was made from another template than the pool has now.
 	outdated bool
-	// shared names the shared infrastructure it was made with.
-	shared []string
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -163,30 +161,19 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	left := members[:0:0]
 	for _, m := range members {
-		if m.app != nil {
-			if m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] == "" {
-				if err := r.annotate(ctx, m.app, v1beta1.AnnotationPoolMemberTemplate, template); err != nil {
-					return reconcile.Result{}, err
-				}
-			}
-			m.outdated = m.app.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template ||
-				has.held == "" && !going && m.app.Annotations[v1beta1.AnnotationPoolMemberValues] != has.mark
-			if with := m.app.Annotations[v1beta1.AnnotationPoolMemberShared]; with != "" {
-				m.shared = strings.Split(with, ",")
+		if m.spoke.Annotations[v1beta1.AnnotationPoolMemberTemplate] == "" {
+			if err := r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberTemplate, template); err != nil {
+				return reconcile.Result{}, err
 			}
 		}
-		gone, err := r.advance(ctx, pool, has, m)
-		if err != nil {
+		m.outdated = m.spoke.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template ||
+			has.held == "" && !going && m.spoke.Annotations[v1beta1.AnnotationPoolMemberValues] != has.mark
+		if err := r.advance(ctx, pool, has, m); err != nil {
 			m.message = err.Error()
 			errs = append(errs, m.name+": "+err.Error())
 		}
-		if !gone {
-			left = append(left, m)
-		}
 	}
-	members = left
 	staying := stay(members)
 
 	desired := int32(0)
@@ -266,48 +253,23 @@ func (r *Reconciler) report(pool *v1beta1.ClusterPool, members, staying []*membe
 		if m.outdated && m.phase != v1beta1.PoolMemberLeaving {
 			s.OutdatedReplicas++
 		}
-		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Shared: m.shared, Message: m.message})
+		s.Members = append(s.Members, v1beta1.ClusterPoolMember{Name: m.name, Index: m.index, Phase: m.phase, Outdated: m.outdated, Message: m.message})
 	}
 }
 
-// members are the pool's, by what is there of each.
+// members are the pool's.
 func (r *Reconciler) members(ctx context.Context, pool *v1beta1.ClusterPool) ([]*member, error) {
 	opts := []client.ListOption{client.InNamespace(pool.Namespace), client.MatchingLabels{v1beta1.LabelClusterPool: pool.Name}}
-	var apps v1beta1.ApplicationList
 	var spokes v1beta1.SpokeClusterList
-	if err := r.APIReader.List(ctx, &apps, opts...); err != nil {
-		return nil, err
-	}
 	if err := r.APIReader.List(ctx, &spokes, opts...); err != nil {
 		return nil, err
 	}
-	byName := map[string]*member{}
-	of := func(name string) *member {
-		if byName[name] == nil {
-			byName[name] = &member{name: name}
-		}
-		return byName[name]
-	}
-	// The label alone could be put on anything.
-	for i := range apps.Items {
-		if metav1.IsControlledBy(&apps.Items[i], pool) {
-			of(apps.Items[i].Name).app = &apps.Items[i]
-		}
-	}
+	var out []*member
 	for i := range spokes.Items {
-		if metav1.IsControlledBy(&spokes.Items[i], pool) {
-			of(spokes.Items[i].Name).spoke = &spokes.Items[i]
+		// The label alone could be put on anything.
+		if sc := &spokes.Items[i]; metav1.IsControlledBy(sc, pool) {
+			out = append(out, &member{name: sc.Name, index: poolmember.Index(sc), spoke: sc})
 		}
-	}
-	out := make([]*member, 0, len(byName))
-	for _, m := range byName {
-		if m.app != nil {
-			m.index = poolmember.Index(m.app)
-		}
-		if m.index == nil && m.spoke != nil {
-			m.index = poolmember.Index(m.spoke)
-		}
-		out = append(out, m)
 	}
 	slices.SortFunc(out, func(a, b *member) int { return cmp.Compare(a.name, b.name) })
 	return out, nil
@@ -322,15 +284,16 @@ func free(members []*member) int32 {
 	}
 }
 
-// leaving says whether m is on its way out: it was picked, or a part of it went already.
-func (m *member) leaving() bool { return poolmember.Leaving(m.app, m.spoke) }
+// leaving says whether m is on its way out.
+func (m *member) leaving() bool { return poolmember.Leaving(m.spoke) }
 
 func ready(sc *v1beta1.SpokeCluster) (bool, string) {
 	switch {
 	case sc.Status.Connection != v1beta1.ConnectionStateConnected:
+		if c := meta.FindStatusCondition(sc.Status.Conditions, v1beta1.SpokeClusterConditionConnected); c != nil && c.Message != "" {
+			return false, "not connected: " + c.Message
+		}
 		return false, "not connected"
-	case sc.Spec.BlueprintRef == nil:
-		return true, ""
 	case sc.Status.Health == nil || sc.Status.Health.Status != v1beta1.SpokeHealthy:
 		if h := sc.Status.Health; h != nil && h.Message != "" {
 			return false, h.Message
@@ -340,69 +303,46 @@ func ready(sc *v1beta1.SpokeCluster) (bool, string) {
 	return true, ""
 }
 
-// advance takes m a step further, and says when nothing is left of it.
-func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has given, m *member) (bool, error) {
+// advance takes m a step further.
+func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has given, m *member) error {
 	if m.leaving() {
 		m.phase = v1beta1.PoolMemberLeaving
 		return r.remove(ctx, pool, m)
 	}
-	if m.spoke == nil {
-		m.phase = v1beta1.PoolMemberCreating
-		if m.outdated {
-			// It would join as the template says now, and not as it was made.
-			return false, r.leave(ctx, m)
-		}
-		if m.app.Status.Phase != common.ApplicationRunning {
-			m.message = "Application " + m.name + " is " + string(cmp.Or(m.app.Status.Phase, common.ApplicationStarting))
-			return false, nil
-		}
-		spoke, values, err := r.spokeOf(ctx, pool, has, m)
-		if err != nil && has.held != "" {
-			m.message = "waiting to join: " + has.held
-			return false, nil
-		}
-		var wait waits
-		if errors.As(err, &wait) {
-			m.message = "waiting to join: " + wait.Error()
-			return false, nil
-		}
+	opened := m.spoke.Annotations[v1beta1.AnnotationPoolMemberPlaced] != ""
+	if u := pool.Spec.UpdateStrategy; m.outdated && !opened && has.held == "" && (u == nil || u.Type != v1beta1.PoolOnDelete) {
+		in, err := clusterrollout.InRollout(ctx, r.APIReader, m.spoke)
 		if err != nil {
-			return false, err
+			return err
 		}
-		if err := controllerutil.SetControllerReference(pool, spoke, r.Scheme()); err != nil {
-			return false, err
-		}
-		if err := r.Create(ctx, spoke); err != nil {
-			return false, without(values, err)
-		}
-		m.spoke = spoke
-	}
-	if m.app.Annotations[poolmember.AnnotationJoined] == "" {
-		if err := r.annotate(ctx, m.app, poolmember.AnnotationJoined, "true"); err != nil {
-			return false, err
+		if !in {
+			// Nothing is on it, and the template it was made from may be why it is not ready.
+			return r.leave(ctx, m)
 		}
 	}
-	keeps := r.refresh(ctx, pool, has, m)
 	ok, why := ready(m.spoke)
-	if !ok && keeps != "" {
-		why += "; " + keeps
-	}
-	if m.spoke.Annotations[v1beta1.AnnotationPoolMemberPlaced] == "" {
+	if !opened {
 		m.phase, m.message = v1beta1.PoolMemberJoining, why
+		if unmade := clustercredential.Unmade(m.spoke); unmade != "" {
+			m.phase, m.message = v1beta1.PoolMemberCreating, unmade
+			if h := m.spoke.Status.Health; h != nil && h.Status == v1beta1.SpokeDegraded && h.Message != "" {
+				m.message = h.Message
+			}
+		}
 		if !ok {
-			return false, nil
+			return nil
 		}
 		placed, err := r.place(ctx, pool, m)
 		if err != nil || !placed {
 			m.message = "ready, enabling Application scheduling"
-			return false, err
+			return err
 		}
 	}
-	m.phase, m.message = v1beta1.PoolMemberReady, keeps
+	m.phase, m.message = v1beta1.PoolMemberReady, ""
 	if !ok {
 		m.phase, m.message = v1beta1.PoolMemberNotReady, why
 	}
-	return false, nil
+	return nil
 }
 
 // place opens m to Applications: it puts the placement labels on, and once cluster-gateway's record of the cluster has
@@ -568,38 +508,36 @@ func (r *Reconciler) stamp(ctx context.Context, m *member, key string) (time.Tim
 	return now, r.annotate(ctx, m.spoke, key, now.Format(time.RFC3339))
 }
 
-// remove takes m out a step at a time: closed to Applications, left by them, detached, and its cluster deleted.
-func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
-	if sc := m.spoke; sc != nil {
-		if sc.DeletionTimestamp != nil {
-			m.message = "detaching the blueprint"
-			return false, nil
-		}
+// remove takes m out a step at a time: closed to Applications, left by them, and deleted. It takes its own cluster down.
+func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *member) error {
+	sc := m.spoke
+	if sc.Annotations[v1beta1.AnnotationPoolMemberDrained] == "" {
 		drained, err := r.drain(ctx, pool, m)
 		if err != nil || !drained {
-			return false, err
+			return err
 		}
-		if !clusterrequires.MayBreak(sc) {
-			fleet, err := clusterrequires.Load(ctx, r.APIReader, pool.Namespace)
-			if err != nil {
-				return false, err
-			}
-			if broken := fleet.Broken(sc, "", ""); len(broken) > 0 {
-				m.message = "waiting, still required by other clusters: " + clusterrequires.Says(broken)
-				return false, nil
-			}
-		}
-		m.message = "detaching the blueprint"
-		return false, client.IgnoreNotFound(r.Delete(ctx, sc))
 	}
-	if m.app == nil {
-		return true, nil
+	if sc.DeletionTimestamp == nil && !clusterrequires.MayBreak(sc) {
+		fleet, err := clusterrequires.Load(ctx, r.APIReader, pool.Namespace)
+		if err != nil {
+			return err
+		}
+		if broken := fleet.Broken(sc, "", ""); len(broken) > 0 {
+			m.message = "waiting, still required by other clusters: " + clusterrequires.Says(broken)
+			return nil
+		}
 	}
 	m.message = "deleting the cluster"
-	if m.app.DeletionTimestamp == nil {
-		return false, client.IgnoreNotFound(r.Delete(ctx, m.app))
+	if _, err := r.stamp(ctx, m, v1beta1.AnnotationPoolMemberDrained); err != nil {
+		return client.IgnoreNotFound(err)
 	}
-	return false, nil
+	if sc.DeletionTimestamp == nil {
+		return client.IgnoreNotFound(r.Delete(ctx, sc))
+	}
+	if h := sc.Status.Health; h != nil && strings.HasPrefix(h.Message, "delet") {
+		m.message = h.Message
+	}
+	return nil
 }
 
 // drain has Applications leave m, and says when they have, or have had their time.
@@ -611,7 +549,7 @@ func (r *Reconciler) drain(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	since, err := time.Parse(time.RFC3339, sc.Annotations[v1beta1.AnnotationPoolMemberLeaving])
 	was := sc.DeepCopy()
 	if err != nil {
-		// Its Application went first, or it was marked by hand.
+		// It was deleted or marked by hand.
 		since = time.Now()
 		metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, since.UTC().Format(time.RFC3339))
 	}
@@ -675,7 +613,7 @@ func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value s
 // leave marks m to go.
 func (r *Reconciler) leave(ctx context.Context, m *member) error {
 	m.phase, m.message = v1beta1.PoolMemberLeaving, ""
-	return poolmember.Leave(ctx, r.Client, m.app, m.spoke)
+	return poolmember.Leave(ctx, r.Client, m.spoke)
 }
 
 // pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over, and
@@ -684,7 +622,7 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 	rank := map[v1beta1.ClusterPoolMemberPhase]int{v1beta1.PoolMemberCreating: 0, v1beta1.PoolMemberJoining: 1, v1beta1.PoolMemberNotReady: 2, v1beta1.PoolMemberReady: 3}
 	from = slices.Clone(from)
 	slices.SortStableFunc(from, func(a, b *member) int {
-		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.app.CreationTimestamp.Compare(a.app.CreationTimestamp.Time))
+		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.spoke.CreationTimestamp.Compare(a.spoke.CreationTimestamp.Time))
 	})
 	fleet := clusterrequires.Fleet{}
 	if !all {
@@ -708,7 +646,7 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 				busy = append(busy, m.name)
 				continue
 			}
-			if m.spoke != nil && !clusterrequires.MayBreak(m.spoke) {
+			if !clusterrequires.MayBreak(m.spoke) {
 				if by := fleet.Needed(m.spoke); len(by) > 0 {
 					needed = append(needed, m.name+", as "+clusterrequires.Says(by))
 					continue
@@ -771,11 +709,6 @@ func reads(pool *v1beta1.ClusterPool, has given, name string, index *int32) map[
 
 // evaluate works out the expressions in what is given, over context, into out.
 func evaluate(given any, over map[string]any, out any) error {
-	return evaluateWith(context.Background(), given, map[string]celengine.Resolver{propexpr.ContextIdent: celengine.Static(over)}, celengine.TreeOptions{}, out)
-}
-
-// evaluateWith works out the expressions in what is given, which may read what resolvers has, into out.
-func evaluateWith(ctx context.Context, given any, resolvers map[string]celengine.Resolver, opts celengine.TreeOptions, out any) error {
 	raw, err := json.Marshal(given)
 	if err != nil {
 		return err
@@ -785,15 +718,11 @@ func evaluateWith(ctx context.Context, given any, resolvers map[string]celengine
 		return err
 	}
 	for _, root := range celexpr.Roots {
-		if resolvers[root.Name] != nil || len(plan.Reads(root.Name)) == 0 {
-			continue
+		if root.Name != propexpr.ContextIdent && len(plan.Reads(root.Name)) > 0 {
+			return fmt.Errorf("an expression reads %s, and only context is there to be read", root.Name)
 		}
-		if root.Name == propexpr.ComponentIdent {
-			return errors.New("only spec.credential can read component")
-		}
-		return fmt.Errorf("an expression reads %s, and only context is there to be read", root.Name)
 	}
-	is, err := plan.Eval(ctx, resolvers, opts)
+	is, err := plan.Eval(context.Background(), map[string]celengine.Resolver{propexpr.ContextIdent: celengine.Static(over)}, celengine.TreeOptions{})
 	if err != nil {
 		return err
 	}
@@ -803,67 +732,34 @@ func evaluateWith(ctx context.Context, given any, resolvers map[string]celengine
 	return json.Unmarshal(raw, out)
 }
 
-// parts are what of the template a member is made of.
-type parts struct {
-	Components []common.ApplicationComponent `json:"components"`
-	Spec       v1beta1.SpokeClusterSpec      `json:"spec"`
-}
-
-// resolved is the template with its expressions worked out for a member, but for a credential that reads its components:
-// that is left empty, and own says so.
-func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) (is parts, own bool, err error) {
-	all, err := credentialReads(pool)
-	if err != nil {
-		return is, false, fmt.Errorf("the template: %w", err)
-	}
-	over, from := reads(pool, has, name, index), parts{pool.Spec.Template.Components, pool.Spec.Template.Spec}
-	if len(all) > 0 {
-		if err := credentialProblem(pool, over); err != nil {
-			return is, true, fmt.Errorf("the template: %w", err)
-		}
-		from.Spec.Credential = v1beta1.CredentialSpec{}
-	}
-	from.Spec.Properties = nil
+// resolved is the template's spec with its expressions worked out for a member, but for those that the member works out.
+func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) (is v1beta1.SpokeClusterSpec, err error) {
+	over, from := reads(pool, has, name, index), pool.Spec.Template.Spec
+	from.Properties, from.Credential = nil, v1beta1.CredentialSpec{}
 	if err := evaluate(from, over, &is); err != nil {
-		return is, len(all) > 0, fmt.Errorf("the template: %w", err)
+		return is, fmt.Errorf("the template: %w", err)
 	}
-	if is.Spec.Properties, err = propertiesOf(pool.Spec.Template.Spec.Properties, over); err != nil {
-		return is, len(all) > 0, fmt.Errorf("the template: properties: %w", err)
+	if from := pool.Spec.Template.Spec.Properties; from != nil {
+		if err := evaluateButOwn(from, over, &is.Properties); err != nil {
+			return is, fmt.Errorf("the template: properties: %w", err)
+		}
 	}
-	return is, len(all) > 0, nil
+	if err := evaluateButOwn(pool.Spec.Template.Spec.Credential, over, &is.Credential); err != nil {
+		return is, fmt.Errorf("the template: credential: %w", err)
+	}
+	if is.Provision == nil {
+		is.Provision = &v1beta1.SpokeClusterProvision{DeletionPolicy: v1beta1.ProvisionDeletionPolicyDelete}
+	}
+	return is, nil
 }
 
-// labelsOf are what both parts of a member are known by.
+// labelsOf are what a member is known by.
 func labelsOf(pool *v1beta1.ClusterPool, index *int32) map[string]string {
 	out := map[string]string{v1beta1.LabelClusterPool: pool.Name}
 	if index != nil {
 		out[v1beta1.LabelClusterPoolIndex] = strconv.Itoa(int(*index))
 	}
 	return out
-}
-
-// spokeOf is the SpokeCluster that has m join, with what its credential read of its components.
-func (r *Reconciler) spokeOf(ctx context.Context, pool *v1beta1.ClusterPool, has given, m *member) (*v1beta1.SpokeCluster, []string, error) {
-	is, own, err := resolved(pool, has, m.name, m.index)
-	if err != nil {
-		return nil, nil, err
-	}
-	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: m.name, Labels: map[string]string{}}, Spec: is.Spec}
-	var values []string
-	if own {
-		var credential *v1beta1.CredentialSpec
-		if credential, values, err = r.credentialOf(ctx, pool, has, m); err != nil {
-			return nil, nil, err
-		}
-		mark, err := markOf(credential)
-		if err != nil {
-			return nil, nil, err
-		}
-		sc.Spec.Credential, sc.Annotations = *credential, map[string]string{annotationCredential: mark}
-	}
-	maps.Copy(sc.Labels, pool.Spec.Template.Labels)
-	maps.Copy(sc.Labels, labelsOf(pool, m.index))
-	return sc, values, nil
 }
 
 // create makes one more member than there are.
@@ -873,7 +769,7 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 	if err != nil {
 		return nil, err
 	}
-	is, _, err := resolved(pool, has, name, &index)
+	is, err := resolved(pool, has, name, &index)
 	if err != nil {
 		return nil, err
 	}
@@ -881,19 +777,17 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 	if err != nil {
 		return nil, err
 	}
-	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: labelsOf(pool, &index),
-		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template}},
-		Spec: v1beta1.ApplicationSpec{Components: is.Components}}
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: map[string]string{},
+		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template}}, Spec: is}
+	maps.Copy(sc.Labels, pool.Spec.Template.Labels)
+	maps.Copy(sc.Labels, labelsOf(pool, &index))
 	if has.mark != "" {
-		app.Annotations[v1beta1.AnnotationPoolMemberValues] = has.mark
+		sc.Annotations[v1beta1.AnnotationPoolMemberValues] = has.mark
 	}
-	if len(has.shared) > 0 {
-		app.Annotations[v1beta1.AnnotationPoolMemberShared] = strings.Join(has.shared, ",")
-	}
-	if err := controllerutil.SetControllerReference(pool, app, r.Scheme()); err != nil {
+	if err := controllerutil.SetControllerReference(pool, sc, r.Scheme()); err != nil {
 		return nil, err
 	}
-	return &member{name: name, index: &index, app: app, phase: v1beta1.PoolMemberCreating, shared: has.shared}, r.Create(ctx, app)
+	return &member{name: name, index: &index, spoke: sc, phase: v1beta1.PoolMemberCreating}, r.Create(ctx, sc)
 }
 
 // loads are what the members use, for each metric.
@@ -982,12 +876,11 @@ func (r *Reconciler) podUsage(ctx context.Context, cluster string) (corev1.Resou
 	return out, nil
 }
 
-// SetupWithManager watches pools and the objects of their members.
+// SetupWithManager watches pools and their members.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).Named("clusterpool").
 		// A pool's own status is no reason to look at it again: what it says of a refused member differs at every try.
 		For(&v1beta1.ClusterPool{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&v1beta1.SpokeCluster{}).
-		Owns(&v1beta1.Application{}).
 		Complete(r)
 }

@@ -55,14 +55,15 @@ spec:
   template:
     labels: {region: eu}
     placementLabels: {pool: web}
-    components:
-    - name: cluster
-      type: helmchart
-      properties: {release: {name: $(context.cluster.name), namespace: "vcluster-$(context.cluster.name)"}}
     spec:
-      credential: {type: credentialProvider, credentialProvider: {name: vcluster, config: {name: $(context.cluster.name), namespace: "vcluster-$(context.cluster.name)"}}}
+      mode: provision
+      credential: {type: credentialProvider, credentialProvider: {name: vcluster, config: {name: $(context.cluster.name), namespace: "$(context.planes.cluster.namespace)", pool: "$(context.pool.name)"}}}
+      properties: {cluster: {release: "$(context.cluster.name)", namespace: "vcluster-$(context.cluster.name)"}}
       blueprintRef: {name: standard, revision: standard-v1.0.0}
 `
+
+// takesDown keeps a member until what makes its cluster is gone.
+const takesDown = "cluster.oam.dev/blueprint"
 
 // world is a hub where the clusters asked for come up, connect, and go.
 type world struct {
@@ -71,7 +72,7 @@ type world struct {
 	r *Reconciler
 	// events are what happened to the members, in order.
 	events []string
-	// stuck Applications do not come up, and one that is to stay does not leave a cluster.
+	// Clusters are not made while it is stuck, and an Application that is to stay does not leave one.
 	stuck, stay bool
 	// runs counts the runs of Applications.
 	runs map[string]int
@@ -108,6 +109,9 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			w.note("make", o)
 			o.SetUID(types.UID(o.GetName()))
+			if sc, ok := o.(*v1beta1.SpokeCluster); ok && sc.Labels[v1beta1.LabelClusterPool] != "" {
+				sc.Finalizers = []string{takesDown}
+			}
 			o.SetCreationTimestamp(metav1.Now())
 			return c.Create(ctx, o, opts...)
 		},
@@ -169,6 +173,13 @@ func (w *world) app(ns, name string) *v1beta1.Application {
 	return a
 }
 
+func (w *world) spoke(name string) *v1beta1.SpokeCluster {
+	w.Helper()
+	sc := &v1beta1.SpokeCluster{}
+	require.NoError(w, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: name}, sc))
+	return sc
+}
+
 func (w *world) spokes() []v1beta1.SpokeCluster {
 	w.Helper()
 	var l v1beta1.SpokeClusterList
@@ -189,6 +200,28 @@ func (w *world) turn(n int) {
 		live := map[string]bool{}
 		for _, sc := range w.spokes() {
 			live[sc.Name] = true
+			if sc.DeletionTimestamp != nil && len(sc.Finalizers) > 0 {
+				// It is seen going once before it is gone.
+				if sc.Status.Health != nil && sc.Status.Health.Message == "deleting: plane cluster" {
+					sc.Finalizers = nil
+					require.NoError(w, w.Update(ctx, &sc))
+					continue
+				}
+				sc.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeProgressing, Message: "deleting: plane cluster"}
+				require.NoError(w, w.Status().Update(ctx, &sc))
+				continue
+			}
+			if sc.Spec.Mode == v1beta1.SpokeClusterModeProvision && sc.Status.DispatchedRevision == "" {
+				sc.Status.DispatchedRevision = "standard-v1.0.0"
+				sc.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: "cluster", Stage: v1beta1.ClusterPlaneProvision, Phase: v1beta1.SpokePlaneProgressing}}
+			}
+			if w.stuck && sc.Status.Connection == "" {
+				require.NoError(w, w.Status().Update(ctx, &sc))
+				continue
+			}
+			for i := range sc.Status.Planes {
+				sc.Status.Planes[i].Phase = v1beta1.SpokePlaneHealthy
+			}
 			// What a plane has on a member is recorded as an Application's is, with the SpokeCluster's UID.
 			plane := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: sc.Name + "-base", Labels: map[string]string{
 				oam.LabelAppName: sc.Name + "-base", oam.LabelAppNamespace: sc.Namespace, oam.LabelAppUID: string(sc.UID)}}}
@@ -220,11 +253,7 @@ func (w *world) turn(n int) {
 		require.NoError(w, w.Client.List(ctx, &apps))
 		for i := range apps.Items {
 			a := &apps.Items[i]
-			if strings.HasPrefix(a.Name, "web-") {
-				if !w.stuck {
-					a.Status.Phase = common.ApplicationRunning
-				}
-			} else if a.Status.Workflow == nil && !w.stay {
+			if a.Status.Workflow == nil && !w.stay {
 				// It runs on every member that is open when it is had to place again.
 				w.runs[a.Name]++
 				a.Status.Workflow = &common.WorkflowStatus{Finished: true, StartTime: metav1.NewTime(w.time)}
@@ -280,14 +309,16 @@ func TestMembersAreMadeAndOpened(t *testing.T) {
 	w.stuck = true
 	w.turn(3)
 	require.Equal(t, "2 wanted, 2 there, 0 ready", w.counts())
-	require.Empty(t, w.spokes(), "it joins once its cluster is there")
-	w.stuck = false
-	w.turn(2)
 	require.Len(t, w.spokes(), 2)
+	m := w.pool().Status.Members[0]
+	require.Equal(t, "Creating: plane cluster is not healthy", string(m.Phase)+": "+m.Message)
+	w.stuck = false
+	w.turn(1)
 	sc := w.spokes()[0]
 	require.Equal(t, map[string]string{"region": "eu", v1beta1.LabelClusterPool: "web", v1beta1.LabelClusterPoolIndex: sc.Labels[v1beta1.LabelClusterPoolIndex]}, sc.Labels, "not open before its blueprint is healthy")
-	require.JSONEq(t, `{"name":"`+sc.Name+`","namespace":"vcluster-`+sc.Name+`"}`, string(sc.Spec.Credential.CredentialProvider.Config.Raw))
-	require.Contains(t, string(w.app("infra", sc.Name).Spec.Components[0].Properties.Raw), `"namespace":"vcluster-`+sc.Name+`"`)
+	require.JSONEq(t, `{"name":"`+sc.Name+`","namespace":"$(context.planes.cluster.namespace)","pool":"web"}`, string(sc.Spec.Credential.CredentialProvider.Config.Raw), "it works the rest out itself")
+	require.JSONEq(t, `{"cluster":{"release":"`+sc.Name+`","namespace":"vcluster-`+sc.Name+`"}}`, string(sc.Spec.Properties.Raw))
+	require.Equal(t, v1beta1.ProvisionDeletionPolicyDelete, sc.Spec.Provision.DeletionPolicy)
 	require.Equal(t, 1, w.runs["shop"])
 	w.turn(1)
 	w.lag = true
@@ -304,7 +335,7 @@ func TestMembersAreMadeAndOpened(t *testing.T) {
 	w.turn(3)
 	require.Equal(t, 2, w.runs["shop"])
 	require.NotContains(t, w.app("team", "shop").Annotations, oam.AnnotationPublishVersion, "pinned, what it is changed to would not run")
-	require.Equal(t, []string{"make Application", "make Application", "make SpokeCluster", "make SpokeCluster"}, w.events)
+	require.Equal(t, []string{"make SpokeCluster", "make SpokeCluster"}, w.events)
 }
 
 func TestScale(t *testing.T) {
@@ -316,9 +347,9 @@ func TestScale(t *testing.T) {
 	require.Equal(t, "3 wanted, 3 there, 3 ready", w.counts())
 	require.Equal(t, 3, w.where())
 	for i, sc := range first {
-		a := w.app("infra", sc.Name)
-		a.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Duration(i+1) * time.Hour))
-		require.NoError(t, w.Update(context.Background(), a))
+		require.NoError(t, w.Get(context.Background(), client.ObjectKeyFromObject(&sc), &sc))
+		sc.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Duration(i+1) * time.Hour))
+		require.NoError(t, w.Update(context.Background(), &sc))
 	}
 
 	w.events, w.stay = nil, true
@@ -333,8 +364,7 @@ func TestScale(t *testing.T) {
 	require.Len(t, w.pool().Status.Members, 1)
 	require.Equal(t, 1, w.where())
 	require.Equal(t, first[1].Name, w.spokes()[0].Name, "the oldest stays")
-	require.Subset(t, []string{"delete SpokeCluster", "delete Application"}, w.events)
-	require.Equal(t, "delete SpokeCluster", w.events[0], "it is detached before its cluster goes")
+	require.Equal(t, []string{"delete SpokeCluster", "delete SpokeCluster"}, w.events)
 }
 
 // What an Application has on a member is in its trackers: its status forgets that when its workflow starts again.
@@ -442,10 +472,7 @@ func TestDrainTimeout(t *testing.T) {
 
 func TestAMemberThatGoesIsReplaced(t *testing.T) {
 	for name, lose := range map[string]func(w *world, sc *v1beta1.SpokeCluster) error{
-		"its SpokeCluster": func(w *world, sc *v1beta1.SpokeCluster) error { return w.Client.Delete(context.Background(), sc) },
-		"its cluster": func(w *world, sc *v1beta1.SpokeCluster) error {
-			return w.Client.Delete(context.Background(), w.app("infra", sc.Name))
-		},
+		"deleted": func(w *world, sc *v1beta1.SpokeCluster) error { return w.Client.Delete(context.Background(), sc) },
 		"marked by hand": func(w *world, sc *v1beta1.SpokeCluster) error {
 			sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] = "please"
 			return w.Update(context.Background(), sc)
@@ -462,7 +489,6 @@ func TestAMemberThatGoesIsReplaced(t *testing.T) {
 			for _, sc := range w.spokes() {
 				require.NotEqual(t, gone.Name, sc.Name)
 			}
-			require.Error(t, w.Get(context.Background(), client.ObjectKey{Namespace: "infra", Name: gone.Name}, &v1beta1.Application{}))
 		})
 	}
 }
@@ -475,9 +501,9 @@ func TestACutOffMemberStays(t *testing.T) {
 	sc := w.spokes()[0]
 	sc.Status.Connection = v1beta1.ConnectionStateDisconnected
 	require.NoError(t, w.Status().Update(context.Background(), &sc))
-	oldest := w.app("infra", sc.Name)
-	oldest.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
-	require.NoError(t, w.Update(context.Background(), oldest))
+	require.NoError(t, w.Get(context.Background(), client.ObjectKeyFromObject(&sc), &sc))
+	sc.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
+	require.NoError(t, w.Update(context.Background(), &sc))
 	w.turn(4)
 	require.Equal(t, "2 wanted, 2 there, 1 ready", w.counts())
 	require.Empty(t, w.events)
@@ -547,7 +573,7 @@ func TestAMemberThatOthersRequireStays(t *testing.T) {
 	sc := w.spokes()
 	for i := range sc {
 		if sc[i].Name == a {
-			require.NoError(t, poolmember.Leave(context.Background(), w.Client, nil, &sc[i]))
+			require.NoError(t, poolmember.Leave(context.Background(), w.Client, &sc[i]))
 		}
 	}
 	w.turn(8)
@@ -646,7 +672,7 @@ func TestAProjectHasNoPool(t *testing.T) {
 
 func TestABadTemplate(t *testing.T) {
 	w := newWorld(t, func(p *v1beta1.ClusterPool) {
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"a":"$(context.cluster.nme)"}`)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cluster":{"a":"$(context.cluster.nme)"}}`)}
 	})
 	w.turn(2)
 	require.Empty(t, w.events)
@@ -709,7 +735,7 @@ func TestAChangedPrefixIsForNewMembers(t *testing.T) {
 func TestIndexes(t *testing.T) {
 	w := newWorld(t, func(p *v1beta1.ClusterPool) {
 		p.Spec.Replicas = ptr.To(int32(3))
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"cidr":"10.$(context.cluster.index).0.0/16","shell":"$$(date +%s)","zone":"$([\"a\",\"b\"][context.cluster.index % 2])"}`)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cidr":"10.$(context.cluster.index).0.0/16","shell":"$$(date +%s)","zone":"$([\"a\",\"b\"][context.cluster.index % 2])"}`)}
 	})
 	indexes := func() map[string]string {
 		out := map[string]string{}
@@ -717,7 +743,6 @@ func TestIndexes(t *testing.T) {
 			i := sc.Labels[v1beta1.LabelClusterPoolIndex]
 			require.NotContains(t, out, i, "no two have the same")
 			out[i] = sc.Name
-			require.Equal(t, i, w.app("infra", sc.Name).Labels[v1beta1.LabelClusterPoolIndex])
 		}
 		return out
 	}
@@ -727,7 +752,7 @@ func TestIndexes(t *testing.T) {
 	for _, i := range []string{"0", "1", "2"} {
 		require.Contains(t, was, i)
 	}
-	require.JSONEq(t, `{"cidr":"10.1.0.0/16","shell":"$(date +%s)","zone":"b"}`, string(w.app("infra", was["1"]).Spec.Components[0].Properties.Raw))
+	require.JSONEq(t, `{"cidr":"10.1.0.0/16","shell":"$(date +%s)","zone":"b"}`, string(w.spoke(was["1"]).Spec.Properties.Raw))
 	for _, m := range w.pool().Status.Members {
 		require.NotNil(t, m.Index)
 		require.Equal(t, was[strconv.Itoa(int(*m.Index))], m.Name)
@@ -739,9 +764,7 @@ func TestIndexes(t *testing.T) {
 	metav1.SetMetaDataAnnotation(&going.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, w.time.UTC().Format(time.RFC3339))
 	require.NoError(t, w.Update(context.Background(), going))
 	w.turn(1)
-	var apps v1beta1.ApplicationList
-	require.NoError(t, w.Client.List(context.Background(), &apps, client.MatchingLabels{v1beta1.LabelClusterPoolIndex: "3"}))
-	require.Len(t, apps.Items, 1, "its replacement is made beside it")
+	require.Contains(t, indexes(), "3", "its replacement is made beside it")
 	w.turn(20)
 	require.NotContains(t, indexes(), "1")
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(4)) })
@@ -750,15 +773,26 @@ func TestIndexes(t *testing.T) {
 	require.NotEqual(t, was["1"], indexes()["1"])
 }
 
-func TestASpokeClusterAloneKeepsItsIndex(t *testing.T) {
-	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+// A member deleted by somebody is left by Applications all the same, before its cluster goes.
+func TestAMemberThatIsDeletedIsDrained(t *testing.T) {
+	w := newWorld(t, nil)
 	w.turn(8)
-	require.Len(t, w.spokes(), 1)
-	require.Equal(t, "0", w.spokes()[0].Labels[v1beta1.LabelClusterPoolIndex])
-	require.NoError(t, w.Delete(context.Background(), w.app("infra", w.spokes()[0].Name)))
+	w.stay = true
+	gone := w.spokes()[0].Name
+	require.NoError(t, w.Client.Delete(context.Background(), w.spoke(gone)))
 	w.turn(1)
-	var apps v1beta1.ApplicationList
-	require.NoError(t, w.Client.List(context.Background(), &apps, client.HasLabels{v1beta1.LabelClusterPoolIndex}))
-	require.Len(t, apps.Items, 1)
-	require.Equal(t, "1", apps.Items[0].Labels[v1beta1.LabelClusterPoolIndex])
+	require.Empty(t, w.spoke(gone).Annotations[v1beta1.AnnotationPoolMemberDrained])
+	w.stay = false
+	for range 10 {
+		if !w.joined(gone) {
+			return
+		}
+		if sc := w.spoke(gone); sc.Annotations[v1beta1.AnnotationPoolMemberDrained] != "" {
+			require.Empty(t, sc.Labels["pool"])
+			require.Equal(t, 1, w.where())
+			return
+		}
+		w.turn(1)
+	}
+	require.Fail(t, "it is never drained")
 }

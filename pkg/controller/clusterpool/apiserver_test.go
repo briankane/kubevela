@@ -77,9 +77,9 @@ func TestAgainstAnAPIServer(t *testing.T) {
 
 	// Every member of every pool would be replaced by a KubeVela that marks this template otherwise, as with a field that has
 	// a new default. Members would have to be marked anew before that changes.
-	var app v1beta1.Application
-	require.NoError(t, hub.Get(ctx, client.ObjectKey{Namespace: "infra", Name: pool.Status.Members[0].Name}, &app))
-	require.Equal(t, "61eca405d79bd7ac", app.Annotations[v1beta1.AnnotationPoolMemberTemplate])
+	var made v1beta1.SpokeCluster
+	require.NoError(t, hub.Get(ctx, client.ObjectKey{Namespace: "infra", Name: pool.Status.Members[0].Name}, &made))
+	require.Equal(t, "a2b526bab3b03d9e", made.Annotations[v1beta1.AnnotationPoolMemberTemplate])
 
 	for _, bad := range []string{"some", "-1", "5.5%"} {
 		pool.Spec.UpdateStrategy = &v1beta1.ClusterPoolUpdateStrategy{MaxSurge: ptr.To(intstr.FromString(bad))}
@@ -88,6 +88,18 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	pool.Spec.UpdateStrategy = &v1beta1.ClusterPoolUpdateStrategy{MaxSurge: ptr.To(intstr.FromString("100%"))}
 	require.NoError(t, hub.Update(ctx, pool))
 	require.Equal(t, v1beta1.ClusterPoolUpdateStrategy{Type: v1beta1.PoolRollingUpdate, MaxSurge: ptr.To(intstr.FromString("100%")), MaxUnavailable: ptr.To(intstr.FromInt32(0))}, *pool.Spec.UpdateStrategy)
+
+	for _, bad := range []func(s *v1beta1.SpokeClusterSpec){
+		func(s *v1beta1.SpokeClusterSpec) { s.Mode = v1beta1.SpokeClusterModeConnect },
+		func(s *v1beta1.SpokeClusterSpec) { s.BlueprintRef = nil },
+		func(s *v1beta1.SpokeClusterSpec) {
+			s.Provision = &v1beta1.SpokeClusterProvision{DeletionPolicy: v1beta1.ProvisionDeletionPolicyOrphan}
+		},
+	} {
+		p := pool.DeepCopy()
+		bad(&p.Spec.Template.Spec)
+		require.ErrorContains(t, hub.Update(ctx, p), "has to be")
+	}
 
 	// A refusal names the member, which has another name at every try.
 	refused := &v1beta1.ClusterPool{}

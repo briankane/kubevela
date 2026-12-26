@@ -19,27 +19,24 @@ package v1beta1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 )
 
 const (
-	// LabelClusterPool names, on the SpokeCluster and the Application of a member, the ClusterPool it is in.
+	// LabelClusterPool names, on a member, the ClusterPool it is in.
 	LabelClusterPool = "clusterpool.core.oam.dev/name"
-	// LabelClusterPoolIndex is the number of a member, on both: the lowest no other member had when it was made. It is
+	// LabelClusterPoolIndex is the number of a member: the lowest no other member had when it was made. It is
 	// given again once nothing is left of the member, so one made before another goes has a number past the pool's size.
 	LabelClusterPoolIndex = "clusterpool.core.oam.dev/index"
 	// AnnotationPoolMemberPlaced says when the Applications that select a member were had to place again.
 	AnnotationPoolMemberPlaced = "clusterpool.core.oam.dev/placed-at"
 	// AnnotationPoolMemberLeaving says when a member was picked to go. Set by hand, it has the pool replace that member.
 	AnnotationPoolMemberLeaving = "clusterpool.core.oam.dev/leaving-at"
-	// AnnotationPoolMemberTemplate marks a member's Application with the template it was made from.
+	// AnnotationPoolMemberDrained says when Applications had left a member that goes, or had had their time to.
+	AnnotationPoolMemberDrained = "clusterpool.core.oam.dev/drained-at"
+	// AnnotationPoolMemberTemplate marks a member with the template it was made from.
 	AnnotationPoolMemberTemplate = "clusterpool.core.oam.dev/template"
-	// AnnotationPoolMemberValues marks a member's Application with what the template read of context.requires and
-	// context.shared.
+	// AnnotationPoolMemberValues marks a member with what the template read of context.requires.
 	AnnotationPoolMemberValues = "clusterpool.core.oam.dev/required-values"
-	// AnnotationPoolMemberShared names, on a member's Application, the shared infrastructure that it was made with.
-	AnnotationPoolMemberShared = "clusterpool.core.oam.dev/shared"
 	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.
 	ClusterPoolFinalizer = "clusterpool.core.oam.dev/finalizer"
 )
@@ -134,9 +131,11 @@ type ClusterPoolMetric struct {
 // ClusterPoolTemplate is what a member is made from. Its strings may hold CEL expressions, as $(context.cluster.name), over:
 // the member's name, context.cluster.name; its number, context.cluster.index; the template's labels, context.cluster.labels;
 // the pool's name, context.pool.name; and what the blueprint requires, context.requires.<name>.planes.<plane>.<output>, which
-// a member keeps as it was when it was made. spec.credential may also read what the member's own components have on the hub,
-// component.<name>.output.<field> and component.<name>.outputs.<resource>.<field>, but for Secrets: the member joins once
-// they are healthy and the values are there, and follows them from then on. Write $$( for a $( that is to stay.
+// a member keeps as it was when it was made. What reads context.shared.<name>.<output>, in spec.properties and
+// spec.credential, or context.planes.<plane>.<output>, in spec.credential, is left for the member to work out, and to follow
+// as it changes. Write $$( for a $( that is to stay.
+// +kubebuilder:validation:XValidation:rule="self.spec.mode == 'provision' && has(self.spec.blueprintRef)",message="spec.mode has to be provision, with a blueprintRef: each cluster of a pool is made for it, by the Provision planes of its blueprint"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.provision) || self.spec.provision.deletionPolicy == 'delete'",message="spec.provision.deletionPolicy has to be delete: a pool leaves no clusters behind"
 type ClusterPoolTemplate struct {
 	// NamePrefix is what a member's name starts with: the pool's name, unless it is set. A dash and random characters
 	// follow, so no name is used again. It may read what the rest of the template may, but for the member's name. It comes
@@ -152,10 +151,8 @@ type ClusterPoolTemplate struct {
 	// An Application's topology, and a Tenant's destinations, should select by these.
 	// +optional
 	PlacementLabels map[string]string `json:"placementLabels,omitempty"`
-	// Components make the cluster. Each member has an Application of them on the hub, in the pool's namespace.
-	// +kubebuilder:validation:MinItems=1
-	Components []common.ApplicationComponent `json:"components"`
-	// Spec is the member's SpokeCluster.
+	// Spec is the member's SpokeCluster, which makes its own cluster from the Provision planes of its blueprint.
+	// provision may be left out: the cluster of a member that goes is always deleted.
 	Spec SpokeClusterSpec `json:"spec"`
 }
 
@@ -185,10 +182,6 @@ type ClusterPoolMember struct {
 	// Outdated says that it was made from another template than the pool has now.
 	// +optional
 	Outdated bool `json:"outdated,omitempty"`
-	// Shared names the SharedInfrastructure it was made with, which stays until nothing is left of the member.
-	// +optional
-	// +listType=set
-	Shared []string `json:"shared,omitempty"`
 	// +optional
 	Message string `json:"message,omitempty"`
 }

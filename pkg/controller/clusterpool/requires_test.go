@@ -19,7 +19,6 @@ package clusterpool
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -36,7 +35,7 @@ import (
 func inNetwork(t *testing.T) *world {
 	t.Helper()
 	return newWorld(t, func(p *v1beta1.ClusterPool) {
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"version":"$(context.shared.network.id)"}`)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cluster":{"vpc":"$(context.shared.network.id)","of":"$(context.pool.name)-$(context.cluster.index)","n":3}}`)}
 		p.Spec.Template.Spec.Shared = sharing("vpc")
 	})
 }
@@ -87,8 +86,6 @@ func TestMembersAreMadeOnceWhatTheyShareIsThere(t *testing.T) {
 	require.Empty(t, w.events)
 	w.network("vpc", "vpc-1")
 	w.watch(20, w.updated(2))
-	require.Equal(t, []string{"vpc-1", "vpc-1"}, w.versions())
-	require.Equal(t, []string{"vpc"}, w.pool().Status.Members[0].Shared)
 	require.Equal(t, sharing("vpc"), w.spokes()[0].Spec.Shared, "and each member uses it itself")
 	require.Contains(t, w.fleet().UsedBy("vpc"), "pool web")
 	require.Len(t, w.fleet().UsedBy("vpc"), 3)
@@ -113,7 +110,7 @@ func TestMembersStayWhileWhatTheyShareIsDown(t *testing.T) {
 	w.network("vpc", "")
 	w.edit(func(p *v1beta1.ClusterPool) {
 		p.Spec.Replicas = ptr.To(int32(3))
-		p.Spec.Template.Components[0].Name = "changed"
+		p.Spec.Template.Labels["changed"] = "yes"
 	})
 	w.turn(6)
 	require.Equal(t, was, names(w.spokes()), "none can be made for one that goes")
@@ -129,37 +126,14 @@ func TestMembersStayWhileWhatTheyShareIsDown(t *testing.T) {
 	require.NotContains(t, names(w.spokes()), was[1])
 }
 
-func TestAChangedValueReplacesMembers(t *testing.T) {
+// What a member reads of what it shares, it follows itself.
+func TestAChangedValueIsTheMembersToFollow(t *testing.T) {
 	w := inNetwork(t)
 	w.network("vpc", "vpc-1")
 	w.watch(20, w.updated(2))
 	was := names(w.spokes())
-	w.edit(func(p *v1beta1.ClusterPool) {
-		p.Spec.UpdateStrategy = &v1beta1.ClusterPoolUpdateStrategy{Type: v1beta1.PoolOnDelete}
-	})
-	w.network("vpc", "vpc-2")
-	w.turn(4)
-	require.Equal(t, was, names(w.spokes()))
-	require.Equal(t, []string{"vpc-1", "vpc-1"}, w.versions(), "a member keeps what it was made with")
-	require.Equal(t, int32(2), w.pool().Status.OutdatedReplicas)
-	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.UpdateStrategy = nil })
-	_, fewest := w.watch(60, w.updated(2))
-	require.Equal(t, 2, fewest)
-	require.Equal(t, []string{"vpc-2", "vpc-2"}, w.versions())
-}
-
-// What the planes of a member take, it follows itself.
-func TestAChangedValueThatOnlyPlanesReadReplacesNothing(t *testing.T) {
-	w := inNetwork(t)
-	w.edit(func(p *v1beta1.ClusterPool) {
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"version":"1"}`)}
-		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"app":{"vpc":"$(context.shared.network.id)","pool":"$(context.pool.name)-$(context.cluster.index)","n":3}}`)}
-	})
-	w.network("vpc", "vpc-1")
-	w.watch(20, w.updated(2))
-	was := names(w.spokes())
-	for i, sc := range w.spokes() {
-		require.JSONEq(t, fmt.Sprintf(`{"app":{"vpc":"$(context.shared.network.id)","pool":"web-%s","n":3}}`, sc.Labels[v1beta1.LabelClusterPoolIndex]), string(sc.Spec.Properties.Raw), i)
+	for _, sc := range w.spokes() {
+		require.JSONEq(t, fmt.Sprintf(`{"cluster":{"vpc":"$(context.shared.network.id)","of":"web-%s","n":3}}`, sc.Labels[v1beta1.LabelClusterPoolIndex]), string(sc.Spec.Properties.Raw))
 	}
 	w.network("vpc", "vpc-2")
 	w.turn(6)
@@ -174,38 +148,35 @@ func TestAPoolMovesToAnotherNetwork(t *testing.T) {
 	w.watch(20, w.updated(2))
 	was := names(w.spokes())
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Template.Spec.Shared = sharing("green") })
-	seen := false
 	w.watch(80, func() bool {
 		for _, m := range w.pool().Status.Members {
-			if m.Name != was[0] && m.Name != was[1] {
-				continue
+			if (m.Name == was[0] || m.Name == was[1]) && w.joined(m.Name) {
+				require.Contains(t, w.fleet().UsedBy("vpc"), m.Name, "until nothing is left of it")
 			}
-			require.Contains(t, w.fleet().UsedBy("vpc"), m.Name, "until nothing is left of it")
-			seen = seen || m.Phase == v1beta1.PoolMemberLeaving && !strings.Contains(strings.Join(names(w.spokes()), " "), m.Name)
 		}
 		return w.updated(2)()
 	})
-	require.True(t, seen, "a member with no SpokeCluster was seen")
 	require.Empty(t, w.fleet().UsedBy("vpc"))
 	require.Contains(t, w.fleet().UsedBy("green"), "pool web")
-	require.Equal(t, []string{"vpc-2", "vpc-2"}, w.versions())
+	for _, sc := range w.spokes() {
+		require.Equal(t, sharing("green"), sc.Spec.Shared)
+	}
 }
 
 func TestATemplateThatReadsWhatIsNotShared(t *testing.T) {
-	for name, tc := range map[string]struct{ component, properties, says string }{
-		"not named":            {"$(context.shared.dns.id)", "", "the template: $(context.shared.dns) is read, and spec.shared does not have dns"},
-		"no such output":       {"$(context.shared.network.arn)", "", "$(context.shared.network.arn) has no value yet"},
-		"properties not named": {"1", "$(context.shared.dns.id)", "spec.shared does not have dns"},
-		"both in one value":    {"1", "$(context.shared.network.id)-$(context.pool.name)", "with context.shared, only the name and labels of the cluster can be read, not context.pool.name"},
+	for name, tc := range map[string]struct{ properties, credential, says string }{
+		"properties":        {"$(context.shared.dns.id)", "x", "the template: $(context.shared.dns) is read, and spec.shared does not have dns"},
+		"credential":        {"x", "$(context.shared.dns.id)", "the template: $(context.shared.dns) is read, and spec.shared does not have dns"},
+		"both in one value": {"$(context.shared.network.id)-$(context.pool.name)", "x", "only the name and labels of the cluster can be read, not context.pool.name"},
+		"another root":      {"x", "$(source.x.y)", "an expression reads source"},
+		"a component":       {"$(component.cluster.output.data.host)", "x", "an expression reads component"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := inNetwork(t)
 			w.network("vpc", "vpc-1")
 			w.edit(func(p *v1beta1.ClusterPool) {
-				p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"version":"` + tc.component + `"}`)}
-				if tc.properties != "" {
-					p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"app":{"x":"` + tc.properties + `"}}`)}
-				}
+				p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"app":{"x":"` + tc.properties + `"}}`)}
+				p.Spec.Template.Spec.Credential.CredentialProvider.Config = &runtime.RawExtension{Raw: []byte(`{"x":"` + tc.credential + `"}`)}
 			})
 			w.turn(2)
 			require.Contains(t, w.pool().Status.Message, tc.says)
@@ -225,7 +196,7 @@ func TestATemplateThatReadsWhatIsNotShared(t *testing.T) {
 // The blueprint of the pool requires another cluster, that the template reads an output of.
 func TestMembersAreMadeOnceTheClusterTheyRequireIsThere(t *testing.T) {
 	w := newWorld(t, func(p *v1beta1.ClusterPool) {
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"version":"$(context.requires.data.planes.pg.host)"}`)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cluster":{"version":"$(context.requires.data.planes.pg.host)"}}`)}
 	})
 	w.blueprint(func(b *v1beta1.ClusterBlueprintSpec) {
 		b.Requires = []v1beta1.ClusterBlueprintRequirement{{Name: "data", Blueprint: "data", Version: "^1.0", SameLabels: []string{"region"}}}
@@ -242,19 +213,17 @@ func TestMembersAreMadeOnceTheClusterTheyRequireIsThere(t *testing.T) {
 	w.turn(2)
 	require.True(t, w.pool().Status.Requirements[0].Met)
 	require.Empty(t, w.pool().Status.Message)
-	var apps v1beta1.ApplicationList
-	require.NoError(t, w.List(context.Background(), &apps, client.InNamespace("infra"), client.MatchingLabels{v1beta1.LabelClusterPool: "web"}))
-	made := 0
-	for _, app := range apps.Items {
-		if app.Name != "theirs" {
-			made++
-			require.Contains(t, string(app.Spec.Components[0].Properties.Raw), "db.eu")
-		}
-	}
-	require.Equal(t, 2, made)
+	require.Equal(t, []string{"db.eu", "db.eu"}, w.versions())
+	was := names(w.spokes())
+	sc = w.spoke("data-eu")
+	sc.Status.Planes[0].Outputs["host"] = "db2.eu"
+	require.NoError(t, w.Status().Update(context.Background(), sc))
+	w.watch(60, w.updated(2))
+	require.Equal(t, []string{"db2.eu", "db2.eu"}, w.versions(), "a member keeps what it was made with")
+	require.NotSubset(t, names(w.spokes()), was)
 
 	w.edit(func(p *v1beta1.ClusterPool) {
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"version":"$(context.requires.dns.planes.vpc.id)"}`)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cluster":{"version":"$(context.requires.dns.planes.vpc.id)"}}`)}
 	})
 	w.turn(1)
 	require.Contains(t, w.pool().Status.Message, "the blueprint has no requirement dns")

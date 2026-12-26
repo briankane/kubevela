@@ -134,84 +134,6 @@ spec:
                 description: 'Template is what each member is made from. A member
                   is never changed to a new one: updateStrategy has it replaced.'
                 properties:
-                  components:
-                    description: Components make the cluster. Each member has an Application
-                      of them on the hub, in the pool's namespace.
-                    items:
-                      description: ApplicationComponent describe the component of
-                        application
-                      properties:
-                        dependsOn:
-                          items:
-                            type: string
-                          type: array
-                        externalRevision:
-                          description: ExternalRevision specified the component revisionName
-                          type: string
-                        inputs:
-                          description: StepInputs defines variable input of WorkflowStep
-                          items:
-                            description: InputItem defines an input variable of WorkflowStep
-                            properties:
-                              from:
-                                type: string
-                              parameterKey:
-                                type: string
-                            required:
-                            - from
-                            type: object
-                          type: array
-                        name:
-                          type: string
-                        outputs:
-                          description: StepOutputs defines output variable of WorkflowStep
-                          items:
-                            description: OutputItem defines an output variable of
-                              WorkflowStep
-                            properties:
-                              name:
-                                type: string
-                              valueFrom:
-                                type: string
-                            required:
-                            - name
-                            - valueFrom
-                            type: object
-                          type: array
-                        properties:
-                          type: object
-                          x-kubernetes-preserve-unknown-fields: true
-                        scopes:
-                          additionalProperties:
-                            type: string
-                          description: |-
-                            scopes in ApplicationComponent defines the component-level scopes
-                            the format is <scope-type:scope-instance-name> pairs, the key represents type of `ScopeDefinition` while the value represent the name of scope instance.
-                          type: object
-                          x-kubernetes-preserve-unknown-fields: true
-                        traits:
-                          description: Traits define the trait of one component, the
-                            type must be array to keep the order.
-                          items:
-                            description: ApplicationTrait defines the trait of application
-                            properties:
-                              properties:
-                                type: object
-                                x-kubernetes-preserve-unknown-fields: true
-                              type:
-                                type: string
-                            required:
-                            - type
-                            type: object
-                          type: array
-                        type:
-                          type: string
-                      required:
-                      - name
-                      - type
-                      type: object
-                    minItems: 1
-                    type: array
                   labels:
                     additionalProperties:
                       type: string
@@ -234,7 +156,9 @@ spec:
                       An Application's topology, and a Tenant's destinations, should select by these.
                     type: object
                   spec:
-                    description: Spec is the member's SpokeCluster.
+                    description: |-
+                      Spec is the member's SpokeCluster, which makes its own cluster from the Provision planes of its blueprint.
+                      provision may be left out: the cluster of a member that goes is always deleted.
                     properties:
                       blueprintRef:
                         description: |-
@@ -500,9 +424,17 @@ spec:
                     - credential
                     type: object
                 required:
-                - components
                 - spec
                 type: object
+                x-kubernetes-validations:
+                - message: 'spec.mode has to be provision, with a blueprintRef: each
+                    cluster of a pool is made for it, by the Provision planes of its
+                    blueprint'
+                  rule: self.spec.mode == 'provision' && has(self.spec.blueprintRef)
+                - message: 'spec.provision.deletionPolicy has to be delete: a pool
+                    leaves no clusters behind'
+                  rule: '!has(self.spec.provision) || self.spec.provision.deletionPolicy
+                    == ''delete'''
               updateStrategy:
                 description: UpdateStrategy is how a changed template reaches the
                   members there are.
@@ -581,13 +513,6 @@ spec:
                     phase:
                       description: ClusterPoolMemberPhase is how far a member is.
                       type: string
-                    shared:
-                      description: Shared names the SharedInfrastructure it was made
-                        with, which stays until nothing is left of the member.
-                      items:
-                        type: string
-                      type: array
-                      x-kubernetes-list-type: set
                   required:
                   - name
                   - phase

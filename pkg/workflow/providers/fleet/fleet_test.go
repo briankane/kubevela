@@ -701,10 +701,10 @@ func poolWith(n int32) []client.Object {
 		name := []string{"web-x7k2p", "web-b"}[i]
 		m := meta(name, map[string]string{v1beta1.LabelClusterPool: "web", v1beta1.LabelClusterPoolIndex: fmt.Sprint(i)})
 		m.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(pool, v1beta1.SchemeGroupVersion.WithKind("ClusterPool"))}
-		objs = append(objs, &v1beta1.Application{ObjectMeta: *m.DeepCopy()}, &v1beta1.SpokeCluster{ObjectMeta: *m.DeepCopy()})
+		objs = append(objs, &v1beta1.SpokeCluster{ObjectMeta: m})
 		pool.Status.Members = append(pool.Status.Members, v1beta1.ClusterPoolMember{Name: name, Index: ptr.To(i), Phase: v1beta1.PoolMemberReady, Message: "ok"})
 	}
-	return append(objs, pool, &v1beta1.SpokeCluster{ObjectMeta: meta("theirs", label)}, &v1beta1.Application{ObjectMeta: meta("their-app", label)})
+	return append(objs, pool, &v1beta1.SpokeCluster{ObjectMeta: meta("theirs", label)})
 }
 
 func (h *hub) pool(change func(p *v1beta1.ClusterPool)) *v1beta1.ClusterPool {
@@ -805,15 +805,8 @@ func TestAPoolChangedMeanwhileIsNotScaled(t *testing.T) {
 func (h *hub) leaving() string {
 	h.Helper()
 	var out []string
-	var apps v1beta1.ApplicationList
 	var spokes v1beta1.SpokeClusterList
-	require.NoError(h, h.List(context.Background(), &apps))
 	require.NoError(h, h.List(context.Background(), &spokes))
-	for _, a := range apps.Items {
-		if a.Annotations[v1beta1.AnnotationPoolMemberLeaving] != "" {
-			out = append(out, "app "+a.Name)
-		}
-	}
 	for _, s := range spokes.Items {
 		if s.Annotations[v1beta1.AnnotationPoolMemberLeaving] != "" {
 			out = append(out, s.Name)
@@ -824,9 +817,7 @@ func (h *hub) leaving() string {
 
 func (h *hub) gone(name string) {
 	h.Helper()
-	for _, o := range []client.Object{&v1beta1.Application{ObjectMeta: meta(name, nil)}, &v1beta1.SpokeCluster{ObjectMeta: meta(name, nil)}} {
-		require.NoError(h, client.IgnoreNotFound(h.Delete(context.Background(), o)))
-	}
+	require.NoError(h, h.Delete(context.Background(), &v1beta1.SpokeCluster{ObjectMeta: meta(name, nil)}))
 }
 
 func TestReplacingAMember(t *testing.T) {
@@ -840,7 +831,7 @@ func TestReplacingAMember(t *testing.T) {
 
 	// The one that takes its place is given its number.
 	h.gone("web-x7k2p")
-	for _, o := range poolWith(1)[:2] {
+	for _, o := range poolWith(1)[:1] {
 		o.SetName("web-new")
 		o.SetUID("web-new")
 		require.NoError(t, h.Create(context.Background(), o))
@@ -858,19 +849,6 @@ func TestReplacingAMember(t *testing.T) {
 	require.Equal(t, "web-b web-new", h.leaving(), "the step started again replaces another")
 }
 
-func TestReplacingAMemberWithoutAPart(t *testing.T) {
-	h := newHub(t, poolWith(2)...)
-	require.NoError(t, h.Delete(context.Background(), &v1beta1.SpokeCluster{ObjectMeta: meta("web-b", nil)}))
-	var got Replaced
-	h.good(`do: fleet.#ReplaceMember & {$params: {name: "web", index: 1}}`, &got)
-	require.Equal(t, "app web-b", h.leaving(), "one that has not joined goes too")
-	require.NoError(t, h.Delete(context.Background(), &v1beta1.Application{ObjectMeta: meta("web-x7k2p", nil)}))
-	h.writes = nil
-	h.good(`do: fleet.#ReplaceMember & {$params: {name: "web", index: 0}}`, &got)
-	require.Equal(t, "web-x7k2p", got.Member)
-	require.Empty(t, h.writes, "one whose Application went is leaving")
-}
-
 func TestNoSuchMember(t *testing.T) {
 	h := newHub(t, poolWith(2)...)
 	for params, want := range map[string]string{
@@ -880,7 +858,6 @@ func TestNoSuchMember(t *testing.T) {
 		`{name: "web", index: 2}`:                  "ClusterPool web has no member 2",
 		`{name: "web", index: 7}`:                  "ClusterPool web has no member 7",
 		`{name: "web", member: "theirs"}`:          "ClusterPool web has no member theirs",
-		`{name: "web", member: "their-app"}`:       "ClusterPool web has no member their-app",
 	} {
 		h.ends(`do: fleet.#ReplaceMember & {$params: `+params+`}`, "Fail", want)
 		h.ends(`do: fleet.#ReplaceMemberAndWait & {$params: `+params+`}`, "Fail", want)

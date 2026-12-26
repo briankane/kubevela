@@ -78,14 +78,14 @@ var network = map[string]v1beta1.SharedInfrastructureReference{"network": {Name:
 func TestWhatIsUsedStays(t *testing.T) {
 	web := &v1beta1.ClusterPool{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "web"}}
 	web.Spec.Template.Spec.Shared = network
-	web.Spec.Template.Components = []common.ApplicationComponent{{Name: "c", Type: "t", Properties: &runtime.RawExtension{Raw: []byte(`{"vpc":"$(context.shared.network.id)"}`)}}}
+	web.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cluster":{"vpc":"$(context.shared.network.id)"}}`)}
 	cluster := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "legacy"}, Spec: v1beta1.SpokeClusterSpec{Shared: network}}
 	cluster.Status.DispatchedRevision = "std-v1.0.0"
 	rev := &v1beta1.ClusterBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "std-v1.0.0"}}
 	rev.Spec.Blueprint.Planes = []v1beta1.ClusterBlueprintPlane{{Name: "app", Properties: &runtime.RawExtension{Raw: []byte(`{"vpc":"$(context.shared.network.id)"}`)}}}
 	peer := vpc(func(si *v1beta1.SharedInfrastructure) {
 		si.Name, si.Spec.Shared = "gateway", network
-		si.Spec.Plane.Components = web.Spec.Template.Components
+		si.Spec.Plane.Components = []common.ApplicationComponent{{Name: "c", Type: "t", Properties: web.Spec.Template.Spec.Properties}}
 	})
 	without := func(output string) *v1beta1.SharedInfrastructure {
 		return vpc(func(si *v1beta1.SharedInfrastructure) {

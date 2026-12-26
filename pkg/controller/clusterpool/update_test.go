@@ -47,7 +47,7 @@ func names(l []v1beta1.SpokeCluster) (out []string) {
 // version gives the template another version, which its members' clusters are to be of.
 func version(v string) func(p *v1beta1.ClusterPool) {
 	return func(p *v1beta1.ClusterPool) {
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"release":{"name":"$(context.cluster.name)"},"version":"` + v + `"}`)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"cluster":{"name":"$(context.cluster.name)","version":"` + v + `"}}`)}
 	}
 }
 
@@ -64,8 +64,8 @@ func (w *world) versions() (out []string) {
 		if m.Phase == v1beta1.PoolMemberLeaving {
 			continue
 		}
-		_, v, _ := strings.Cut(string(w.app("infra", m.Name).Spec.Components[0].Properties.Raw), `"version":"`)
-		out = append(out, strings.TrimSuffix(v, `"}`))
+		_, v, _ := strings.Cut(string(w.spoke(m.Name).Spec.Properties.Raw), `"version":"`)
+		out = append(out, strings.TrimSuffix(v, `"}}`))
 	}
 	slices.Sort(out)
 	return out
@@ -137,7 +137,7 @@ func TestAReplacementThatIsNotGoodStopsThere(t *testing.T) {
 		spoil func(w *world, bad func(sc *v1beta1.SpokeCluster) bool)
 		says  string
 	}{
-		"its cluster never comes up":          {func(w *world, _ func(sc *v1beta1.SpokeCluster) bool) { w.stuck = true }, "is starting"},
+		"its cluster never comes up":          {func(w *world, _ func(sc *v1beta1.SpokeCluster) bool) { w.stuck = true }, "plane cluster is not healthy"},
 		"its blueprint is not healthy":        {func(w *world, bad func(sc *v1beta1.SpokeCluster) bool) { w.down = bad }, "blueprint not installed yet"},
 		"an Application is not healthy on it": {func(w *world, bad func(sc *v1beta1.SpokeCluster) bool) { w.sick = bad }, "Application team/shop is not healthy: component shop"},
 		"an Application is not placed there":  {func(w *world, _ func(sc *v1beta1.SpokeCluster) bool) { w.stay = true }, "Application team/shop is not scheduled yet"},
@@ -177,18 +177,17 @@ func TestATemplateChangedAgainMidway(t *testing.T) {
 	require.Equal(t, 2, fewest)
 }
 
-// What was made from one template does not join as another says.
-func TestAMemberDoesNotJoinAsALaterTemplateSays(t *testing.T) {
+// One that never came up is not waited for once the template it was made from is changed.
+func TestAMemberThatNeverCameUpGoesAtOnce(t *testing.T) {
 	w := newWorld(t, version("1"))
 	w.stuck = true
 	w.turn(2)
 	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Template.Labels["region"] = "us"; version("2")(p) })
-	w.turn(2)
+	w.turn(8)
+	require.Equal(t, []string{"2", "2"}, w.versions(), "while nothing comes up at all")
+	require.Len(t, w.spokes(), 2)
 	w.stuck = false
 	w.watch(40, w.updated(2))
-	require.Equal(t, []string{"2", "2"}, w.versions())
-	joined := slices.DeleteFunc(slices.Clone(w.events), func(e string) bool { return e != "make SpokeCluster" })
-	require.Len(t, joined, 2, "those of the first template never joined")
 }
 
 func TestOnDeleteLeavesMembers(t *testing.T) {
@@ -230,7 +229,7 @@ func TestMembersWithNoMarkAreNotReplaced(t *testing.T) {
 	w.turn(10)
 	was := names(w.spokes())
 	for _, n := range was {
-		a := w.app("infra", n)
+		a := w.spoke(n)
 		delete(a.Annotations, v1beta1.AnnotationPoolMemberTemplate)
 		require.NoError(t, w.Update(context.Background(), a))
 	}
@@ -265,8 +264,7 @@ func TestTemplateOf(t *testing.T) {
 		p := &v1beta1.ClusterPool{}
 		p.Spec.Template.Labels = map[string]string{"a": "b"}
 		p.Spec.Template.Spec.Credential.Type = "credentialProvider"
-		p.Spec.Template.Components = append(p.Spec.Template.Components, newWorld(t, nil).pool().Spec.Template.Components[0])
-		p.Spec.Template.Components[0].Properties = &runtime.RawExtension{Raw: []byte(raw)}
+		p.Spec.Template.Spec.Properties = &runtime.RawExtension{Raw: []byte(raw)}
 		return p
 	}
 	is := func(p *v1beta1.ClusterPool) string {
@@ -328,7 +326,7 @@ func TestAMemberThatWasGoodCounts(t *testing.T) {
 	require.NoError(t, err)
 	seen := false
 	for _, m := range members {
-		if m.spoke != nil && m.spoke.Annotations[annotationAvailable] != "" {
+		if m.spoke.Annotations[annotationAvailable] != "" {
 			m.phase = v1beta1.PoolMemberReady
 			ok, why, err := w.r.available(ctx, m)
 			require.NoError(t, err)

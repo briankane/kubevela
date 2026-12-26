@@ -232,7 +232,10 @@ func TestTakenDownWithApplications(t *testing.T) {
 	e.once()
 	require.Contains(t, e.spoke().Status.Health.Message, "deletion blocked: Applications are still on it: team/shop")
 	require.Nil(t, e.cm("cni").DeletionTimestamp)
-	require.NoError(t, e.Delete(context.Background(), rt))
+	// Its pool has waited for them for long enough.
+	sc := e.spoke()
+	metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberDrained, "now")
+	require.NoError(t, e.Update(context.Background(), sc))
 	e.goes()
 }
 

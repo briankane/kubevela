@@ -29,28 +29,14 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
-// AnnotationJoined marks a member's Application once the member had a SpokeCluster.
-const AnnotationJoined = "clusterpool.core.oam.dev/joined"
-
-// Leaving says whether a member is on its way out: it was picked, or a part of it went already. app and spoke are nil where
-// they are not there.
-func Leaving(app *v1beta1.Application, spoke *v1beta1.SpokeCluster) bool {
-	switch {
-	case app == nil, app.DeletionTimestamp != nil:
-		return true
-	case spoke == nil:
-		return app.Annotations[AnnotationJoined] != "" || app.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
-	}
-	return spoke.DeletionTimestamp != nil || spoke.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
+// Leaving says whether the member is on its way out.
+func Leaving(sc *v1beta1.SpokeCluster) bool {
+	return sc.DeletionTimestamp != nil || sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] != ""
 }
 
 // Leave marks a member to go.
-func Leave(ctx context.Context, cli client.Client, app *v1beta1.Application, spoke *v1beta1.SpokeCluster) error {
-	var o client.Object = app
-	if spoke != nil {
-		o = spoke
-	}
-	return Annotate(ctx, cli, o, v1beta1.AnnotationPoolMemberLeaving, metav1.Now().UTC().Format(time.RFC3339))
+func Leave(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster) error {
+	return Annotate(ctx, cli, sc, v1beta1.AnnotationPoolMemberLeaving, metav1.Now().UTC().Format(time.RFC3339))
 }
 
 // Annotate sets one annotation of o, and writes nothing else.
