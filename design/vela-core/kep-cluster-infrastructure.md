@@ -128,7 +128,7 @@ This KEP extends OAM's abstraction model to cluster infrastructure by introducin
 
 - A **ClusterPlane** is a composable infrastructure layer owned by a team: for example, a networking plane (Cilium, CoreDNS, ingress), a security plane (OPA, cert-manager), or an observability plane (Prometheus, Grafana). Each plane has its own components, versioning, health checks, and outputs. A plane is a template: it makes nothing until a cluster follows a blueprint that has it.
 
-- A **ClusterBlueprint** composes multiple ClusterPlanes into a complete cluster specification. It defines which planes a cluster needs, their dependency ordering, and version constraints. Blueprints are immutable once published — changes create new revisions.
+- A **ClusterBlueprint** composes multiple ClusterPlanes into a complete cluster specification. It defines which planes make a cluster and which run on it, their dependency ordering, and version constraints. Blueprints are immutable once published — changes create new revisions.
 
 - A **SharedInfrastructure** is something that several clusters use and none of them owns, such as a region's VPC. Its plane is written inside it and set up once, on the hub. Clusters name the ones they use.
 
@@ -1429,15 +1429,17 @@ status:
 
 ##### Cloud Infrastructure as a ClusterPlane
 
-All cluster infrastructure, including cloud resources like VPC, EKS, and node pools, is expressed as ClusterPlane components. A plane does one of three jobs. What differs is where its components go, and when:
+All cluster infrastructure, including cloud resources like VPC, EKS, and node pools, is expressed as ClusterPlane components. There are three stages. What differs is where a plane's components go, and when:
 
-| Job | Runs | Goes to | Where it is written | For example |
+| Stage | Runs | Goes to | Where it is written | For example |
 | --- | --- | --- | --- | --- |
 | **Shared** | First, once for many clusters | The hub | Inside a [SharedInfrastructure](#shared-infrastructure) | A VPC, a DNS zone |
-| **Provisioning** | Next, once for each cluster | The hub | A `ClusterPlane`, in the blueprint of `SpokeCluster.spec.provision` | IAM, the control plane, node pools |
-| **On the cluster** | Once the cluster is connected | The cluster | A `ClusterPlane`, in the blueprint of `SpokeCluster.spec.blueprintRef` | CNI, ingress, monitoring |
+| **Provision** | Next, once for each cluster | The hub | A `ClusterPlane` with `stage: provision` | IAM, the control plane, node pools |
+| **Deploy** | Once the cluster is connected | The cluster | A `ClusterPlane` with `stage: deploy`, which is the default | CNI, ingress, monitoring |
 
-The plane below is for provisioning. A cluster names the blueprint that lists it in [`spec.provision`](#mode-1-provision---create-new-cluster), and never in the blueprint for what runs on the cluster. It makes a VPC for each cluster; where several share one, the VPC is shared infrastructure instead.
+A blueprint lists planes of both the last two stages, and is all that a cluster follows. The stage is on the plane, since its components work in one place only: an EKS control plane can't be made from inside the cluster it is for. It can't change from one version of a plane to the next.
+
+The plane below is for the Provision stage. It makes a VPC for each cluster; where several share one, the VPC is shared infrastructure instead. [Mode 1](#mode-1-provision---create-new-cluster) has how a cluster is made from such planes.
 
 1. **Composability**: Cloud infrastructure uses the same model as application infrastructure
 2. **Versioning**: VPC/cluster changes are versioned and can be rolled back
@@ -1457,6 +1459,9 @@ metadata:
     plane.oam.dev/publishVersion: "1.2.0"
 spec:
   description: "AWS cloud infrastructure foundation - VPC, EKS cluster, and node pools"
+
+  # Its components go to the hub, before there is a cluster
+  stage: provision
 
   changelog: |
     ## 1.2.0
@@ -2114,11 +2119,9 @@ spec:
       shared:
         network: { name: network-us-east }
         dns: { name: dns-global }
-      provision:
-        blueprintRef: { name: eks }
-        properties:
-          cluster: { vpcId: $(context.shared.network.vpcId) }
       blueprintRef: { name: production-standard }
+      properties:
+        cluster: { vpcId: $(context.shared.network.vpcId) }
 ```
 
 ```
@@ -2146,7 +2149,7 @@ SharedInfrastructure network-us-east ◄──┬── ClusterPool web        s
 
 | | Where it goes |
 | --- | --- |
-| One cluster uses it | [`provision`](#mode-1-provision---create-new-cluster) on the cluster |
+| One cluster uses it | A [Provision plane](#mode-1-provision---create-new-cluster) in the cluster's blueprint |
 | Several clusters or pools use it | A `SharedInfrastructure` |
 | It has a service of its own, that others use too | [That service](#what-has-its-own-service-cloud-accounts), asked by a plane |
 
@@ -2169,11 +2172,11 @@ new cluster ──► plane account ──► "an account for web-k7x2p, 3000 vC
 cluster deleted ──► its other planes are gone ──► "web-k7x2p is done with it"
 ```
 
-It is the first plane of the provisioning blueprint, and the others read its output:
+It is the first Provision plane of the blueprint, and the others read its output:
 
 ```yaml
 kind: ClusterBlueprint
-metadata: { name: aws-standard }
+metadata: { name: llm }
 spec:
   planes:
     - name: account
@@ -2181,6 +2184,7 @@ spec:
     - name: cluster
       ref: { name: eks-cluster }
       dependsOn: [account]
+    # ... and what runs on it
 ```
 
 What the service has to do:
@@ -2189,7 +2193,7 @@ What the service has to do:
 | --- | --- |
 | Give the same account when asked again for the same cluster | KubeVela asks again after an error or a restart |
 | Be able to say that it isn't ready yet | The cluster waits, and doesn't fail |
-| Take an account back, more than once if need be | Provisioning planes go in reverse order, so this is last, once nothing of the cluster is left in the account |
+| Take an account back, more than once if need be | Planes go in reverse order, so this is last, once nothing of the cluster is left in the account |
 
 **How the plane asks.** The component has to do something when it is deleted. A workflow step doesn't: nothing runs it again then. Crossplane or Terraform does where there is a provider for the service. For any other HTTP API it is what KEP-2.40, Compositions, is for: `#apply` asks, and `#delete` gives back.
 
@@ -2202,7 +2206,7 @@ There is one VPC, so every cluster in it gets a change together. A version or a 
 | | What happens |
 | --- | --- |
 | **An edit** | Applied at once. Its workflow runs again, and a `suspend` step in it asks for an approval first |
-| **An output's value changes** | *Read by a plane on a cluster:* that plane is applied again. *Read by `provision`:* the cluster keeps what it was made with. In a pool it is outdated, and is replaced as `updateStrategy` says, unless the plane that takes the value can [change it in place](#in-place-or-a-new-cluster) |
+| **An output's value changes** | *Read by a Deploy plane:* that plane is applied again. *Read by a Provision plane:* the cluster keeps what it was made with. In a pool it is outdated, and is replaced as `updateStrategy` says, unless the plane that takes the value can [change it in place](#in-place-or-a-new-cluster) |
 | **An output is taken away** | Refused while anything reads it |
 | **Undo** | Apply the former spec again. That can't bring back what the cloud has deleted |
 | **A canary** | Another one: a second network, with one pool moved onto it first |
@@ -2257,13 +2261,13 @@ Each has the same setup unless it says otherwise: the VPC of `us-east-1`, a pool
 
 **5. The pools are scaled to zero overnight, and back up in the morning.** The VPC stays, and so does its cost. It goes only when someone deletes it. A pool with no members still counts as using it.
 
-**6. An output changes.** See [Changing What Is Shared](#changing-what-is-shared). `provision` should read only what a cluster is made with: reading a value that changes often replaces the pool each time.
+**6. An output changes.** See [Changing What Is Shared](#changing-what-is-shared). A Provision plane should read only what a cluster is made with: reading a value that changes often replaces the pool each time.
 
 **7. Moving to a new VPC, blue/green.** Make `network-us-east-b` and change the name in `web`'s `shared`. The members are outdated, and are replaced one at a time on the new VPC and drained from the old one. When nothing names the old VPC and no member made in it is left, it can be deleted. A cluster in no pool can't be moved, and the change is refused there.
 
 **8. The VPC is unhealthy, or the hub is down.** Running clusters are left alone, with the values they have, in both cases. New clusters wait.
 
-**9. The VPC is deleted while in use.** Refused, naming what uses it. The override is the one there is for clusters: `cluster.oam.dev/break-requirements: "true"`. A cluster counts until what its provisioning planes made is gone, since a cloud refuses to delete a VPC that a cluster is still being removed from. `status.members[].shared` on the pool names what each was made with. The check is made again when the deletion is carried out, as a cluster may have been made in between.
+**9. The VPC is deleted while in use.** Refused, naming what uses it. The override is the one there is for clusters: `cluster.oam.dev/break-requirements: "true"`. A cluster counts until what its Provision planes made is gone, since a cloud refuses to delete a VPC that a cluster is still being removed from. `status.members[].shared` on the pool names what each was made with. The check is made again when the deletion is carried out, as a cluster may have been made in between.
 
 **10. The VPC is already there, made by another team.** A `SharedInfrastructure` whose plane makes nothing in the cloud: a `ConfigMap` with the ID, which its output reads, or a source that looks it up. Moving it under KubeVela later changes nothing for the clusters.
 
@@ -2296,7 +2300,7 @@ Some shared things run out, and another is needed. Accounts were the case for it
 | --- | --- |
 | `ClusterPlane.spec.scope`, `sharedWith` | Neither. A plane that is shared is written in a `SharedInfrastructure` |
 | `ClusterPlane.status.consumers`, `sharedInstance` | `SharedInfrastructure.status`: health, outputs and components. What uses it is worked out from the clusters and pools, and VelaUX shows it |
-| `SpokeCluster.spec.infraProvisioning` | `shared` for what is shared, and [`spec.provision`](#mode-1-provision---create-new-cluster) for making the cluster. The field is accepted and not used |
+| `SpokeCluster.spec.infraProvisioning` | `shared` for what is shared, and [Provision planes](#mode-1-provision---create-new-cluster) in the cluster's own blueprint for making it. The field is accepted and not used |
 
 ##### ClusterPlane Workflow and Deployment Order
 
@@ -2517,8 +2521,8 @@ spec:
     - Updated security plane to v1.8.0
 
   # Reference planes with optional version pinning
-  # What runs on the cluster. The planes that make the cluster (EKS, nodes) are in a
-  # blueprint of their own, which the SpokeCluster names in spec.provision
+  # All of these run on the cluster, so this blueprint is for one that is there already.
+  # One that also makes the cluster lists planes with stage: provision (EKS, nodes) too
   planes:
     # Networking plane - CNI, ingress, DNS
     - name: networking
@@ -3266,13 +3270,13 @@ A `ClusterPool` keeps a number of clusters made from one template. Each member i
 
 | The pool decides | Each `SpokeCluster` does for itself |
 | --- | --- |
-| How many there are | Waits for what it shares, and for what its blueprints require |
+| How many there are | Waits for what it shares, and for what its blueprint requires |
 | Their names, numbers and labels | [Provisions the real cluster](#mode-1-provision---create-new-cluster) |
 | Which are outdated, and how fast they are replaced | Works out its credential, and connects |
 | Which goes when there are too many | Sets up the planes of its blueprint, and says how it is |
 | When a member is drained, and deleted | Takes down its planes, then the real cluster |
 
-> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [`spec.provision`](#mode-1-provision---create-new-cluster) is there. So is `shared`.
+> **Status:** scaling, replacement, names and numbers are in the POC. Members provisioning themselves is designed, not built: the POC's template has `components` instead, run on the hub for each member, and `spec.credential` reads what they made with `$(component...)`. Both go once [Provision planes](#mode-1-provision---create-new-cluster) are there. `shared` is designed, and not built either.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -3297,19 +3301,17 @@ spec:
     # The spec of each member's SpokeCluster
     spec:
       mode: provision
-      provision:
-        blueprintRef: { name: eks }
-        properties:
-          cluster: { cidr: 10.$(context.cluster.index).0.0/16 }
+      blueprintRef: { name: production-standard }
+      properties:
+        cluster: { cidr: 10.$(context.cluster.index).0.0/16 }
       credential:
         type: credentialProvider
         credentialProvider:
           name: aws
-          config: { clusterName: $(provision.cluster.clusterName), region: eu-west-1 }
-      blueprintRef: { name: production-standard }
+          config: { clusterName: $(context.planes.cluster.clusterName), region: eu-west-1 }
 ```
 
-**The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. It does the same with `$(context.shared...)`, for [what they share](#what-a-pools-clusters-share). `$(provision...)` is left for the member, which knows it only once its cluster exists. When such a value changes later, that member takes it, and no other is made.
+**The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. It does the same with `$(context.shared...)`, for [what they share](#what-a-pools-clusters-share). `$(context.planes...)` is left for the member, which knows it only once its cluster exists. When such a value changes later, that member takes it, and no other is made.
 
 A member that can't be provisioned stays, and its status says why. The pool counts it as not available, so a replacement goes no further.
 
@@ -3317,7 +3319,7 @@ A member that can't be provisioned stays, and its status says why. The pool coun
 
 **Opening and closing a member.** A member gets its `placementLabels` once it is connected and its blueprint is healthy, and the Applications whose topology selects them run again to be placed there. A member that is to go loses the labels first, is left by its Applications, and only then is detached and deleted. `drainTimeout` bounds the wait.
 
-**Rolling replacement.** A changed template is brought in by replacing members, never by changing one in place:
+**Rolling replacement.** A changed template is brought in by replacing members, apart from what is said below:
 
 1. Make a new member from the new template.
 2. Wait until it is available: provisioned, connected, its blueprint healthy, and every Application whose topology selects it healthy on it.
@@ -3339,7 +3341,7 @@ spec:
 
 If both come to 0, one member may be unavailable, or nothing could move.
 
-Any change to the template replaces members, except to `namePrefix`, which is for new members only. A change to `spec.provision` that [can be made in place](#in-place-or-a-new-cluster) is made on the members, with none replaced. A new version of a blueprint is not a change to the template: a `ClusterRollout` brings it in, and has the pool replace members where the provisioning blueprint needs that. `status.outdatedReplicas` counts the members still on another template, and `status.members[].outdated` names them.
+Any change to the template replaces members, with two exceptions. `namePrefix` is for new members only. A change to `properties` that is for Deploy planes only, or that Provision planes [can take in place](#in-place-or-a-new-cluster), is made on the members, one at a time, with none replaced. A new version of a blueprint is not a change to the template: a `ClusterRollout` brings it in, and has the pool replace members where a changed Provision plane needs that. `status.outdatedReplicas` counts the members still on another template, and `status.members[].outdated` names them.
 
 **A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
 
@@ -3360,19 +3362,16 @@ spec:
       # There already, and used by every member
       shared:
         network: { name: network-us-east }
-      # Once for each cluster
-      provision:
-        blueprintRef: { name: aws-standard }
-        properties:
-          cluster: { vpcId: $(context.shared.network.vpcId) }
+      # Makes each cluster, and what runs on it
+      blueprintRef: { name: llm }
+      properties:
+        cluster: { vpcId: $(context.shared.network.vpcId) }
       credential: { ... }
-      # What runs on each
-      blueprintRef: { name: llm-infra }
 ```
 
 The pool fills in `$(context.shared...)` as it makes a member. It makes and replaces none while something it names is missing or unhealthy, and `status.message` says which. What is shared outlives the pool, and other pools may use it.
 
-Naming another one, or a changed output, makes the members that read it in `provision` outdated. They are replaced as `updateStrategy` says, unless the plane that takes the value [can change it in place](#in-place-or-a-new-cluster). Where only what runs on the cluster reads it, no member is replaced.
+Naming another one, or a changed output, makes the members whose Provision planes read it outdated. They are replaced as `updateStrategy` says, unless the plane that takes the value [can change it in place](#in-place-or-a-new-cluster). Where only Deploy planes read it, no member is replaced.
 
 ### Fleet Scale Controls
 
@@ -3537,8 +3536,8 @@ The `Cluster` CRD supports the full cluster lifecycle, from provisioning new clu
 CLUSTER LIFECYCLE MODES (set on SpokeCluster.spec.mode)
 
 MODE 1: PROVISION  -  "create a new cluster from scratch"
-  input: provisioning blueprint + credential + blueprint
-  flow:  wait for what is required → provisioning planes (hub) → connect
+  input: blueprint with Provision planes + credential
+  flow:  wait for what is required → Provision planes (hub) → connect
          → clusterInit + planeProvisioning (spoke reconciles the dispatched blueprint)
          → healthValidation (spoke; hub reads by pull)  → Cluster ready
 
@@ -3570,9 +3569,9 @@ The lifecycle phase determines where each ClusterPlane's resources are reconcile
 | **Application workloads**                 | N/A, uses Application CRD  | Spoke         | Spoke cluster                | Databases, message queues, application services                             |
 
 - **Shared infrastructure**: the plane in a [SharedInfrastructure](#shared-infrastructure), which the hub reconciles against cloud APIs. It is there before the clusters that use it.
-- **Provisioning**: the planes of `spec.provision`, which the hub runs once for each cluster. See [Mode 1](#mode-1-provision---create-new-cluster).
+- **Provisioning**: the blueprint's Provision planes, which the hub runs once for each cluster. See [Mode 1](#mode-1-provision---create-new-cluster).
 - **Foundational layer**: `vela-cluster-core` on the spoke reconciles `clusterInit`, the CNI, base operators, Helm runtime, and CRDs that the cluster planes depend on.
-- **Cluster planes**: `vela-cluster-core` reconciles the dispatched blueprint's planes (networking, security, observability) into the local `Cluster`. The hub only dispatches; it does not render or apply the planes.
+- **Cluster planes**: `vela-cluster-core` reconciles the dispatched blueprint's Deploy planes (networking, security, observability) into the local `Cluster`. The hub only dispatches; it does not render or apply the planes.
 - **Acceptance and health**: `healthValidation` runs on the spoke; the hub reads the verdict on demand (pull), never by push.
 - **Application workloads**: not part of ClusterPlane. Application-scoped infrastructure (databases, caches, queues) is managed through the existing `Application` CRD using standard `ComponentDefinition` and `TraitDefinition` resources. These depend on cluster-level infrastructure being in place first.
 
@@ -3580,7 +3579,7 @@ The lifecycle phase determines where each ClusterPlane's resources are reconcile
 
 > **Status:** designed, not built. In the POC only a [ClusterPool](#6-clusterpool) makes clusters, from components in its template. Connecting with a kubeconfig Secret or a credential provider, and taking up a changed kubeconfig, are built.
 
-A `SpokeCluster` in `provision` mode makes its own cluster. It names two blueprints: one with the planes that make the cluster, run on the hub, and one with the planes that go on it.
+A `SpokeCluster` in `provision` mode makes its own cluster. Its blueprint has the planes that make the cluster, run on the hub, and the planes that go on it.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -3596,36 +3595,35 @@ spec:
   shared:
     network: { name: network-us-east }
 
-  # What makes the cluster. Run on the hub
-  provision:
-    blueprintRef: { name: eks }
-    # By plane, over the blueprint's own. Checked against the plane's parameter
-    properties:
-      cluster: { vpcId: $(context.shared.network.vpcId) }
-      node-pools: { nodeCount: 5 }
-    # delete or orphan: what becomes of the real cluster. No default
-    deletionPolicy: orphan
+  # What makes the cluster, and what goes on it
+  blueprintRef: { name: production-standard }
+  # By plane, over the blueprint's own. Checked against the plane's parameter
+  properties:
+    cluster: { vpcId: $(context.shared.network.vpcId) }
+    node-pools: { nodeCount: 5 }
 
-  # How the hub reaches it, with what the planes above gave
+  # How the hub reaches it, with what the Provision planes gave
   credential:
     type: credentialProvider
     credentialProvider:
       name: aws
       config:
-        clusterName: $(provision.cluster.clusterName)
+        clusterName: $(context.planes.cluster.clusterName)
         region: us-east-1
 
-  # What goes on the cluster
-  blueprintRef: { name: production-standard }
+  provision:
+    # delete or orphan: what becomes of the real cluster. No default
+    deletionPolicy: orphan
 ---
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterBlueprint
 metadata:
-  name: eks
+  name: production-standard
   namespace: vela-system
   annotations: { blueprint.oam.dev/publishVersion: "1.2.0" }
 spec:
   planes:
+    # These have stage: provision
     - name: iam
       ref: { name: eks-iam }
     - name: cluster
@@ -3634,59 +3632,75 @@ spec:
     - name: node-pools
       ref: { name: eks-node-pools }
       dependsOn: [cluster]
+    # These have stage: deploy
+    - name: networking
+      ref: { name: networking }
+      dependsOn: [cluster]
+    - name: security
+      ref: { name: security }
+      dependsOn: [networking]
 ```
 
 **The order:**
 
 ```
-shared ────► provision ─────────────────────► connect ──► blueprintRef
-network      iam ─► cluster ─► node-pools     credential   networking, security, ...
-hub, once    hub, once for each cluster                    on the cluster
+             ┌─────────────────── blueprint ───────────────────┐
+shared ────► Provision ──────────────► connect ──► Deploy
+network      iam ─► cluster ─► nodes   credential  networking ─► security
+hub, once    hub, once per cluster                 on the cluster
 ```
 
 | | How it works |
 | --- | --- |
-| **What it waits for** | What it names in `shared`, and what the provisioning blueprint `requires`, before anything is made. What the other one `requires` holds back only its own planes |
-| **What the planes are** | Ordinary [ClusterPlanes](#cloud-infrastructure-as-a-clusterplane), with workflows, policies, sources and outputs. Their components go to the hub, where Crossplane, Cluster API, Terraform or vCluster does the work |
+| **What it waits for** | What it names in `shared`, and what its blueprint `requires`, before anything is made |
+| **What the planes are** | Ordinary [ClusterPlanes](#cloud-infrastructure-as-a-clusterplane), with workflows, policies, sources and outputs. Those of the Provision stage go to the hub, where Crossplane, Cluster API, Terraform or vCluster does the work |
 | **What they read** | `$(context.cluster.name)`, its labels, `$(parameter...)`, `$(context.requires...)`, and outputs of the planes they depend on. What is shared reaches them as a parameter |
-| **When it connects** | Once the provisioning planes are healthy and each output that `spec.credential` reads is there and not empty. Until then the status says what it waits for |
+| **Between the stages** | A Deploy plane may depend on a Provision plane, and read its outputs. The other way round is refused when the blueprint is published. Every Deploy plane waits for the cluster to be connected, whether it depends on a Provision plane or not |
+| **When it connects** | Once all the Provision planes are healthy and each output that `spec.credential` reads is there and not empty. Until then the status says what it waits for |
 | **When it fails** | The plane is `Failed` with the step and why, as any plane is. Nothing is sent to the cluster, and what was made so far stays for the next try |
+| **Which blueprints fit** | In `provision` mode, one with at least one Provision plane. In `connect` mode, one with none, or KubeVela would try to make a cluster that is there. Another is refused, and a rollout of a version that no longer fits leaves the cluster and says why |
 
 *Why it is on the cluster and not on the pool.* A pool is for many clusters that are alike. One production cluster that is never replaced has to be made too, and needs the same planes, history, health and Operations. With provisioning on the cluster, both are made the same way, and [a pool only scales](#6-clusterpool).
 
-*Why two blueprints.* One says how a cluster is made, the other what runs on it, and each cluster picks one of each:
-
-| Clusters | Made by, in `provision` | Runs, in `blueprintRef` |
-| --- | --- | --- |
-| LLM | `aws-standard`, with GPU nodes | `llm-infra` |
-| Persistence | `aws-standard`, with storage nodes | `persistence-infra` |
-| Workload | `aws-standard` | `workload-infra` |
-| Workload, on GCP | `gcp-standard` | `workload-infra` |
-| Workload, for tests | `vcluster-dev` | `workload-infra` |
+*Why one blueprint.* What runs on a cluster depends on how it was made. Model servers need GPU nodes, and a database needs the right disks. In one blueprint that is a `dependsOn` like any other:
 
 ```yaml
-kind: ClusterPool
+kind: ClusterBlueprint
 metadata: { name: llm }
 spec:
-  replicas: 3
-  template:
-    spec:
-      mode: provision
-      provision:
-        blueprintRef: { name: aws-standard }
-        properties:
-          node-pools: { instanceType: p5.48xlarge, nodeCount: 4 }
-      credential: { ... }
-      blueprintRef: { name: llm-infra }
+  planes:
+    - name: cluster
+      ref: { name: eks-cluster }
+    - name: gpu-nodes
+      ref: { name: eks-gpu-nodes }
+      dependsOn: [cluster]
+    - name: gpu-operator
+      ref: { name: gpu-operator }
+      dependsOn: [gpu-nodes]
+    - name: model-serving
+      ref: { name: model-serving }
+      dependsOn: [gpu-operator]
 ```
 
-Three ways to make a cluster and three things to run cover all five. With one blueprint for both, each row needs its own, and the CNI is upgraded in five places. A cluster that was only connected takes `workload-infra` as it is. GPU or storage nodes are `properties`; another provisioning blueprint is for when the planes themselves differ.
+Without `gpu-nodes` it can't be published, since `gpu-operator` depends on a plane that isn't there.
 
-*What it replaces.* The first published version of this KEP had it both ways. `infraProvisioning` named a second blueprint, for what is shared and for the cluster itself, while the examples had one blueprint with an `aws-foundation` plane that made the cluster for the others to wait on. Now what is shared is [SharedInfrastructure](#shared-infrastructure), the cluster itself is `provision`, and the single blueprint is gone.
+| Option | For | Against |
+| --- | --- | --- |
+| **One blueprint for both** (chosen) | One version and one rollout for each cluster. What depends on what is written once, and checked when it is published | Its list of planes is repeated for each cloud and each kind of cluster |
+| **Two: one makes the cluster, the other runs on it** (an earlier draft) | Three ways to make a cluster and three things to run are six blueprints, not nine | Not every pair works, and nothing says so: `llm-infra` on a cluster with no GPUs stays `Pending`. Each cluster is on two versions |
+| **Two, each saying what it provides and needs** | Bad pairs are refused | A list of capabilities to agree on and keep, with conditions, since the same blueprint has GPUs or not by its `properties` |
 
-*What it costs.* A cluster is on a version of each, so both have to be shown wherever its version is. And not every pair works: see [what a blueprint needs of the cluster](#what-a-blueprint-needs-of-the-cluster).
+*What it costs.*
 
-*Why a blueprint and not one plane.* A cluster often takes several, in order. IAM, the control plane and node pools can each have their own team and version.
+- **Repetition.** A plane is what is reused, so only the list is repeated. A new version of the CNI's plane still has to be published in each blueprint that has it.
+- **Two kinds of change in one version.** See [below](#in-place-or-a-new-cluster): one version can't both be safe for a running cluster and need a new one. Publish the two changes as two versions, the safe one first.
+- **Connected clusters** need a blueprint of their own, with the same Deploy planes and none that provision.
+
+Should the combinations become many, a blueprint could take in the planes of another. That is not designed.
+
+*What it replaces.* In the first published version of this KEP, `infraProvisioning` named a second blueprint, while the examples had one blueprint with an `aws-foundation` plane that made the cluster for the others to wait on. This keeps the examples' way. What is new is that a plane says which stage it is for, and that what is shared is [SharedInfrastructure](#shared-infrastructure).
+
+*Why several planes and not one.* IAM, the control plane and node pools can each have their own team and version.
 
 ##### How the Hub Gets the Credential
 
@@ -3708,6 +3722,7 @@ plane output: kubeconfigSecret                 │ and by nothing else
 kind: ClusterPlane
 metadata: { name: capi-cluster }
 spec:
+  stage: provision
   components:
     - name: cluster
       type: capi-cluster
@@ -3726,7 +3741,7 @@ spec:
     type: kubeconfig
     kubeconfig:
       secretRef:
-        name: $(provision.cluster.kubeconfigSecret)
+        name: $(context.planes.cluster.kubeconfigSecret)
         key: value # where Cluster API puts it. The default is kubeconfig
 ```
 
@@ -3739,13 +3754,13 @@ spec:
     credentialProvider:
       name: spire
       config:
-        endpoint: $(provision.cluster.endpoint)
-        caData: $(provision.cluster.caData) # a CA certificate, which is public
+        endpoint: $(context.planes.cluster.endpoint)
+        caData: $(context.planes.cluster.caData) # a CA certificate, which is public
 ```
 
 | | How it works |
 | --- | --- |
-| **What can be read** | `$(provision.<plane>.<output>)`, in `spec.credential` only |
+| **What can be read** | `$(context.planes.<plane>.<output>)` of a Provision plane, in `spec.credential` only. A Deploy plane has no outputs until the hub is connected |
 | **Secrets** | An output is never secret. Outputs and provider settings are stored in the clear, so one that reads a Secret's content is refused |
 | **Where the kubeconfig Secret is** | In the `SpokeCluster`'s own namespace. Another is refused, or anyone who can make a `SpokeCluster` could use any kubeconfig on the hub. So the plane has to tell the tool where to write: vCluster, for one, writes to the virtual cluster's namespace unless told otherwise |
 | **When the kubeconfig is rotated** | The hub takes the new one. In cluster-gateway's namespace (`vela-system` by default) the Secret is watched, so this is at once. In any other it is at the next periodic check |
@@ -3754,7 +3769,7 @@ spec:
 
 ##### In Place or a New Cluster
 
-Some changes to a cluster are safe to make on the real one, such as another node. Others are not. Unless a plane says a change is safe, it takes a new cluster:
+A change to a Deploy plane is always made on the cluster. For a Provision plane it depends: another node is safe to add to a real cluster, and a new address range is not. Unless the plane says a change is safe, it takes a new cluster:
 
 ```yaml
 kind: ClusterPlane
@@ -3762,6 +3777,7 @@ metadata:
   name: eks-node-pools
   annotations: { plane.oam.dev/publishVersion: "1.4.0" }
 spec:
+  stage: provision
   inPlace:
     # Clusters on these versions of the plane can be moved to this one
     from: ^1.2
@@ -3771,17 +3787,19 @@ spec:
 
 | The change | A pool's cluster | A cluster in no pool |
 | --- | --- | --- |
-| One that `inPlace` covers, for every plane it touches | Made on the cluster | Made on the cluster |
-| Any other, to `spec.provision` | Replaced, as the pool's `updateStrategy` says | Refused, with the reason |
+| To Deploy planes only | Made on the cluster | Made on the cluster |
+| To Provision planes, with `inPlace` covering each one it touches | Made on the cluster | Made on the cluster |
+| Any other, to the cluster's `properties` or `shared` | Replaced, as the pool's `updateStrategy` says | Refused, with the reason |
 | Any other, from a rollout of a new version | Replaced, when the rollout gets to it | Stays on the version it has, and the rollout says why |
 
-The plane's team decides, since only they know what the tool underneath does with a change.
+The plane's team decides, since only they know what the tool underneath does with a change. A Provision plane that a version adds or takes away is not covered by any `inPlace`, so it takes a new cluster.
 
-**A new version moves by `ClusterRollout`.** This is the same as for any blueprint: publishing one moves nothing, a new cluster starts on the newest, and a `blueprintRef` with a `revision` is pinned. The revision a cluster is to be on is in `status.provision.assignedBlueprint`.
+**A new version moves by `ClusterRollout`.** Publishing one moves nothing, a new cluster starts on the newest, and a `blueprintRef` with a `revision` is pinned. The rollout compares the Provision planes of the two versions, and what each is given:
 
 ```
-ClusterRollout aws-standard 1.2 -> 1.3, for each cluster its steps get to
-   ├─ safe in place        ──► the real cluster is changed, and waited for until healthy
+ClusterRollout llm 1.2 -> 1.3, for each cluster its steps get to
+   ├─ no Provision plane changed, or safe in place
+   │                       ──► the cluster is changed, and waited for until healthy
    ├─ not safe, in a pool  ──► the pool makes one on 1.3, and drains and deletes the old one
    └─ not safe, no pool    ──► left on 1.2, and named in the rollout's status with the reason
 ```
@@ -3790,7 +3808,10 @@ ClusterRollout aws-standard 1.2 -> 1.3, for each cluster its steps get to
 - **A replacement counts as the cluster it stands for.** The rollout waits for the new one to be healthy, as it would have for the old.
 - **Undo is a move to the earlier version, under the same rules.** The earlier version's `inPlace.from` seldom covers a later one, so an undo usually replaces a pool's clusters. A cluster in no pool that was changed in place can't be put back unless the earlier version says it can: the undo leaves it, says so, and ends as `Failed`. Many clouds can't take a Kubernetes version back at all, so put an approval before those clusters.
 
-*Why not leave it to the pool.* Every pool that uses `aws-standard` would start to replace its clusters as soon as 1.3 was published, with no canary and nobody asked. And a cluster in no pool would have nothing to say when it takes a change that is safe.
+- **Where both stages change, Provision goes first.** The Deploy planes are sent once the changed Provision planes are healthy.
+- **A cluster in no pool can be left behind.** If 1.3 needs a new cluster, one that can't be replaced stays on 1.2, and gets nothing that later versions bring to its Deploy planes either. Its status and the rollout say so. Somebody has to make its successor, or publish fixes for 1.2 as 1.2.1 and pin it to that.
+
+*Why not leave it to the pool.* Every pool that uses `llm` would start to replace its clusters as soon as 1.3 was published, with no canary and nobody asked. And a cluster in no pool would have nothing to say when it takes a change that is safe.
 
 ##### What a Blueprint Needs of the Cluster
 
@@ -3798,28 +3819,64 @@ A plane or a blueprint can say which Kubernetes version it needs:
 
 ```yaml
 kind: ClusterBlueprint
-metadata: { name: llm-infra }
+metadata: { name: llm }
 spec:
   requirements:
     kubernetes: { minVersion: "1.33" }
 ```
 
-A blueprint needs the highest that it or any of its planes asks for. It is part of what is published, so a later version can ask for more.
+A blueprint needs the highest that it or any of its Deploy planes asks for. For a Provision plane it is the hub's version that counts. It is part of what is published, so a later version can ask for more.
 
 | When | What happens on a cluster that is too old |
 | --- | --- |
 | Its `blueprintRef` is set to the blueprint | Refused, with both versions |
 | A rollout gets to it | It is not moved, and the rollout counts it as failed |
-| It has just been provisioned, or connected for the first time | It is connected, no plane is sent, and its status says why |
+| It has just been provisioned, or connected for the first time | It is connected, no Deploy plane is sent, and its status says why |
 | It can't be reached, so its version is not known | Nothing is sent until it is |
 
-For a provisioning blueprint it is the hub's version that counts.
+What a plane needs of another plane is a `dependsOn` in the blueprint, [as above](#mode-1-provision---create-new-cluster).
 
-> **Open question: what else a blueprint may need.** `llm-infra` on `vcluster-dev` has no GPUs, and its model servers would stay `Pending`. For a cluster that is not made yet, this can only be told from what its provisioning blueprint says it provides, which is not designed.
+##### What an Application Needs of the Cluster
+
+> **Status:** designed, not built.
+
+An LLM service belongs on a cluster that can serve models. Its definition says so, by naming the plane it needs:
+
+```yaml
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: { name: llm-service, namespace: vela-system }
+spec:
+  requirements:
+    planes: [model-serving]
+```
+
+Whoever writes the Application doesn't have to know:
+
+```
+Application with an llm-service, placed by region: eu
+   ├─ eu-llm-7f3ka   has model-serving, healthy   ──► deployed
+   ├─ eu-web-q92md   has no such plane            ──► skipped
+   └─ no cluster left ──► not deployed: "llm-service needs the plane model-serving, which no cluster in region eu has"
+```
+
+| | How it works |
+| --- | --- |
+| **What is matched** | The plane's `name` in the cluster's blueprint, not the `ClusterPlane` it refers to. On AWS and GCP `model-serving` may be two different planes with one name |
+| **Placed by labels** | Clusters without the plane are skipped. With none left the Application is not deployed, and says what it needs |
+| **A cluster named directly** | Refused, with the plane that is missing |
+| **The plane is not healthy** | Nothing new is placed there until it is. What runs there already is left alone |
+| **A version takes the plane away** | The rollout doesn't move a cluster with Applications that need it, and names them. It can be [done all the same](#cross-cluster-dependency-handling) with `breakRequirements` |
+| **A cluster with no blueprint** | Has no planes, so nothing that needs one goes there. This includes the hub |
+| **Traits** | A `TraitDefinition` has the same field, and what a component and its traits need is added up |
+
+*Why a plane and not a capability.* The planes are known already, with their health, so there is no second list to agree on. The price is that blueprints have to use the same name for the same thing.
+
+*What it doesn't check.* Whether there is room. An LLM cluster with every GPU taken still has the plane, and the Pod waits as it would on any cluster.
 
 ##### Deleting a Cluster that Was Provisioned
 
-A `SpokeCluster` takes itself down in the reverse order: its Applications are drained, then the planes on the cluster go, then the provisioning planes, and the real cluster with them. Shared infrastructure stays.
+A `SpokeCluster` takes itself down in the reverse order: its Applications are drained, then its Deploy planes go, then its Provision planes, and the real cluster with them. Shared infrastructure stays.
 
 `provision.deletionPolicy` says what becomes of the real cluster:
 
@@ -4034,18 +4091,17 @@ metadata:
 spec:
   mode: provision
   provision:
-    blueprintRef:
-      name: eks
     deletionPolicy: delete
   credential:
     type: credentialProvider
     credentialProvider:
       name: aws
       config:
-        clusterName: $(provision.cluster.clusterName)
+        clusterName: $(context.planes.cluster.clusterName)
         region: us-east-1
 
-  # Blueprint dispatched to the spoke; the spoke reconciles it locally.
+  # The hub runs its Provision planes. Its Deploy planes are dispatched to the
+  # spoke, which reconciles them locally.
   blueprintRef:
     name: production-eks
 ---
@@ -4078,7 +4134,7 @@ clusterInit  (Spoke)
   - Must converge before planeProvisioning, which builds on this foundation.
 
 planeProvisioning  (Spoke)
-  - The hub dispatches blueprintRef to the spoke.
+  - The hub dispatches the Deploy planes of blueprintRef to the spoke.
   - vela-cluster-core reconciles every plane into the local Cluster and keeps
     it converged. Reads what the blueprint requires as $(context.requires...).
 
@@ -4099,7 +4155,7 @@ When a SpokeCluster is deleted, phases are cleaned up in reverse order:
 1. **healthValidation** resources removed.
 2. **planeProvisioning** resources cleaned up on the spoke.
 3. **clusterInit** foundational resources removed from the spoke.
-4. In `provision` mode, the provisioning planes, and the real cluster with them unless [`provision.deletionPolicy`](#deleting-a-cluster-that-was-provisioned) is `orphan`.
+4. In `provision` mode, the Provision planes, and the real cluster with them unless [`provision.deletionPolicy`](#deleting-a-cluster-that-was-provisioned) is `orphan`.
 
 What it shared with other clusters is left alone: it is a `SharedInfrastructure`, deleted by itself.
 
@@ -4365,7 +4421,7 @@ SpokeCluster prod-us-east-1 (hub)
    │
    ├─ 1. waits for what it names in shared, and for the clusters its blueprint requires
    │
-   ├─ 2. runs the planes of spec.provision, on the hub
+   ├─ 2. runs its blueprint's Provision planes, on the hub
    │        └─ their components ──► Crossplane │ Cluster API │ Terraform │ vCluster │ ...
    │                                     └──► EKS │ GKE │ AKS │ a virtual cluster
    │
@@ -4373,7 +4429,7 @@ SpokeCluster prod-us-east-1 (hub)
    │        ├─ kubeconfig:          the Secret that the tool wrote, by its name
    │        └─ credentialProvider:  the cluster's name or address. The provider gets the tokens
    │
-   └─ 4. sets up the planes of spec.blueprintRef on the cluster
+   └─ 4. sets up its blueprint's Deploy planes, on the cluster
 ```
 
 See [Mode 1: Provision](#mode-1-provision---create-new-cluster) for each step.
@@ -5990,7 +6046,7 @@ Each team owns their plane's revision history and can publish fixes independentl
 
 ### Use Case 4: Replacing Clusters for a Major Upgrade
 
-A Kubernetes upgrade is a new version of the blueprint that makes the clusters, moved by a [ClusterRollout](#in-place-or-a-new-cluster), or a change to a property in a pool's template. Where it can't be made in place, the pool makes new members beside the old ones and removes an old one only once a new one is good, as [Rolling replacement](#6-clusterpool) has it. `maxSurge` at the pool's whole size makes all the new ones first, which is blue/green.
+A Kubernetes upgrade is a new version of the plane that makes the cluster, and of the blueprint that has it, moved by a [ClusterRollout](#in-place-or-a-new-cluster), or a change to a property in a pool's template. Where it can't be made in place, the pool makes new members beside the old ones and removes an old one only once a new one is good, as [Rolling replacement](#6-clusterpool) has it. `maxSurge` at the pool's whole size makes all the new ones first, which is blue/green.
 
 ### Use Case 5: Multi-Cluster Shared VPC Infrastructure
 
@@ -6035,7 +6091,7 @@ spec:
         valueFrom: { component: vpc, fieldPath: status.vpcId }
 ```
 
-**Step 2: the clusters' blueprints.** `eks` makes a cluster in the VPC it is given. `production-standard` is what goes on it, and names no cloud.
+**Step 2: the clusters' blueprint.** Its first plane makes a cluster in the VPC it is given, and the others go on that.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -6045,6 +6101,7 @@ metadata:
   namespace: vela-system
   annotations: { plane.oam.dev/publishVersion: "1.0.0" }
 spec:
+  stage: provision
   parameter: |
     vpcId: string
   components:
@@ -6062,22 +6119,13 @@ spec:
 apiVersion: core.oam.dev/v1beta1
 kind: ClusterBlueprint
 metadata:
-  name: eks
+  name: production-standard
   namespace: vela-system
   annotations: { blueprint.oam.dev/publishVersion: "1.0.0" }
 spec:
   planes:
     - name: cluster
       ref: { name: eks-cluster }
----
-apiVersion: core.oam.dev/v1beta1
-kind: ClusterBlueprint
-metadata:
-  name: production-standard
-  namespace: vela-system
-  annotations: { blueprint.oam.dev/publishVersion: "1.0.0" }
-spec:
-  planes:
     - name: networking
       ref: { name: networking }
     - name: observability
@@ -6100,16 +6148,14 @@ spec:
       mode: provision
       shared:
         network: { name: network-us-east }
-      provision:
-        blueprintRef: { name: eks }
-        properties:
-          cluster: { vpcId: $(context.shared.network.vpcId) }
+      blueprintRef: { name: production-standard }
+      properties:
+        cluster: { vpcId: $(context.shared.network.vpcId) }
       credential:
         type: credentialProvider
         credentialProvider:
           name: aws
-          config: { clusterName: $(provision.cluster.clusterName), region: us-east-1 }
-      blueprintRef: { name: production-standard }
+          config: { clusterName: $(context.planes.cluster.clusterName), region: us-east-1 }
 ```
 
 **What happens.** All three steps may be applied together. The pool makes nothing until `network-us-east` is healthy, then makes its three clusters with its VPC's ID.
@@ -6156,14 +6202,13 @@ The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rol
 | --- | --- | --- |
 | `spec.mode` | string | Lifecycle mode: `provision`, `adopt`, or `connect` |
 | `spec.credential.type` | string | `kubeconfig` or `credentialProvider` |
-| `spec.credential.kubeconfig.secretRef` | SecretKeyRef | The Secret with the kubeconfig, in the `SpokeCluster`'s namespace: `name`, `key` (default `kubeconfig`). May read `$(provision...)` |
-| `spec.credential.credentialProvider` | object | A provider registered with cluster-gateway: `name`, and its settings in `config` or `configFrom`. `config` may read `$(provision...)` |
+| `spec.credential.kubeconfig.secretRef` | SecretKeyRef | The Secret with the kubeconfig, in the `SpokeCluster`'s namespace: `name`, `key` (default `kubeconfig`). May read `$(context.planes...)` of Provision planes |
+| `spec.credential.credentialProvider` | object | A provider registered with cluster-gateway: `name`, and its settings in `config` or `configFrom`. `config` may read `$(context.planes...)` of Provision planes |
 | `spec.shared` | map | The [shared infrastructure](#shared-infrastructure) it uses, by the name that `$(context.shared...)` reads it by: `{ name }` |
-| `spec.provision.blueprintRef` | BlueprintRef | The blueprint whose planes make the cluster, run on the hub. In `provision` mode only |
-| `spec.provision.properties` | map | Values for those planes' parameters, by plane, over the blueprint's |
 | `spec.provision.deletionPolicy` | string | `delete` or `orphan`: what becomes of the real cluster. Required, except in a pool's template, where it is `delete` |
-| `spec.infraProvisioning` | object | Accepted and not used: see [`spec.provision`](#mode-1-provision---create-new-cluster) and [Shared Infrastructure](#shared-infrastructure) |
-| `spec.blueprintRef` | BlueprintRef | Blueprint the hub dispatches to the spoke (desired state) |
+| `spec.infraProvisioning` | object | Accepted and not used: see [Provision planes](#mode-1-provision---create-new-cluster) and [Shared Infrastructure](#shared-infrastructure) |
+| `spec.blueprintRef` | BlueprintRef | The blueprint it follows (desired state). The hub runs its Provision planes, and dispatches its Deploy planes to the spoke |
+| `spec.properties` | map | Values for its planes' parameters, by plane, over the blueprint's |
 | `spec.patches` | []PlanePatch | Per-cluster overrides applied on top of the dispatched blueprint |
 | `spec.rolloutStrategyRef` | StrategyRef | Accepted and not used: a `ClusterRollout` names its strategy |
 | `spec.maintenance` | MaintenanceSpec | Windows that gate when a new revision is dispatched |
@@ -6173,12 +6218,11 @@ The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rol
 | `status.connection` | string | Connection observed by an on-demand probe: `Connected`, `Disconnected` |
 | `status.assignedBlueprint` | BlueprintRef | Blueprint revision the cluster is to be on, set by rollouts where `spec.blueprintRef` names none |
 | `status.dispatchedRevision` | string | Blueprint revision last dispatched to the spoke |
-| `status.planes[]` | []Plane | Each plane it has: `name`, `revision`, `phase`, `message`, `outputs`, and those below |
+| `status.planes[]` | []Plane | Each plane it has: `name`, `stage`, `revision`, `phase`, `message`, `outputs`, and those below |
 | `status.planes[].workflow` | WorkflowStatus | How its workflow is on this cluster: its steps, and what it waits for |
 | `status.planes[].components[]` | []PlaneComponent | How each component is: `name`, `phase` (`Healthy`, `Progressing`, `Degraded`, `Waiting`), `message` |
 | `status.planes[].sources[]` | []PlaneSource | How each source was last read: `name`, `readAt` (left out with `autoUpdate`), `updateAvailable` when it has another value now, `message` when it can't be read |
 | `status.requirements` | []ClusterRequirement | What its blueprint requires of other clusters: `name`, `revision`, `blueprint`, `version`, `use`, `clusters[]`, `met`, `message` |
-| `status.provision` | ProvisionStatus | In `provision` mode: `assignedBlueprint`, the revision it is to be on, `revision`, the one it is on, and `planes[]`, each as in `status.planes[]` |
 | `status.adoptionStatus` | AdoptionStatus | Adoption discovery and reconciliation status (adopt mode) |
 | `status.clusterInfo` | ClusterInfo | Cluster info pulled from the spoke on demand |
 | `status.health` | HealthStatus | Health snapshot pulled from the spoke `Cluster` while connected |
@@ -6221,12 +6265,13 @@ Infrastructure that several clusters use, set up once on the hub.
 | `spec.description`                      | string            | Human-readable description                                 |
 | `spec.sources`                          | []PlaneSource     | What it reads from outside: `name`, `type`, `properties`, `autoUpdate` |
 | `spec.triggers`                         | []PlaneTrigger    | Operations started on each cluster: `name`, `source`, `filter`, `cooldown`, `operation` |
-| `spec.inPlace`                          | object            | For a plane that provisions: `from`, the versions a cluster can be moved from, and `parameters`, the values that can be changed, without a new cluster |
+| `spec.stage`                            | string            | `deploy` (default), on the cluster, or `provision`, on the hub to make the cluster. The same in every version |
+| `spec.inPlace`                          | object            | For a Provision plane: `from`, the versions a cluster can be moved from, and `parameters`, the values that can be changed, without a new cluster |
 | `spec.components`                       | []PlaneComponent  | Components in this plane                                   |
 | `spec.policies`                         | []AppPolicy       | An Application's policies. `topology`, `env-binding` and `replication` are refused |
 | `spec.workflow`                         | Workflow          | An Application's workflow: `mode` and `steps`. `ref` is refused |
 | `spec.outputs`                          | []PlaneOutput     | Values exposed to other planes                             |
-| `spec.requirements`                     | Requirements      | What it needs of the cluster: `kubernetes.minVersion`      |
+| `spec.requirements`                     | Requirements      | What it needs of the cluster, or of the hub for a Provision plane: `kubernetes.minVersion` |
 | `status.latestRevision` | string | The newest published revision |
 | `status.conditions` | []Condition | Whether it was published, and why not |
 
@@ -6238,7 +6283,7 @@ How a plane is on a cluster, with its components and outputs, is in that `SpokeC
 | ------------------------ | ----------------- | ------------------------------ |
 | `spec.planes`            | []PlaneRef        | Referenced planes with patches |
 | `spec.requires`          | []Requirement     | Other clusters that one following the blueprint needs: `name`, `blueprint`, `version`, `sameLabels`, `use` |
-| `spec.requirements`      | Requirements      | What it needs of the cluster: `kubernetes.minVersion`. The highest of its own and its planes' counts |
+| `spec.requirements`      | Requirements      | What it needs of the cluster: `kubernetes.minVersion`. The highest of its own and its Deploy planes' counts |
 | `spec.policies`          | []BlueprintPolicy | Blueprint-level policies       |
 | `spec.workflow`          | Workflow          | Deployment workflow            |
 | `status.planes`          | []PlaneStatus     | Per-plane status               |
