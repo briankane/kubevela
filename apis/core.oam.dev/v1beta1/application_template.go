@@ -31,7 +31,7 @@ type ApplicationTemplateRef struct {
 }
 
 // AsWritten is the spec as its author writes it. An Application made from a template is rendered in memory and recorded in
-// its revisions with what the template makes; all that is written of it is the template, its parameters and where it goes.
+// its revisions with what the template makes; all that is written of it is the template, its parameters, where it goes and the triggers added to it.
 func (in ApplicationSpec) AsWritten() ApplicationSpec {
 	if in.Template == nil {
 		return in
@@ -41,6 +41,11 @@ func (in ApplicationSpec) AsWritten() ApplicationSpec {
 		// A template can make no topology policy, so these are the author's.
 		if p.Type == v1alpha1.TopologyPolicyType {
 			out.Policies = append(out.Policies, p)
+		}
+	}
+	for _, t := range in.Triggers {
+		if !t.FromTemplate {
+			out.Triggers = append(out.Triggers, t)
 		}
 	}
 	return out

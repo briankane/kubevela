@@ -73,7 +73,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
-	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/composition"
@@ -236,11 +235,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// has no workflow left to restart.
 	if r.triggers != nil {
 		if app.GetDeletionTimestamp() == nil {
-			r.triggers.sync(app)
 			// Every surface of this reconcile reads `triggers` from here: policies,
 			// renders, workflow steps and the sources they resolve.
-			if len(app.Spec.Triggers) > 0 {
-				ctx = sources.WithTriggerScope(ctx, apptrigger.Scope(app))
+			if scope := r.triggers.syncWritten(ctx, app); scope != nil {
+				ctx = sources.WithTriggerScope(ctx, scope)
 			}
 		} else {
 			r.triggers.remove(req.NamespacedName)

@@ -85,7 +85,7 @@ func checkRead(ctx context.Context, types map[string]string, path []string, sour
 	if !ok {
 		return fmt.Sprintf("the application has no trigger named %q", path[0])
 	}
-	if builtinSource(typ) {
+	if IsBuiltinSource(typ) {
 		return fmt.Sprintf("trigger %q has a %s source, which records nothing to read; a TriggerDefinition's output does", path[0], typ)
 	}
 	if sources == nil {

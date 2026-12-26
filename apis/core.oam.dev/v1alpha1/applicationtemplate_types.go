@@ -24,17 +24,20 @@ import (
 // install.
 const AnnotationTemplateVersion = "template.oam.dev/publishVersion"
 
-// DefinitionKind is a kind of X-Definition, as a template names it.
-// +kubebuilder:validation:Enum=component;trait;policy;workflowstep;source
+// DefinitionKind is a kind of definition, as a template names it. trigger is a TriggerDefinition and action an
+// ActionDefinition, which have no versions.
+// +kubebuilder:validation:Enum=component;trait;policy;workflowstep;source;trigger;action
 type DefinitionKind string
 
-// The kinds of X-Definition.
+// The kinds of definition.
 const (
 	DefinitionKindComponent    DefinitionKind = "component"
 	DefinitionKindTrait        DefinitionKind = "trait"
 	DefinitionKindPolicy       DefinitionKind = "policy"
 	DefinitionKindWorkflowStep DefinitionKind = "workflowstep"
 	DefinitionKindSource       DefinitionKind = "source"
+	DefinitionKindTrigger      DefinitionKind = "trigger"
+	DefinitionKindAction       DefinitionKind = "action"
 )
 
 // RequiredAddon is an addon a template needs enabled.

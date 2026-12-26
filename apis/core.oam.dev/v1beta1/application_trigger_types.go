@@ -50,6 +50,10 @@ type ApplicationTrigger struct {
 	// Suspend stops the trigger firing without removing it.
 	// +optional
 	Suspend bool `json:"suspend,omitempty"`
+	// FromTemplate marks, in an ApplicationRevision, a trigger the
+	// Application's template made. It is refused in an Application's spec.
+	// +optional
+	FromTemplate bool `json:"fromTemplate,omitempty"`
 }
 
 // ApplicationTriggerSource is what fires a trigger: resource-watcher, with

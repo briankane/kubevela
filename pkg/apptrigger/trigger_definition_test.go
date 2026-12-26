@@ -118,7 +118,7 @@ func TestEveryShippedTriggerIsInTheChart(t *testing.T) {
 	var names []string
 	for _, d := range shippedTriggers(t) {
 		require.Equal(t, DefinitionNamespace, d.Namespace, d.Name)
-		require.False(t, builtinSource(d.Name), "%s is a built-in source, so its TriggerDefinition is never read", d.Name)
+		require.False(t, IsBuiltinSource(d.Name), "%s is a built-in source, so its TriggerDefinition is never read", d.Name)
 		names = append(names, d.Name)
 		source, err := os.ReadFile(filepath.Join(shippedTriggerDir, d.Name+".yaml"))
 		require.NoError(t, err)

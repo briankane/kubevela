@@ -243,7 +243,7 @@ func checkTemplate(t *v1alpha1.ApplicationTemplate, warn io.Writer) error {
 		return err
 	}
 	for _, d := range t.Spec.Requires.Definitions {
-		if d.Version == "" {
+		if d.Version == "" && d.Kind != v1alpha1.DefinitionKindTrigger && d.Kind != v1alpha1.DefinitionKindAction {
 			_, _ = fmt.Fprintf(warn, "warning: requires any version of %s %s, so only rendering it on a hub can say whether it fits\n", d.Kind, d.Name)
 		}
 	}

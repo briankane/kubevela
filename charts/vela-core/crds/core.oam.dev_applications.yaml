@@ -300,6 +300,11 @@ spec:
                         context.event, context.data and, for an update, context.changed. The
                         trigger fires when it is true. Empty fires on every event.
                       type: string
+                    fromTemplate:
+                      description: |-
+                        FromTemplate marks, in an ApplicationRevision, a trigger the
+                        Application's template made. It is refused in an Application's spec.
+                      type: boolean
                     name:
                       description: Name is unique in the Application.
                       type: string

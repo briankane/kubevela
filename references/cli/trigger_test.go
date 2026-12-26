@@ -92,6 +92,19 @@ func TestTriggerViewsSayWhenWhatAndHow(t *testing.T) {
 	r.Equal([3]string{"ghcr/shop/web >=1.0.0", "update-revision to $(context.data.tag)", "Failed"}, got["new-image"])
 }
 
+func TestTriggersATemplateMakesAreShownFromStatus(t *testing.T) {
+	app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{
+		Template: &v1beta1.ApplicationTemplateRef{Name: "redis", Version: "1.2.0"},
+		Triggers: []v1beta1.ApplicationTrigger{{Name: "ours"}}}}
+	app.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "nightly", LastResult: "Succeeded"}, {Name: "ours"}}
+	views := triggerViews(app)
+	require.Len(t, views, 2)
+	require.Equal(t, []string{"nightly", "template", "redis 1.2.0", "Fired"}, []string{views[0].Name, views[0].Source, views[0].When, views[0].State})
+	require.Equal(t, "ours", views[1].Name)
+	app.Spec.Template = nil
+	require.Len(t, triggerViews(app), 1, "what is left in status of a trigger that is gone")
+}
+
 func TestTriggerNotYetReportedIsPending(t *testing.T) {
 	r := require.New(t)
 	app := triggersFixture("prod", "checkout", false)

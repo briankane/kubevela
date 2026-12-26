@@ -47,6 +47,11 @@ var templatePath = field.NewPath("spec", "template")
 func templateShape(app *v1beta1.Application) field.ErrorList {
 	var errs field.ErrorList
 	spec := field.NewPath("spec")
+	for i, t := range app.Spec.Triggers {
+		if t.FromTemplate {
+			errs = append(errs, field.Forbidden(spec.Child("triggers").Index(i).Child("fromTemplate"), "is KubeVela's to set"))
+		}
+	}
 	if app.Spec.Template == nil {
 		if app.Spec.Parameters != nil {
 			errs = append(errs, field.Forbidden(spec.Child("parameters"), "are for an Application made from a template"))

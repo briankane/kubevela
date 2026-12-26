@@ -21,9 +21,12 @@ import (
 	"errors"
 	"testing"
 
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -31,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -131,6 +135,51 @@ func TestPublish(t *testing.T) {
 	cond, latest, _ = h.published()
 	require.Equal(t, ReasonPublished, cond.Reason)
 	require.Equal(t, "redis-v1.10.0", latest, "a fix to an older line is not the newest")
+}
+
+// scheduled is a template whose one trigger runs action on schedule.
+func scheduled(schedule, action string) *v1alpha1.ApplicationTemplate {
+	t := redis("1.2.0")
+	t.Spec.Requires = v1alpha1.TemplateRequires{Definitions: append(t.Spec.Requires.Definitions,
+		v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionKindAction, Name: action})}
+	t.Spec.Files["triggers.cue"] = `output: triggers: [{name: "t", source: {type: "cronjob", properties: schedule: "` + schedule + `"}, action: {type: "` + action + `", properties: {step: "a"}}}]`
+	return t
+}
+
+func action(name, template string) *triggerv1alpha1.ActionDefinition {
+	return &triggerv1alpha1.ActionDefinition{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: home},
+		Spec: triggerv1alpha1.ActionDefinitionSpec{Templates: map[string]string{"main.cue": template}}}
+}
+
+func TestPublishChecksTriggers(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTriggers, true)
+	// The template's components are for the other tests: this checks its triggers alone.
+	triggers := func(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+		return checkTriggers(ctx, cli, app)
+	}
+	for name, c := range map[string]struct {
+		schedule, action, installed, takes string
+		reason, want                       string
+	}{
+		"fits":                           {"0 2 * * *", "notify", "notify", `parameter: step: string`, ReasonPublished, ""},
+		"needs a publishVersion":         {"0 2 * * *", "update-revision", "update-revision", `parameter: step: string`, ReasonPublished, ""},
+		"known only where it is":         {"$(source.when.at)", "notify", "notify", `parameter: step: string`, ReasonPublished, ""},
+		"a schedule that is none":        {"whenever", "notify", "notify", `parameter: step: string`, ReasonDoesNotFit, "schedule: expected exactly 5 fields"},
+		"properties the action refuses":  {"0 2 * * *", "notify", "notify", `parameter: step: int`, ReasonDoesNotFit, "spec.triggers[0].action.properties"},
+		"an action that is not here yet": {"0 2 * * *", "notify", "other", ``, ReasonRequires, "no ActionDefinition notify"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHub(t, append(definition("1.4.0"), scheduled(c.schedule, c.action), action(c.installed, c.takes))...)
+			h.pub.Check = triggers
+			cond, _, _ := h.published()
+			require.Equal(t, c.reason, cond.Reason, cond.Message)
+			require.Contains(t, cond.Message, c.want)
+		})
+	}
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTriggers, false)
+	cond, _, _ := newHub(t, append(definition("1.4.0"), scheduled("0 2 * * *", "notify"), action("notify", ""))...).published()
+	require.Equal(t, ReasonRequires, cond.Reason)
+	require.Contains(t, cond.Message, "triggers are off on this hub")
 }
 
 // Everything that is missing is said at once, and the template is published when it arrives.

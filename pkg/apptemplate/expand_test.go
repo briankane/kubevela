@@ -77,6 +77,33 @@ func TestExpand(t *testing.T) {
 	require.Equal(t, want, plain)
 }
 
+func TestExpandKeepsTheTriggersAddedToAnInstall(t *testing.T) {
+	ctx := context.Background()
+	rev := revision("1.0.0", nightly())
+	rev.Spec.Definitions = append(rev.Spec.Definitions, v1alpha1.PinnedDefinition{Kind: v1alpha1.DefinitionKindAction, Name: "restart-workflow", Type: "restart-workflow"})
+	hub := on(t, definition("vela-system"), rev)
+	app := install("1.0.0", `{}`)
+	app.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "ours", Suspend: true}}
+	written := app.DeepCopy()
+	require.NoError(t, Expand(ctx, hub, app))
+	require.Len(t, app.Spec.Triggers, 2)
+	require.Equal(t, "nightly", app.Spec.Triggers[0].Name, "the template's come first")
+	require.True(t, app.Spec.Triggers[0].FromTemplate)
+	require.Equal(t, written.Spec.Triggers[0], app.Spec.Triggers[1])
+	require.Equal(t, written.Spec, app.Spec.AsWritten(), "a rollback writes back only what was added")
+
+	once := app.DeepCopy()
+	require.NoError(t, Expand(ctx, hub, app))
+	require.Equal(t, once.Spec, app.Spec)
+
+	clash := install("1.0.0", `{}`)
+	clash.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "nightly"}}
+	require.ErrorContains(t, Expand(ctx, hub, clash), "trigger nightly has the name of one in the template")
+	clash = install("1.0.0", `{"refresh":false}`)
+	clash.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "nightly"}}
+	require.NoError(t, Expand(ctx, hub, clash), "the name is free where the template makes no such trigger")
+}
+
 func TestExpandRefuses(t *testing.T) {
 	ctx := context.Background()
 	foreign := revision("3.0.0", redis())
