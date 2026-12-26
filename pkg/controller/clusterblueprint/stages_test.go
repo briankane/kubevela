@@ -38,7 +38,7 @@ import (
 func making(t *testing.T, policy v1beta1.ProvisionDeletionPolicy) *env {
 	t.Helper()
 	e := start(t)
-	e.making = map[string]bool{"iam": true, "cluster": true}
+	e.making = map[string]bool{"iam": true, "cluster": true, "eks": true, "dns": true}
 	require.NoError(t, e.Delete(context.Background(), e.spoke()))
 	e.create(&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: e.ns, Labels: map[string]string{"region": "eu"}},
 		Spec: v1beta1.SpokeClusterSpec{Mode: v1beta1.SpokeClusterModeProvision, BlueprintRef: &v1beta1.BlueprintReference{Name: "std"},

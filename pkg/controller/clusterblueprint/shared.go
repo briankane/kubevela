@@ -18,17 +18,13 @@ package clusterblueprint
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
-	jsonpatch "github.com/evanphx/json-patch/v5"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -142,7 +138,7 @@ func (r *Reconciler) setUp(ctx context.Context, sc *v1beta1.SpokeCluster, shared
 	}
 	rev := &v1beta1.ClusterPlaneRevision{Spec: v1beta1.ClusterPlaneRevisionSpec{Plane: spec}}
 	rev.Namespace = sc.Namespace
-	statuses, err := r.deliver(ctx, sc, func(v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error) { return rev, nil }, pass,
+	statuses, _, err := r.deliver(ctx, sc, func(v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error) { return rev, nil }, nil, pass,
 		[]v1beta1.ClusterBlueprintPlane{{Name: v1beta1.SharedInfrastructurePlane}}, others{shared: clusterrequires.SharedValues(next.Shared)})
 	if err != nil {
 		return reconcile.Result{}, err
@@ -208,26 +204,6 @@ func MissingShared(spec v1beta1.SpokeClusterSpec, rev *v1beta1.ClusterBlueprintR
 	return "", nil
 }
 
-// valued is planes with the properties of sc over the blueprint's, and what those read worked out.
-func valued(sc *v1beta1.SpokeCluster, planes []v1beta1.ClusterBlueprintPlane, shared []v1beta1.SharedInfrastructureUse) ([]v1beta1.ClusterBlueprintPlane, error) {
-	planes, err := withProperties(planes, sc.Spec.Properties)
-	if err != nil {
-		return nil, err
-	}
-	vars := map[string]any{"context": map[string]any{
-		"cluster": map[string]any{"name": sc.Name, "labels": asAny(sc.Labels)}, "shared": clusterrequires.SharedValues(shared)}}
-	out := slices.Clone(planes)
-	for i := range out {
-		if out[i].Properties == nil {
-			continue
-		}
-		if out[i].Properties, err = tenancy.ResolvePlane(out[i].Properties, vars); err != nil {
-			return nil, fmt.Errorf("properties of plane %s: %w", out[i].Name, err)
-		}
-	}
-	return out, nil
-}
-
 // propertiesProblem says what the properties of a blueprint's planes read that there is not to be read.
 func propertiesProblem(spec v1beta1.ClusterBlueprintSpec) error {
 	for _, p := range spec.Planes {
@@ -244,34 +220,4 @@ func propertiesProblem(spec v1beta1.ClusterBlueprintSpec) error {
 		}
 	}
 	return nil
-}
-
-// withProperties is planes with properties, which are by the name of the plane, over the blueprint's own.
-func withProperties(planes []v1beta1.ClusterBlueprintPlane, values *runtime.RawExtension) ([]v1beta1.ClusterBlueprintPlane, error) {
-	if values == nil || len(values.Raw) == 0 {
-		return planes, nil
-	}
-	var of map[string]json.RawMessage
-	if err := json.Unmarshal(values.Raw, &of); err != nil {
-		return nil, fmt.Errorf("spec.properties: %w", err)
-	}
-	out := slices.Clone(planes)
-	for i := range out {
-		over, ok := of[out[i].Name]
-		if !ok {
-			continue
-		}
-		delete(of, out[i].Name)
-		if was := out[i].Properties; was != nil && len(was.Raw) > 0 {
-			var err error
-			if over, err = jsonpatch.MergePatch(was.Raw, over); err != nil {
-				return nil, fmt.Errorf("spec.properties.%s: %w", out[i].Name, err)
-			}
-		}
-		out[i].Properties = &runtime.RawExtension{Raw: over}
-	}
-	if len(of) > 0 {
-		return nil, fmt.Errorf("spec.properties names planes the blueprint does not have: %s", strings.Join(slices.Sorted(maps.Keys(of)), ", "))
-	}
-	return out, nil
 }

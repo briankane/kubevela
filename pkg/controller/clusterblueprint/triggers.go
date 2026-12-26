@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -302,7 +303,7 @@ func (t *Triggers) sent(ctx context.Context, sc *v1beta1.SpokeCluster, shared *v
 	if err := t.Client.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.DispatchedRevision}, bp); err != nil {
 		return nil, err
 	}
-	planes, err := valued(sc, bp.Spec.Blueprint.Planes, sc.Status.Shared)
+	planes, err := clusterplane.Valued(sc, bp.Spec.Blueprint.Planes, sc.Status.Shared)
 	if err != nil {
 		return nil, err
 	}

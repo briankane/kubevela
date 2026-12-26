@@ -21,6 +21,7 @@ package clusterblueprint
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -34,6 +35,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
@@ -54,6 +56,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -251,19 +254,31 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		// Once it is sent this revision, only what that requires counts.
 		next.Requirements = slices.DeleteFunc(all, func(e v1beta1.SpokeClusterRequirement) bool { return e.Revision != revision })
 		reads.requires = clusterrequires.Values(next.Requirements)
-		if want, err = valued(sc, want, next.Shared); err != nil {
+		if want, err = clusterplane.Valued(sc, want, next.Shared); err != nil {
 			stays(sc, next, v1beta1.SpokeDegraded, err.Error())
 			return r.unmoved(ctx, sc, next, 0)
+		}
+		if at := sc.Status.DispatchedRevision; at != "" && at != revision {
+			why, err := clusterplane.NeedsNew(ctx, r.Client, sc, revision, next.Shared, reads.requires)
+			if err != nil {
+				return reconcile.Result{}, err
+			}
+			if why != "" {
+				next.Requirements, next.NeedsReplacement = all, why
+				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+", which needs a new cluster: "+why)
+				return r.unmoved(ctx, sc, next, 0)
+			}
 		}
 	}
 	pass, err := r.Deliverer.Open(ctx, sc)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	statuses, err := r.deliver(ctx, sc, find, pass, want, reads)
+	statuses, kept, err := r.deliver(ctx, sc, find, pub.planes, pass, want, reads)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
+	next.NeedsReplacement = strings.Join(kept, "; ")
 	healthy := 0
 	for _, s := range statuses {
 		if s.Phase == v1beta1.SpokePlaneHealthy {
@@ -279,6 +294,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return reconcile.Result{}, err
 		}
 		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements, next.Shared = nil, "", nil, nil, nil, nil
+		next.NeedsReplacement = ""
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
@@ -312,9 +328,10 @@ type others struct {
 }
 
 // deliver brings the wanted planes to the cluster in order, each once those it depends on are healthy there. find reads what
-// a plane is.
-func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find func(p v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error), pass Pass, want []v1beta1.ClusterBlueprintPlane, from others) ([]v1beta1.SpokeClusterPlane, error) {
-	out := make([]v1beta1.SpokeClusterPlane, 0, len(want))
+// a plane is, and planes are all that are published, by <namespace>/<name>. It says which planes that make the cluster stay as
+// they were made, since it takes a new cluster to have them otherwise.
+func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find func(p v1beta1.ClusterBlueprintPlane) (*v1beta1.ClusterPlaneRevision, error), planes map[string]*v1beta1.ClusterPlaneRevision, pass Pass, want []v1beta1.ClusterBlueprintPlane, from others) (out []v1beta1.SpokeClusterPlane, kept []string, err error) {
+	out = make([]v1beta1.SpokeClusterPlane, 0, len(want))
 	healthy, outputs := map[string]bool{}, map[string]any{}
 	for _, p := range want {
 		was := planeStatus(sc.Status.Planes, p.Name)
@@ -324,7 +341,7 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find
 			stage = rev.Spec.Plane.StageOf()
 		}
 		// Until another revision is sent, what is there is what was sent last.
-		s := v1beta1.SpokeClusterPlane{Name: p.Name, Stage: stage, Revision: was.Revision, Outputs: was.Outputs, Sources: was.Sources, Components: was.Components}
+		s := v1beta1.SpokeClusterPlane{Name: p.Name, Stage: stage, Revision: was.Revision, Given: was.Given, Outputs: was.Outputs, Sources: was.Sources, Components: was.Components}
 		if !reached(sc, stage) {
 			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, unreached
 			if was.Run != nil {
@@ -343,8 +360,8 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find
 		}
 		if waits != "" {
 			s.Phase, s.Message = v1beta1.SpokePlaneWaiting, "waiting for plane "+waits
-			if err := pass.Keep(ctx, p.Name); err != nil {
-				return nil, err
+			if _, err := pass.Keep(ctx, p.Name); err != nil {
+				return nil, nil, err
 			}
 			out = append(out, s)
 			continue
@@ -353,37 +370,71 @@ func (r *Reconciler) deliver(ctx context.Context, sc *v1beta1.SpokeCluster, find
 		for _, d := range p.DependsOn {
 			reads[d] = outputs[d]
 		}
+		given := map[string]any(nil)
+		if err == nil && stage == v1beta1.ClusterPlaneProvision {
+			on := clusterplane.Reads(sc, reads, from.requires)
+			why := ""
+			if clusterplane.Made(sc) && was.Run != nil {
+				why, err = clusterplane.Unfit(was, planes[sc.Namespace+"/"+was.Revision], rev, p.Properties, on)
+			}
+			if why != "" {
+				kept = append(kept, why)
+				got, err := pass.Keep(ctx, p.Name)
+				if err != nil {
+					return nil, nil, err
+				}
+				s.Phase, s.Message = was.Phase, was.Message
+				if got.Phase != "" {
+					s.Phase, s.Message, s.Components, s.Sources = got.Phase, got.Message, got.Components, got.Sources
+				}
+				if s.Phase == v1beta1.SpokePlaneHealthy {
+					healthy[p.Name], outputs[p.Name] = true, asAny(s.Outputs)
+				}
+				out = append(out, s)
+				continue
+			}
+			if err == nil {
+				given, err = clusterplane.Given(rev.Spec.Plane, p.Properties, on)
+			}
+		}
 		d := Delivery{}
 		if err == nil {
 			d, err = r.workOut(ctx, sc, rev, p, reads, from)
 		}
 		if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
-			return nil, err
+			return nil, nil, err
 		}
 		got := Delivered{}
 		if err == nil {
 			got, err = pass.Deliver(ctx, d)
 		}
 		if apierrors.IsConflict(err) {
-			return nil, err
+			return nil, nil, err
 		}
 		if err != nil {
 			s.Phase, s.Message = v1beta1.SpokePlaneFailed, err.Error()
-			if err := pass.Keep(ctx, p.Name); err != nil {
-				return nil, err
+			if _, err := pass.Keep(ctx, p.Name); err != nil {
+				return nil, nil, err
 			}
 			out = append(out, s)
 			continue
 		}
 		s.Revision, s.Phase, s.Message, s.Sources = d.Revision, got.Phase, got.Message, got.Sources
 		s.Components = got.Components
+		if s.Given = nil; given != nil {
+			raw, err := json.Marshal(given)
+			if err != nil {
+				return nil, nil, err
+			}
+			s.Given = &runtime.RawExtension{Raw: raw}
+		}
 		if got.Phase == v1beta1.SpokePlaneHealthy {
 			s.Outputs = got.Outputs
 			healthy[p.Name], outputs[p.Name] = true, asAny(got.Outputs)
 		}
 		out = append(out, s)
 	}
-	return out, nil
+	return out, kept, nil
 }
 
 // workOut is what rev, a plane, comes to on the cluster. reads are the outputs of the planes it depends on.
@@ -495,7 +546,7 @@ func (r *Reconciler) keep(ctx context.Context, sc *v1beta1.SpokeCluster, pass Pa
 		if !reached(sc, stageOf(sc, plane)) {
 			continue
 		}
-		if err := pass.Keep(ctx, plane); err != nil {
+		if _, err := pass.Keep(ctx, plane); err != nil {
 			klog.ErrorS(err, "Cannot keep a plane as it is", "cluster", klog.KObj(sc), "plane", plane)
 		}
 	}
@@ -565,14 +616,22 @@ func health(all []v1beta1.SpokeClusterPlane, healthy int) *v1beta1.SpokeClusterH
 	return out
 }
 
+// changedSince is whether sc's pool changed it after the last look that is on record.
+func changedSince(sc *v1beta1.SpokeCluster) bool {
+	at, err := time.Parse(time.RFC3339, sc.Annotations[v1beta1.AnnotationPoolMemberChanged])
+	return err == nil && sc.Status.Health != nil && sc.Status.Health.LastPulledAt != nil && sc.Status.Health.LastPulledAt.Time.Before(at)
+}
+
 // write puts next's blueprint fields on sc, and only those: the connect controller writes the rest of the status. The time
 // of the last look alone is written once in a resync, or each time where a rollout waits for the cluster to be healthy.
 // How the planes' runs are is not next's to say, but the Deliverer's.
 func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
 	was := sc.DeepCopy()
 	sc.Status.AssignedBlueprint, sc.Status.DispatchedRevision, sc.Status.Health = next.AssignedBlueprint, next.DispatchedRevision, next.Health
+	sc.Status.NeedsReplacement = next.NeedsReplacement
 	sc.Status.Planes, sc.Status.Requirements, sc.Status.Shared = withRuns(next.Planes, was.Status.Planes), next.Requirements, next.Shared
 	waitedFor := sc.Status.Rollout != nil && sc.Status.Rollout.MovedAt != nil && next.Health != nil && next.Health.Status != v1beta1.SpokeHealthy
+	waitedFor = waitedFor || changedSince(was)
 	if a, b := was.Status.Health, sc.Status.Health; !waitedFor && a != nil && b != nil && a.LastPulledAt != nil && b.LastPulledAt != nil && b.LastPulledAt.Sub(a.LastPulledAt.Time) < resync-time.Minute {
 		same := was.Status.DeepCopy()
 		same.Health.LastPulledAt = b.LastPulledAt

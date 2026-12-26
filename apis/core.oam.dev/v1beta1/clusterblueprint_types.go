@@ -132,6 +132,11 @@ type ClusterPlaneSpec struct {
 	// deploy, or none, it is the cluster, once that is connected. It is the same in every version of a plane.
 	// +optional
 	Stage ClusterPlaneStage `json:"stage,omitempty"`
+	// InPlace says which changes to a Provision plane an existing cluster can take. Any other needs a new cluster. It can't be
+	// set on a Deploy plane, whose changes are always made on the cluster.
+	// +optional
+	InPlace *ClusterPlaneInPlace `json:"inPlace,omitempty"`
+
 	// Namespace is where what names no namespace goes. It is made on the cluster if it is not there.
 	// +optional
 	// +kubebuilder:default=vela-system
@@ -171,6 +176,18 @@ type ClusterPlaneSpec struct {
 	// +listMapKey=name
 	// +kubebuilder:validation:MaxItems=16
 	Triggers []ClusterPlaneTrigger `json:"triggers,omitempty"`
+}
+
+// ClusterPlaneInPlace is what can be changed of a Provision plane with the cluster staying.
+type ClusterPlaneInPlace struct {
+	// From are the versions of the plane, as a semver range such as ^1.2, that a cluster can be moved from to this one.
+	// +optional
+	From string `json:"from,omitempty"`
+
+	// Parameters are those that can be given another value.
+	// +optional
+	// +listType=set
+	Parameters []string `json:"parameters,omitempty"`
 }
 
 // ClusterPlaneStage is where a plane's components go, and when.

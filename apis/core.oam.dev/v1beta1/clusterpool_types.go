@@ -35,6 +35,11 @@ const (
 	AnnotationPoolMemberDrained = "clusterpool.core.oam.dev/drained-at"
 	// AnnotationPoolMemberTemplate marks a member with the template it was made from.
 	AnnotationPoolMemberTemplate = "clusterpool.core.oam.dev/template"
+	// AnnotationPoolMemberRest marks a member with what else than its properties and what it shares the template came to for it.
+	// Where that is the same, a changed template may be one that the member can be brought to as it is.
+	AnnotationPoolMemberRest = "clusterpool.core.oam.dev/template-rest"
+	// AnnotationPoolMemberChanged says when a member was last brought to a changed template as it is.
+	AnnotationPoolMemberChanged = "clusterpool.core.oam.dev/changed-at"
 	// AnnotationPoolMemberValues marks a member with what the template read of context.requires.
 	AnnotationPoolMemberValues = "clusterpool.core.oam.dev/required-values"
 	// ClusterPoolFinalizer has a ClusterPool wait for its members to go.

@@ -18,12 +18,33 @@ package tenancy
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 )
 
 // PlaneParameter evaluates a plane's CUE parameter with values, a JSON object, over its defaults.
 func PlaneParameter(parameter string, values []byte) (map[string]any, error) {
 	return planeParameter(parameter, values)
+}
+
+// ParameterNames are the parameters that a plane's CUE parameter declares, whether they have to be given or not.
+func ParameterNames(parameter string) ([]string, error) {
+	v := cuecontext.New().CompileString("parameter: {\n" + parameter + "\n}")
+	if v.Err() != nil {
+		return nil, fmt.Errorf("parameter: %w", v.Err())
+	}
+	fields, err := v.LookupPath(cue.ParsePath("parameter")).Fields(cue.Optional(true))
+	if err != nil {
+		return nil, fmt.Errorf("parameter: %w", err)
+	}
+	var out []string
+	for fields.Next() {
+		out = append(out, fields.Selector().Unquoted())
+	}
+	return out, nil
 }
 
 // planeExpr is what a ClusterPlane may read: what a TenantPlane may, and its sources.

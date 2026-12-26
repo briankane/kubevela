@@ -134,6 +134,22 @@ spec:
                 type: array
               description:
                 type: string
+              inPlace:
+                description: |-
+                  InPlace says which changes to a Provision plane an existing cluster can take. Any other needs a new cluster. It can't be
+                  set on a Deploy plane, whose changes are always made on the cluster.
+                properties:
+                  from:
+                    description: From are the versions of the plane, as a semver range
+                      such as ^1.2, that a cluster can be moved from to this one.
+                    type: string
+                  parameters:
+                    description: Parameters are those that can be given another value.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
               namespace:
                 default: vela-system
                 description: Namespace is where what names no namespace goes. It is

@@ -108,7 +108,12 @@ type member struct {
 	message string
 	// outdated says that it was made from another template than the pool has now.
 	outdated bool
+	// inPlace is what brings it to the template as it is now, or nil where that takes a new cluster.
+	inPlace *change
 }
+
+// goes says whether m is to be replaced.
+func (m *member) goes() bool { return m.outdated && m.inPlace == nil }
 
 // Reconcile implements reconcile.Reconciler.
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
@@ -169,12 +174,22 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		}
 		m.outdated = m.spoke.Annotations[v1beta1.AnnotationPoolMemberTemplate] != template ||
 			has.held == "" && !going && m.spoke.Annotations[v1beta1.AnnotationPoolMemberValues] != has.mark
+		if !going && has.held == "" && !m.leaving() {
+			if err := r.asItIs(ctx, pool, has, template, m); err != nil {
+				return reconcile.Result{}, err
+			}
+		}
 		if err := r.advance(ctx, pool, has, m); err != nil {
 			m.message = err.Error()
 			errs = append(errs, m.name+": "+err.Error())
 		}
 	}
 	staying := stay(members)
+	says, err := r.bring(ctx, staying)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	errs = append(errs, says...)
 
 	desired := int32(0)
 	switch {
@@ -193,7 +208,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			errs = append(errs, "waiting to create clusters: "+has.held)
 		}
 		n = min(n, 0)
-	} else if !going && slices.ContainsFunc(members, func(m *member) bool { return m.outdated }) {
+	} else if !going && slices.ContainsFunc(members, (*member).goes) {
 		u, err := r.replace(ctx, pool, members, int(desired))
 		if err != nil {
 			errs = append(errs, err.Error())
@@ -310,7 +325,7 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 		return r.remove(ctx, pool, m)
 	}
 	opened := m.spoke.Annotations[v1beta1.AnnotationPoolMemberPlaced] != ""
-	if u := pool.Spec.UpdateStrategy; m.outdated && !opened && has.held == "" && (u == nil || u.Type != v1beta1.PoolOnDelete) {
+	if u := pool.Spec.UpdateStrategy; m.goes() && !opened && has.held == "" && (u == nil || u.Type != v1beta1.PoolOnDelete) {
 		in, err := clusterrollout.InRollout(ctx, r.APIReader, m.spoke)
 		if err != nil {
 			return err
@@ -777,8 +792,12 @@ func (r *Reconciler) create(ctx context.Context, pool *v1beta1.ClusterPool, has 
 	if err != nil {
 		return nil, err
 	}
+	rest, err := restOf(pool, is)
+	if err != nil {
+		return nil, err
+	}
 	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: pool.Namespace, Name: name, Labels: map[string]string{},
-		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template}}, Spec: is}
+		Annotations: map[string]string{v1beta1.AnnotationPoolMemberTemplate: template, v1beta1.AnnotationPoolMemberRest: rest}}, Spec: is}
 	maps.Copy(sc.Labels, pool.Spec.Template.Labels)
 	maps.Copy(sc.Labels, labelsOf(pool, &index))
 	if has.mark != "" {

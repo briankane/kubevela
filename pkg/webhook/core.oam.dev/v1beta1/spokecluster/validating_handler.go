@@ -119,6 +119,12 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			if broken, err = clusterrequires.AdmitChange(ctx, h.Client, old, sc); err != nil {
 				return admission.Denied(err.Error())
 			}
+			if sc.Spec.Mode == v1beta1.SpokeClusterModeProvision {
+				if err := clusterplane.AdmitInPlace(ctx, h.Client, old, sc); err != nil {
+					return admission.Denied(err.Error())
+				}
+				break
+			}
 			moved, err := clusterrequires.AdmitMove(old, sc)
 			if err != nil {
 				return admission.Denied(err.Error())

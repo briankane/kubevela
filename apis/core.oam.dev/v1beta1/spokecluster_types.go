@@ -367,6 +367,11 @@ type SpokeClusterStatus struct {
 	// +optional
 	DispatchedRevision string `json:"dispatchedRevision,omitempty"`
 
+	// NeedsReplacement says what the cluster can't be given without a new one being made for it, which a pool does. The
+	// cluster keeps what it has.
+	// +optional
+	NeedsReplacement string `json:"needsReplacement,omitempty"`
+
 	// Health is the spoke's blueprint health, read from the spoke while connected.
 	// The spoke never pushes it to the hub.
 	// +optional
@@ -535,6 +540,12 @@ type SpokeClusterPlane struct {
 	// SpokeCluster's namespace. Empty until one is.
 	// +optional
 	Revision string `json:"revision,omitempty"`
+
+	// Given is what a Provision plane was told of the cluster when it was last sent: its parameters by name, and what
+	// else it reads by path.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Given *runtime.RawExtension `json:"given,omitempty"`
 
 	Phase SpokePlanePhase `json:"phase"`
 

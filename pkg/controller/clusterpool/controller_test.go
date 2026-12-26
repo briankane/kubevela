@@ -88,6 +88,8 @@ type world struct {
 	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
 	millicores int
 	unmeasured bool
+	// given has the blueprint of a member that is looked at brought to what the member asks for, or say why not.
+	given func(sc *v1beta1.SpokeCluster)
 }
 
 func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
@@ -234,6 +236,9 @@ func (w *world) turn(n int) {
 				if w.down != nil && w.down(&sc) {
 					sc.Status.Health.Status = v1beta1.SpokeDegraded
 				}
+			}
+			if w.given != nil {
+				w.given(&sc)
 			}
 			require.NoError(w, w.Status().Update(ctx, &sc))
 			if w.lag {

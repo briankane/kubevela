@@ -40,7 +40,11 @@ import (
 func templateOf(pool *v1beta1.ClusterPool) (string, error) {
 	t := pool.Spec.Template
 	t.NamePrefix = ""
-	raw, err := json.Marshal(t)
+	return hashOf(t)
+}
+
+func hashOf(v any) (string, error) {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +119,7 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 	for _, m := range staying {
 		is := m.phase == v1beta1.PoolMemberReady
 		switch {
-		case !m.outdated:
+		case !m.goes():
 			current++
 			var why string
 			if is, why, err = r.available(ctx, m); err != nil {

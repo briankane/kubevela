@@ -118,8 +118,9 @@ type Pass interface {
 	Planes() []string
 	// Remove takes a plane off the cluster, and reports whether it has all gone.
 	Remove(ctx context.Context, plane string) (bool, error)
-	// Keep has a plane that nothing new is to be delivered of stay as it was delivered last.
-	Keep(ctx context.Context, plane string) error
+	// Keep has a plane that nothing new is to be delivered of stay as it was delivered last, and says how it is, but
+	// for its outputs. Where there is no record of it, nothing is said.
+	Keep(ctx context.Context, plane string) (Delivered, error)
 	// Forget stops keeping a plane, and leaves what it made there.
 	Forget(ctx context.Context, plane string) error
 	// Next is how soon any plane is to be looked at again, or 0 where none said.
@@ -359,19 +360,26 @@ func (p *planesPass) Remove(ctx context.Context, plane string) (bool, error) {
 }
 
 // Keep implements Pass.
-func (p *planesPass) Keep(ctx context.Context, plane string) error {
+func (p *planesPass) Keep(ctx context.Context, plane string) (Delivered, error) {
 	run := p.run(p.sc, plane)
 	if run.State() == nil || p.waits[plane] != "" {
-		return nil
+		return Delivered{}, nil
 	}
 	app, err := run.Application(ctx)
 	if errors.Is(err, clusterplane.ErrNotRecorded) {
-		return nil
+		return Delivered{}, nil
 	}
 	if err != nil {
-		return err
+		return Delivered{}, err
 	}
-	return p.look(ctx, plane, run.As(app), false)
+	run = run.As(app)
+	if err := p.look(ctx, plane, run, false); err != nil {
+		return Delivered{}, err
+	}
+	if app, err = run.Application(ctx); err != nil {
+		return Delivered{}, err
+	}
+	return state(app, Delivery{Spec: app.Spec}), nil
 }
 
 // Deliver implements Pass.

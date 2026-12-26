@@ -24,6 +24,7 @@ import (
 	"github.com/onsi/gomega"
 	admissionv1 "k8s.io/api/admission/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -117,4 +118,63 @@ var _ = Describe("a SpokeCluster that others require", func() {
 	It("goes with its Namespace", func() {
 		gomega.Expect(ask(admissionv1.Delete, clusterrequires.NamespaceController, same).Allowed).To(gomega.BeTrue())
 	})
+})
+
+var _ = Describe("a SpokeCluster that made itself", func() {
+	ask := func(pool string, change func(sc *v1beta1.SpokeCluster)) admission.Response {
+		was := provisioned()
+		was.Labels = map[string]string{}
+		if pool != "" {
+			was.Labels[v1beta1.LabelClusterPool] = pool
+		}
+		was.Spec.BlueprintRef = &v1beta1.BlueprintReference{Name: "std"}
+		was.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: "std", Revision: "std-v1.0.0"}
+		was.Status.Connection = v1beta1.ConnectionStateConnected
+		was.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: "eks", Stage: v1beta1.ClusterPlaneProvision, Revision: "eks-v1.0.0",
+			Given: &runtime.RawExtension{Raw: []byte(`{"nodes":1,"cidr":"10.0.0.0/16"}`)}}}
+		plane := func(name string, spec v1beta1.ClusterPlaneSpec) *v1beta1.ClusterPlaneRevision {
+			return &v1beta1.ClusterPlaneRevision{ObjectMeta: metav1.ObjectMeta{Namespace: was.Namespace, Name: name + "-v1.0.0"}, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: "1.0.0", Plane: spec}}
+		}
+		blueprint := func(name string, planes ...string) *v1beta1.ClusterBlueprintRevision {
+			out := &v1beta1.ClusterBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: was.Namespace, Name: name + "-v1.0.0"}, Spec: v1beta1.ClusterBlueprintRevisionSpec{Version: "1.0.0"}}
+			for _, p := range planes {
+				out.Spec.Blueprint.Planes = append(out.Spec.Blueprint.Planes, v1beta1.ClusterBlueprintPlane{Name: p, Ref: v1beta1.BlueprintReference{Name: p, Revision: p + "-v1.0.0"}})
+			}
+			return out
+		}
+		next := was.DeepCopy()
+		change(next)
+		next.Status = v1beta1.SpokeClusterStatus{}
+		req := newSpokeClusterRequest(next, admissionv1.Update)
+		var err error
+		req.OldObject.Raw, err = json.Marshal(was)
+		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		return (&ValidatingHandler{Decoder: decoder, Client: fake.NewClientBuilder().WithScheme(testScheme).WithObjects(was,
+			plane("eks", v1beta1.ClusterPlaneSpec{Stage: v1beta1.ClusterPlaneProvision, Parameter: "nodes: *1 | int\ncidr: *\"10.0.0.0/16\" | string", InPlace: &v1beta1.ClusterPlaneInPlace{Parameters: []string{"nodes"}}}),
+			plane("gke", v1beta1.ClusterPlaneSpec{Stage: v1beta1.ClusterPlaneProvision}), plane("mon", v1beta1.ClusterPlaneSpec{Parameter: "level?: string"}),
+			blueprint("std", "eks", "mon"), blueprint("other", "gke"),
+		).Build()}).Handle(context.Background(), req)
+	}
+	with := func(properties string) func(sc *v1beta1.SpokeCluster) {
+		return func(sc *v1beta1.SpokeCluster) { sc.Spec.Properties = &runtime.RawExtension{Raw: []byte(properties)} }
+	}
+
+	DescribeTable("can be changed in place", func(change func(sc *v1beta1.SpokeCluster)) {
+		resp := ask("", change)
+		gomega.Expect(resp.Allowed).To(gomega.BeTrue(), "response: %+v", resp.Result)
+	},
+		Entry("where the plane says so", with(`{"eks":{"nodes":3}}`)),
+		Entry("in what goes on it", with(`{"mon":{"level":"debug"}}`)),
+		Entry("by saying what it is already", with(`{"eks":{"cidr":"10.0.0.0/16"}}`)),
+	)
+
+	DescribeTable("is not changed where that takes a new cluster", func(change func(sc *v1beta1.SpokeCluster), says string) {
+		resp := ask("", change)
+		gomega.Expect(resp.Allowed).To(gomega.BeFalse())
+		gomega.Expect(resp.Result.Message).To(gomega.ContainSubstring("this change needs a new cluster: " + says))
+		gomega.Expect(ask("web", change).Allowed).To(gomega.BeTrue(), "its pool makes one")
+	},
+		Entry("another value", with(`{"eks":{"cidr":"10.9.0.0/16"}}`), "plane eks: cidr can't be changed on an existing cluster"),
+		Entry("another blueprint", func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Name = "other" }, "plane gke: an existing cluster can't be given another Provision plane"),
+	)
 })

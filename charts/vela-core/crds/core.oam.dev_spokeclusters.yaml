@@ -668,6 +668,11 @@ spec:
                   markConnectionUnobserved without advancing LastProbeTime.
                 format: date-time
                 type: string
+              needsReplacement:
+                description: |-
+                  NeedsReplacement says what the cluster can't be given without a new one being made for it, which a pool does. The
+                  cluster keeps what it has.
+                type: string
               observedGeneration:
                 description: ObservedGeneration is the most recent generation observed
                   by the controller.
@@ -711,6 +716,12 @@ spec:
                       x-kubernetes-list-map-keys:
                       - name
                       x-kubernetes-list-type: map
+                    given:
+                      description: |-
+                        Given is what a Provision plane was told of the cluster when it was last sent: its parameters by name, and what
+                        else it reads by path.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
                     message:
                       description: Message says what it waits for or what went wrong.
                       type: string

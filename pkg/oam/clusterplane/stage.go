@@ -39,6 +39,25 @@ func Misfit(mode v1beta1.SpokeClusterMode, blueprint string, provisions bool) st
 	return ""
 }
 
+// newest is the newest revision of a blueprint, or "" where none is published.
+func newest(ctx context.Context, cli client.Reader, namespace, blueprint string) (string, error) {
+	var all v1beta1.ClusterBlueprintRevisionList
+	if err := cli.List(ctx, &all, client.InNamespace(namespace)); err != nil {
+		return "", fmt.Errorf("failed to list the revisions of ClusterBlueprint %s: %w", blueprint, err)
+	}
+	var versions []string
+	for i := range all.Items {
+		if v := clusterrequires.VersionOf(blueprint, all.Items[i].Name); v != "" && v == all.Items[i].Spec.Version {
+			versions = append(versions, v)
+		}
+	}
+	version := tenancy.Newest(versions)
+	if version == "" {
+		return "", nil
+	}
+	return tenancy.RevisionName(blueprint, version), nil
+}
+
 // AdmitBlueprint refuses to have sc, which was was before or is new, follow a blueprint that does not fit its mode. One that is
 // not published yet is let through.
 func AdmitBlueprint(ctx context.Context, cli client.Reader, was, sc *v1beta1.SpokeCluster) error {
@@ -48,21 +67,10 @@ func AdmitBlueprint(ctx context.Context, cli client.Reader, was, sc *v1beta1.Spo
 	}
 	name := ref.Revision
 	if name == "" {
-		var all v1beta1.ClusterBlueprintRevisionList
-		if err := cli.List(ctx, &all, client.InNamespace(sc.Namespace)); err != nil {
-			return fmt.Errorf("failed to list the revisions of ClusterBlueprint %s: %w", ref.Name, err)
+		var err error
+		if name, err = newest(ctx, cli, sc.Namespace, ref.Name); err != nil || name == "" {
+			return err
 		}
-		var versions []string
-		for i := range all.Items {
-			if v := clusterrequires.VersionOf(ref.Name, all.Items[i].Name); v != "" && v == all.Items[i].Spec.Version {
-				versions = append(versions, v)
-			}
-		}
-		newest := tenancy.Newest(versions)
-		if newest == "" {
-			return nil
-		}
-		name = tenancy.RevisionName(ref.Name, newest)
 	}
 	rev := &v1beta1.ClusterBlueprintRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: name}, rev); err != nil {
