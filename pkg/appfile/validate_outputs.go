@@ -42,6 +42,7 @@ var admissionNeutralPolicies = map[string]bool{
 	v1alpha1.ReadOnlyPolicyType:       true,
 	v1alpha1.ResourceUpdatePolicyType: true,
 	v1alpha1.DebugPolicyType:          true,
+	v1alpha1.DriftPolicyType:          true,
 }
 
 // admissionPlacements returns the namespaces the controller may render a's

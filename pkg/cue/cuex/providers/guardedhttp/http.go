@@ -30,13 +30,27 @@ import (
 
 	kvhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	"github.com/kubevela/pkg/util/httpauth"
 	"github.com/kubevela/pkg/util/runtime"
 	workflowfeatures "github.com/kubevela/workflow/pkg/features"
 	"github.com/kubevela/workflow/pkg/utils/httpguard"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/readbudget"
+	di "github.com/oam-dev/kubevela/pkg/registry"
 )
+
+// CredentialResolver resolves the Config a request names into the credentials
+// it holds. It is declared here and implemented beside the Config reader,
+// which pkg/cue/cuex cannot import; cmd/core/app/bootstrap.go registers it.
+type CredentialResolver interface {
+	Resolve(ctx context.Context, config string) (httpauth.Credentials, error)
+}
+
+// authenticator caches the tokens and assumed-role keys minted for requests,
+// per controller replica.
+var authenticator = httpauth.New()
 
 // maxRedirects matches the redirect limit of net/http.
 const maxRedirects = 10
@@ -51,9 +65,20 @@ func requestPolicy() httpguard.Policy {
 
 // Do runs a vela/http request through the outbound HTTP guard: the deny policy
 // on the URL host, the dial-time check on the resolved address, and the same
-// checks on every redirect hop.
+// checks on every redirect hop. A request naming credentials gets them from
+// its Config once the URL has passed, and any token grant it needs goes
+// through the same guard.
 func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, error) {
 	params := doParams.Params
+	if callmode.Changes(params.Method) {
+		mode := callmode.From(ctx)
+		if mode.ReadOnly != "" {
+			return nil, fmt.Errorf("%s %s was not sent: %s", strings.ToUpper(params.Method), params.URL, mode.ReadOnly)
+		}
+		if mode.Plan != nil {
+			return planned(mode.Plan, callmode.PartFrom(ctx), params), nil
+		}
+	}
 	policy := requestPolicy()
 	if parsed, err := neturl.Parse(params.URL); err == nil {
 		if err := policy.BlockedHost(parsed.Host); err != nil {
@@ -69,8 +94,11 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	// The transport is built for this request, so release its idle
 	// connections when the request ends.
 	defer transport.CloseIdleConnections()
+	var scheme string
 	client := &http.Client{
-		Transport: transport,
+		// A token grant is sent from inside Authorize, so the host check runs
+		// on every request this client sends, not only on the one checked above.
+		Transport: hostChecked{next: transport, policy: policy},
 		// vela/http has no timeout parameter, so a request may take the longest a workflow HTTP
 		// request may set.
 		Timeout: httpguard.MaxRequestTimeout,
@@ -80,8 +108,16 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 			if len(via) >= maxRedirects {
 				return fmt.Errorf("stopped after %d redirects", maxRedirects)
 			}
+			if scheme != "" {
+				httpauth.StripOnRedirect(req, via, scheme)
+			}
 			return policy.BlockedHost(req.URL.Host)
 		},
+	}
+	if ref := params.Request.Auth; ref != nil {
+		if scheme, err = authorize(ctx, client, req, ref.Config); err != nil {
+			return nil, err
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -108,6 +144,64 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 			StatusCode: resp.StatusCode,
 		},
 	}, nil
+}
+
+// planned records a changing call a plan would send and answers it as the
+// API would on success, echoing the body, so what depends on the answer runs
+// on with what is known before the change.
+func planned(plan *callmode.Plan, part string, params kvhttp.RequestVars) *kvhttp.DoReturns {
+	method := strings.ToUpper(params.Method)
+	plan.Add(callmode.Call{Part: part, Method: method, URL: params.URL})
+	status := http.StatusOK
+	switch method {
+	case http.MethodPost:
+		status = http.StatusCreated
+	case http.MethodDelete:
+		status = http.StatusNoContent
+	}
+	body := params.Request.Body
+	if status == http.StatusNoContent {
+		body = ""
+	}
+	return &kvhttp.DoReturns{Returns: kvhttp.ResponseVars{
+		Body:       body,
+		Header:     http.Header{PlannedHeader: []string{"true"}},
+		StatusCode: status,
+	}}
+}
+
+// PlannedHeader marks an answer a plan made up rather than received.
+const PlannedHeader = "X-Vela-Planned"
+
+// authorize adds the credentials the named Config holds to req and returns
+// their scheme. Nothing it read is returned to CUE.
+func authorize(ctx context.Context, client *http.Client, req *http.Request, config string) (string, error) {
+	resolver, ok := di.Get[CredentialResolver]()
+	if !ok {
+		return "", fmt.Errorf("credentials from config %q cannot be resolved here: no Config resolver is registered", config)
+	}
+	creds, err := resolver.Resolve(ctx, config)
+	if err != nil {
+		return "", fmt.Errorf("credentials from config %q: %w", config, err)
+	}
+	if err := authenticator.Authorize(ctx, client, req, creds); err != nil {
+		return "", fmt.Errorf("credentials from config %q: %w", config, err)
+	}
+	return creds.Scheme, nil
+}
+
+// hostChecked refuses a request to a host the deny policy names before
+// passing it on.
+type hostChecked struct {
+	next   http.RoundTripper
+	policy httpguard.Policy
+}
+
+func (h hostChecked) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := h.policy.BlockedHost(req.URL.Host); err != nil {
+		return nil, err
+	}
+	return h.next.RoundTrip(req)
 }
 
 // headerBytes is the size of the names and values of h.

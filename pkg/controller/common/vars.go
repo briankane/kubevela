@@ -28,6 +28,9 @@ var (
 var (
 	// ApplicationReSyncPeriod re-sync period to reconcile application
 	ApplicationReSyncPeriod = time.Minute * 5
+	// CompositionReadInterval is how often a healthy composition part is read
+	// when its #read sets no interval; never under a minute.
+	CompositionReadInterval = time.Minute * 5
 	// ApplicationDefaultAutoRevision is whether policy-rendered spec changes cut a new
 	// ApplicationRevision for apps without the policy.oam.dev/auto-revision annotation.
 	ApplicationDefaultAutoRevision = false

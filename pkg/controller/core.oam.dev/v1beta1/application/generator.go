@@ -109,7 +109,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 	ctxWithRuntimeParams := oamprovidertypes.WithRuntimeParams(scoped, oamprovidertypes.RuntimeParams{
 		ComponentApply:       h.applyComponentFunc(appParser, af),
 		ComponentRender:      h.renderComponentFunc(appParser, af),
-		ComponentHealthCheck: h.checkComponentHealth(appParser, af),
+		ComponentHealthCheck: h.deployHealthCheck(appParser, af),
 		WorkloadRender: func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error) {
 			return appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
 		},
@@ -398,11 +398,19 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 }
 
 func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources)
+	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, false)
+}
+
+// deployHealthCheck is the health check a deploy step makes before it
+// applies. A healthy component is not applied, so for a composition this check
+// does what its apply would: it stamps the placement with the current revision
+// and dispatches its traits' objects into that revision's tracker.
+func (h *AppHandler) deployHealthCheck(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
+	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, true)
 }
 
 // checkHealthOf checks the health of a component whose resources dispatched accepts; any other has none yet.
-func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool) oamprovidertypes.ComponentHealthCheck {
+func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool, deploying bool) oamprovidertypes.ComponentHealthCheck {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
@@ -411,6 +419,25 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 		if why := h.migrations.hold(comp, clusterName); why != "" {
 			return false, &common.ApplicationComponentStatus{Name: comp.Name, Healthy: false, Message: why}, nil, nil, nil
 		}
+		if isComp, err := h.isComposition(ctx, comp); err != nil {
+			return false, nil, nil, nil, err
+		} else if isComp {
+			r, err := h.reconcileComposition(ctx, appParser, af, comp, clusterName, overrideNamespace)
+			if err != nil {
+				return false, nil, nil, nil, err
+			}
+			if deploying {
+				if err := h.stampCompositionRevision(ctx, comp.Name, clusterName); err != nil {
+					return false, nil, nil, nil, err
+				}
+				if err := h.applyCompositionTraits(ctx, appParser, af, comp, clusterName, overrideNamespace, r); err != nil {
+					return false, nil, nil, nil, err
+				}
+			}
+			healthy, status, output := compositionHealth(comp, clusterName, overrideNamespace, r)
+			return healthy, status, output, nil, nil
+		}
+
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {
 			return false, &common.ApplicationComponentStatus{Name: comp.Name, Healthy: false, Message: err.Error()}, nil, nil, nil
@@ -435,7 +462,7 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 // revision applied is read too, since the current revision may not have come to it yet. A component with an object gone is
 // not healthy, and the rest of it is read, since a step may have taken that object away.
 func (h *AppHandler) CheckComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources)
+	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources, false)
 	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		var gone definition.Gone
 		healthy, status, output, outputs, err := check(definition.ContextWithGone(ctx, &gone), comp, patcher, clusterName, overrideNamespace)
@@ -502,6 +529,24 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
 		ctx = contextWithReplicaKey(ctx, comp.ReplicaKey)
+
+		// A composition runs through the composition engine, not the render.
+		if isComp, err := h.isComposition(ctx, comp); err != nil {
+			return nil, nil, false, "", err
+		} else if isComp {
+			r, err := h.reconcileComposition(ctx, appParser, af, comp, clusterName, overrideNamespace)
+			if err != nil {
+				return nil, nil, false, "", err
+			}
+			if err := h.stampCompositionRevision(ctx, comp.Name, clusterName); err != nil {
+				return nil, nil, false, "", err
+			}
+			if err := h.applyCompositionTraits(ctx, appParser, af, comp, clusterName, overrideNamespace, r); err != nil {
+				return nil, nil, false, "", err
+			}
+			healthy, waiting, err := compositionApplyResult(r)
+			return nil, nil, healthy, waiting, err
+		}
 
 		wl, manifest, err := h.prepareWorkloadAndManifests(ctx, appParser, comp, patcher, af)
 		if sources.IsComponentReadNotReady(err) {

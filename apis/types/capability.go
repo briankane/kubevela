@@ -81,6 +81,10 @@ const (
 	TerraformCategory CapabilityCategory = "terraform"
 
 	CUECategory CapabilityCategory = "cue"
+
+	// CompositionCategory is a CUE component of type composition, run by
+	// the composition engine instead of rendered.
+	CompositionCategory CapabilityCategory = "composition"
 )
 
 // Parameter defines a parameter for cli from capability template

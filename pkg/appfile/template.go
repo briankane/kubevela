@@ -554,6 +554,9 @@ func newTemplateOfCompDefinition(ctx context.Context, compDef *v1beta1.Component
 	if compDef.Annotations["type"] == string(types.TerraformCategory) {
 		tmpl.CapabilityCategory = types.TerraformCategory
 	}
+	if compDef.Spec.Type == v1beta1.ComponentTypeComposition && tmpl.CapabilityCategory == types.CUECategory {
+		tmpl.CapabilityCategory = types.CompositionCategory
+	}
 	return tmpl, nil
 }
 

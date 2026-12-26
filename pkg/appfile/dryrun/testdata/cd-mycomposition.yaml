@@ -1,0 +1,17 @@
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: mycomposition
+  namespace: vela-system
+spec:
+  type: composition
+  workload:
+    type: autodetects.core.oam.dev
+  schematic:
+    cue:
+      template: |
+        parameter: {name: string}
+        #apply: {
+          outputs: {}
+          errs: []
+        }

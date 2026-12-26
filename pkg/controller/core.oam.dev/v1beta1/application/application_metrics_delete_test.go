@@ -37,6 +37,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/monitor/metrics"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -89,6 +90,11 @@ func TestDeletedApplicationMetricsAreRemovedWhenNotFound(t *testing.T) {
 // gcDoneKeeper reports garbage collection as finished.
 type gcDoneKeeper struct {
 	resourcekeeper.ResourceKeeper
+}
+
+// Compositions holds none.
+func (gcDoneKeeper) Compositions() resourcekeeper.CompositionStore {
+	return composition.NewMemoryStore()
 }
 
 func (gcDoneKeeper) GarbageCollect(context.Context, ...resourcekeeper.GCOption) (bool, []v1beta1.ManagedResource, error) {

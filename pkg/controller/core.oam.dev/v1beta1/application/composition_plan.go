@@ -1,0 +1,146 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+
+	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/pkg/errors"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/composition"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+)
+
+// ComponentPlan is what applying app would do to one composition component
+// at one cluster.
+type ComponentPlan struct {
+	Component string
+	Cluster   string
+	Plan      *composition.PlanResult
+}
+
+// PlanApplication reports what applying app, as given, would change through
+// its composition components, against what the cluster's copy of app has
+// recorded: each component at each cluster its entries name (the hub for one
+// not yet run), then what removing the components app no longer has would
+// do. It changes nothing. compiler, nil for the controller's, must hold the
+// guarded vela/http.
+func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Application, compiler *cuex.Compiler) ([]ComponentPlan, error) {
+	if compiler == nil {
+		compiler = velacuex.CompositionCompiler.Get()
+	}
+	store := composition.NewMemoryStore()
+	live := &v1beta1.Application{}
+	switch err := cli.Get(ctx, client.ObjectKeyFromObject(app), live); {
+	case err == nil:
+		root, _, _, _, err := appkeeper.ListApplicationResourceTrackers(ctx, cli, live)
+		if err != nil {
+			return nil, err
+		}
+		if root != nil {
+			for i := range root.Spec.Compositions {
+				if err := store.Save(ctx, &root.Spec.Compositions[i]); err != nil {
+					return nil, err
+				}
+			}
+		}
+	case client.IgnoreNotFound(err) != nil:
+		return nil, err
+	}
+	h := &AppHandler{Client: cli, app: app}
+	defs := &compositionDefinitions{h: h, cache: map[string]*composition.Definition{}}
+	settings, err := compositionDriftSettings(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	ctx = velaconfig.WithConsumerNamespace(ctx, app.Namespace)
+	var out []ComponentPlan
+	kept := map[string]bool{}
+	for _, comp := range app.Spec.Components {
+		def, err := defs.Get(ctx, comp.Type)
+		if err != nil || !def.Composition {
+			continue
+		}
+		props := map[string]any{}
+		if comp.Properties != nil && len(comp.Properties.Raw) > 0 {
+			if err := json.Unmarshal(comp.Properties.Raw, &props); err != nil {
+				return nil, errors.Wrapf(err, "component %s properties", comp.Name)
+			}
+		}
+		drift, err := composition.PolicyFor(app, comp.Name, settings)
+		if err != nil {
+			return nil, err
+		}
+		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
+			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
+			ReadInterval: composition.DefaultReadInterval}
+		for _, cluster := range clustersOf(store, comp.Name) {
+			kept[comp.Name+"@"+cluster] = true
+			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
+				composition.Placement{Cluster: cluster, Namespace: app.Namespace})
+			if err != nil {
+				return nil, fmt.Errorf("planning %s at %s: %w", comp.Name, cluster, err)
+			}
+			out = append(out, ComponentPlan{Component: comp.Name, Cluster: cluster, Plan: plan})
+		}
+	}
+	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
+		App: composition.App{Name: app.Name, Namespace: app.Namespace}}
+	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
+		return kept[rootOf(e.Path)+"@"+e.Cluster]
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(removed.Changes) > 0 {
+		out = append(out, ComponentPlan{Plan: removed})
+	}
+	return out, nil
+}
+
+// clustersOf are the clusters store has comp's root entry at, or the hub.
+func clustersOf(store composition.Store, comp string) []string {
+	var clusters []string
+	for _, e := range store.List() {
+		if e.Path == comp {
+			clusters = append(clusters, e.Cluster)
+		}
+	}
+	if len(clusters) == 0 {
+		return []string{multicluster.ClusterLocalName}
+	}
+	sort.Strings(clusters)
+	return clusters
+}
+
+func rootOf(path string) string {
+	for i := range path {
+		if path[i] == '/' {
+			return path[:i]
+		}
+	}
+	return path
+}
