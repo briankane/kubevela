@@ -495,11 +495,15 @@ Under `concurrency: Wait`, a run-once operation waits for other operations on th
 
 ### The workflow controls
 
-`vela workflow suspend`, `resume`, `restart`, `terminate` and `rollback` are the first Day 2 operations KubeVela had, and with Operations on the chart installs each as a template in `vela-system`: `workflow-suspend`, `workflow-resume`, `workflow-restart` (from the start, or from the `step` it is given), `workflow-terminate` and `workflow-rollback`. So who may roll `payments` back is a [grant on a template](#may-the-invoker-use-the-template), and who did is on record.
+`vela workflow suspend`, `resume`, `restart`, `terminate` and `rollback` are the first Day 2 operations KubeVela had, and with Operations on the chart installs each as a template in `vela-system`: `workflow-suspend`, `workflow-resume`, `workflow-restart` (from the start, or from the `step` it is given), `workflow-terminate` and `workflow-rollback` (to the last revision that succeeded, or to the `revision` it is given). So who may roll `payments` back is a [grant on a template](#may-the-invoker-use-the-template), and who did is on record.
 
-Each has one step, `application-workflow`, which takes an `action` and the `step` to restart from. They are run-once, `concurrency: Allow` so that a stuck failover cannot hold up a suspend, and safe to run again. `workflow-suspend` is `Safe` and the others are `Disruptive`, `resume` included, since it may carry an Application past a manual gate.
+Each has one step, `application-workflow`, which takes an `action`, the `step` to restart from and the `revision` to roll back to, each for its own action only. They are run-once, `concurrency: Allow` so that a stuck failover cannot hold up a suspend, and safe to run again. `workflow-suspend` is `Safe` and the others are `Disruptive`, `resume` included, since it may carry an Application past a manual gate.
+
+**A rollback goes to the last revision that succeeded, or to one somebody names**, as `shop-v3`, `v3` or `3`. Going to a named one deletes no revisions, and an Application with a publish version gets a new one, `rollback-<revision>-<start of the Operation's UID>`, so the same Operation run again rolls back once. An Application managed in VelaUX is refused a named revision, with its page there in the message, since VelaUX would undo the rollback on its next deploy.
 
 **They run as `vela-workflow-controls`, which may read Applications and write their status, and nothing else.** That is enough to suspend, resume, restart or terminate a workflow. A rollback, a restart from one step and pausing the rollouts take more: revisions, trackers, the workflow's context. KubeVela does those itself, with its own access, but only for a template in `vela-system`. In any other template the same step can do what its [`runAs`](#choosing-the-identity-per-template) account can, since otherwise whoever may write a template would have KubeVela's access through it.
+
+Whoever may use `workflow-rollback` on an Application may take it to any revision it still has, not only the last good one. There is no separate grant for choosing.
 
 With Tenants on (KEP-2.36 and KEP-2.37), the account is bound in each project and nowhere else. Without them it is bound across the hub.
 
