@@ -55,6 +55,8 @@ type DefinitionSpec struct {
 	Granted string `json:"granted,omitempty"`
 	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
 	Schema *runtime.RawExtension `json:"schema,omitempty"`
+	// Form holds, under parameters, the form drawn for those parameters, on get only.
+	Form *runtime.RawExtension `json:"form,omitempty"`
 }
 
 // Workload is what a component runs: a named type, or an API version and kind.

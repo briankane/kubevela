@@ -175,6 +175,7 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 			Detail: func(ctx context.Context, obj runtime.Object) runtime.Object {
 				d := obj.(*views.Definition)
 				d.Spec.Schema = v.Schema(ctx, d.Spec.Kind, d.Spec.Home, d.Spec.Name)
+				d.Spec.Form = v.Form(ctx, d.Spec.Kind, d.Spec.Home, d.Spec.Name)
 				return d
 			},
 			Columns: []registry.Column{

@@ -305,3 +305,19 @@ func TestDestinationsCarryTheLabelsThePlatformShows(t *testing.T) {
 		})
 	}
 }
+
+func TestADefinitionsFormIsGiven(t *testing.T) {
+	c := hub()
+	in := func(name string, data map[string]string) {
+		require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}, Data: data}))
+	}
+	in("component-schema-webservice", map[string]string{"openapi-v3-json-schema": `{"type":"object","properties":{"image":{"type":"string"}}}`,
+		"ui-schema": `[{"jsonKey":"image","label":"Image","uiType":"Input"}]`})
+	in("component-uischema-webservice", map[string]string{"ui-schema": `[{"jsonKey":"image","label":"Container Image"}]`})
+	v := &views.Views{Client: c}
+	form := v.Form(context.Background(), "component", "vela-system", "webservice")
+	require.NotNil(t, form)
+	require.Contains(t, string(form.Raw), `{"parameters":[{`)
+	require.Contains(t, string(form.Raw), "Container Image")
+	require.Nil(t, v.Form(context.Background(), "component", "vela-system", "aws-rds"))
+}

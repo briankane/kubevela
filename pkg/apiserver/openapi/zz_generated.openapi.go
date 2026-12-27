@@ -705,6 +705,12 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref common.ReferenceCallb
 							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
 						},
 					},
+					"form": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Form holds, under parameters, the form drawn for those parameters, on get only.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"kind", "home", "name"},
 			},

@@ -21,6 +21,7 @@ package views
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -41,6 +42,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/schema/form"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 )
@@ -268,6 +270,19 @@ func (v *Views) Schema(ctx context.Context, kind, home, name string) *runtime.Ra
 		return &runtime.RawExtension{Raw: []byte(s)}
 	}
 	return nil
+}
+
+// Form is the form of a definition's parameters in home, as whoever may read its schemas is given it, or nil for none.
+func (v *Views) Form(ctx context.Context, kind, home, name string) *runtime.RawExtension {
+	resolved, err := form.Resolve(hub(ctx), v.Client, form.Definition{Type: kind, Name: name, Namespace: home})
+	if err != nil || len(resolved.UISchema) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(map[string]any{"parameters": resolved.UISchema})
+	if err != nil {
+		return nil
+	}
+	return &runtime.RawExtension{Raw: raw}
 }
 
 // PackageViews are the packages the project in ns may call functions of, each with only those functions. Pure
