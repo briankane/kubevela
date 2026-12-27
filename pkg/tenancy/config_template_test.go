@@ -49,3 +49,23 @@ func TestTheChartsTemplateTakesTheTenancyConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, form.Properties, "defaultBlueprint", "the form has it")
 }
+
+func TestTheChartsTemplateTakesIdentityLinks(t *testing.T) {
+	b, err := os.ReadFile("../../charts/vela-core/config-templates/identity-links.cue")
+	require.NoError(t, err)
+	check := func(raw string) error {
+		props := map[string]any{}
+		require.NoError(t, json.Unmarshal([]byte(raw), &props))
+		return script.CUE(b).ValidatePropertiesWithCueX(context.Background(), props)
+	}
+	for _, raw := range []string{`{}`, `{"people":[]}`, `{"people":[{"names":["oidc:ann@acme.com","arn:aws:iam::123456789012:user/ann","ann"]}]}`} {
+		require.NoError(t, check(raw), raw)
+	}
+	for _, raw := range []string{`{"persons":[]}`, `{"people":[{"names":["ann",""]}]}`, `{"people":[{"names":["ann"," bob"]}]}`,
+		`{"people":[{"name":"ann"}]}`, `{"people":["ann"]}`} {
+		require.Error(t, check(raw), raw)
+	}
+	form, err := script.CUE(b).ParsePropertiesToSchemaWithCueX(context.Background(), "template")
+	require.NoError(t, err)
+	require.Contains(t, form.Properties, "people", "the form has it")
+}

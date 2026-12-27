@@ -25,10 +25,13 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
+	"k8s.io/apiserver/pkg/authentication/user"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
@@ -100,6 +103,13 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		return admissionv1.NamedRuleWithOperations{RuleWithOperations: admissionv1.RuleWithOperations{Operations: o,
 			Rule: admissionv1.Rule{APIGroups: []string{group}, APIVersions: []string{"*"}, Resources: []string{resource}}}}
 	}
+	// A role's ServiceAccount is shared, so whoever asks or answers as one gives the credential that says whose session
+	// it is. Nobody else has one to give.
+	credential := func(obj string) string { return annotation(obj, sessions.AnnotationCredential) }
+	ownCredential := "(request.userInfo.username.matches('^" + serviceaccount.ServiceAccountUsernamePrefix + "[^:]+:" + sessions.RolePrefix + "') ? " +
+		credential("object") + " != '' && " + credential("object") + " == request.userInfo.?extra[?'" + user.CredentialIDKey + "'][?0].orValue('') : " +
+		credential("object") + " == '')"
+	credentialMessage := "in a role, " + sessions.AnnotationCredential + " is the credential ID the API server gives the session, and otherwise it is left out: vela access sets it"
 	tokenFor := annotation("object", corev1.ServiceAccountNameKey)
 	type spec struct {
 		name        string
@@ -290,8 +300,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
 					Message: "a session records its requester as the API server sees them: set " + sessions.AnnotationUser + " and " +
 						sessions.AnnotationGroups + " from kubectl auth whoami, or use vela access assume"},
+				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
-					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
+					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
 					Message: "a session's requester cannot change"},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("object", accessv1alpha1.AnnotationEnd) + " == " + annotation("oldObject", accessv1alpha1.AnnotationEnd) +
 					" || (" + annotation("object", accessv1alpha1.AnnotationEnd) + " == request.userInfo.username && (" + annotation("oldObject", sessions.AnnotationUser) +
@@ -305,6 +316,22 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			},
 		},
 		{
+			// The credential in a session's status says who is behind a role's ServiceAccount.
+			name:  "vela-access-session-status",
+			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions/status", ops(admissionv1.Update))},
+			validations: []admissionv1.Validation{{Expression: isController + " || request.userInfo.username == '" + sessions.Minter + "'",
+				Message: "a session's status is written by KubeVela"}},
+		},
+		{
+			// Whoever could take a link away could approve what they asked for under their other name.
+			name:  "vela-access-identity-links",
+			rules: []admissionv1.NamedRuleWithOperations{rule("config.oam.dev", "configs", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "identity-links", Expression: "request.namespace == " + platform +
+				" && (object != null ? object : oldObject).metadata.?name.orValue('') == '" + people.LinksConfig + "'"}},
+			validations: []admissionv1.Validation{{Expression: isController + " || " + hubAdmin,
+				Message: "only a hub admin says which usernames are one person"}},
+		},
+		{
 			// The minter counts an answer from whoever this names, so only the API server's word for the approver stands.
 			name:  "vela-access-approval-approver",
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accessapprovals", cud)},
@@ -313,8 +340,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
 					Message: "an approval records its approver as the API server sees them: set " + sessions.AnnotationUser + " and " +
 						sessions.AnnotationGroups + " from kubectl auth whoami"},
+				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
-					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
+					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
 					Message: "an approval's approver cannot change"},
 				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || " +
 					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
