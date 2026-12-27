@@ -43,6 +43,8 @@ import (
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 )
 
 // resolvedTarget is what the process context and the target's health are built from, read once per reconcile so
@@ -53,6 +55,7 @@ type resolvedTarget struct {
 	appFile   *appfile.Appfile
 	handler   *application.AppHandler
 	component *common.ApplicationComponent
+	client    client.Client
 	// placements are the clusters the target is dispatched to.
 	placements []opoperation.Placement
 }
@@ -95,7 +98,7 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	} else if why != "" {
 		return nil, errors.New(why)
 	}
-	resolved := &resolvedTarget{app: app, appParser: appParser, appFile: af}
+	resolved := &resolvedTarget{app: app, appParser: appParser, appFile: af, client: r.Client}
 
 	if scope == v2alpha1.OperationAttachScopeApplication {
 		if err := opoperation.MatchesApplication(app, &tmpl.Attach); err != nil {
@@ -250,29 +253,39 @@ func (t *resolvedTarget) fill(ctx context.Context, pCtx process.Context, ws *v2a
 	if p := t.in(ws.Cluster); p != nil {
 		cluster = p.Recorded
 	}
+	ran := t.app.Status.Workflow
+	if ran != nil && ran.AppRevision != t.handler.CurrentAppRevision().Name {
+		// It is of a revision other than the one the target is read as.
+		ran = nil
+	}
+	comp, err := multicluster.DeployedComponent(ctx, t.client, t.appFile, ran, *t.component, ws.Cluster, ws.Namespace)
+	if err != nil {
+		return errors.Wrapf(err, "find what component %s is in cluster %s", t.component.Name, ws.Cluster)
+	}
 	if namespace == t.app.Namespace {
 		namespace = ""
 	}
-	healthy, status, output, outputs, err := t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, *t.component, nil, cluster, namespace)
+	healthy, status, output, outputs, err := t.handler.CheckComponentHealth(t.appParser, t.appFile)(ctx, comp, nil, cluster, namespace)
 	if err != nil {
-		return errors.Wrapf(err, "read component %s", t.component.Name)
+		return errors.Wrapf(err, "read component %s", comp.Name)
 	}
 	if status == nil {
 		status = &common.ApplicationComponentStatus{Healthy: healthy}
 	}
-	details := t.handler.StatusDetails(t.component.Name)
+	details := t.handler.StatusDetails(comp.Name)
 	if details == nil {
 		details = map[string]interface{}{}
 	}
-	params := map[string]interface{}{}
-	for _, c := range t.appFile.ParsedComponents {
-		if c.Name == t.component.Name && c.Params != nil {
-			params = c.Params
-		}
+	params, err := util.RawExtension2Map(comp.Properties)
+	if err != nil {
+		return errors.Wrapf(err, "read the properties of component %s", comp.Name)
+	}
+	if params == nil {
+		params = map[string]interface{}{}
 	}
 	fields := map[string]interface{}{
-		velaprocess.ContextComponentName:   t.component.Name,
-		velaprocess.ContextComponentType:   t.component.Type,
+		velaprocess.ContextComponentName:   comp.Name,
+		velaprocess.ContextComponentType:   comp.Type,
 		velaprocess.ContextComponentParams: params,
 		velaprocess.ContextStatus: map[string]interface{}{
 			"healthy": status.Healthy, "message": status.Message, "details": details,

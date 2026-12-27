@@ -33,6 +33,7 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -594,6 +595,10 @@ func (r *Reconciler) failOrRetry(ctx context.Context, read, op *v2alpha1.Operati
 
 // passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
 func passing(err error) bool {
+	var several utilerrors.Aggregate
+	if errors.As(err, &several) {
+		return slices.ContainsFunc(several.Errors(), passing)
+	}
 	var network net.Error
 	var answered kerrors.APIStatus
 	if errors.As(err, &answered) && answered.Status().Code >= http.StatusInternalServerError {

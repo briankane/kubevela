@@ -900,6 +900,50 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Should(MatchError(ContainSubstring("it dispatches OperationTemplate vela-system/e2e-backup-guarded, which takes a grant of its own")))
 	})
 
+	It("runs an Operation on a component as an override policy has it in each cluster", func() {
+		applyFile("testdata/operation-overrides.yaml")
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-overrides.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		raw := func(v interface{}) *runtime.RawExtension {
+			b, err := json.Marshal(v)
+			Expect(err).Should(Succeed())
+			return &runtime.RawExtension{Raw: b}
+		}
+		in := func(cluster string) v1beta1.AppPolicy {
+			return v1beta1.AppPolicy{Name: "in-" + cluster, Type: "topology", Properties: raw(map[string]interface{}{"environment": "default", "clusters": []string{cluster}})}
+		}
+		deploy := func(name string, policies ...string) workflowv1alpha1.WorkflowStep {
+			return workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: name, Type: "deploy", Properties: raw(map[string]interface{}{"policies": policies})}}
+		}
+		till := app(webNS, "till", "e2e-echo", in("local"), in(spokeName), v1beta1.AppPolicy{Name: "larger", Type: "override",
+			Properties: raw(map[string]interface{}{"components": []map[string]interface{}{{"name": "till", "properties": map[string]string{"value": "large"}}}})})
+		till.Spec.Components[0].Properties = raw(map[string]string{"value": "small"})
+		till.Spec.Workflow = &v1beta1.Workflow{Steps: []workflowv1alpha1.WorkflowStep{deploy("hub", "in-local"), deploy("spoke", "in-"+spokeName, "larger")}}
+		Expect(hub.Create(ctx, till)).Should(Succeed())
+		DeferCleanup(func() { Expect(client.IgnoreNotFound(hub.Delete(ctx, till))).Should(Succeed()) })
+		clusters := map[string]client.Client{"local": hub, spokeName: spoke}
+		for name, c := range clusters {
+			Eventually(func() error { return c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "till"}, &corev1.ConfigMap{}) }, 2*time.Minute).Should(Succeed(), name)
+		}
+
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "look"}, Spec: v2alpha1.OperationSpec{Template: "e2e-look",
+			Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "till", Name: "till"}}}
+		Eventually(func() error { return as("e2e-dev", "e2e-devs", "system:authenticated").Create(ctx, op) }, time.Minute).Should(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			ws, _ := json.Marshal(op.Status.Workflows)
+			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s %s", op.Status.Message, ws)
+		}, 2*time.Minute).Should(Succeed())
+		for name, size := range map[string]string{"local": "small", spokeName: "large"} {
+			cm := &corev1.ConfigMap{}
+			Expect(clusters[name].Get(ctx, client.ObjectKey{Namespace: webNS, Name: "look-till"}, cm)).Should(Succeed())
+			Expect(cm.Data).Should(Equal(map[string]string{"params": size, "live": size}), name)
+		}
+	})
+
 	It("lets in who a component names, to run a loop, look into its passes and restart one", func() {
 		for _, f := range []string{"testdata/operation-clusters.yaml", "testdata/operation-dispatch.yaml", "testdata/operation-loop.yaml"} {
 			DeferCleanup(func() {
