@@ -206,7 +206,7 @@ func (r *rollouts) showPreview(out io.Writer, does *fleet.Preview) error {
 		if b.Kind == fleet.PoolKind {
 			name = "pool " + name
 		}
-		breaks.Rows = append(breaks.Rows, []string{name, b.Blueprint, b.Version})
+		breaks.Rows = append(breaks.Rows, []string{name, b.Blueprint, b.Requires + " " + b.Version})
 	}
 	if err := to.section("Would lose the version they require", breaks); err != nil {
 		return err

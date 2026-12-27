@@ -659,9 +659,9 @@ func TestAPreviewSaysWhatIsLost(t *testing.T) {
 	require.NoError(t, r.showPreview(&out, &fleet.Preview{Targets: []v1beta1.ClusterRolloutTarget{{Name: "gpu", Revision: "gpu-v2.0.0"}, {Name: "llm", Revision: "llm-v1.0.0"}},
 		Changes: []fleet.Change{{Name: "eu", Kind: fleet.PoolKind, Blueprint: "gpu", Clusters: 2, From: "1.0.0", What: fleet.Replaces, Why: "the region changes"},
 			{Name: "us", Blueprint: "llm", Clusters: 1, What: fleet.Waits, Why: "net is not ready"}},
-		Breaks: []fleet.Break{{Cluster: "web", Blueprint: "site", Version: ">=1.0.0 <2.0.0"}}, Losses: []fleet.Loss{{Namespace: "shop", Name: "cart", Planes: []string{"serve"}, Clusters: []string{"eu-1"}}},
+		Breaks: []fleet.Break{{Cluster: "web", Blueprint: "site", Requires: "gpu", Version: ">=1.0.0 <2.0.0"}}, Losses: []fleet.Loss{{Namespace: "shop", Name: "cart", Planes: []string{"serve"}, Clusters: []string{"eu-1"}}},
 		LossesUnknown: true}))
-	for _, says := range []string{"Rollout of gpu 2.0.0, llm 1.0.0", "gpu|pool eu|2|1.0.0|2.0.0|replaced|the region changes", "web|site|>=1.0.0 <2.0.0", "cart|shop|serve|eu-1",
+	for _, says := range []string{"Rollout of gpu 2.0.0, llm 1.0.0", "gpu|pool eu|2|1.0.0|2.0.0|replaced|the region changes", "web|site|gpu >=1.0.0 <2.0.0", "cart|shop|serve|eu-1",
 		"2 clusters would be replaced by new ones. Data on them will be lost. 1 cluster would be held until what it needs is there."} {
 		require.Contains(t, squeeze(out.String()), says)
 	}

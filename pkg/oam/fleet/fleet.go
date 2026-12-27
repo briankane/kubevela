@@ -237,13 +237,14 @@ func (f *Fleet) PoolOf(sc *v1beta1.SpokeCluster) *v1beta1.ClusterPool {
 	return nil
 }
 
-// Break is a cluster that would lose what it requires: another at Version of a blueprint.
+// Break is a cluster that would lose what it requires: another at Version of the blueprint Requires.
 type Break struct {
 	Cluster string `json:"cluster"`
 	// Kind is ClusterPool where it is that, and not set for a cluster.
 	Kind string `json:"kind,omitempty"`
 	// Blueprint is the one it follows itself, where that is known.
 	Blueprint string `json:"blueprint"`
+	Requires  string `json:"requires"`
 	Version   string `json:"version"`
 }
 
@@ -257,7 +258,7 @@ func Breaks(all clusterrequires.Fleet, blueprint, revision string) []Break {
 			continue
 		}
 		for _, broken := range all.Broken(sc, blueprint, revision) {
-			if b := breakOf(all, broken); !slices.Contains(out, b) {
+			if b := breakOf(all, blueprint, broken); !slices.Contains(out, b) {
 				out = append(out, b)
 			}
 		}
@@ -265,8 +266,8 @@ func Breaks(all clusterrequires.Fleet, blueprint, revision string) []Break {
 	return out
 }
 
-func breakOf(all clusterrequires.Fleet, b clusterrequires.Break) Break {
-	out := Break{Cluster: b.By, Version: b.Version}
+func breakOf(all clusterrequires.Fleet, requires string, b clusterrequires.Break) Break {
+	out := Break{Cluster: b.By, Requires: requires, Version: b.Version}
 	var ref *v1beta1.BlueprintReference
 	// The space tells a pool from a cluster of the same name.
 	if name, isPool := strings.CutPrefix(b.By, "pool "); isPool {
