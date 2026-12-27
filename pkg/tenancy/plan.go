@@ -102,7 +102,9 @@ type ProjectResult struct {
 
 // TenantResult is a tenant's status as the plan resolves it.
 type TenantResult struct {
-	Projects       []string
+	Projects []string
+	// Tenants are those directly below it.
+	Tenants        []string
 	OutsideCeiling []v1alpha1.ObjectProblem
 	Problems       []string
 }
@@ -125,6 +127,11 @@ func Compute(s State) Plan {
 		p: Plan{EnvBindings: map[string][]rbacv1.RoleBinding{}, Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
 	for _, name := range sortedKeys(s.Tenants) {
 		pl.p.Tenants[name] = &TenantResult{}
+	}
+	for _, name := range sortedKeys(s.Tenants) {
+		if above, ok := pl.p.Tenants[s.Tenants[name].Spec.Parent]; ok {
+			above.Tenants = append(above.Tenants, name)
+		}
 	}
 	for _, name := range sortedKeys(s.Projects) {
 		if t, ok := pl.p.Tenants[ProjectTenant(s.Projects[name])]; ok {

@@ -2262,6 +2262,11 @@ func (in *TenantStatus) DeepCopyInto(out *TenantStatus) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.Tenants != nil {
+		in, out := &in.Tenants, &out.Tenants
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Retired != nil {
 		in, out := &in.Retired, &out.Retired
 		*out = make([]string, len(*in))

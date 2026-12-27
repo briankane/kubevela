@@ -1089,7 +1089,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 		next := t.Status.DeepCopy()
 		next.ObservedGeneration = t.Generation
-		next.Projects = res.Projects
+		next.Projects, next.Tenants = res.Projects, res.Tenants
 		next.Namespace = shared[name]
 		sharedConditions(t, &next.Conditions, shared[name], unclaimed[name], st.projects[shared[name]])
 		next.Retired = slices.DeleteFunc(slices.Clone(next.Retired), func(ns string) bool {

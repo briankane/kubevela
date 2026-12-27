@@ -356,6 +356,9 @@ type TenantStatus struct {
 	Namespace string `json:"namespace,omitempty"`
 	// +optional
 	Projects []string `json:"projects,omitempty"`
+	// Tenants are those directly below it.
+	// +optional
+	Tenants []string `json:"tenants,omitempty"`
 	// Retired are adopted namespaces still held after their Project went under Retain: nothing places into them
 	// until a hub admin adopts or releases them.
 	// +optional
