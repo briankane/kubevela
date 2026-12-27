@@ -70,6 +70,26 @@ func TestLintTemplate(t *testing.T) {
 	}
 }
 
+func TestLintTemplateRefusesAPassword(t *testing.T) {
+	const metadata = "name: web\nversion: 1.0.0\nrequires: {definitions: [{kind: component, name: webservice}]}"
+	lint := func(parameter string) error {
+		_, err := lintTemplate(templateFolder(t, metadata, "parameter: {\n"+parameter+"\n}\n"+webTemplate), &bytes.Buffer{})
+		return err
+	}
+	for name, c := range map[string]struct{ parameter, path string }{
+		"its own": {"// +ui:type=Password\ntoken: string", "token"},
+		"nested":  {"db: {\n// +ui:type=Password\nlogin: string\n}", "db.login"},
+		"in list": {"users: [...{\n// +ui:type=Password\nlogin: string\n}]", "users.login"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := lint(c.parameter)
+			require.ErrorContains(t, err, "parameter "+c.path+" takes a password")
+			require.ErrorContains(t, err, "+ui:optionsFrom=configs:")
+		})
+	}
+	require.NoError(t, lint("// +ui:optionsFrom=configs:db-login\nlogin: string"))
+}
+
 func TestPublishTemplateSaysWhyNot(t *testing.T) {
 	tpl := &v1alpha1.ApplicationTemplate{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "vela-system",
 		Annotations: map[string]string{v1alpha1.AnnotationTemplateVersion: "1.0.0"}}, Spec: v1alpha1.ApplicationTemplateSpec{Files: map[string]string{"template.cue": webTemplate}}}

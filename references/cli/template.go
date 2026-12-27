@@ -43,7 +43,9 @@ import (
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/crate"
+	paramschema "github.com/oam-dev/kubevela/pkg/schema"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/utils/schema"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -317,6 +319,9 @@ func checkTemplate(t *v1alpha1.ApplicationTemplate, warn io.Writer) error {
 	case err != nil:
 		return err
 	}
+	if err := refusePasswords(t.Spec.Files); err != nil {
+		return err
+	}
 	for _, d := range t.Spec.Requires.Definitions {
 		if d.Version == "" {
 			_, _ = fmt.Fprintf(warn, "warning: requires any version of %s %s, so only rendering it on a hub can say whether it fits\n", d.Kind, d.Name)
@@ -326,6 +331,42 @@ func checkTemplate(t *v1alpha1.ApplicationTemplate, warn io.Writer) error {
 		_, _ = fmt.Fprintln(warn, "warning: it has no README.md, which is what people read before installing it")
 	}
 	return nil
+}
+
+// refusePasswords refuses a parameter that takes a password, as an Application keeps its parameters in plain text.
+func refusePasswords(files map[string]string) error {
+	src, err := apptemplate.Source(files)
+	if err != nil {
+		return err
+	}
+	schemas, err := paramschema.GenerateParameterSchemas(context.Background(), src)
+	if err != nil {
+		return err
+	}
+	if path := passwordIn(schemas.UI, ""); path != "" {
+		return fmt.Errorf("parameter %s takes a password, which every Application made from this would keep in plain text. "+
+			"Take the name of a Config instead, with // +ui:optionsFrom=configs:<config template>", path)
+	}
+	return nil
+}
+
+// passwordIn is the path of the first parameter that takes a password, if any does.
+func passwordIn(params schema.UISchema, under string) string {
+	for _, p := range params {
+		path := under + p.JSONKey
+		if p.UIType == "Password" {
+			return path
+		}
+		if found := passwordIn(p.SubParameters, path+"."); found != "" {
+			return found
+		}
+		if p.AdditionalParameter != nil {
+			if found := passwordIn(schema.UISchema{p.AdditionalParameter}, path+"."); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
 }
 
 var errNoTemplates = errors.New("this hub has no Application templates: install their CRDs and turn on the EnableApplicationTemplates feature gate")
