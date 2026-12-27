@@ -33,6 +33,8 @@ import (
 	"strings"
 	"sync"
 
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/encoding/gocode/gocodec"
 	"github.com/fatih/color"
@@ -44,9 +46,12 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	errors2 "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/serializer/json"
 	types2 "k8s.io/apimachinery/pkg/types"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
@@ -57,6 +62,7 @@ import (
 	commontype "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/cue/process"
@@ -810,7 +816,7 @@ func getSingleDefinition(cmd *cobra.Command, definitionName string, client clien
 		if refs, err := crateReferencesNamed(client, definitionType, namespace, definitionName); err == nil && len(refs) > 0 {
 			return nil, appfile.CrateNameRefusal(definitionName, refs)
 		}
-		return nil, fmt.Errorf("definition not found")
+		return nil, errDefinitionNotFound
 	}
 	if len(definitions) > 1 {
 		table := newUITable()
@@ -826,6 +832,46 @@ func getSingleDefinition(cmd *cobra.Command, definitionName string, client clien
 		return nil, fmt.Errorf("found %d definitions, please specify which one to select with more arguments", len(definitions))
 	}
 	return &pkgdef.Definition{Unstructured: definitions[0]}, nil
+}
+
+// errDefinitionNotFound is getSingleDefinition finding no X-Definition.
+var errDefinitionNotFound = fmt.Errorf("definition not found")
+
+// liveV2Definition is the Definitions 2.0 Definition named name in
+// namespace, of definitionType's role when one is given; false when there is
+// none, or no Definition kind in the cluster.
+func liveV2Definition(ctx context.Context, c client.Client, namespace, definitionType, name string) (*defv2alpha1.Definition, bool, error) {
+	if namespace == "" {
+		namespace = types.DefaultKubeVelaNS
+	}
+	d := &defv2alpha1.Definition{}
+	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: naming.DefinitionNameOf(name)}, d)
+	switch {
+	case apierrors.IsNotFound(err), meta.IsNoMatchError(err), runtime.IsNotRegisteredError(err):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, err
+	}
+	if definitionType != "" {
+		if kind, ok := pkgdef.StringToDefinitionType[definitionType]; !ok || d.Spec.Role != roles.V2Role(strings.ToLower(string(kind))+"definitions") {
+			return nil, false, nil
+		}
+	}
+	return d, true, nil
+}
+
+// printV2Definition writes a Definitions 2.0 Definition as YAML: the form it
+// is stored in. vela def decompile writes it as SDK code.
+func printV2Definition(cmd *cobra.Command, d *defv2alpha1.Definition) error {
+	out := d.DeepCopy()
+	out.APIVersion, out.Kind = defv2alpha1.SchemeGroupVersion.String(), defv2alpha1.DefinitionKind
+	out.ManagedFields = nil
+	bs, err := yaml.Marshal(out)
+	if err != nil {
+		return err
+	}
+	_, err = cmd.OutOrStdout().Write(bs)
+	return err
 }
 
 // definitionDisplayName is the name an Application uses for a definition: the
@@ -978,12 +1024,23 @@ func NewDefinitionGetCommand(c common.Args) *cobra.Command {
 				// Now we have at least one DefinitionRevision (typically it will only be one).
 				// They all fit user's conditions. We will use the first one.
 				// Extract Definition from DefinitionRevision that we just got.
+				if held := revs[0].Spec.Definition; held != nil {
+					return printV2Definition(cmd, held)
+				}
 				def, err = pkgdef.GetDefinitionFromDefinitionRevision(&revs[0])
 				if err != nil {
 					return err
 				}
 			} else {
 				def, err = getSingleDefinition(cmd, args[0], k8sClient, definitionType, namespace)
+				if errors.Is(err, errDefinitionNotFound) {
+					if d, ok, v2err := liveV2Definition(context.Background(), k8sClient, namespace, definitionType, args[0]); v2err != nil || ok {
+						if v2err != nil {
+							return v2err
+						}
+						return printV2Definition(cmd, d)
+					}
+				}
 				if err != nil {
 					return err
 				}

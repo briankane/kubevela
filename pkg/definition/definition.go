@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+
 	ast2 "github.com/oam-dev/kubevela/pkg/definition/ast"
 
 	"cuelang.org/go/cue"
@@ -717,7 +719,47 @@ func SearchDefinitionRevisions(ctx context.Context, c client.Client, namespace s
 		}
 	}
 
-	return defRev, nil
+	v2, err := searchV2Revisions(ctx, c, namespace, defName, defType, rev)
+	if err != nil {
+		return nil, err
+	}
+	return append(defRev, v2...), nil
+}
+
+// searchV2Revisions finds a Definitions 2.0 Definition's revisions, kept as
+// SearchDefinitionRevisions keeps the legacy kinds': a type keeps those whose
+// role is that kind.
+func searchV2Revisions(ctx context.Context, c client.Client, namespace, defName string, defType common.DefinitionType, rev int64) ([]v1beta1.DefinitionRevision, error) {
+	role := ""
+	if defType != "" {
+		if role = roles.V2Role(strings.ToLower(string(defType)) + "definitions"); role == "" {
+			return nil, nil
+		}
+	}
+	var listOptions []client.ListOption
+	if namespace != "" {
+		listOptions = append(listOptions, client.InNamespace(namespace))
+	}
+	if defName != "" {
+		listOptions = append(listOptions, client.MatchingLabels{oam.LabelV2DefinitionName: defName})
+	} else {
+		listOptions = append(listOptions, client.HasLabels{oam.LabelV2DefinitionName})
+	}
+	objs := v1beta1.DefinitionRevisionList{}
+	if err := c.List(ctx, &objs, listOptions...); err != nil {
+		return nil, errors.Wrapf(err, "failed to list DefinitionRevisions of %s", defName)
+	}
+	var out []v1beta1.DefinitionRevision
+	for _, dr := range objs.Items {
+		if dr.Spec.DefinitionType != common.DefinitionV2Type || dr.Spec.Definition == nil {
+			continue
+		}
+		if (role != "" && dr.Spec.Definition.Spec.Role != role) || (rev != 0 && rev != dr.Spec.Revision) {
+			continue
+		}
+		out = append(out, dr)
+	}
+	return out, nil
 }
 
 // GetDefinitionFromDefinitionRevision will extract the underlying Definition from a DefinitionRevision.
