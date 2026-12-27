@@ -54,7 +54,7 @@ type blueprintCommands struct{ specCommands }
 
 func (c blueprintCommands) list() *cobra.Command {
 	cmd := &cobra.Command{Use: "list", Aliases: []string{"ls"}, Short: "List blueprints.", Example: "vela blueprint list -A", Args: usageArgs(cobra.NoArgs)}
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	addAllNamespacesFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, _ []string) error {
 		all, err := fleet.ListBlueprints(ctx, r.hub, r.ns)
@@ -74,7 +74,7 @@ func (c blueprintCommands) show() *cobra.Command {
 	cmd := c.verb("show [name[@version]]", "Show a blueprint: its planes, and the clusters that follow it.",
 		"Show a version of a blueprint, the newest unless one is named, with the clusters that follow it. No value is shown, since it can be a password.",
 		"vela blueprint show gpu\nvela blueprint show gpu@1.3.0 -o yaml")
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		arg, err := r.pickSpec(ctx, c.kind, args, "show")
 		if err != nil {

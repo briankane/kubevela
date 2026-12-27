@@ -98,7 +98,7 @@ func newAccessAssumeCommand(streams util.IOStreams) *cobra.Command {
 				streams.Info(cached.Token)
 				return nil
 			}
-			streams.Infof("Session %s/%s open as %s until %s.\n", cached.Namespace, cached.Session, sessions.RoleAccount(cached.Role), cached.ExpiresAt.Local().Format(time.Kitchen))
+			streams.Infof("Session %s/%s open as %s until %s.\n", cached.Namespace, cached.Session, sessions.RoleAccount(cached.Role), cached.ExpiresAt.Local().Format(time.Kitchen)) //nolint:gosmopolitan // the clock of whoever reads it
 			return nil
 		},
 	}

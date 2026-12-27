@@ -123,7 +123,7 @@ func (c fleetCommands) list() *cobra.Command {
 		Example: "vela rollout list\nvela rollout list -A -o json",
 		Args:    usageArgs(cobra.NoArgs),
 	}
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	addAllNamespacesFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, _ []string) error {
 		all, err := fleet.ListRollouts(ctx, r.hub, r.ns)
@@ -149,7 +149,7 @@ func (c fleetCommands) show() *cobra.Command {
 		Example: "vela rollout show gpu-v1-4-0-x7k2p",
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 	}
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		name, err := r.pick(ctx, args, "show", anyRollout)
 		if err != nil {
@@ -470,11 +470,11 @@ func (c fleetCommands) strategy() *cobra.Command {
 		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	list := &cobra.Command{Use: "list", Aliases: []string{"ls"}, Short: "List rollout strategies.", Example: "vela rollout strategy list", Args: usageArgs(cobra.NoArgs)}
-	addOutputFlag(list)
+	addFleetOutputFlag(list)
 	addAllNamespacesFlag(list)
 	show := &cobra.Command{Use: "show [name]", Short: "Show a rollout strategy, with its steps and the rollouts that go by it.",
 		Example: "vela rollout strategy show canary", Args: usageArgs(cobra.MaximumNArgs(1))}
-	addOutputFlag(show)
+	addFleetOutputFlag(show)
 	cmd.AddCommand(c.ready(list, func(ctx context.Context, r *fleetRun, _ []string) error {
 		all, err := fleet.ListStrategies(ctx, r.hub, r.ns)
 		if err != nil {

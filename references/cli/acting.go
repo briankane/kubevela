@@ -94,7 +94,7 @@ func (a *acting) as(cmd *cobra.Command, args []string, u *ui.UI, f velacmd.Facto
 		return f, c, nil
 	}
 	a.in = id.Role.String()
-	u.Notef("Using %s in %s until %s.", id.Role.Name, id.Role.Namespace, id.Until.Local().Format(time.Kitchen))
+	u.Notef("Using %s in %s until %s.", id.Role.Name, id.Role.Namespace, id.Until.Local().Format(time.Kitchen)) //nolint:gosmopolitan // the clock of whoever reads it
 	if chosen && !a.ends {
 		u.Repeat(cmd.CommandPath(), a.again(cmd, args, id.Role.String())...)
 	}

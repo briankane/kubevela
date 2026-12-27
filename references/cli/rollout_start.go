@@ -121,7 +121,7 @@ func (c fleetCommands) preview() *cobra.Command {
 		Example: "vela rollout preview gpu --to 1.4.0\nvela rollout preview gpu@1.4.0 network -o json",
 	}
 	addToFlag(cmd)
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		_, does, err := r.previewOf(ctx, cmd, args, "preview", nil)
 		if err != nil {
@@ -262,7 +262,7 @@ func (c fleetCommands) start() *cobra.Command {
 	addToFlag(cmd)
 	strategy := cmd.Flags().String("strategy", "", "the rollout strategy to go by")
 	breaks := cmd.Flags().Bool("break-requirements", false, "go ahead though other clusters or Applications lose what they require")
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	wait := addWaitFlags(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		if len(args) > 1 && *strategy == "" {

@@ -43,7 +43,7 @@ type planeCommands struct{ specCommands }
 
 func (c planeCommands) list() *cobra.Command {
 	cmd := &cobra.Command{Use: "list", Aliases: []string{"ls"}, Short: "List planes.", Example: "vela plane list -A", Args: usageArgs(cobra.NoArgs)}
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	addAllNamespacesFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, _ []string) error {
 		all, err := fleet.ListPlanes(ctx, r.hub, r.ns)
@@ -70,7 +70,7 @@ func (c planeCommands) show() *cobra.Command {
 	cmd := c.verb("show [name[@version]]", "Show a plane: what it sets up, and where.",
 		"Show a version of a plane, the newest unless one is named, with the blueprints and clusters that have it. No value is shown, since it can be a password.",
 		"vela plane show net\nvela plane show net@1.0.0 -o yaml")
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		arg, err := r.pickSpec(ctx, c.kind, args, "show")
 		if err != nil {

@@ -209,14 +209,15 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 					return err
 				}
 			}
-			if sf.jsonOut {
+			switch {
+			case sf.jsonOut:
 				b, _ := json.Marshal(map[string]interface{}{"allowed": ok, "reason": reason, "explanation": why, "request": req.String()})
 				streams.Info(string(b))
-			} else if ok {
+			case ok:
 				streams.Info("yes")
-			} else if why != "" {
+			case why != "":
 				streams.Info("no: " + why)
-			} else {
+			default:
 				streams.Info("no")
 			}
 			if !ok {

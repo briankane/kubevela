@@ -195,7 +195,7 @@ func (r *fleetRun) showChanges(heading string, all []fleet.SpecChange) error {
 
 func (c specCommands) versions(rows func(ctx context.Context, r *fleetRun, name string) (any, ui.Table, error)) *cobra.Command {
 	cmd := c.verb("versions [name]", fmt.Sprintf("List the published versions of a %s, the newest first.", c.kind), "", fmt.Sprintf("vela %s versions net", c.kind))
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		name, err := r.pickSpec(ctx, c.kind, args, "versions")
 		if err != nil {
@@ -218,7 +218,7 @@ func (c specCommands) diff() *cobra.Command {
 	from := cmd.Flags().String("from", "", "the version to compare; the newest if left out")
 	to := cmd.Flags().String("to", "", "the version to compare it with; what is written now if left out")
 	values := cmd.Flags().Bool("values", false, "show what each value was and is")
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		name, err := r.pickSpec(ctx, c.kind, args, "diff")
 		if err != nil {

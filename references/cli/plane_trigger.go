@@ -101,7 +101,7 @@ func (c planeCommands) triggerList() *cobra.Command {
 	cmd := c.verb("list [plane[@version]]", "List the triggers of a plane.", "List the triggers of a plane as it is written now, or of a version of it.",
 		"vela plane trigger ls net\nvela plane trigger ls net@1.1.0 -o json")
 	cmd.Aliases = []string{"ls"}
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		arg, err := r.pickSpec(ctx, c.kind, args, "trigger ls")
 		if err != nil {
@@ -180,7 +180,7 @@ func noTrigger(plane, trigger string, all []fleet.PlaneTrigger) error {
 func (c planeCommands) triggerShow() *cobra.Command {
 	cmd := c.triggerVerb("show", "Show a trigger of a plane.", "Show a trigger of a plane as it is written now, or of a version of it. What it gives the Operation is named, and not shown.",
 		"vela plane trigger show net nightly")
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		_, name, all, err := r.pickTrigger(ctx, args, "show")
 		if err != nil {

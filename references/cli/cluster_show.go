@@ -147,7 +147,7 @@ func (c managedClusterCommands) show() *cobra.Command {
 	cmd.Flags().BoolVar(&want.history, "history", false, "show what rollouts did to it")
 	cmd.Flags().BoolVar(&want.resources, "resources", false, "show what its planes made, read from the cluster")
 	cmd.Flags().BoolVar(&want.tree, "tree", false, "show what its planes read of each other, and of other clusters")
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		f, err := fleet.Load(ctx, r.hub, r.ns)
 		if meta.IsNoMatchError(err) {

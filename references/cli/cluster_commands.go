@@ -193,7 +193,7 @@ func notEmpty(cmd *cobra.Command, flag string) func([]string) error {
 	}
 }
 
-func addOutputFlag(cmd *cobra.Command) {
+func addFleetOutputFlag(cmd *cobra.Command) {
 	cmd.Flags().StringP("output", "o", ui.FormatTable, "how to answer: table, json or yaml")
 }
 

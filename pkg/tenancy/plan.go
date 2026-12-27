@@ -329,6 +329,8 @@ func saSubject(project string) rbacv1.Subject {
 	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: access.ProjectServiceAccount, Namespace: project}
 }
 
+//
+//nolint:gocyclo // one flat pass over what a project is given
 func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	res := &ProjectResult{}
 	tenant, ns := ProjectTenant(p), ProjectNamespace(p)
@@ -379,12 +381,8 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 		}
 	}
-	var projectAdmins []rbacv1.Subject
 	for _, m := range p.Spec.Members {
 		member(m)
-		if m.Role == v1alpha1.ProjectRoleAdmin {
-			projectAdmins = append(projectAdmins, m.Subject)
-		}
 	}
 	for role, subjects := range people {
 		if len(subjects) > 0 {
@@ -433,14 +431,12 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)}, Spec: spec})
 	}
-	// Project admins edit their own Project's description and members through a Role in the Tenant namespace.
+	// Whoever is the project's admin, standing or in a session, edits its description, members and environments through a
+	// Role in the Tenant namespace.
 	edit := ProjectEditRole(p.Name)
 	pl.p.Roles = append(pl.p.Roles, rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace, Name: edit, Labels: managed(lbl)},
 		Rules:      []rbacv1.PolicyRule{{Verbs: []string{"get", "update", "patch"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"projects"}, ResourceNames: []string{p.Name}}}})
-	if len(projectAdmins) > 0 {
-		pl.bindRole(p.Namespace, edit, edit, lbl, projectAdmins...)
-	}
 
 	// Authors get the definition kinds the chain and the project allow.
 	if authors := people[v1alpha1.ProjectRoleAuthor]; len(authors) > 0 {
@@ -561,6 +557,9 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 				operating[role] = append(operating[role], who)
 			}
 		}
+	}
+	if who := operating[v1alpha1.ProjectRoleAdmin]; len(who) > 0 {
+		pl.bindRole(p.Namespace, edit, edit, lbl, who...)
 	}
 	pl.operations(p, chain, operating, res.Destinations, lbl, problem)
 	pl.destinationAccess(p, chain, operating, res.Destinations)

@@ -356,7 +356,7 @@ func (c clusterPlaneCommands) show() *cobra.Command {
 		Short:   "Show how a plane stands on a cluster, with its steps and components.",
 		Example: "vela cluster plane show data-eu postgres",
 	}
-	addOutputFlag(cmd)
+	addFleetOutputFlag(cmd)
 	return c.ready(cmd, "show", func(*v1beta1.SpokeClusterPlane) bool { return true }, func(_ context.Context, p *onPlane) error {
 		shown := planeShown{Cluster: p.sc.Name, Name: p.plane.Name, Revision: p.plane.Revision, Phase: p.plane.Phase, Message: p.plane.Message, Components: p.plane.Components}
 		of := [2]string{"Cluster", p.sc.Name}
