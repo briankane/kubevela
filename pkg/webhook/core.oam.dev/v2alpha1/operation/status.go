@@ -174,7 +174,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	var causes []metav1.StatusCause
 	// Someone who may not run it learns nothing of how it stands.
 	if len(refusals) == 0 {
-		steps, err := oamoperation.Assess(ctx, v.Client, op.Status.Template, op.Status.ChildTemplates)
+		steps, err := oamoperation.Assess(op.Status.Template, op.Status.ChildTemplates)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}

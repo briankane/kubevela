@@ -157,29 +157,38 @@ func (r *Reconciler) newAppHandler(ctx context.Context, app *v1beta1.Application
 	return handler, nil
 }
 
-// takeTemplates reads the template op invokes and those it may dispatch, as op's status keeps them. A child's are the ones
-// its parent took.
-func (r *Reconciler) takeTemplates(ctx context.Context, op *v2alpha1.Operation) (*v2alpha1.OperationTemplateSnapshot, []v2alpha1.OperationTemplateSnapshot, error) {
+// takeTemplates reads the template op invokes, those it may dispatch and the definitions they all name, as op's status
+// keeps them. A child's are the ones its parent took.
+func (r *Reconciler) takeTemplates(ctx context.Context, op *v2alpha1.Operation) (*v2alpha1.OperationTemplateSnapshot, []v2alpha1.OperationTemplateSnapshot, *v2alpha1.OperationDefinitions, error) {
 	if !opoperation.IsChild(op) {
 		tmpl, err := opoperation.TemplateOf(ctx, r.Client, op.Namespace, op)
 		if err != nil {
-			return nil, nil, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
+			return nil, nil, nil, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
 		}
-		return opoperation.Take(ctx, r.Client, tmpl)
+		taken, below, err := opoperation.Take(ctx, r.Client, tmpl)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		defs, err := opoperation.KeepDefinitions(ctx, r.Client, append([]v2alpha1.OperationTemplateSnapshot{*taken}, below...)...)
+		return taken, below, defs, err
 	}
 	parent, err := r.parentOf(ctx, op)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, "read the Operation that dispatched it")
+		return nil, nil, nil, errors.Wrap(err, "read the Operation that dispatched it")
 	}
 	if parent == nil {
-		return nil, nil, errors.New("the Operation that dispatched it is gone")
+		return nil, nil, nil, errors.New("the Operation that dispatched it is gone")
 	}
 	taken := opoperation.TakenChild(parent.Status.Template, parent.Status.ChildTemplates, op.Spec.Template)
 	if taken == nil {
-		return nil, nil, errors.Errorf("Operation %s did not take OperationTemplate %s when it started", parent.Name, op.Spec.Template)
+		return nil, nil, nil, errors.Errorf("Operation %s did not take OperationTemplate %s when it started", parent.Name, op.Spec.Template)
 	}
 	below, err := opoperation.TakenBy(taken, parent.Status.ChildTemplates)
-	return taken.DeepCopy(), below, err
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defs, err := opoperation.PassDefinitions(parent.Status.Definitions, append([]v2alpha1.OperationTemplateSnapshot{*taken}, below...)...)
+	return taken.DeepCopy(), below, defs, err
 }
 
 // buildProcessContext is the context the steps of op read in ws's cluster: about the Operation itself, and about target when there is

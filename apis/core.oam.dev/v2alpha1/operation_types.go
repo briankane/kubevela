@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	"github.com/kubevela/pkg/util/compression"
 	"github.com/kubevela/workflow/api/condition"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 )
@@ -517,6 +518,14 @@ type OperationStepDefinition struct {
 	Namespace string `json:"namespace"`
 	// Revision is the DefinitionRevision's name.
 	Revision string `json:"revision"`
+	// Idempotent is whether a step's definition said that the step is safe to run again.
+	// +optional
+	Idempotent bool `json:"idempotent,omitempty"`
+}
+
+// OperationDefinitions are the definitions an Operation started with, compressed.
+type OperationDefinitions struct {
+	compression.CompressedText `json:",inline"`
 }
 
 // OperationResolved is what an Operation settled when it started.
@@ -613,6 +622,11 @@ type OperationStatus struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	ChildTemplates []OperationTemplateSnapshot `json:"childTemplates,omitempty"`
+
+	// Definitions are the step and source definitions that template and childTemplates name, as they were when the
+	// Operation started. It runs from these, so it ends as it began when one is upgraded or uninstalled meanwhile.
+	// +optional
+	Definitions *OperationDefinitions `json:"definitions,omitempty"`
 
 	// Resolved is what was settled when the Operation started. A restart does not settle it again.
 	// +optional

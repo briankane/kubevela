@@ -19,19 +19,13 @@ package operation
 import (
 	"context"
 	"encoding/json"
-	"slices"
 
 	"github.com/pkg/errors"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
-	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
-
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
@@ -45,10 +39,10 @@ import (
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
-// settle records in op's status what every later reconcile and restart runs from: the template, the revision each of
-// its step types stands for, the parameters, and who the steps act as.
+// settle records in op's status what every later reconcile and restart runs from: the template, the definitions its steps
+// and sources stand for, the parameters, and who the steps act as.
 func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
-	tmpl, below, err := r.takeTemplates(ctx, op)
+	tmpl, below, defs, err := r.takeTemplates(ctx, op)
 	if err != nil {
 		return err
 	}
@@ -60,7 +54,7 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 	if err != nil {
 		return errors.Wrap(err, "record the parameters")
 	}
-	op.Status.Template, op.Status.ChildTemplates = tmpl, below
+	op.Status.Template, op.Status.ChildTemplates, op.Status.Definitions = tmpl, below, defs
 	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
 	if err != nil {
 		return errors.Wrap(err, "find who the steps run as")
@@ -72,51 +66,23 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 	return nil
 }
 
-// stepDefinitions reads the revisions op's steps are pinned to, by the type the steps write. One that is gone does not matter
-// once every step of its type is over, as those an addon ships are after the step that removes it.
-func (r *Reconciler) stepDefinitions(ctx context.Context, op *v2alpha1.Operation) (map[string]*v1beta1.WorkflowStepDefinition, error) {
+// notKept is why the definition a type is pinned to cannot be had.
+func notKept(pin v2alpha1.OperationStepDefinition) error {
+	return errors.Errorf("status.definitions does not hold DefinitionRevision %s/%s, which the Operation started with", pin.Namespace, pin.Revision)
+}
+
+// stepDefinitions are what op's steps are pinned to, of those it kept, by the type the steps write.
+func stepDefinitions(op *v2alpha1.Operation, kept opoperation.KeptDefinitions) (map[string]*v1beta1.WorkflowStepDefinition, error) {
 	pins := op.Status.Template.StepDefinitions
 	defs := make(map[string]*v1beta1.WorkflowStepDefinition, len(pins))
 	for _, pin := range pins {
-		rev := &v1beta1.DefinitionRevision{}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, rev); err != nil {
-			if kerrors.IsNotFound(err) && overWith(op, pin.Type) {
-				// The engine loads each step before it finds that it is over.
-				def := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: pin.Namespace, Name: pin.Type}}
-				def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: "parameter: {...}"}}
-				defs[pin.Type] = def
-				continue
-			}
-			if kerrors.IsNotFound(err) {
-				return nil, errors.Errorf("step type %s: DefinitionRevision %s/%s, which the Operation started with, is gone", pin.Type, pin.Namespace, pin.Revision)
-			}
-			return nil, errors.Wrapf(err, "step type %s", pin.Type)
+		def := kept[client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}].Step
+		if def == nil {
+			return nil, errors.Wrapf(notKept(pin), "step type %s", pin.Type)
 		}
-		def := rev.Spec.WorkflowStepDefinition.DeepCopy()
-		def.Namespace = rev.Namespace
 		defs[pin.Type] = def
 	}
 	return defs, nil
-}
-
-// overWith reports whether every step of type typ succeeded or was skipped, in each cluster op runs in.
-func overWith(op *v2alpha1.Operation, typ string) bool {
-	if len(op.Status.Workflows) < len(op.Spec.Clusters) {
-		return false
-	}
-	for _, w := range op.Status.Workflows {
-		over := map[string]bool{}
-		for _, s := range w.Steps {
-			over[s.Name] = s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded || s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped
-		}
-		for _, s := range op.Status.Template.Spec.Workflow.Steps {
-			uses := s.Type == typ || slices.ContainsFunc(s.SubSteps, func(sub wfv1alpha1.WorkflowStepBase) bool { return sub.Type == typ })
-			if uses && !over[s.Name] {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // pinnedDefinitions holds defs as an ApplicationRevision does, which is where the step loader looks.

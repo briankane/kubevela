@@ -159,26 +159,14 @@ func TestAnAddonsRemovalWaitsUntilItsApplicationIsGone(t *testing.T) {
 
 func TestAnAddonMayShipTheStepsOfItsRemoval(t *testing.T) {
 	ctx := context.Background()
-	for name, tc := range map[string]struct {
-		after []string
-		phase v2alpha1.OperationPhase
-		says  string
-	}{
-		"that run before it goes":   {nil, v2alpha1.OperationPhaseSucceeded, ""},
-		"but not those that follow": {[]string{"after"}, v2alpha1.OperationPhaseFailed, "step type note: DefinitionRevision vela-system/note-v1, which the Operation started with, is gone"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h, op, app := addonHub(t, tc.after...)
-			h.look(t, op, 3)
-			require.True(t, opoperation.Removing(op))
-			for _, o := range installed("vela-system", "note", "") {
-				require.NoError(t, h.Client.Delete(ctx, o))
-			}
-			require.NoError(t, h.Client.Delete(ctx, app))
-			h.look(t, op, 3)
-			require.Equal(t, tc.phase, op.Status.Phase, op.Status.Message)
-			require.Contains(t, op.Status.Message, tc.says)
-			require.Nil(t, noted(t, h, "after"))
-		})
+	h, op, app := addonHub(t, "after")
+	h.look(t, op, 3)
+	require.True(t, opoperation.Removing(op))
+	for _, o := range installed("vela-system", "note", "") {
+		require.NoError(t, h.Client.Delete(ctx, o))
 	}
+	require.NoError(t, h.Client.Delete(ctx, app))
+	h.look(t, op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+	require.NotNil(t, noted(t, h, "after"), "those that follow it too")
 }

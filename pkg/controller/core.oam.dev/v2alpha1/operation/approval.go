@@ -58,7 +58,7 @@ func (g *approvalGate) enter(cluster string, starting func(step string) error) {
 // approvalGate is the gate op's steps meet: open to all of them once enough people have approved.
 func (r *Reconciler) approvalGate(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget) (*approvalGate, error) {
 	spec := &op.Status.Template.Spec
-	a, err := opoperation.Assess(ctx, r.Client, op.Status.Template, op.Status.ChildTemplates)
+	a, err := opoperation.Assess(op.Status.Template, op.Status.ChildTemplates)
 	if err != nil {
 		return nil, err
 	}

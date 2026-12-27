@@ -25,7 +25,6 @@ import (
 	process "github.com/kubevela/workflow/pkg/cue/process"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 	"github.com/pkg/errors"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -38,18 +37,15 @@ import (
 	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
-// sourceDefinitions reads the pinned revisions, by the type the template writes.
-func (r *Reconciler) sourceDefinitions(ctx context.Context, pins []v2alpha1.OperationStepDefinition) (map[string]*v1beta1.SourceDefinition, error) {
+// sourceDefinitions are what pins name, of those an Operation kept, by the type the template writes.
+func sourceDefinitions(pins []v2alpha1.OperationStepDefinition, kept opoperation.KeptDefinitions) (map[string]*v1beta1.SourceDefinition, error) {
 	defs := make(map[string]*v1beta1.SourceDefinition, len(pins))
 	for _, pin := range pins {
-		rev := &v1beta1.DefinitionRevision{}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, rev); err != nil {
-			if kerrors.IsNotFound(err) {
-				return nil, errors.Errorf("source type %s: DefinitionRevision %s/%s, which the Operation started with, is gone", pin.Type, pin.Namespace, pin.Revision)
-			}
-			return nil, errors.Wrapf(err, "source type %s", pin.Type)
+		def := kept[client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}].Source
+		if def == nil {
+			return nil, errors.Wrapf(notKept(pin), "source type %s", pin.Type)
 		}
-		defs[pin.Type] = rev.Spec.SourceDefinition.DeepCopy()
+		defs[pin.Type] = def
 	}
 	return defs, nil
 }
@@ -62,7 +58,11 @@ func (r *Reconciler) expressions(ctx context.Context, op *v2alpha1.Operation, ws
 	if len(tmpl.Spec.Sources) == 0 {
 		return &wfTypes.ExpressionOptions{}, nil
 	}
-	defs, err := r.sourceDefinitions(ctx, tmpl.SourceDefinitions)
+	kept, err := opoperation.ReadDefinitions(op.Status.Definitions)
+	if err != nil {
+		return nil, err
+	}
+	defs, err := sourceDefinitions(tmpl.SourceDefinitions, kept)
 	if err != nil {
 		return nil, err
 	}

@@ -271,9 +271,6 @@ func TestPinSourceDefinitions(t *testing.T) {
 
 	_, err = opoperation.PinSourceDefinitions(context.Background(), newHub(t), tmpl)
 	require.ErrorContains(t, err, "source type bucket")
-
-	_, err = (&Reconciler{Client: newHub(t)}).sourceDefinitions(context.Background(), pins)
-	require.ErrorContains(t, err, "DefinitionRevision vela-system/bucket-v1, which the Operation started with, is gone")
 }
 
 // restarts asks for op to be restarted as ask says, and lets it run.

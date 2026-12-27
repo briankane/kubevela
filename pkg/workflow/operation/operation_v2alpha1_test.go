@@ -810,7 +810,7 @@ func TestARestartForgetsTheChildrenOfTheStepsItRunsAgain(t *testing.T) {
 
 func TestWhatMayBeAskedAboutChildren(t *testing.T) {
 	safe := func(op *v2alpha1.Operation) *oamoperation.Assessment {
-		a, err := oamoperation.Assess(context.Background(), operationTestClient(t), op.Status.Template, nil)
+		a, err := oamoperation.Assess(op.Status.Template, nil)
 		require.NoError(t, err)
 		a.Repeatable["dispatch-operations"] = true
 		return a

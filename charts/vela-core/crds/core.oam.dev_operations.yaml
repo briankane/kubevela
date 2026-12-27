@@ -463,6 +463,10 @@ spec:
                         description: OperationStepDefinition is the DefinitionRevision
                           a step's or a source's type stands for throughout an Operation.
                         properties:
+                          idempotent:
+                            description: Idempotent is whether a step's definition
+                              said that the step is safe to run again.
+                            type: boolean
                           namespace:
                             description: Namespace of the DefinitionRevision.
                             type: string
@@ -1178,6 +1182,10 @@ spec:
                         description: OperationStepDefinition is the DefinitionRevision
                           a step's or a source's type stands for throughout an Operation.
                         properties:
+                          idempotent:
+                            description: Idempotent is whether a step's definition
+                              said that the step is safe to run again.
+                            type: boolean
                           namespace:
                             description: Namespace of the DefinitionRevision.
                             type: string
@@ -1266,6 +1274,17 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              definitions:
+                description: |-
+                  Definitions are the step and source definitions that template and childTemplates name, as they were when the
+                  Operation started. It runs from these, so it ends as it began when one is upgraded or uninstalled meanwhile.
+                properties:
+                  data:
+                    type: string
+                  type:
+                    description: Type the compression type
+                    type: string
+                type: object
               droppedAttempts:
                 description: DroppedAttempts is how many earlier attempts are no longer
                   in Attempts.
@@ -1456,6 +1475,10 @@ spec:
                       description: OperationStepDefinition is the DefinitionRevision
                         a step's or a source's type stands for throughout an Operation.
                       properties:
+                        idempotent:
+                          description: Idempotent is whether a step's definition said
+                            that the step is safe to run again.
+                          type: boolean
                         namespace:
                           description: Namespace of the DefinitionRevision.
                           type: string
@@ -2166,6 +2189,10 @@ spec:
                       description: OperationStepDefinition is the DefinitionRevision
                         a step's or a source's type stands for throughout an Operation.
                       properties:
+                        idempotent:
+                          description: Idempotent is whether a step's definition said
+                            that the step is safe to run again.
+                          type: boolean
                         namespace:
                           description: Namespace of the DefinitionRevision.
                           type: string

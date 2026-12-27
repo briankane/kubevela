@@ -223,7 +223,7 @@ func taken(t *testing.T, templates ...*v2alpha1.OperationTemplate) (*v2alpha1.Op
 	for _, tmpl := range templates {
 		s := v2alpha1.OperationTemplateSnapshot{Name: tmpl.Name, Namespace: tmpl.Namespace, Spec: tmpl.Spec}
 		for _, typ := range stepTypes(tmpl.Spec.Workflow.Steps) {
-			s.StepDefinitions = append(s.StepDefinitions, v2alpha1.OperationStepDefinition{Type: typ, Namespace: "vela-system", Revision: typ + "-v1"})
+			s.StepDefinitions = append(s.StepDefinitions, v2alpha1.OperationStepDefinition{Type: typ, Namespace: "vela-system", Revision: typ + "-v1", Idempotent: typ != "promote"})
 		}
 		snaps = append(snaps, s)
 	}
@@ -263,8 +263,8 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 		"a circle": {steps: []oamv1alpha1.WorkflowStep{to("round")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			parent, children, hub := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", tc.steps...)}, all...)...)
-			a, err := Assess(context.Background(), hub, parent, children)
+			parent, children, _ := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", tc.steps...)}, all...)...)
+			a, err := Assess(parent, children)
 			require.NoError(t, err)
 			held, needed := a.Held(&parent.Spec, nil)
 			require.Equal(t, tc.held, held)
@@ -281,8 +281,8 @@ func TestAParentAnswersForWhatItsChildrenDo(t *testing.T) {
 	t.Run("where every grant is direct", func(t *testing.T) {
 		RequireDirectGrant = true
 		defer func() { RequireDirectGrant = false }()
-		parent, children, hub := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", to("asks"))}, all...)...)
-		a, err := Assess(context.Background(), hub, parent, children)
+		parent, children, _ := taken(t, append([]*v2alpha1.OperationTemplate{templateIn("vela-system", "parent", to("asks"))}, all...)...)
+		a, err := Assess(parent, children)
 		require.NoError(t, err)
 		held, _ := a.Held(&parent.Spec, nil)
 		require.Empty(t, held)

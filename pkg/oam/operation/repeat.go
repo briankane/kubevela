@@ -21,12 +21,11 @@ import (
 	"fmt"
 
 	"github.com/pkg/errors"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -35,11 +34,11 @@ import (
 )
 
 // Repeatable are the step types of taken that are safe to run again: the built-in ones, and those whose definition, as
-// the Operation started with it, says idempotent. A definition that is gone says nothing.
-func Repeatable(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTemplateSnapshot) (map[string]bool, error) {
+// the Operation started with it, says idempotent.
+func Repeatable(taken *v2alpha1.OperationTemplateSnapshot) map[string]bool {
 	out := map[string]bool{}
 	if taken == nil {
-		return out, nil
+		return out
 	}
 	for _, s := range taken.Spec.Workflow.Steps {
 		out[s.Type] = step.IsBuiltinWorkflowStepType(s.Type)
@@ -48,17 +47,9 @@ func Repeatable(ctx context.Context, cli client.Reader, taken *v2alpha1.Operatio
 		}
 	}
 	for _, pin := range taken.StepDefinitions {
-		rev := &v1beta1.DefinitionRevision{}
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: pin.Namespace, Name: pin.Revision}, rev); err != nil {
-			if kerrors.IsNotFound(err) {
-				continue
-			}
-			return nil, fmt.Errorf("step type %s: %w", pin.Type, err)
-		}
-		said := rev.Spec.WorkflowStepDefinition.Spec.Idempotent
-		out[pin.Type] = said != nil && *said
+		out[pin.Type] = pin.Idempotent
 	}
-	return out, nil
+	return out
 }
 
 // Assessment is what is known of the steps of a template that an Operation runs.
@@ -77,17 +68,13 @@ type childRisk struct {
 }
 
 // Assess reads what taken's steps are, and what those of the templates it can dispatch, all in children, are.
-func Assess(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTemplateSnapshot, children []v2alpha1.OperationTemplateSnapshot) (*Assessment, error) {
-	return assess(ctx, cli, taken, children, map[client.ObjectKey]bool{})
+func Assess(taken *v2alpha1.OperationTemplateSnapshot, children []v2alpha1.OperationTemplateSnapshot) (*Assessment, error) {
+	return assess(taken, children, map[client.ObjectKey]bool{})
 }
 
 // assess is Assess, below the templates in above: one that is dispatched again under itself adds nothing to them.
-func assess(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTemplateSnapshot, children []v2alpha1.OperationTemplateSnapshot, above map[client.ObjectKey]bool) (*Assessment, error) {
-	repeatable, err := Repeatable(ctx, cli, taken)
-	if err != nil {
-		return nil, err
-	}
-	a := &Assessment{Repeatable: repeatable, dispatched: map[string]childRisk{}}
+func assess(taken *v2alpha1.OperationTemplateSnapshot, children []v2alpha1.OperationTemplateSnapshot, above map[client.ObjectKey]bool) (*Assessment, error) {
+	a := &Assessment{Repeatable: Repeatable(taken), dispatched: map[string]childRisk{}}
 	if taken == nil {
 		return a, nil
 	}
@@ -107,7 +94,7 @@ func assess(ctx context.Context, cli client.Reader, taken *v2alpha1.OperationTem
 		}
 		var risk childRisk
 		if !above[client.ObjectKey{Namespace: child.Namespace, Name: child.Name}] {
-			c, err := assess(ctx, cli, child, children, above)
+			c, err := assess(child, children, above)
 			if err != nil {
 				return nil, fmt.Errorf("step %s: %w", d.Step, err)
 			}
@@ -167,7 +154,8 @@ func PinStepDefinitions(ctx context.Context, cli client.Client, tmpl *v2alpha1.O
 		if err != nil {
 			return nil, errors.Wrapf(err, "step type %s", typ)
 		}
-		pins = append(pins, v2alpha1.OperationStepDefinition{Type: typ, Namespace: rev.Namespace, Revision: rev.Name})
+		pins = append(pins, v2alpha1.OperationStepDefinition{Type: typ, Namespace: rev.Namespace, Revision: rev.Name,
+			Idempotent: ptr.Deref(rev.Spec.WorkflowStepDefinition.Spec.Idempotent, false)})
 	}
 	return pins, nil
 }

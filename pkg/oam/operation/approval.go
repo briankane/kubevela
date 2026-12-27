@@ -65,7 +65,7 @@ func WouldHold(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationT
 	if err != nil {
 		return nil, 0, err
 	}
-	a, err := Assess(ctx, cli, taken, children)
+	a, err := Assess(taken, children)
 	if err != nil {
 		return nil, 0, err
 	}

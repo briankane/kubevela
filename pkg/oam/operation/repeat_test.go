@@ -17,54 +17,21 @@
 package operation
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/utils/ptr"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 )
 
 func TestOnlyWhatSaysItIsIdempotentIsRepeatable(t *testing.T) {
-	s := runtime.NewScheme()
-	require.NoError(t, v1beta1.AddToScheme(s))
-	taken, objs := &v2alpha1.OperationTemplateSnapshot{}, []client.Object{}
-	for typ, says := range map[string]*bool{"yes": ptr.To(true), "no": ptr.To(false), "silent": nil, "gone": ptr.To(true)} {
-		rev := &v1beta1.DefinitionRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: typ + "-v1"}}
-		rev.Spec.WorkflowStepDefinition.Spec.Idempotent = says
-		if typ != "gone" {
-			objs = append(objs, rev)
-		}
-		taken.StepDefinitions = append(taken.StepDefinitions, v2alpha1.OperationStepDefinition{Type: typ, Namespace: rev.Namespace, Revision: rev.Name})
-	}
+	taken := &v2alpha1.OperationTemplateSnapshot{StepDefinitions: []v2alpha1.OperationStepDefinition{{Type: "yes", Idempotent: true}, {Type: "silent"}}}
 	taken.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Type: "step-group"},
-		SubSteps: []oamv1alpha1.WorkflowStepBase{{Type: "suspend"}, {Type: "yes"}}}}
-	hub := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build()
-	got, err := Repeatable(context.Background(), hub, taken)
-	require.NoError(t, err)
-	var safe []string
-	for typ, ok := range got {
-		if ok {
-			safe = append(safe, typ)
-		}
-	}
-	require.ElementsMatch(t, []string{"step-group", "suspend", "yes"}, safe)
-
-	unreachable := errors.New("unreachable")
-	_, err = Repeatable(context.Background(), interceptor.NewClient(hub, interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
-		return unreachable
-	}}), taken)
-	require.ErrorIs(t, err, unreachable, "not knowing is not the same as unsafe")
+		SubSteps: []oamv1alpha1.WorkflowStepBase{{Type: "suspend"}, {Type: "yes"}, {Type: "silent"}}}}
+	require.Equal(t, map[string]bool{"step-group": true, "suspend": true, "yes": true, "silent": false}, Repeatable(taken))
+	require.Empty(t, Repeatable(nil))
 }
 
 func TestAGroupIsAsRepeatableAsWhatItHolds(t *testing.T) {

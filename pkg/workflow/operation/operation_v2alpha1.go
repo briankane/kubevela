@@ -453,7 +453,7 @@ func hasStep(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
 // Apply does request to op's status, for the caller to write. A restart also clears, through cli, what the steps to run
 // again recorded; live reads that record past any cache. Doing it twice is the same as doing it once.
 func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
-	steps, err := oamoperation.Assess(ctx, live, op.Status.Template, op.Status.ChildTemplates)
+	steps, err := oamoperation.Assess(op.Status.Template, op.Status.ChildTemplates)
 	if err != nil {
 		return err
 	}
