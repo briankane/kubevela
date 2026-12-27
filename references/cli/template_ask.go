@@ -270,7 +270,7 @@ func installMakes(ctx context.Context, f velacmd.Factory, app *v1beta1.Applicati
 	return count(len(objects), "object")
 }
 
-const hidden = "..."
+const templateHidden = "..."
 
 // secretsOf gives a copy of what is to be shown with each secret parameter's value hidden. One that changes is marked.
 func secretsOf(ctx context.Context, f velacmd.Factory, u *ui.UI, before, after *v1beta1.Application, had, has map[string]any) func(any) any {
@@ -309,7 +309,7 @@ func secretsOf(ctx context.Context, f velacmd.Factory, u *ui.UI, before, after *
 			return out
 		case string:
 			for _, secret := range order {
-				as := hidden
+				as := templateHidden
 				if is[secret] && !was[secret] {
 					as += " (changed)"
 				}
@@ -325,11 +325,11 @@ func secretsOf(ctx context.Context, f velacmd.Factory, u *ui.UI, before, after *
 		}
 		raw, err := json.Marshal(v)
 		if err != nil {
-			return hidden
+			return templateHidden
 		}
 		var plain any
 		if err := json.Unmarshal(raw, &plain); err != nil {
-			return hidden
+			return templateHidden
 		}
 		return hide(plain)
 	}

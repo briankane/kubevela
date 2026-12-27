@@ -50,8 +50,8 @@ func viewedAppTemplate(name, version string) *unstructured.Unstructured {
 	return u
 }
 
-// developer is someone of the project in demo: they write its Applications, read nothing outside it, and have its views.
-func developer(t *testing.T, apps ...client.Object) (velacmd.Factory, client.Client) {
+// templateDeveloper is someone of the project in demo: they write its Applications, read nothing outside it, and have its views.
+func templateDeveloper(t *testing.T, apps ...client.Object) (velacmd.Factory, client.Client) {
 	t.Helper()
 	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		viewsGroupVersion.WithResource("templates"): "TemplateList"},
@@ -88,7 +88,7 @@ func developer(t *testing.T, apps ...client.Object) (velacmd.Factory, client.Cli
 }
 
 func TestADeveloperFindsAndInstallsATemplate(t *testing.T) {
-	f, hub := developer(t)
+	f, hub := templateDeveloper(t)
 	var out bytes.Buffer
 	streams := util.IOStreams{Out: &out, ErrOut: io.Discard}
 	run := func(args ...string) error {
@@ -117,7 +117,7 @@ func TestADeveloperFindsAndInstallsATemplate(t *testing.T) {
 }
 
 func TestADeveloperSeesWhatAnUpgradeMakes(t *testing.T) {
-	f, hub := developer(t, madeFrom("1.9.0", `{"size":"a"}`))
+	f, hub := templateDeveloper(t, madeFrom("1.9.0", `{"size":"a"}`))
 	var out bytes.Buffer
 	o := templateInstall{namespace: "demo", dryRun: true}
 	require.NoError(t, o.upgrade(context.Background(), f, "cache", NewUI(util.IOStreams{Out: &out, ErrOut: io.Discard})))

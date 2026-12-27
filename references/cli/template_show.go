@@ -195,7 +195,7 @@ func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, on
 	}
 	for _, t := range refused {
 		if only.has(listed(t.Name, nil, t.Spec)) {
-			u.Notef("\n%s %s is not published: %s", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], notPublished(&t))
+			u.Notef("\n%s %s is not published: %s", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], templateNotPublished(&t))
 		}
 	}
 	return nil
@@ -242,7 +242,7 @@ func publishedTemplates(ctx context.Context, cli client.Client, may mayInstall) 
 		newest, _ := registry.Newest(versions)
 		all = append(all, listed(name, versions, published[name][newest].Spec.Template))
 	}
-	refused = slices.DeleteFunc(templates.Items, func(t v1alpha1.ApplicationTemplate) bool { return notPublished(&t) == "" || !allowed[t.Name] })
+	refused = slices.DeleteFunc(templates.Items, func(t v1alpha1.ApplicationTemplate) bool { return templateNotPublished(&t) == "" || !allowed[t.Name] })
 	return all, refused, nil
 }
 
@@ -278,8 +278,8 @@ func listTemplateObjects(ctx context.Context, cli client.Client, list client.Obj
 	return err
 }
 
-// notPublished is why the hub did not publish a template as it is now, or empty.
-func notPublished(t *v1alpha1.ApplicationTemplate) string {
+// templateNotPublished is why the hub did not publish a template as it is now, or empty.
+func templateNotPublished(t *v1alpha1.ApplicationTemplate) string {
 	if c := meta.FindStatusCondition(t.Status.Conditions, "Published"); c != nil && c.Status == "False" {
 		return c.Message
 	}
@@ -371,8 +371,8 @@ func findTemplate(ctx context.Context, f velacmd.Factory, ns, ref, version strin
 	}
 	if len(byVersion) == 0 {
 		t := &v1alpha1.ApplicationTemplate{}
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: ref}, t); err == nil && notPublished(t) != "" {
-			return nil, fmt.Errorf("template %s is not published: %s", ref, notPublished(t))
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: ref}, t); err == nil && templateNotPublished(t) != "" {
+			return nil, fmt.Errorf("template %s is not published: %s", ref, templateNotPublished(t))
 		}
 		return nil, fmt.Errorf("no template %s is published to this hub: see vela template list, or name one in a registry as registry/%s, or a folder as ./%s", ref, ref, ref)
 	}

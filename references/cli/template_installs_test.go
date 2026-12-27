@@ -85,7 +85,7 @@ func TestTemplateInstalls(t *testing.T) {
 }
 
 func TestADeveloperListsTheirInstalls(t *testing.T) {
-	f, hub := developer(t, installOf("demo", "cache", "redis", "1.9.0"))
+	f, hub := templateDeveloper(t, installOf("demo", "cache", "redis", "1.9.0"))
 	listable := func(allowed string) velacmd.Factory {
 		return as(interceptor.NewClient(f.Client().(client.WithWatch), interceptor.Funcs{
 			List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {

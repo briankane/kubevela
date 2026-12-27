@@ -108,7 +108,7 @@ func TestTemplateListAndShowAnswerAsData(t *testing.T) {
 }
 
 func TestTemplateExitCodes(t *testing.T) {
-	member, _ := developer(t)
+	member, _ := templateDeveloper(t)
 	hub := as(twoTemplates())
 	for name, c := range map[string]struct {
 		f    velacmd.Factory
@@ -133,7 +133,7 @@ func TestTemplateExitCodes(t *testing.T) {
 }
 
 func TestShowSaysNothingOfWhatItCannotTell(t *testing.T) {
-	member, _ := developer(t)
+	member, _ := templateDeveloper(t)
 	out, _, err := runTemplate(t, member, "show", "redis", "-o", "json")
 	require.NoError(t, err)
 	require.NotContains(t, out, `"requires"`, "a project is not told what a template requires, which is not that it requires nothing")

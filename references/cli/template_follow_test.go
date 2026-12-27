@@ -99,8 +99,8 @@ func TestInstallTemplateTo(t *testing.T) {
 	require.ErrorContains(t, err, "twice.a, twice.b")
 }
 
-// standing is an Application whose status is each of the given ones in turn, a read at a time, then the last.
-func standing(t *testing.T, of ...common.AppStatus) client.Client {
+// templateStanding is an Application whose status is each of the given ones in turn, a read at a time, then the last.
+func templateStanding(t *testing.T, of ...common.AppStatus) client.Client {
 	t.Helper()
 	every := followEvery
 	followEvery = time.Millisecond
@@ -147,7 +147,7 @@ func TestFollowInstall(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var out, said bytes.Buffer
 			u := NewUI(util.IOStreams{In: &bytes.Buffer{}, Out: &out, ErrOut: &said})
-			err := (&templateWait{on: true, timeout: 50 * time.Millisecond}).follow(context.Background(), u, standing(t, c.of...), "demo", "cache")
+			err := (&templateWait{on: true, timeout: 50 * time.Millisecond}).follow(context.Background(), u, templateStanding(t, c.of...), "demo", "cache")
 			require.Equal(t, c.code, ui.ExitCode(err), "%v", err)
 			if c.err != "" {
 				require.ErrorContains(t, err, c.err)
