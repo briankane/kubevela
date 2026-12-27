@@ -518,6 +518,8 @@ attach:
 
 **`spec.target` is optional, and only under this scope.** Every other scope requires it; `None` is the one case where an `Operation` may be created without one. When it is absent, the controller skips both steps that a target would otherwise drive: it does not build a CUE context from a target's live status (there is no target to read), and it does not resolve placement from a topology policy (there is nothing to place). The workflow's steps run directly, against whatever they name themselves, exactly as a `WorkflowRun`'s steps do today.
 
+**Its namespace is its own in every cluster it runs in.** A definition may only read in the namespaces that are the Operation's, and with no topology to say which those are on a joined cluster, `spec.clusters` says it: an unattached operation in `payments`, run in `eu-west`, reads in `payments` there and nowhere else.
+
 **This is parity, not a reduced mode.** Permissions, discovery, retention, `runAs`, and the CLI are unchanged: an unattached operation is checked against the invoker exactly as an attached one is, [`clusterSelector`](#attachment) still restricts which clusters an operator may name in `spec.clusters` (there is no target to fan out over, but nothing stops an operator asking for a step to run in more than one), and it shows up in `vela operation list` and `status` like any other. What it does not get, because there is nothing for it to get, is a populated `context.output`/`context.outputs` and automatic multi-cluster placement; a step wanting either has to be pointed at a target instead, which is what the other two scopes are for.
 
 **Why this, and not a fourth CRD or an upstream change to `WorkflowRun`.** `WorkflowRun` is delivered as an optional addon precisely so an install can omit it (KEP-2.7); extending its type would either force every install to carry the controller or leave `Operation` unable to rely on it being present, and the type itself lives in a separately-released module (`github.com/kubevela/workflow`), so the change would need upstream coordination before it reached here at all. `scope: None` needs none of that: it is a value on a type this KEP already introduces, checked by the webhook this KEP already specifies, so the cost of the unattached case is the cost of making `None` a first-class value rather than a fourth CRD, a second controller, or a second release train.
@@ -3178,6 +3180,30 @@ rules:
 
 **The hub counts as a cluster.** An operation in `local` needs `operate` on `virtualclusters/local`, so a role that names its clusters lists the hub too if its people work there. Nobody is told which clusters a target is in unless they may operate on the target.
 
+#### A step that leaves its own cluster
+
+A step mostly works in `context.cluster`, and [`dispatch-operations`](#composition-and-fan-out) is how one run works in two. But a step may also name another cluster itself, in `apply-object` or its own CUE, and a check on `spec.clusters` alone would never see that. **KubeVela refuses what it can before the run starts, and its clients are the last protection:**
+
+- **At admission** the invoker is asked for `operate` on each cluster in `spec.clusters`, each that a dispatch step names, and each that a step of KubeVela's own names (`apply-object`, `read-object`, `apply-deployment`, `clean-jobs`, `export2config`, `export2secret`), written out or [worked out from `context.operationParams`](#expressions). A step with an `if` is left for later, since it may never run, and so is anybody else's step type, whose `cluster` may mean something else.
+- **As the run goes** the client asks again, on every request a step makes to a joined cluster, whether it reads or writes and whatever admission let through:
+
+| The cluster a step reaches | What happens |
+|---|---|
+| the hub | nothing new: it acts as the run's account there |
+| any joined cluster, the Operation's own included | the invoker needs `operate` on it, by the same roles. Without it nothing is sent, and the step gets the `Forbidden` the API server would give |
+| any joined cluster, in a run nobody started | its own cluster goes ahead, since KubeVela chose it. Any other has to be one of what is changing: the migrated component's Application, the addon, or the environments of the projects that go |
+
+```
+virtualclusters.cluster.core.oam.dev "eu-west" is forbidden: ann may not operate on cluster eu-west for payments
+```
+
+- **A run can still be refused half way**, where a cluster is only known once the step gets to it, or is named by a step with an `if` or a step type that is not KubeVela's. An author who wants the answer before anything starts names the cluster outright or by a parameter.
+- **It is asked as the run goes, not once.** Somebody who loses `operate` on a cluster loses it for the runs they have going too, in the clusters those run in as in any other. KubeVela asks once for each cluster each time it looks at an Operation.
+- **A child counts as its parent's.** One that a person's run dispatched goes by that person, and one that a migration dispatched by the migration.
+- **It applies inside a project and out.** In a project the step still acts as the project there, so it needs both.
+- **`--access-mode=audit` only logs it**, as it only warns at admission.
+- **A source is not a step.** KubeVela reads [sources](#source-resolution) with its own access, confined to the Operation's namespace, whichever cluster they name.
+
 **A platform that does not want the distinction pays nothing for it.** Granting `operate` on `virtualclusters` with no `resourceNames` covers every cluster, so the check passes always and the gate costs one rule per role. The verbosity only arrives when a platform actually wants to draw the line, which is the right way round.
 
 ### Approval by somebody else
@@ -3441,7 +3467,7 @@ On the hub, an operation never runs as the controller itself. Which outcome you 
 
 The platform administrator provisions that account in the namespaces operations run in and binds whatever operations legitimately need. It is a deliberate, reviewable grant, and it means the common template carries no `serviceAccountName` at all. The Helm chart creates a narrowly scoped one, so an install works before anybody has thought about it.
 
-**On a member cluster nobody grants that account anything.** A step there has KubeVela's own access, or the project's in a project, the same as an Application's components: reaching clusters is what KubeVela abstracts, for an operation as much as for a Deployment. The account limits what a step may do on the hub, and `operate` on the cluster limits who may start an operation there. [`AuthenticateOperation`](#two-settings-not-one) changes that for a platform that wants the account checked on each cluster too.
+**On a member cluster nobody grants that account anything.** A step there has KubeVela's own access, or the project's in a project, the same as an Application's components: reaching clusters is what KubeVela abstracts, for an operation as much as for a Deployment. The account limits what a step may do on the hub, and `operate` on a cluster limits who may start an operation there, or have [a step of theirs reach it](#a-step-that-leaves-its-own-cluster). [`AuthenticateOperation`](#two-settings-not-one) changes that for a platform that wants the account checked on each cluster too.
 
 **What happens when it is not configured is what `AuthenticateOperation` actually decides.**
 
