@@ -76,7 +76,7 @@ func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.Operati
 	if first != "" {
 		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOthers, Message: "waits for " + first + " to go first"}, nil
 	}
-	op = NewRemoval(tmpl.Name, target, *removed)
+	op = NewRemoval(TemplateReference(tmpl), target, *removed)
 	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
 		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err)), nil
 	}
@@ -120,7 +120,7 @@ func HoldUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 	if tmpl == nil {
 		return Hold{Reason: tenancy.RemovalReleased}, nil
 	}
-	op = NewUpgrade(tmpl.Name, app, target, up, last)
+	op = NewUpgrade(TemplateReference(tmpl), app, target, up, last)
 	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
 		return refused(fmt.Errorf("OperationTemplate %s holds the upgrade, and its Operation cannot be created: %w", tmpl.Name, err)), nil
 	}

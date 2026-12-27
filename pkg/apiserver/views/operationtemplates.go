@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/schema"
@@ -97,7 +98,7 @@ func OperationTemplate(t *v2alpha1.OperationTemplate, ns string) (*views.Operati
 	out := &views.OperationTemplate{
 		TypeMeta:   metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "OperationTemplate"},
 		ObjectMeta: metav1.ObjectMeta{Name: access.QualifiedName(t.Namespace, t.Name), Namespace: ns, CreationTimestamp: t.CreationTimestamp},
-		Spec: views.OperationTemplateSpec{Home: t.Namespace, Name: t.Name, Description: t.Spec.Description,
+		Spec: views.OperationTemplateSpec{Home: t.Namespace, Name: oamoperation.TemplateReference(t), Description: t.Spec.Description,
 			Attach: &runtime.RawExtension{Raw: attach}, Impact: string(velaaccess.TemplateImpact(raw))},
 	}
 	if t.Spec.Approval != nil {
@@ -134,7 +135,7 @@ func (v *Views) OperationTemplateNamed(ctx context.Context, ns, name string) (*v
 
 func (v *Views) described(ctx context.Context, t *views.OperationTemplate) (*views.OperationTemplate, error) {
 	is := &v2alpha1.OperationTemplate{}
-	if err := v.Client.Get(hub(ctx), client.ObjectKey{Namespace: t.Spec.Home, Name: t.Spec.Name}, is); err != nil {
+	if err := v.Client.Get(hub(ctx), client.ObjectKey{Namespace: t.Spec.Home, Name: naming.DefinitionNameOf(t.Spec.Name)}, is); err != nil {
 		return nil, err
 	}
 	if is.Spec.RunAs != nil {

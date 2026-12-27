@@ -361,6 +361,7 @@ func TestAnAuthorAnswersForWhatTheirTemplateDispatches(t *testing.T) {
 		"one that cannot run":             {step: dispatches("broken", ""), may: all, refused: "step to-nothing dispatches OperationTemplate nothing"},
 		"one for whole Applications":      {step: dispatches("whole", ""), may: all, refused: "whose scope is Application"},
 		"itself":                          {step: dispatches("self", ""), called: "self", may: all, refused: "dispatches this same template, which would never end"},
+		"itself, as its crate has it":     {step: dispatches("kit/v1/self", ""), called: "kit-v1-self", may: all, refused: "dispatches this same template, which would never end"},
 		"itself, through another":         {step: dispatches("forth", ""), called: "back", may: all, refused: "dispatches"},
 		"a step that is not right":        {step: bad, may: all, refused: "selector needs a componentType or matchLabels"},
 		"an irreversible one, unsaid":     {step: dispatches("wipe", ""), may: all, warned: "step to-wipe dispatches OperationTemplate wipe, which has an Irreversible step"},

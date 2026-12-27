@@ -295,7 +295,7 @@ func NewMigration(app *v1beta1.Application, name, component, cluster string, mov
 		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: name,
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},
 		Spec: v2alpha1.OperationSpec{
-			Template:  tmpl.Name,
+			Template:  TemplateReference(tmpl),
 			Target:    &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: app.Name, Name: component},
 			Clusters:  []string{cluster},
 			Migration: &move,

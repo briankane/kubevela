@@ -206,7 +206,7 @@ type OperationTemplate struct {
 type OperationTemplateSpec struct {
 	// Home is the namespace it is in: the one asked about, or vela-system.
 	Home string `json:"home"`
-	// Name is what an Operation in the namespace calls it.
+	// Name is what an Operation in the namespace calls it: <crate>/<line>/<name> for a crate's.
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	// Attach is the template's own spec.attach.

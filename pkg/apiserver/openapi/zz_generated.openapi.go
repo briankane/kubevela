@@ -1038,7 +1038,7 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref common.Referen
 					},
 					"name": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Name is what an Operation in the namespace calls it.",
+							Description: "Name is what an Operation in the namespace calls it: <crate>/<line>/<name> for a crate's.",
 							Default:     "",
 							Type:        []string{"string"},
 							Format:      "",

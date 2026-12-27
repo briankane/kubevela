@@ -31,7 +31,7 @@ spec:
         		// +usage=Labels that the component's main object has
         		matchLabels?: [string]: string
         	}
-        	// +usage=The OperationTemplate each component gets, of scope Component. It has to be written here, not come from an input
+        	// +usage=The OperationTemplate each component gets, of scope Component: its name, or <crate>/<line>/<name> for one a crate ships. It has to be written here, not come from an input
         	template: string
         	// +usage=The cluster to act on, if not the one this workflow runs in
         	cluster?: string

@@ -28,21 +28,39 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // FindTemplate reads the OperationTemplate name an Operation in namespace invokes: the namespace's own first, then
-// vela-system's. The error is NotFound when neither has it.
+// vela-system's. A crate's is named <crate>/<line>/<name>, as a component's type is. The error is NotFound when neither
+// has it.
 func FindTemplate(ctx context.Context, c client.Reader, namespace, name string) (*v2alpha1.OperationTemplate, error) {
-	tmpl := &v2alpha1.OperationTemplate{}
-	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, tmpl)
-	if apierrors.IsNotFound(err) {
-		err = c.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: name}, tmpl)
+	_, _, _, isRef := naming.ParseReference(name)
+	missing := apierrors.NewNotFound(v2alpha1.Resource("operationtemplates"), name)
+	if !isRef && strings.Contains(name, "/") {
+		return nil, missing
 	}
-	if err != nil {
-		return nil, err
+	for _, ns := range []string{namespace, oam.SystemDefinitionNamespace} {
+		tmpl := &v2alpha1.OperationTemplate{}
+		err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: naming.DefinitionNameOf(name)}, tmpl)
+		switch {
+		case apierrors.IsNotFound(err):
+		case err != nil:
+			return nil, err
+		case !isRef || TemplateReference(tmpl) == name:
+			return tmpl, nil
+		}
 	}
-	return tmpl, nil
+	return nil, missing
+}
+
+// TemplateReference is what an Operation calls tmpl: <crate>/<line>/<name> for a crate's, its own name otherwise.
+func TemplateReference(tmpl *v2alpha1.OperationTemplate) string {
+	if ref, ok := naming.ReferenceOfMetadata(tmpl.Name, tmpl.Labels, tmpl.Annotations); ok {
+		return ref
+	}
+	return tmpl.Name
 }
 
 // TemplateOf reads the OperationTemplate op, in namespace, runs. A migration's is vela-system's, whatever the namespace has
@@ -105,6 +123,6 @@ func RunName(template string, target *v2alpha1.OperationTarget, now time.Time, s
 		on = target.Name
 	}
 	end := now.UTC().Format("-20060102-") + suffix
-	what := template + "-" + on
+	what := naming.DefinitionNameOf(template) + "-" + on
 	return strings.TrimRight(what[:min(len(what), maxChildName-len(end))], "-.") + end
 }

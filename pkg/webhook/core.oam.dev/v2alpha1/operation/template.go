@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -207,7 +208,7 @@ func (v *TemplateValidator) dispatches(ctx context.Context, author authnv1.UserI
 		return refuse(err)
 	}
 	for _, d := range dispatches {
-		if d.Template == tmpl.Name {
+		if naming.DefinitionNameOf(d.Template) == tmpl.Name {
 			return refuse(&oamoperation.DispatchError{Dispatch: d, Why: "dispatches this same template, which would never end"})
 		}
 	}

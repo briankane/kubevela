@@ -124,7 +124,7 @@ type OperationRetention struct {
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec is immutable; create another Operation instead"
 type OperationSpec struct {
 	// Template is the name of the OperationTemplate to invoke, resolved in the Operation's own namespace
-	// first, then vela-system.
+	// first, then vela-system. One a crate ships is named <crate>/<line>/<name>, as a component's type is.
 	// +kubebuilder:validation:MinLength=1
 	Template string `json:"template"`
 

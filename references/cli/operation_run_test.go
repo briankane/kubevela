@@ -53,6 +53,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	viewspkg "github.com/oam-dev/kubevela/pkg/apiserver/views"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	velaargs "github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -192,6 +193,27 @@ func TestListIsWhatMayBeRunAgainstTheTarget(t *testing.T) {
 	require.ErrorContains(t, err, `component "cache" not found`)
 	_, err = h.vela(t, nil, "list", "-a", "orders")
 	require.ErrorContains(t, err, `get application "orders"`)
+}
+
+func TestACratesOperationIsRunByItsReference(t *testing.T) {
+	h := newOperationsHub(t)
+	dump := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "pg-v1-dump", Labels: naming.IdentityLabels("pg", "v1", "dump"),
+		Annotations: map[string]string{naming.AnnoFullNameKey: naming.FullName("pg", "v1", "dump")}},
+		Spec: v2alpha1.OperationTemplateSpec{Description: "dump it", Attach: v2alpha1.OperationAttach{AllowedComponentTypes: []string{"postgres"}}}}
+	require.NoError(t, h.Create(context.Background(), dump))
+	out, err := h.vela(t, nil, "list", "-a", "payments", "-C", "db")
+	require.NoError(t, err)
+	require.Contains(t, rows(out), "pg/v1/dump|dump it|(none)")
+
+	_, err = h.vela(t, nil, "run", "pg/v1/dump", "-a", "payments", "-C", "db")
+	require.NoError(t, err)
+	require.Equal(t, "pg/v1/dump", h.created[0].Spec.Template)
+	require.True(t, strings.HasPrefix(h.created[0].Name, "pg-v1-dump-db-"), h.created[0].Name)
+
+	for _, name := range []string{"pg/v1/dump", "pg-v1-dump"} {
+		_, err = h.vela(t, nil, "run", name)
+		require.EqualError(t, err, name+" runs against a component: name it with --app and --component")
+	}
 }
 
 func TestListAsksTheHubsView(t *testing.T) {

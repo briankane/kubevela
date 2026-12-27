@@ -34,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	api "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/apiserver/views"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 )
 
 func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
@@ -94,6 +95,17 @@ func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
 	spec.Attach = nil
 	require.Equal(t, api.OperationTemplateSpec{Home: "vela-system", Name: "backup", Description: "backup here", Impact: "safe", Parameters: []api.OperationParameter{
 		{Name: "days", Type: "int"}, {Name: "bucket", Type: "string", Required: true}}}, spec)
+
+	// A crate's is called by its reference, and described in full by it.
+	crates := tmpl("vela-system", "pg-v1-dump")
+	crates.Labels = naming.IdentityLabels("pg", "v1", "dump")
+	crates.Annotations = map[string]string{naming.AnnoFullNameKey: naming.FullName("pg", "v1", "dump")}
+	require.NoError(t, c.Create(ctx, crates))
+	grant("payments-api", "orla", rbacv1.Subject{Kind: rbacv1.UserKind, Name: "orla"}, "vela-system.pg-v1-dump")
+	one, err := v.OperationTemplateNamed(as("orla"), "payments-api", "vela-system.pg-v1-dump")
+	require.NoError(t, err)
+	require.Equal(t, "pg/v1/dump", one.Spec.Name)
+	require.NotNil(t, one.Spec.Schema)
 
 	_, err = v.OperationTemplates(ctx, "payments-api")
 	require.ErrorContains(t, err, "who makes it")

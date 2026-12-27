@@ -279,7 +279,7 @@ spec:
               template:
                 description: |-
                   Template is the name of the OperationTemplate to invoke, resolved in the Operation's own namespace
-                  first, then vela-system.
+                  first, then vela-system. One a crate ships is named <crate>/<line>/<name>, as a component's type is.
                 minLength: 1
                 type: string
               upgrade:

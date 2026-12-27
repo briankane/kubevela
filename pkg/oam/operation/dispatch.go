@@ -39,6 +39,7 @@ import (
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -315,6 +316,7 @@ func TakenChild(from *v2alpha1.OperationTemplateSnapshot, taken []v2alpha1.Opera
 	if from == nil {
 		return nil
 	}
+	name = naming.DefinitionNameOf(name)
 	for _, ns := range []string{from.Namespace, oam.SystemDefinitionNamespace} {
 		if i := slices.IndexFunc(taken, func(s v2alpha1.OperationTemplateSnapshot) bool { return s.Namespace == ns && s.Name == name }); i >= 0 {
 			return &taken[i]
