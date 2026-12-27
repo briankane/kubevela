@@ -17,16 +17,27 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/clientcmd"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -156,4 +167,43 @@ func TestTheCommandToRepeatIsRunnableAndKeepsSecretsOut(t *testing.T) {
 	}}
 	require.Equal(t, "vela x --set size=3 --set password=... --as-role p/r --reason why", again(own, func(*cobra.Command) { own.reason = "why" }, "--set", "size=3", "--set", "password=hunter2"),
 		"a command that knows which are secret says the rest")
+}
+
+func TestWhatADeleteTakes(t *testing.T) {
+	needs := func(o DeleteOptions, names ...string) string {
+		var out []string
+		for _, n := range o.needs("ns", names) {
+			out = append(out, n.String())
+		}
+		return strings.Join(out, ", ")
+	}
+	require.Equal(t, "get applications a in ns, delete applications a in ns, get applications b in ns, delete applications b in ns", needs(DeleteOptions{}, "a", "b"))
+	require.Equal(t, "list applications in ns, delete applications in ns", needs(DeleteOptions{All: true}))
+	require.Equal(t, "get applications a in ns, update applications a in ns, delete applications a in ns", needs(DeleteOptions{Orphan: true}, "a"))
+	require.Equal(t, "update resourcetrackers, get applications a in ns, delete applications a in ns", needs(DeleteOptions{Force: true}, "a"))
+}
+
+func TestWhatWritingTakes(t *testing.T) {
+	ctx := context.Background()
+	at := metav1.ObjectMeta{Namespace: "ns", Name: "web"}
+	verbs := func(c client.Client) (out []string) {
+		needs, err := writing(ctx, c, applications, &v1beta1.Application{ObjectMeta: at}, "patch")
+		require.NoError(t, err)
+		for _, n := range needs {
+			require.Equal(t, n.Verb == "create", n.Name == "", "a create is asked about without a name")
+			out = append(out, n.Verb)
+		}
+		return out
+	}
+	fails := func(err error) client.Client {
+		return fake.NewClientBuilder().WithScheme(common.Scheme).WithInterceptorFuncs(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return err
+		}}).Build()
+	}
+	require.Equal(t, []string{"get", "create"}, verbs(fake.NewClientBuilder().WithScheme(common.Scheme).Build()))
+	require.Equal(t, []string{"patch"}, verbs(fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(&v1beta1.Application{ObjectMeta: at}).Build()))
+	require.Equal(t, []string{"get", "create", "patch"}, verbs(fails(apierrors.NewForbidden(schema.GroupResource{}, "web", nil))))
+	require.Empty(t, verbs(fails(&meta.NoKindMatchError{})), "a hub that does not serve it")
+	_, err := writing(ctx, fails(errors.New("no answer")), applications, &v1beta1.Application{ObjectMeta: at}, "patch")
+	require.ErrorContains(t, err, "no answer")
 }

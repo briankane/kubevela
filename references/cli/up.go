@@ -25,7 +25,7 @@ import (
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	apitypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/kubectl/pkg/util/i18n"
@@ -177,16 +177,12 @@ func (opt *UpCommandOptions) read() ([]byte, error) {
 
 // needs is what the deploy writes, or nothing for a legacy appfile, which is applied with a client of its own.
 func (opt *UpCommandOptions) needs(ctx context.Context, cli client.Client) ([]assume.Need, error) {
-	key := apitypes.NamespacedName{Namespace: opt.Namespace, Name: opt.AppName}
-	on := func(verb string) assume.Need {
-		n := assume.Need{Verb: verb, Group: v1beta1.Group, Resource: "applications", Name: key.Name, Namespace: key.Namespace}
-		if verb == "create" {
-			n.Name = "" // the API server asks about a create without its name
-		}
-		return n
-	}
+	applications := v1beta1.SchemeGroupVersion.WithResource("applications")
 	if opt.File == "" {
-		return []assume.Need{on("get"), on("update")}, nil
+		on := assume.Need{Verb: "get", Group: v1beta1.Group, Resource: "applications", Name: opt.AppName, Namespace: opt.Namespace}
+		write := on
+		write.Verb = "update"
+		return []assume.Need{on, write}, nil
 	}
 	body, err := opt.read()
 	if err != nil || common.IsAppfile(body) {
@@ -196,22 +192,13 @@ func (opt *UpCommandOptions) needs(ctx context.Context, cli client.Client) ([]as
 	if err := yaml.Unmarshal(body, app); err != nil || app.Name == "" {
 		return nil, nil //nolint:nilerr // the deploy says what is wrong with the file
 	}
-	if key.Name = app.Name; app.Namespace != "" {
-		key.Namespace = app.Namespace
+	if app.Namespace == "" {
+		app.Namespace = opt.Namespace
 	}
-	if key.Namespace == "" {
-		key.Namespace = types.DefaultAppNamespace
+	if app.Namespace == "" {
+		app.Namespace = types.DefaultAppNamespace
 	}
-	err = cli.Get(ctx, key, &v1beta1.Application{})
-	switch {
-	case err == nil:
-		return []assume.Need{on("patch")}, nil
-	case apierrors.IsNotFound(err):
-		return []assume.Need{on("get"), on("create")}, nil
-	case apierrors.IsForbidden(err):
-		return []assume.Need{on("get"), on("create"), on("patch")}, nil
-	}
-	return nil, err
+	return writing(ctx, cli, applications, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: app.Name}}, "patch")
 }
 
 func (opt *UpCommandOptions) deployApplicationFromFile(f velacmd.Factory, cmd *cobra.Command) error {

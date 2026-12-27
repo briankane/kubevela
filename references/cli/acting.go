@@ -27,6 +27,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -74,7 +77,7 @@ func (a *acting) as(cmd *cobra.Command, args []string, u *ui.UI, f velacmd.Facto
 			return a.choose(ctx, u, needs, from)
 		}
 	}
-	id, err := a.identity(cmd.Context(), l, needs)
+	id, err := a.identity(contextOf(cmd), l, needs)
 	if err != nil {
 		return nil, c, a.explain(cmd, args, err)
 	}
@@ -99,6 +102,38 @@ func (a *acting) as(cmd *cobra.Command, args []string, u *ui.UI, f velacmd.Facto
 		return nil, c, err
 	}
 	return velacmd.NewDelegateFactory(func() (client.Client, error) { return cli, nil }, func() (*rest.Config, error) { return id.Config, nil }), in, nil
+}
+
+// asArgs is as for a command that makes its clients from c alone.
+func (a *acting) asArgs(cmd *cobra.Command, args []string, u *ui.UI, c common.Args, needs ...assume.Need) (common.Args, error) {
+	_, in, err := a.as(cmd, args, u, velacmd.NewDelegateFactory(c.GetClient, c.GetConfig), c, needs...)
+	return in, err
+}
+
+// on is a need of verb on one object.
+func on(verb string, gvr schema.GroupVersionResource, namespace, name string) assume.Need {
+	return assume.Need{Verb: verb, Group: gvr.Group, Resource: gvr.Resource, Name: name, Namespace: namespace}
+}
+
+// writing is what it takes to create obj, or to change the one there is with change, update or patch. Where that cannot be
+// read, it is what either takes.
+func writing(ctx context.Context, cli client.Client, gvr schema.GroupVersionResource, obj client.Object, change string) ([]assume.Need, error) {
+	need := func(verb, name string) assume.Need {
+		return assume.Need{Verb: verb, Group: gvr.Group, Resource: gvr.Resource, Name: name, Namespace: obj.GetNamespace()}
+	}
+	get, create, edit := need("get", obj.GetName()), need("create", ""), need(change, obj.GetName())
+	err := cli.Get(ctx, client.ObjectKeyFromObject(obj), obj)
+	switch {
+	case err == nil:
+		return []assume.Need{edit}, nil
+	case apierrors.IsNotFound(err):
+		return []assume.Need{get, create}, nil
+	case apierrors.IsForbidden(err):
+		return []assume.Need{get, create, edit}, nil
+	case meta.IsNoMatchError(err):
+		return nil, nil // the command says what the hub does not serve
+	}
+	return nil, err
 }
 
 func (a *acting) identity(ctx context.Context, l *assume.Layer, needs []assume.Need) (*assume.Identity, error) {
@@ -319,3 +354,11 @@ func given(cmd *cobra.Command, args []string) []ui.Arg {
 }
 
 var secretFlag = regexp.MustCompile(`(?i)password|passwd|token|secret|credential|private|api-?key`)
+
+// contextOf is cmd's context; one run without Execute has none.
+func contextOf(cmd *cobra.Command) context.Context {
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx
+	}
+	return context.Background()
+}

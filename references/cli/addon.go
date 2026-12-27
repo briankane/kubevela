@@ -36,6 +36,8 @@ import (
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 	"helm.sh/helm/v3/pkg/strvals"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	types2 "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -138,6 +140,7 @@ func NewAddonListCommand(c common.Args) *cobra.Command {
 
 // NewAddonEnableCommand create addon enable command
 func NewAddonEnableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Command {
+	who := &acting{}
 	ctx := context.Background()
 	cmd := &cobra.Command{
 		Use:     "enable",
@@ -175,6 +178,10 @@ func NewAddonEnableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Com
 			clusterArgs := transClusters(addonClusters)
 			if len(clusterArgs) != 0 {
 				addonArgs[types.ClustersArg] = clusterArgs
+			}
+			c, err := asEnabler(cmd, args, who, ioStream, c)
+			if err != nil {
+				return err
 			}
 			config, err := c.GetConfig()
 			if err != nil {
@@ -252,6 +259,7 @@ func NewAddonEnableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Com
 	cmd.Flags().BoolVarP(&yes2all, "yes", "y", false, "answer yes to every prompt and skip the system version check; metadata.cue requirements are still checked (skip them with -s)")
 	cmd.Flags().StringToStringVar(&addonNodeSelector, "nodeSelector", nil, "pod nodeSelector key=value pairs (affinity trait (overlays chart values))")
 	cmd.Flags().StringVar(&addonSchedulingFile, "scheduling-file", "", "YAML file with Kubernetes pod scheduling fields (nodeSelector, affinity, tolerations, ...)")
+	who.addFlags(cmd)
 	return cmd
 }
 
@@ -268,8 +276,42 @@ func AdditionalEndpointPrinter(ctx context.Context, c common.Args, _ client.Clie
 	}
 }
 
+// asEnabler is c as somebody who may enable or upgrade the addon args name: its Application, and the Secret with what it is
+// given, which every one has. What else it writes is known only once it is rendered, and the hub refuses it then.
+func asEnabler(cmd *cobra.Command, args []string, who *acting, ioStream cmdutil.IOStreams, c common.Args) (common.Args, error) {
+	if dryRun || len(args) == 0 {
+		return c, nil
+	}
+	_, name, err := splitSpecifyRegistry(args[0])
+	if file, serr := os.Stat(args[0]); serr == nil && file.IsDir() {
+		if name, err = filepath.Abs(args[0]); err == nil {
+			name = filepath.Base(name)
+		}
+	}
+	if err != nil {
+		return c, nil //nolint:nilerr // the command says what is wrong with the name
+	}
+	cli, err := c.GetClient()
+	if err != nil {
+		return c, err
+	}
+	at := metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS}
+	secret, app := &corev1.Secret{ObjectMeta: at}, &v1beta1.Application{ObjectMeta: at}
+	secret.Name, app.Name = addonutil.Addon2SecName(name), addonutil.Addon2AppName(name)
+	needs, err := writing(contextOf(cmd), cli, corev1.SchemeGroupVersion.WithResource("secrets"), secret, "patch")
+	if err != nil {
+		return c, err
+	}
+	more, err := writing(contextOf(cmd), cli, applications, app, "update")
+	if err != nil {
+		return c, err
+	}
+	return who.asArgs(cmd, args, NewUI(ioStream), c, append(needs, more...)...)
+}
+
 // NewAddonUpgradeCommand create addon upgrade command
 func NewAddonUpgradeCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Command {
+	who := &acting{}
 	ctx := context.Background()
 	cmd := &cobra.Command{
 		Use:   "upgrade",
@@ -299,6 +341,10 @@ non-empty new arg
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 1 {
 				return fmt.Errorf("must specify addon name")
+			}
+			c, err := asEnabler(cmd, args, who, ioStream, c)
+			if err != nil {
+				return err
 			}
 			config, err := c.GetConfig()
 			if err != nil {
@@ -390,6 +436,7 @@ non-empty new arg
 	cmd.Flags().BoolVarP(&upgradeYes, "yes", "y", false, "answer yes to the prompt that asks before a dependency is installed from a registry other than the addon's own")
 	cmd.Flags().StringToStringVar(&addonNodeSelector, "nodeSelector", nil, "pod nodeSelector key=value pairs (affinity trait (overlays chart values))")
 	cmd.Flags().StringVar(&addonSchedulingFile, "scheduling-file", "", "YAML file with Kubernetes pod scheduling fields (nodeSelector, affinity, tolerations, ...)")
+	who.addFlags(cmd)
 	return cmd
 }
 
@@ -425,7 +472,8 @@ func parseAddonArgsToMap(args []string) (map[string]interface{}, error) {
 }
 
 // NewAddonDisableCommand create addon disable command
-func NewAddonDisableCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
+func NewAddonDisableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Command {
+	who := &acting{}
 	cmd := &cobra.Command{
 		Use:     "disable",
 		Aliases: []string{"uninstall"},
@@ -439,6 +487,11 @@ func NewAddonDisableCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
 			_, name, err := splitSpecifyRegistry(args[0])
 			if err != nil {
 				return fmt.Errorf("failed to split addonName and addonRegistry: %w", err)
+			}
+			app := addonutil.Addon2AppName(name)
+			c, err := who.asArgs(cmd, args, NewUI(ioStream), c, on("get", applications, types.DefaultKubeVelaNS, app), on("delete", applications, types.DefaultKubeVelaNS, app))
+			if err != nil {
+				return err
 			}
 			k8sClient, err := c.GetClient()
 			if err != nil {
@@ -457,6 +510,7 @@ func NewAddonDisableCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&forceDisable, "force", "f", false, "skip checking if applications are still using this addon, or other addons depend on it")
+	who.addFlags(cmd)
 	return cmd
 }
 
