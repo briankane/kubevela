@@ -34,8 +34,10 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/rolloutchild"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutqueue"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
@@ -50,6 +52,7 @@ func (r *Reconciler) settled(ctx context.Context, ro *v1beta1.ClusterRollout) (t
 	for _, t := range ro.Spec.TargetBlueprints {
 		revision, waits, err := r.revision(ctx, ro.Namespace, &t)
 		if err != nil || waits != "" {
+			ro.Status.WaitsFor = nil
 			return nil, waits, err
 		}
 		targets = append(targets, v1beta1.ClusterRolloutTarget{Name: t.Name, Revision: revision})
@@ -60,21 +63,20 @@ func (r *Reconciler) settled(ctx context.Context, ro *v1beta1.ClusterRollout) (t
 	if err := r.APIReader.List(ctx, &all, client.InNamespace(ro.Namespace)); err != nil {
 		return nil, "", err
 	}
-	var others []string
-	for i := range all.Items {
-		o := &all.Items[i]
-		if o.UID == ro.UID || o.Status.StartTime == nil || o.Over() || o.DeletionTimestamp != nil {
-			continue
-		}
-		for _, t := range targets {
-			if target(o, t.Name) != nil {
-				others = append(others, o.Name+" rolls out "+t.Name)
-				break
-			}
-		}
+	var running, why, names []string
+	for _, t := range targets {
+		names = append(names, t.Name)
 	}
-	if len(others) > 0 {
-		return nil, "waiting for other rollouts to finish: " + strings.Join(others, "; "), nil
+	for _, o := range rolloutqueue.Listing(ro, all.Items, names) {
+		i := slices.IndexFunc(names, func(name string) bool { return target(o, name) != nil })
+		running, why = append(running, o.Name), append(why, o.Name+" rolls out "+names[i])
+	}
+	clusters, err := clusterrequires.List(ctx, r.APIReader, ro.Namespace)
+	if err != nil {
+		return nil, "", err
+	}
+	if ahead := rolloutqueue.Ahead(ro, all.Items, clusters); len(running) > 0 || len(ahead) > 0 {
+		return nil, waitsFor(ro, running, why, ahead), nil
 	}
 	return targets, "", nil
 }
@@ -240,14 +242,7 @@ func (r *Reconciler) adopted(ctx context.Context, ro *v1beta1.ClusterRollout) (r
 
 // parentOf reads the rollout that started ro, or nil where that is gone or over.
 func parentOf(ctx context.Context, cli client.Reader, ro *v1beta1.ClusterRollout) (*v1beta1.ClusterRollout, error) {
-	is, parent := ro.Status.Parent, &v1beta1.ClusterRollout{}
-	if err := cli.Get(ctx, client.ObjectKey{Namespace: ro.Namespace, Name: is.Name}, parent); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	if parent.UID != is.UID || parent.DeletionTimestamp != nil || parent.Over() {
-		return nil, nil
-	}
-	return parent, nil
+	return rolloutqueue.Parent(ro, reads(ctx, cli, ro.Namespace))
 }
 
 // Start implements oamprovidertypes.ClusterRollout.
@@ -384,7 +379,7 @@ func (f *fleet) stuck(list []v1beta1.SpokeCluster) (string, error) {
 	mine := f.ro.Status.Parent.UID
 	// keepers are the other parents whose children have clusters that child, one of the parent with this uid, is for.
 	keepers := func(child *v1beta1.ClusterRollout, uid types.UID) ([]*v1beta1.ClusterRollout, error) {
-		of, _, err := wanted(child, list)
+		of, _, err := rolloutqueue.Wanted(child, list)
 		if err != nil {
 			return nil, err
 		}

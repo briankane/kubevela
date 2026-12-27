@@ -38,9 +38,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
-	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutqueue"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
@@ -80,12 +80,12 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 	}
 	list := f.all.Clusters
 	slices.SortFunc(list, func(x, y v1beta1.SpokeCluster) int { return strings.Compare(x.Name, y.Name) })
-	of, pinned, err := wanted(f.ro, list)
+	of, pinned, err := rolloutqueue.Wanted(f.ro, list)
 	if err != nil {
 		return "", err.Error(), nil //nolint:nilerr // it is the rollout's to fix
 	}
 	var to []*v1beta1.SpokeCluster
-	var busy, not, broken []string
+	var busy, holders, not, broken []string
 	there := 0
 	for _, sc := range of {
 		// One that is there already counts too: the rollout it is in may yet put it back.
@@ -95,6 +95,9 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		}
 		if other != "" {
 			busy = append(busy, sc.Name+" is in "+other)
+			if !slices.Contains(holders, other) {
+				holders = append(holders, other)
+			}
 			continue
 		}
 		if sc.Assigned() == revision {
@@ -117,16 +120,21 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 		}
 		to = append(to, sc)
 	}
+	var others v1beta1.ClusterRolloutList
+	if err := f.APIReader.List(f.ctx, &others, client.InNamespace(f.ro.Namespace)); err != nil {
+		return "", "", err
+	}
+	ahead := rolloutqueue.Ahead(f.ro, others.Items, list)
 	switch {
 	case len(not) > 0:
 		return "", fmt.Sprintf("%s may neither update nor operate %s", f.ro.Spec.Invoker.User, strings.Join(not, ", ")), nil
 	case len(broken) > 0:
 		return "", clusterrequires.RolloutBreaks(revision, broken), nil
-	case len(busy) > 0:
+	case len(busy) > 0 || len(ahead) > 0:
 		if refused, err := f.stuck(list); err != nil || refused != "" {
 			return "", refused, err
 		}
-		return "waiting for other rollouts to finish: " + strings.Join(busy, "; "), "", nil
+		return waitsFor(f.ro, holders, busy, ahead), "", nil
 	}
 	f.ro.Status.Clusters = nil
 	had := make([]*v1beta1.SpokeClusterRollout, len(to))
@@ -163,28 +171,16 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 	return "", "", nil
 }
 
-// wanted are the clusters of all that ro, which has a targetBlueprint, is for, and how many it passes over since their
-// blueprintRef names a revision.
-func wanted(ro *v1beta1.ClusterRollout, all []v1beta1.SpokeCluster) (of []*v1beta1.SpokeCluster, pinned int, err error) {
-	selector := labels.Everything()
-	if ro.Spec.ClusterSelector != nil {
-		if selector, err = metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
-			return nil, 0, fmt.Errorf("clusterSelector: %w", err)
+// waitsFor records that ro waits for running, each of which says why, and then for those ahead of it.
+func waitsFor(ro *v1beta1.ClusterRollout, running, why []string, ahead []*v1beta1.ClusterRollout) string {
+	ro.Status.WaitsFor = running
+	for _, o := range ahead {
+		if !slices.Contains(ro.Status.WaitsFor, o.Name) {
+			ro.Status.WaitsFor = append(ro.Status.WaitsFor, o.Name)
+			why = append(why, o.Name+" is ahead in the queue")
 		}
 	}
-	for i := range all {
-		sc := &all[i]
-		ref := sc.Spec.BlueprintRef
-		if poolmember.Leaving(sc) || replaced(sc) || ref == nil || ref.Name != ro.Spec.TargetBlueprint.Name || !selector.Matches(labels.Set(sc.Labels)) {
-			continue
-		}
-		if ref.Revision != "" {
-			pinned++
-			continue
-		}
-		of = append(of, sc)
-	}
-	return of, pinned, nil
+	return "waiting for other rollouts to finish: " + strings.Join(why, "; ")
 }
 
 func clusters(n int) string {
@@ -236,25 +232,21 @@ func InRollout(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster)
 
 // holder is the rollout that has sc, or nil.
 func holder(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*v1beta1.ClusterRollout, error) {
-	if sc == nil || sc.Status.Rollout == nil || replaced(sc) {
+	if sc == nil {
 		return nil, nil
 	}
-	ro := &v1beta1.ClusterRollout{}
-	if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: sc.Status.Rollout.Name}, ro); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	if ro.UID != sc.Status.Rollout.UID || ro.DeletionTimestamp != nil {
-		return nil, nil
-	}
-	if ro.Over() {
-		if ro.Status.Parent == nil {
-			return nil, nil
+	return rolloutqueue.Holder(sc, reads(ctx, cli, sc.Namespace))
+}
+
+// reads finds the rollouts of namespace.
+func reads(ctx context.Context, cli client.Reader, namespace string) rolloutqueue.Find {
+	return func(name string) (*v1beta1.ClusterRollout, error) {
+		ro := &v1beta1.ClusterRollout{}
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, ro); err != nil {
+			return nil, client.IgnoreNotFound(err)
 		}
-		if parent, err := parentOf(ctx, cli, ro); err != nil || parent == nil {
-			return nil, err
-		}
+		return ro, nil
 	}
-	return ro, nil
 }
 
 // mark writes sc's place in a rollout, and nothing else of its status. It is refused where sc has changed since it was read,

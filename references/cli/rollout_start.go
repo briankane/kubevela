@@ -215,11 +215,37 @@ func (r *fleetRun) showPreview(out io.Writer, does *fleet.Preview) error {
 	if err := to.section("Applications that would lose a plane they need", losses); err != nil {
 		return err
 	}
+	ahead := ui.Table{Columns: []string{"ROLLOUT", "STATUS", "HAS CLUSTERS"}}
+	for _, a := range does.WaitsFor {
+		ahead.Rows = append(ahead.Rows, []string{a.Name, string(a.Phase), strings.Join(a.Clusters, ", ")})
+	}
+	if err := to.section("Would wait for these rollouts to finish", ahead); err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintf(out, "\n%s\n", changes(does))
+	if n := len(does.WaitsFor); n > 0 {
+		which, it := "that rollout finishes", "To end it"
+		if n > 1 {
+			which, it = "those rollouts finish", "To end one"
+		}
+		r.Notef("Nothing changes until %s. %s: vela rollout terminate %s%s", which, it, does.WaitsFor[0].Name, r.inNamespace())
+	}
 	if does.LossesUnknown {
 		r.Notef("You may not read what Applications have on these clusters, so any that would lose a plane they need are not shown. KubeVela checks as the rollout starts.")
 	}
 	return nil
+}
+
+// begun says how a rollout that was previewed as does stands once it is created.
+func begun(does *fleet.Preview) string {
+	if len(does.WaitsFor) == 0 {
+		return "started"
+	}
+	names := make([]string, len(does.WaitsFor))
+	for i, a := range does.WaitsFor {
+		names[i] = a.Name
+	}
+	return "created. It waits for " + strings.Join(names, ", ") + " to finish"
 }
 
 // changes says how much a rollout would do.
@@ -304,7 +330,7 @@ func (c fleetCommands) start() *cobra.Command {
 			return err
 		}
 		if r.output == ui.FormatTable {
-			_, _ = fmt.Fprintf(r.Out, "Rollout %s started.\n", made.Name)
+			_, _ = fmt.Fprintf(r.Out, "Rollout %s %s.\n", made.Name, begun(does))
 		} else {
 			ro, err := fleet.GetRollout(ctx, r.hub, r.ns, made.Name, false)
 			if err != nil {

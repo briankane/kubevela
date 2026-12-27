@@ -17,11 +17,14 @@ limitations under the License.
 package fleet
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -164,4 +167,56 @@ func TestARolloutThatBreaksWhatAnotherRequires(t *testing.T) {
 	got, err = preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "data", Revision: "data-v1.1.0"})
 	require.NoError(t, err)
 	require.Empty(t, got.Breaks)
+}
+
+func TestWhichRolloutsOneWouldWaitFor(t *testing.T) {
+	rollout := func(name string, phase v1beta1.ClusterRolloutPhase, blueprint string, change ...func(*v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
+		ro := &v1beta1.ClusterRollout{ObjectMeta: named(name)}
+		ro.UID = types.UID(name)
+		if blueprint != "" {
+			ro.Spec.TargetBlueprint = &v1beta1.ClusterRolloutTarget{Name: blueprint}
+		}
+		ro.Status.Phase = phase
+		if phase != v1beta1.RolloutPending {
+			ro.Status.StartTime = &metav1.Time{Time: time.Unix(1, 0)}
+		}
+		for _, c := range change {
+			c(ro)
+		}
+		return ro
+	}
+	in := func(name, blueprint, rollout string) *v1beta1.SpokeCluster {
+		sc := cluster(name, blueprint, blueprint+"-v1.0.0")
+		if rollout != "" {
+			sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: rollout, UID: types.UID(rollout)}
+		}
+		return sc
+	}
+	queued := func(ro *v1beta1.ClusterRollout) { ro.Status.WaitsFor = []string{"canary"} }
+	cli := hub(nil, version("gpu", "1.0.0", nil), version("gpu", "2.0.0", nil), version("edge", "1.0.0", nil), version("edge", "2.0.0", nil), version("free", "1.0.0", nil),
+		in("g1", "gpu", "canary"), in("g2", "gpu", "canary"), in("g3", "gpu", "all-gpu"), in("g4", "gpu", "done"), in("e1", "edge", ""), in("f1", "free", ""),
+		rollout("canary", v1beta1.RolloutPaused, "gpu"), rollout("done", v1beta1.RolloutSucceeded, "gpu"),
+		rollout("all", v1beta1.RolloutProgressing, ""),
+		rollout("all-gpu", v1beta1.RolloutSucceeded, "gpu", func(ro *v1beta1.ClusterRollout) {
+			ro.Status.Parent = &v1beta1.ClusterRolloutParent{Name: "all", UID: "all"}
+		}),
+		rollout("next", v1beta1.RolloutPending, "gpu", queued), rollout("stopped", v1beta1.RolloutPending, "gpu"),
+		rollout("both", v1beta1.RolloutProgressing, "", func(ro *v1beta1.ClusterRollout) {
+			ro.Spec.TargetBlueprints = []v1beta1.ClusterRolloutTarget{{Name: "edge"}}
+			ro.Status.TargetBlueprints = ro.Spec.TargetBlueprints
+		}))
+	gpu, edge, free := v1beta1.ClusterRolloutTarget{Name: "gpu"}, v1beta1.ClusterRolloutTarget{Name: "edge"}, v1beta1.ClusterRolloutTarget{Name: "free"}
+	got, err := preview(t, cli, gpu)
+	require.NoError(t, err)
+	ahead := []Ahead{{"canary", v1beta1.RolloutPaused, []string{"g1", "g2"}}, {"all", v1beta1.RolloutProgressing, []string{"g3"}}, {"next", v1beta1.RolloutPending, nil}}
+	require.Equal(t, ahead, got.WaitsFor)
+	got, err = preview(t, cli, free)
+	require.NoError(t, err)
+	require.Empty(t, got.WaitsFor)
+	got, err = preview(t, cli, edge)
+	require.NoError(t, err)
+	require.Empty(t, got.WaitsFor, "a rollout of several has no cluster until its steps start others")
+	got, err = preview(t, cli, gpu, edge)
+	require.NoError(t, err)
+	require.Equal(t, append(slices.Clone(ahead[:2]), Ahead{"both", v1beta1.RolloutProgressing, nil}, ahead[2]), got.WaitsFor)
 }

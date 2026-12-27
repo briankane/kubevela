@@ -1015,6 +1015,13 @@ spec:
                 - startTime
                 - step
                 type: object
+              waitsFor:
+                description: |-
+                  WaitsFor are the rollouts that it waits for, by name, while nothing else keeps it from starting. Of those that wait for
+                  the same clusters or blueprints the oldest starts first.
+                items:
+                  type: string
+                type: array
               workflow:
                 description: Workflow is how far the steps are.
                 properties:

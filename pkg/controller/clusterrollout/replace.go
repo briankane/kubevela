@@ -30,12 +30,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutqueue"
 )
-
-// replaced reports whether a rollout has sc's pool make a new cluster for it.
-func replaced(sc *v1beta1.SpokeCluster) bool {
-	return sc.Status.Rollout != nil && sc.Status.Rollout.Replace
-}
 
 // uidOf is the UID of the cluster that stands for c now.
 func uidOf(c *v1beta1.ClusterRolloutCluster) types.UID {
@@ -66,7 +62,7 @@ func (f *fleet) standIns(live map[string]*v1beta1.SpokeCluster) error {
 			if sc != nil && sc.UID != uidOf(c) {
 				sc = nil
 			}
-			if sc != nil && f.mine(sc) && replaced(sc) {
+			if sc != nil && f.mine(sc) && rolloutqueue.Replaced(sc) {
 				in := sc.Status.Rollout
 				c.Replace, c.From, c.MovedAt, c.PutBack = true, in.From, in.MovedAt, in.PutBack
 			} else if sc != nil || !c.Replace {

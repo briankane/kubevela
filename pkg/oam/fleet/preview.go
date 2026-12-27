@@ -31,6 +31,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
+	"github.com/oam-dev/kubevela/pkg/oam/rolloutqueue"
 )
 
 // Outcome is what a rollout does with a cluster.
@@ -60,6 +61,16 @@ type Preview struct {
 	Losses []Loss  `json:"losses,omitempty"`
 	// LossesUnknown is that the caller may not read what Applications have on the clusters. KubeVela can, as the rollout starts.
 	LossesUnknown bool `json:"lossesUnknown,omitempty"`
+	// WaitsFor are the rollouts that have to finish before it starts, or before all of what its steps start does.
+	WaitsFor []Ahead `json:"waitsFor,omitempty"`
+}
+
+// Ahead is a rollout that another has to wait for.
+type Ahead struct {
+	Name  string                      `json:"name"`
+	Phase v1beta1.ClusterRolloutPhase `json:"phase"`
+	// Clusters are those it has that the other is for, by name. One that waits itself has none yet.
+	Clusters []string `json:"clusters,omitempty"`
 }
 
 // Moves is how many clusters the preview has with any of outcomes.
@@ -144,6 +155,10 @@ func (f *Fleet) Preview(ctx context.Context, cli client.Reader, namespace string
 			out.Changes[same].Clusters++
 		}
 	}
+	var err error
+	if out.WaitsFor, err = f.waitsFor(namespace, out.Targets); err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(out.Changes, func(a, b Change) int {
 		return cmp.Or(strings.Compare(a.Blueprint, b.Blueprint), strings.Compare(a.Name, b.Name))
 	})
@@ -155,6 +170,82 @@ func (f *Fleet) Preview(ctx context.Context, cli client.Reader, namespace string
 	slices.SortFunc(out.Losses, func(a, b Loss) int {
 		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
 	})
+	return out, nil
+}
+
+// waitsFor are the rollouts that one to targets, created now, would wait for: those that run first, and then those that wait
+// already. One that another started stands under the name of that, which is the one that has to finish.
+func (f *Fleet) waitsFor(namespace string, targets []v1beta1.ClusterRolloutTarget) ([]Ahead, error) {
+	var rollouts []v1beta1.ClusterRollout
+	for _, ro := range f.Rollouts {
+		if ro.Namespace == namespace {
+			rollouts = append(rollouts, *ro)
+		}
+	}
+	slices.SortFunc(rollouts, func(a, b v1beta1.ClusterRollout) int { return strings.Compare(a.Name, b.Name) })
+	var spokes []v1beta1.SpokeCluster
+	for _, sc := range f.Spokes {
+		if sc.Namespace == namespace {
+			spokes = append(spokes, sc)
+		}
+	}
+	find := rolloutqueue.In(rollouts)
+	var out []Ahead
+	add := func(ro *v1beta1.ClusterRollout, cluster string) error {
+		parent, err := rolloutqueue.Parent(ro, find)
+		if err != nil {
+			return err
+		}
+		if parent != nil {
+			ro = parent
+		}
+		i := slices.IndexFunc(out, func(a Ahead) bool { return a.Name == ro.Name })
+		if i < 0 {
+			i, out = len(out), append(out, Ahead{Name: ro.Name, Phase: ro.Status.Phase})
+		}
+		if cluster != "" {
+			out[i].Clusters = append(out[i].Clusters, cluster)
+		}
+		return nil
+	}
+	would := &v1beta1.ClusterRollout{}
+	would.Namespace = namespace
+	var names []string
+	for i := range targets {
+		names = append(names, targets[i].Name)
+		one := &v1beta1.ClusterRollout{Spec: v1beta1.ClusterRolloutSpec{TargetBlueprint: &targets[i]}}
+		wanted, _, err := rolloutqueue.Wanted(one, spokes)
+		if err != nil {
+			return nil, err
+		}
+		for _, sc := range wanted {
+			has, err := rolloutqueue.Holder(sc, find)
+			if err != nil {
+				return nil, err
+			}
+			if has == nil {
+				continue
+			}
+			if err := add(has, sc.Name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(targets) == 1 {
+		would.Spec.TargetBlueprint = &targets[0]
+	} else {
+		would.Spec.TargetBlueprints = targets
+		for _, ro := range rolloutqueue.Listing(would, rollouts, names) {
+			if err := add(ro, ""); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, ro := range rolloutqueue.Ahead(would, rollouts, spokes) {
+		if err := add(ro, ""); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 

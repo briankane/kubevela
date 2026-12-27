@@ -324,6 +324,10 @@ type ClusterRolloutStatus struct {
 	// Message says what it waits for, why it failed, or what it came to.
 	// +optional
 	Message string `json:"message,omitempty"`
+	// WaitsFor are the rollouts that it waits for, by name, while nothing else keeps it from starting. Of those that wait for
+	// the same clusters or blueprints the oldest starts first.
+	// +optional
+	WaitsFor []string `json:"waitsFor,omitempty"`
 	// TargetRevision is what the clusters are moved to, settled when the rollout started.
 	// +optional
 	TargetRevision string `json:"targetRevision,omitempty"`
