@@ -35,6 +35,8 @@ const (
 	LabelOperationPool = "cluster.oam.dev/pool"
 	// LabelOperationInfrastructure is the shared infrastructure an Operation was run for.
 	LabelOperationInfrastructure = "cluster.oam.dev/infrastructure"
+	// LabelOperationTrigger is the trigger that started an Operation.
+	LabelOperationTrigger = "cluster.oam.dev/trigger"
 )
 
 // Place is a cluster, a pool or shared infrastructure that Operations run on. An Operation there has no target: its

@@ -55,7 +55,7 @@ import (
 const (
 	LabelTriggerCluster        = "cluster.oam.dev/cluster"
 	LabelTriggerInfrastructure = fleet.LabelOperationInfrastructure
-	LabelTrigger               = "cluster.oam.dev/trigger"
+	LabelTrigger               = fleet.LabelOperationTrigger
 )
 
 const (
