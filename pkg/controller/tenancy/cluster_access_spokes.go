@@ -51,10 +51,6 @@ const (
 	spokeGoingRetry = 10 * time.Second
 )
 
-// spokeGoing is how long after its deletion a SpokeCluster is held for a cluster that cannot be reached. Its own controller
-// detaches the cluster after a minute whatever is on it.
-var spokeGoing = 20 * time.Second
-
 func newSpokeCluster() *unstructured.Unstructured {
 	sc := &unstructured.Unstructured{}
 	sc.SetGroupVersionKind(spokeClusterGVK)
@@ -78,40 +74,21 @@ func (a *ClusterAccess) spokeClusters(ctx context.Context) (map[string]*unstruct
 	return out, nil
 }
 
-// leaves reports whether sc is being deleted, and its cluster detached with it.
-func leaves(sc *unstructured.Unstructured) bool {
-	policy, _, _ := unstructured.NestedString(sc.Object, "spec", "deletionPolicy")
-	return sc.GetDeletionTimestamp() != nil && policy != "orphan"
-}
-
-// letGo takes access off the clusters whose SpokeClusters are being deleted, and lets go of those. owners are the
-// SpokeClusters that registered each cluster. It reports whether one has to be tried again.
-func (a *ClusterAccess) letGo(ctx context.Context, spokes map[string]*unstructured.Unstructured, owners map[string]string) (again bool, err error) {
-	var errs []error
-	for ref, sc := range spokes {
-		if sc.GetDeletionTimestamp() == nil || !controllerutil.ContainsFinalizer(sc, finalizerClusterAccess) {
-			continue
-		}
-		// One that is not the cluster's own leaves it to the one that is, and one with no registration cannot reach it.
-		if leaves(sc) && owners[sc.GetName()] == ref {
-			if err := a.clear(ctx, sc.GetName()); err != nil {
-				if time.Since(sc.GetDeletionTimestamp().Time) < spokeGoing {
-					klog.InfoS("Cluster access: a cluster being detached still has access on it", "cluster", sc.GetName(), "err", err)
-					again = true
-					continue
-				}
-				klog.ErrorS(err, "Cluster access: access is left on a cluster being detached", "cluster", sc.GetName())
-			}
-		}
-		if err := a.hold(ctx, sc, false); err != nil {
-			errs = append(errs, err)
-		}
+// letGo takes access off a cluster being detached, and lets go of sc, the SpokeCluster that registered it. Its own controller
+// waits a minute for that, so one that cannot be reached is tried again for as long as it is there.
+func (a *ClusterAccess) letGo(ctx context.Context, cluster string, sc *unstructured.Unstructured) (again bool, err error) {
+	if !controllerutil.ContainsFinalizer(sc, finalizerClusterAccess) {
+		return false, nil
 	}
-	return again, errors.Join(errs...)
+	if err := a.clear(ctx, cluster); err != nil {
+		klog.InfoS("Cluster access: a cluster being detached still has access on it", "cluster", cluster, "err", err)
+		return true, nil
+	}
+	return false, a.hold(ctx, sc, false)
 }
 
 func (a *ClusterAccess) clear(ctx context.Context, cluster string) error {
-	ctx, cancel := context.WithTimeout(multicluster.ContextWithClusterName(ctx, cluster), spokeGoing+clusterAnswer)
+	ctx, cancel := context.WithTimeout(multicluster.ContextWithClusterName(ctx, cluster), spokeGoingRetry)
 	defer cancel()
 	if err := a.Clusters.answers(ctx, cluster); err != nil {
 		return err
@@ -121,7 +98,8 @@ func (a *ClusterAccess) clear(ctx context.Context, cluster string) error {
 
 // hold puts the finalizer on sc, or takes it off.
 func (a *ClusterAccess) hold(ctx context.Context, sc *unstructured.Unstructured, held bool) error {
-	if controllerutil.ContainsFinalizer(sc, finalizerClusterAccess) == held {
+	// One being deleted takes no more finalizers.
+	if controllerutil.ContainsFinalizer(sc, finalizerClusterAccess) == held || (held && sc.GetDeletionTimestamp() != nil) {
 		return nil
 	}
 	return a.change(ctx, sc, func(cur *unstructured.Unstructured) error {
