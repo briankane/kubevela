@@ -44,11 +44,13 @@ const importPath = "vela/" + PackageName
 
 // kinds maps each role's schema type to its directory under schemas/.
 var kinds = map[string]string{
-	"#Component":    "component",
-	"#Trait":        "trait",
-	"#Policy":       "policy",
-	"#WorkflowStep": "workflowstep",
-	"#Source":       "source",
+	"#Component":     "component",
+	"#Trait":         "trait",
+	"#Policy":        "policy",
+	"#WorkflowStep":  "workflowstep",
+	"#Source":        "source",
+	"#Trigger":       "trigger",
+	"#TriggerAction": "action",
 }
 
 func definitionImport(f *ast.File) string {

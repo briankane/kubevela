@@ -61,6 +61,10 @@ export const list = {
   sum: (a0: unknown): Ref<Dyn> => stdCall("list.Sum", a0),
   /** take is CUE's list.Take. */
   take: (a0: unknown, a1: unknown): Ref<Dyn> => stdCall("list.Take", a0, a1),
+  /** minItems is CUE's list.MinItems. */
+  minItems: (a0: unknown): Ref<Dyn> => stdCall("list.MinItems", a0),
+  /** maxItems is CUE's list.MaxItems. */
+  maxItems: (a0: unknown): Ref<Dyn> => stdCall("list.MaxItems", a0),
   /** uniqueItems is CUE's list.UniqueItems. */
   uniqueItems: (a0: unknown): Ref<Dyn> => stdCall("list.UniqueItems", a0),
 };
@@ -119,6 +123,20 @@ export const base64 = {
   decode: (a0: unknown, a1: unknown): Ref<Dyn> => stdCall("base64.Decode", a0, a1),
   /** encode is CUE's base64.Encode. */
   encode: (a0: unknown, a1: unknown): Ref<Dyn> => stdCall("base64.Encode", a0, a1),
+};
+
+/** hex is CUE's encoding/hex package; a document imports it when it reads it. */
+export const hex = {
+  /** decode is CUE's hex.Decode. */
+  decode: (a0: unknown): Ref<Dyn> => stdCall("hex.Decode", a0),
+  /** encode is CUE's hex.Encode. */
+  encode: (a0: unknown): Ref<Dyn> => stdCall("hex.Encode", a0),
+};
+
+/** sha256 is CUE's crypto/sha256 package; a document imports it when it reads it. */
+export const sha256 = {
+  /** sum256 is CUE's sha256.Sum256. */
+  sum256: (a0: unknown): Ref<Dyn> => stdCall("sha256.Sum256", a0),
 };
 
 /** math is CUE's math package; a document imports it when it reads it. */

@@ -41,6 +41,7 @@ var slots = map[string]bool{
 	"output": true, "outputs": true, "patch": true, "patchOutputs": true, "errs": true, "legacyErrs": true,
 	"health": true, "message": true, "details": true, "kstatus": true, "run": true,
 	"#apply": true, "#read": true, "#delete": true,
+	"watch": true, "poll": true, "schedule": true, "schema": true, "fire": true,
 }
 
 // markerKeys are the markers a schema may carry; usage and reason are the

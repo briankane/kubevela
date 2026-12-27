@@ -128,6 +128,11 @@ def satisfies(v: Any, t: "SchemaType") -> Ref[bool]:
 is_ = satisfies
 
 
+def unifies(a: Any, b: Any) -> Ref[bool]:
+    """Whether a and b are values that agree: CUE's (a & b) != _|_."""
+    return Ref(f"(({_cue(a)} & {_cue(b)}) != _|_)")
+
+
 def add(a: Any, b: Any) -> Dyn:
     """a plus b; also two strings or two lists joined."""
     return Dyn(f"({_cue(a)} + {_cue(b)})")

@@ -291,6 +291,9 @@ fun notMatches(s: Any?, re: Any?): Ref<Boolean> = Ref("(" + cueOf(s) + " !~ " + 
 fun satisfies(v: Any?, t: SchemaType): Ref<Boolean> = Ref("((" + cueOf(v) + " & " + cueOf(t) + ") != _|_)")
 fun `is`(v: Any?, t: SchemaType): Ref<Boolean> = satisfies(v, t)
 
+/** unifies is whether a and b are values that agree: CUE's (a & b) != _|_. */
+fun unifies(a: Any?, b: Any?): Ref<Boolean> = Ref("((" + cueOf(a) + " & " + cueOf(b) + ") != _|_)")
+
 /** add, sub, mul and div are arithmetic; add also joins two strings or two lists. */
 fun add(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " + " + cueOf(b) + ")")
 fun sub(a: Any?, b: Any?): Ref<Nothing> = Ref("(" + cueOf(a) + " - " + cueOf(b) + ")")
@@ -524,7 +527,8 @@ fun toJson(v: Any?): String = when (v) {
     null -> "null"
     is String -> quote(v)
     is Boolean -> v.toString()
-    is Double -> if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()
+    // A whole float keeps its .0: CUE reads 2 as an int, 2.0 as a float.
+    is Double -> if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong().toString() + ".0" else v.toString()
     is Float -> toJson(v.toDouble())
     is Number -> v.toString()
     // A value present only when a condition holds is its field under that condition.

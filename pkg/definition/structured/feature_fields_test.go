@@ -19,11 +19,14 @@ package structured_test
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"cuelang.org/go/cue"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -128,5 +131,74 @@ func TestCompositionDecompiles(t *testing.T) {
 		doc, ok := docs[lang]["thing"]
 		require.True(t, ok, "%s published nothing", lang)
 		require.True(t, sameDefinition(t, lang, docs["go"]["thing"], doc), "%s published a different definition from Go", lang)
+	}
+}
+
+// A trigger refusing parameters that do not go together reads: the refusal
+// is the definition's, not a mistake in it. A value of the wrong type is.
+func TestARefusalIsNotAMistake(t *testing.T) {
+	src := `import "vela/definition"
+
+"pick": definition.#Trigger & {
+	description: "Fires on one of two things."
+	parameter: {type: close({a?: string, b?: string})}
+	_oneOf: true & [if parameter.a != _|_ && parameter.b != _|_ {"pick follows a or b, not both"}, true][0]
+	schema: {value: string}
+	output: {value: [if parameter.a != _|_ {parameter.a}, "b"][0]}
+}
+`
+	_, ok, err := structured.Read(src, compileUnresolved)
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	_, _, err = structured.Read(strings.Replace(src, `schema: {value: string}`, `schema: {value: string}
+	_wrong: int & "one"`, 1), compileUnresolved)
+	require.ErrorContains(t, err, "mismatched types")
+}
+
+// Every shipped trigger and action decompiles to code in every SDK, and each
+// publishes what Go does.
+func TestTriggersAndActionsDecompile(t *testing.T) {
+	bindings := packageBindings(t)
+	codes := map[string]*structured.SDKCode{}
+	for _, dir := range []string{"triggers", "actions"} {
+		files, err := filepath.Glob(filepath.Join("../../../vela-templates/definitions", dir, "*.yaml"))
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		for _, f := range files {
+			data, err := os.ReadFile(f)
+			require.NoError(t, err)
+			var obj struct {
+				Kind     string `json:"kind"`
+				Metadata struct {
+					Name        string            `json:"name"`
+					Annotations map[string]string `json:"annotations"`
+				} `json:"metadata"`
+				Spec struct {
+					Templates  map[string]string `json:"templates"`
+					Attributes map[string]any    `json:"attributes"`
+				} `json:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal(data, &obj))
+			typ := map[string]string{"TriggerDefinition": "trigger", "ActionDefinition": "action"}[obj.Kind]
+			src, err := structured.TemplatesSource(typ, obj.Metadata.Name, obj.Metadata.Annotations["definition.oam.dev/description"], obj.Spec.Attributes, obj.Spec.Templates["main.cue"])
+			require.NoError(t, err)
+			code, err := structured.DecompileLegacy(src, bindings)
+			require.NoError(t, err, f)
+			if len(code.Raw) > 0 {
+				t.Errorf("%s decompiles through the raw escape: %q", filepath.Base(f), code.Raw)
+				continue
+			}
+			codes[obj.Metadata.Name] = code
+		}
+	}
+	docs := publishedDocs(t, codes)
+	for name := range codes {
+		require.Contains(t, docs["go"], name, "go published no %s", name)
+		for _, lang := range sdkLanguages[1:] {
+			doc, ok := docs[lang][name]
+			require.True(t, ok, "%s published no %s", lang, name)
+			require.True(t, sameDefinition(t, lang, docs["go"][name], doc), "%s published a different %s from Go", lang, name)
+		}
 	}
 }

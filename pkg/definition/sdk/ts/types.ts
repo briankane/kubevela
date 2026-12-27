@@ -9,8 +9,18 @@ export interface Dyn { readonly [k: string]: Dyn }
 /** Unified is values unified, of a type the SDK does not know. */
 export interface Unified { readonly $and: unknown[] }
 
-/** Expr is a literal T, a CUE expression of type T, or a value of a type the SDK does not know. */
-export type Expr<T> = T | Cue<T> | Cue<Dyn> | Unified;
+/** Comprehension is a for loop, which a list may be. */
+export interface Comprehension { readonly obj: boolean; readonly clauses: string[]; readonly body: unknown }
+
+/** Expr is a literal T, a CUE expression of type T, a value of a type the SDK does not know, or a loop where T is a list. */
+export type Expr<T> = T | Cue<T> | Cue<Dyn> | Unified | (T extends readonly unknown[] ? Comprehension : never);
+
+export interface ActionTemplateContext extends Event {
+  /** The Application the action acts on */
+  appName: string;
+  /** The Application's namespace */
+  namespace: string;
+}
 
 export interface AppIdentity {
   /** The Application's name */
@@ -97,6 +107,23 @@ export interface DeliveryIdentity {
   publishVersion: string;
   /** The workflow being executed, when set */
   workflowName: string;
+}
+
+export interface Event {
+  /** The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind */
+  sourceType?: string;
+  /** What happened: the watch's type and cluster, a poll's changed key, or the cron's firing */
+  event?: unknown;
+  /** The object or value the event is about */
+  data?: unknown;
+  /** When the event happened, RFC 3339 */
+  timestamp?: string;
+  /** For a watch, the fields that changed since the object was last seen */
+  changed?: Record<string, unknown>;
+  /** For a watch, the object as it was before */
+  old?: unknown;
+  /** For a poll, the value it read the time before */
+  previous?: unknown;
 }
 
 export interface HTTPGet {
@@ -289,6 +316,33 @@ export interface TraitContext extends ComponentContext, TraitIdentity {
 export interface TraitIdentity {
   /** The trait's definition type */
   traitType: string;
+}
+
+export interface Trigger extends Base {
+  /** watch is the objects the trigger watches; one of watch, poll and schedule says what it reads. */
+  watch?: Record<string, unknown>;
+  /** poll reads output on an interval, firing when it changes. */
+  poll?: Record<string, unknown>;
+  /** schedule fires on a cron schedule. */
+  schedule?: Record<string, unknown>;
+  /** schema is the shape of output, which an action's properties read. */
+  schema?: Record<string, unknown>;
+  /** fire is whether an event fires the trigger; it always does when unset. */
+  fire?: Expr<boolean>;
+  /** output is what the trigger hands its actions, as context.data. */
+  output?: unknown;
+}
+
+export interface TriggerAction extends Base {
+  /** run is the action's program: the calls it makes when a trigger fires. */
+  run?: Program;
+}
+
+export interface TriggerTemplateContext extends Event {
+  /** The Application whose trigger this is */
+  appName: string;
+  /** The Application's namespace */
+  namespace: string;
 }
 
 export interface WholeParameter {

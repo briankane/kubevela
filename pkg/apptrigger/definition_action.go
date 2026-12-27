@@ -111,8 +111,12 @@ func (a *DefinitionAction) Run(ctx context.Context, ev engine.Event) error {
 	return v.Err()
 }
 
-// LoadAction reads the template of the ActionDefinition called name.
+// LoadAction reads the template of the action called name: a Definition of
+// it first, then its ActionDefinition.
 func LoadAction(ctx context.Context, cli client.Reader, name string) (string, error) {
+	if program, ok, err := v2Template(ctx, cli, name, "action"); ok || err != nil {
+		return program, err
+	}
 	template, err := definition.LoadAction(ctx, cli, name)
 	if meta.IsNoMatchError(err) {
 		return "", fmt.Errorf("the ActionDefinition CRD is not installed")

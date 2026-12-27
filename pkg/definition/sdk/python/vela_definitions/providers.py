@@ -8253,6 +8253,14 @@ DefinitionStorage: SchemaType = package_schema("vela/definition", "definition.#S
 """The definition definition.#Storage of vela/definition."""
 
 
+DefinitionTrigger: SchemaType = package_schema("vela/definition", "definition.#Trigger")
+"""The definition definition.#Trigger of vela/definition."""
+
+
+DefinitionTriggerAction: SchemaType = package_schema("vela/definition", "definition.#TriggerAction")
+"""The definition definition.#TriggerAction of vela/definition."""
+
+
 DefinitionSource: SchemaType = package_schema("vela/definition", "definition.#Source")
 """The definition definition.#Source of vela/definition."""
 

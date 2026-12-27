@@ -192,6 +192,25 @@
 	replicaKey: string
 }
 
+// #Event is what kube-trigger says of an event, by the kind of source that
+// saw it.
+#Event: {
+	// +usage=The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+	sourceType?: string
+	// +usage=What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+	event?: _
+	// +usage=The object or value the event is about
+	data?: _
+	// +usage=When the event happened, RFC 3339
+	timestamp?: string
+	// +usage=For a watch, the fields that changed since the object was last seen
+	changed?: {...}
+	// +usage=For a watch, the object as it was before
+	old?: _
+	// +usage=For a poll, the value it read the time before
+	previous?: _
+}
+
 // labels name each surface in error messages, so a message says "application-
 // scoped policy" rather than the key used to look it up.
 //
@@ -205,6 +224,8 @@ labels: {
 	workflowstep:            "workflow step"
 	"workflowstep-template": "workflow step template"
 	"composition-template":  "composition"
+	"trigger-template":      "trigger template"
+	"action-template":       "action"
 	"policy-default":        "built-in policy"
 	"policy-rendered":       "policy"
 	"policy-app":            "application-scoped policy"
@@ -220,6 +241,8 @@ plurals: {
 	workflowstep:            "workflow steps"
 	"workflowstep-template": "workflow step templates"
 	"composition-template":  "compositions"
+	"trigger-template":      "trigger templates"
+	"action-template":       "actions"
 	"policy-default":        "built-in policies"
 	"policy-rendered":       "policies"
 	"policy-app":            "application-scoped policies"
@@ -395,6 +418,29 @@ templates: {
 		createKey?: string
 		// +usage=What #read last kept of the outside system
 		observed?: {...}
+	}
+
+	// A TriggerDefinition's template: its declaration (watch, poll or
+	// schedule, and schema) reads the Application alone; fire and output read
+	// the event too, once one happens.
+	"trigger-template": {
+		#Event
+
+		// +usage=The Application whose trigger this is
+		appName: string
+		// +usage=The Application's namespace
+		namespace: string
+	}
+
+	// An ActionDefinition's template, as an Application's trigger fires it:
+	// the event, and the Application it acts on.
+	"action-template": {
+		#Event
+
+		// +usage=The Application the action acts on
+		appName: string
+		// +usage=The Application's namespace
+		namespace: string
 	}
 }
 

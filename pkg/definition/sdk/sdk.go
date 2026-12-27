@@ -26,6 +26,7 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -146,6 +147,11 @@ func Satisfies(v any, t Type) Ref[bool] {
 	return Ref[bool]{path: "((" + cueOf(v) + " & " + cueOf(t) + ") != _|_)"}
 }
 func Is(v any, t Type) Ref[bool] { return Satisfies(v, t) }
+
+// Unifies is whether a and b are values that agree: CUE's (a & b) != _|_.
+func Unifies(a, b any) Ref[bool] {
+	return Ref[bool]{path: "((" + cueOf(a) + " & " + cueOf(b) + ") != _|_)"}
+}
 
 // Add, Sub, Mul and Div are arithmetic; Add also joins two strings or two
 // lists.
@@ -390,11 +396,26 @@ func publish(v reflect.Value) any {
 			out[i] = publish(v.Index(i))
 		}
 		return out
+	case reflect.Float32, reflect.Float64:
+		return floatNumber(v.Float())
 	}
 	if v.CanInterface() {
 		return v.Interface()
 	}
 	return nil
+}
+
+// floatNumber is f as CUE reads a float: a whole one keeps its .0, which
+// CUE would otherwise read as an int.
+func floatNumber(f float64) any {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return f
+	}
+	n := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(n, ".eE") {
+		n += ".0"
+	}
+	return json.Number(n)
 }
 
 // addFields adds a struct's fields by their json names, embedded structs'
@@ -587,9 +608,10 @@ func NewAction[P, R, RR any](pkg, action string, at func(Ref[R]) RR) Action[P, R
 // Cue is the action as a value.
 func (a Action[P, R, RR]) Cue() string { return a.action }
 
-// CallWith is the action called with params given as an object, where they
-// hold what P cannot, such as a field present only when a condition holds.
-func (a Action[P, R, RR]) CallWith(params Obj) Obj { return All(a, Obj{{"$params", params}}) }
+// CallWith is the action called with params given as a value, where they
+// hold what P cannot, such as a field present only when a condition holds,
+// or a whole parameter.
+func (a Action[P, R, RR]) CallWith(params any) Obj { return All(a, Obj{{"$params", params}}) }
 
 // With is the action holding vs too, for an action that takes its params as
 // its own fields rather than under $params.

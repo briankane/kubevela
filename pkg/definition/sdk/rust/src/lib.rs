@@ -22,6 +22,7 @@ limitations under the License.
 use std::marker::PhantomData;
 
 mod attributes;
+pub mod action;
 pub mod composition;
 mod crate_data;
 mod crates;
@@ -33,6 +34,7 @@ mod stdlib;
 mod roles;
 pub mod schema;
 pub mod source;
+pub mod trigger;
 mod typed;
 pub mod workload;
 
@@ -656,6 +658,11 @@ pub fn is(v: impl IntoValue, t: SchemaType) -> Cue {
     satisfies(v, t)
 }
 
+/// unifies is whether a and b are values that agree: CUE's (a & b) != _|_.
+pub fn unifies(a: impl IntoValue, b: impl IntoValue) -> Cue {
+    Cue(format!("(({} & {}) != _|_)", cue_of(a), cue_of(b)), None)
+}
+
 /// add, sub, mul and div are arithmetic; add also joins two strings or two
 /// lists.
 pub fn add(a: impl IntoValue, b: impl IntoValue) -> Cue {
@@ -1165,7 +1172,8 @@ pub fn to_json(v: &Value) -> String {
         Value::Null => "null".to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Int(n) => n.to_string(),
-        Value::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
+        // A whole float keeps its .0: CUE reads 2 as an int, 2.0 as a float.
+        Value::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}.0", *f as i64),
         Value::Float(f) => f.to_string(),
         Value::Str(s) => quote(s),
         Value::Cue(s) => format!("{{\"$cue\":{}}}", quote(s)),

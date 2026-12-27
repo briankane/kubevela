@@ -93,6 +93,12 @@ func (stdLists) Sum(a0 any) Dyn { return stdCall("list.Sum", a0) }
 // Take is CUE's list.Take.
 func (stdLists) Take(a0 any, a1 any) Dyn { return stdCall("list.Take", a0, a1) }
 
+// MinItems is CUE's list.MinItems.
+func (stdLists) MinItems(a0 any) Dyn { return stdCall("list.MinItems", a0) }
+
+// MaxItems is CUE's list.MaxItems.
+func (stdLists) MaxItems(a0 any) Dyn { return stdCall("list.MaxItems", a0) }
+
 // UniqueItems is CUE's list.UniqueItems.
 func (stdLists) UniqueItems(a0 any) Dyn { return stdCall("list.UniqueItems", a0) }
 
@@ -175,6 +181,25 @@ func (stdBase64) Decode(a0 any, a1 any) Dyn { return stdCall("base64.Decode", a0
 
 // Encode is CUE's base64.Encode.
 func (stdBase64) Encode(a0 any, a1 any) Dyn { return stdCall("base64.Encode", a0, a1) }
+
+// Hex is CUE's encoding/hex package; a document imports it when it reads it.
+var Hex stdHex
+
+type stdHex struct{}
+
+// Decode is CUE's hex.Decode.
+func (stdHex) Decode(a0 any) Dyn { return stdCall("hex.Decode", a0) }
+
+// Encode is CUE's hex.Encode.
+func (stdHex) Encode(a0 any) Dyn { return stdCall("hex.Encode", a0) }
+
+// SHA256 is CUE's crypto/sha256 package; a document imports it when it reads it.
+var SHA256 stdSHA256
+
+type stdSHA256 struct{}
+
+// Sum256 is CUE's sha256.Sum256.
+func (stdSHA256) Sum256(a0 any) Dyn { return stdCall("sha256.Sum256", a0) }
 
 // Math is CUE's math package; a document imports it when it reads it.
 var Math stdMath

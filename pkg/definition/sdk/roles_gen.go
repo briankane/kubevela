@@ -298,3 +298,100 @@ func (d SourceDefinition) Publish() ([]byte, error) {
 		{"run", d.Run},
 	})
 }
+
+// TriggerDefinition is a trigger definition: its schema's fields, built like a spec.
+type TriggerDefinition struct {
+	Name    string
+	Imports []string
+	// Helpers are the types and values the spec uses that are not part of it.
+	Helpers any
+	// With are the values the spec is unified with.
+	With []any
+	// More are the spec's other fields: lets, conditions, hidden fields and markers.
+	More Obj
+
+	Description any
+	Alias       any
+	// replaces names the definitions this one takes over from: an Application naming one resolves to this one.
+	Replaces    any
+	Labels      any
+	Annotations any
+	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
+	// attributes is passed through to the definition's spec as written.
+	Attributes any
+	// watch is the objects the trigger watches; one of watch, poll and schedule says what it reads.
+	Watch any
+	// poll reads output on an interval, firing when it changes.
+	Poll any
+	// schedule fires on a cron schedule.
+	Schedule any
+	// schema is the shape of output, which an action's properties read.
+	Schema any
+	// fire is whether an event fires the trigger; it always does when unset.
+	Fire any
+	// output is what the trigger hands its actions, as context.data.
+	Output any
+}
+
+// Publish is the document of d.
+func (d TriggerDefinition) Publish() ([]byte, error) {
+	return publishRole("trigger", d.Name, d.Imports, d.Helpers, d.With, d.More, Obj{
+		{"description", d.Description},
+		{"alias", d.Alias},
+		{"replaces", d.Replaces},
+		{"labels", d.Labels},
+		{"annotations", d.Annotations},
+		{"params", d.Params},
+		{"parameter", d.Parameter},
+		{"attributes", d.Attributes},
+		{"watch", d.Watch},
+		{"poll", d.Poll},
+		{"schedule", d.Schedule},
+		{"schema", d.Schema},
+		{"fire", d.Fire},
+		{"output", d.Output},
+	})
+}
+
+// TriggerActionDefinition is a action definition: its schema's fields, built like a spec.
+type TriggerActionDefinition struct {
+	Name    string
+	Imports []string
+	// Helpers are the types and values the spec uses that are not part of it.
+	Helpers any
+	// With are the values the spec is unified with.
+	With []any
+	// More are the spec's other fields: lets, conditions, hidden fields and markers.
+	More Obj
+
+	Description any
+	Alias       any
+	// replaces names the definitions this one takes over from: an Application naming one resolves to this one.
+	Replaces    any
+	Labels      any
+	Annotations any
+	Params      any
+	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+	Parameter any
+	// attributes is passed through to the definition's spec as written.
+	Attributes any
+	// run is the action's program: the calls it makes when a trigger fires.
+	Run any
+}
+
+// Publish is the document of d.
+func (d TriggerActionDefinition) Publish() ([]byte, error) {
+	return publishRole("action", d.Name, d.Imports, d.Helpers, d.With, d.More, Obj{
+		{"description", d.Description},
+		{"alias", d.Alias},
+		{"replaces", d.Replaces},
+		{"labels", d.Labels},
+		{"annotations", d.Annotations},
+		{"params", d.Params},
+		{"parameter", d.Parameter},
+		{"attributes", d.Attributes},
+		{"run", d.Run},
+	})
+}

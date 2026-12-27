@@ -33,6 +33,7 @@ import (
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/cuetest"
 	"github.com/oam-dev/kubevela/pkg/definition/sdk/ported"
@@ -47,6 +48,7 @@ func packageBindings(t *testing.T) structured.Bindings {
 	for set, pkgs := range map[string][]cuexruntime.Package{
 		"workflow": providers.WorkflowPackages(), "workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages(),
 		"composition": velacuex.CompositionPackages(),
+		"trigger":     apptrigger.TriggerPackages(), "action": apptrigger.ActionPackages(),
 	} {
 		sets[set] = map[string]string{}
 		for _, p := range pkgs {

@@ -144,6 +144,16 @@ pub mod list {
         std_call("list.Take", vec![a0.into_value(), a1.into_value()])
     }
 
+    /// min_items is CUE's list.MinItems.
+    pub fn min_items(a0: impl IntoValue) -> Cue {
+        std_call("list.MinItems", vec![a0.into_value()])
+    }
+
+    /// max_items is CUE's list.MaxItems.
+    pub fn max_items(a0: impl IntoValue) -> Cue {
+        std_call("list.MaxItems", vec![a0.into_value()])
+    }
+
     /// unique_items is CUE's list.UniqueItems.
     pub fn unique_items(a0: impl IntoValue) -> Cue {
         std_call("list.UniqueItems", vec![a0.into_value()])
@@ -267,6 +277,31 @@ pub mod base64 {
     /// encode is CUE's base64.Encode.
     pub fn encode(a0: impl IntoValue, a1: impl IntoValue) -> Cue {
         std_call("base64.Encode", vec![a0.into_value(), a1.into_value()])
+    }
+}
+
+/// hex is CUE's encoding/hex package; a document imports it when it reads it.
+pub mod hex {
+    use crate::{std_call, Cue, IntoValue};
+
+    /// decode is CUE's hex.Decode.
+    pub fn decode(a0: impl IntoValue) -> Cue {
+        std_call("hex.Decode", vec![a0.into_value()])
+    }
+
+    /// encode is CUE's hex.Encode.
+    pub fn encode(a0: impl IntoValue) -> Cue {
+        std_call("hex.Encode", vec![a0.into_value()])
+    }
+}
+
+/// sha256 is CUE's crypto/sha256 package; a document imports it when it reads it.
+pub mod sha256 {
+    use crate::{std_call, Cue, IntoValue};
+
+    /// sum256 is CUE's sha256.Sum256.
+    pub fn sum256(a0: impl IntoValue) -> Cue {
+        std_call("sha256.Sum256", vec![a0.into_value()])
     }
 }
 

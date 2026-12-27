@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oam-dev/kubevela/apis/types"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/oam-dev/kubevela/pkg/definition"
@@ -145,6 +147,26 @@ func LegacyMember(file string, data []byte) (json.RawMessage, error) {
 
 // legacySource is a definition file as legacy CUE: a .cue file as it is, a
 // YAML object as CUE writes it, with the object's own metadata beside it.
+// templatesKinds are the definition kinds kube-trigger keeps as templates,
+// by the type their header is.
+var templatesKinds = map[string]string{"TriggerDefinition": "trigger", "ActionDefinition": "action"}
+
+// templatesSource is a TriggerDefinition or ActionDefinition object as legacy
+// CUE: its main.cue, and a header of its description and attributes.
+func templatesSource(file, typ string, obj map[string]interface{}) (string, *structured.ObjectMeta, error) {
+	u := unstructured.Unstructured{Object: obj}
+	main, _, _ := unstructured.NestedString(obj, "spec", "templates", "main.cue")
+	if main == "" {
+		return "", nil, fmt.Errorf("%s has no spec.templates main.cue", file)
+	}
+	attributes, _, _ := unstructured.NestedMap(obj, "spec", "attributes")
+	annotations := u.GetAnnotations()
+	description := annotations[types.AnnoDefinitionDescription]
+	delete(annotations, types.AnnoDefinitionDescription)
+	src, err := structured.TemplatesSource(typ, u.GetName(), description, attributes, main)
+	return src, &structured.ObjectMeta{Labels: u.GetLabels(), Annotations: annotations}, err
+}
+
 func legacySource(file string, data []byte) (string, *structured.ObjectMeta, error) {
 	if strings.HasSuffix(file, ".cue") {
 		return string(data), nil, nil
@@ -155,6 +177,9 @@ func legacySource(file string, data []byte) (string, *structured.ObjectMeta, err
 	}
 	if _, ok := obj["spec"].(map[string]interface{}); !ok {
 		return "", nil, fmt.Errorf("%s has no spec", file)
+	}
+	if typ, ok := templatesKinds[fmt.Sprint(obj["kind"])]; ok {
+		return templatesSource(file, typ, obj)
 	}
 	if schematic, ok, _ := unstructured.NestedMap(obj, "spec", "schematic"); ok {
 		if err := structured.CUESchematic(schematic); err != nil {

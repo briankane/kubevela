@@ -317,6 +317,45 @@ package definition
 	onStaleFailure?: string
 }
 
+// +kind=trigger
+// +context=trigger-template
+#Trigger: {
+	#Base
+
+	// watch is the objects the trigger watches; one of watch, poll and
+	// schedule says what it reads.
+	// +render=watch
+	watch?: {...}
+	// poll reads output on an interval, firing when it changes.
+	// +render=poll
+	poll?: {...}
+	// schedule fires on a cron schedule.
+	// +render=schedule
+	schedule?: {...}
+	// schema is the shape of output, which an action's properties read.
+	// +render=schema
+	schema?: {...}
+	// fire is whether an event fires the trigger; it always does when unset.
+	// +expr
+	// +render=fire
+	fire?: bool
+	// output is what the trigger hands its actions, as context.data.
+	// +render=output
+	output?: _
+}
+
+// #TriggerAction is an action a trigger fires: what kube-trigger calls an
+// ActionDefinition.
+// +kind=action
+// +context=action-template
+#TriggerAction: {
+	#Base
+
+	// run is the action's program: the calls it makes when a trigger fires.
+	// +render=run
+	run?: #Program
+}
+
 // +kind=source
 #Source: {
 	#Base

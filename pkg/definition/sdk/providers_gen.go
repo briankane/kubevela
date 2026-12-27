@@ -8709,6 +8709,12 @@ var DefinitionWorkflowStep = NewPackageSchema("vela/definition", "definition.#Wo
 // DefinitionStorage is the definition definition.#Storage of vela/definition.
 var DefinitionStorage = NewPackageSchema("vela/definition", "definition.#Storage")
 
+// DefinitionTrigger is the definition definition.#Trigger of vela/definition.
+var DefinitionTrigger = NewPackageSchema("vela/definition", "definition.#Trigger")
+
+// DefinitionTriggerAction is the definition definition.#TriggerAction of vela/definition.
+var DefinitionTriggerAction = NewPackageSchema("vela/definition", "definition.#TriggerAction")
+
 // DefinitionSource is the definition definition.#Source of vela/definition.
 var DefinitionSource = NewPackageSchema("vela/definition", "definition.#Source")
 

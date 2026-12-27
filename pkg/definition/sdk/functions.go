@@ -62,8 +62,11 @@ func declOf(t reflect.Type) Obj {
 			d = append(d, KV{"description", u})
 		}
 		if def := f.Tag.Get("default"); def != "" {
+			// A number keeps how it is written: 1 is an int, 1.0 a float.
 			var v any
-			if err := json.Unmarshal([]byte(def), &v); err != nil {
+			dec := json.NewDecoder(strings.NewReader(def))
+			dec.UseNumber()
+			if err := dec.Decode(&v); err != nil {
 				panic(fmt.Sprintf("sdk.Func: %s.%s: default %s is not JSON: %v", t, f.Name, def, err))
 			}
 			d = append(d, KV{"default", v})

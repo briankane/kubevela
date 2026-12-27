@@ -64,6 +64,10 @@ object list {
     fun sum(a0: Any?): Ref<Nothing> = stdCall("list.Sum", a0)
     /** take is CUE's list.Take. */
     fun take(a0: Any?, a1: Any?): Ref<Nothing> = stdCall("list.Take", a0, a1)
+    /** minItems is CUE's list.MinItems. */
+    fun minItems(a0: Any?): Ref<Nothing> = stdCall("list.MinItems", a0)
+    /** maxItems is CUE's list.MaxItems. */
+    fun maxItems(a0: Any?): Ref<Nothing> = stdCall("list.MaxItems", a0)
     /** uniqueItems is CUE's list.UniqueItems. */
     fun uniqueItems(a0: Any?): Ref<Nothing> = stdCall("list.UniqueItems", a0)
 }
@@ -122,6 +126,20 @@ object base64 {
     fun decode(a0: Any?, a1: Any?): Ref<Nothing> = stdCall("base64.Decode", a0, a1)
     /** encode is CUE's base64.Encode. */
     fun encode(a0: Any?, a1: Any?): Ref<Nothing> = stdCall("base64.Encode", a0, a1)
+}
+
+/** hex is CUE's encoding/hex package; a document imports it when it reads it. */
+object hex {
+    /** decode is CUE's hex.Decode. */
+    fun decode(a0: Any?): Ref<Nothing> = stdCall("hex.Decode", a0)
+    /** encode is CUE's hex.Encode. */
+    fun encode(a0: Any?): Ref<Nothing> = stdCall("hex.Encode", a0)
+}
+
+/** sha256 is CUE's crypto/sha256 package; a document imports it when it reads it. */
+object sha256 {
+    /** sum256 is CUE's sha256.Sum256. */
+    fun sum256(a0: Any?): Ref<Nothing> = stdCall("sha256.Sum256", a0)
 }
 
 /** math is CUE's math package; a document imports it when it reads it. */

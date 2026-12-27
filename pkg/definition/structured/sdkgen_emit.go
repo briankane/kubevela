@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -222,6 +223,9 @@ func (l lang) node(n gNode, ind string) string {
 		case bool:
 			return l.boolLit(v)
 		case json.Number:
+			if whole, ok := wholeFloat(v.String()); ok && l.names["float"] != "" {
+				return l.call(l.used(l.names["float"]), whole)
+			}
 			if l.num != nil {
 				return l.num(v.String())
 			}
@@ -774,7 +778,7 @@ var tsLang = lang{
 	},
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "attribute": "attribute", "mapTypeOf": "mapTypeOf", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
+	names: map[string]string{"cue": "cue", "float": "float", "satisfies": "satisfies", "unifies": "unifies", "attribute": "attribute", "mapTypeOf": "mapTypeOf", "isSet": "isSet()", "isUnset": "isUnset()", "eq": "eq", "ne": "ne", "not": "not", "and": "and", "or": "or",
 		"all": "all", "with": "with", "marked": "marked", "let": "Let", "if": "If", "rawParam": "rawParam", "decl": "decl", "orElse": "orElse", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patchKey", "patchStrategy": "patchStrategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"intDiv": "intDiv", "intMod": "intMod", "intQuo": "intQuo", "intRem": "intRem", "slice": "slice", "sliceFrom": "sliceFrom", "sliceTo": "sliceTo", "bottom": "bottom", "bytes": "bytes", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "notMatches", "len": "len", "fail": "fail", "at": "at", "listFor": "listFor", "listForKV": "listForKV", "objFor": "objFor", "objForKV": "objForKV", "thenFor": "thenFor", "thenForKV": "thenForKV", "onlyIf": "onlyIf", "letIn": "letIn",
@@ -1057,7 +1061,7 @@ var pyLang = lang{
 	key:    jsString,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "attribute": "attribute", "mapTypeOf": "map_type_of", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
+	names: map[string]string{"cue": "cue", "satisfies": "satisfies", "unifies": "unifies", "attribute": "attribute", "mapTypeOf": "map_type_of", "isSet": "is_set()", "isUnset": "is_unset()", "eq": "eq", "ne": "ne", "not": "not_", "and": "and_", "or": "or_",
 		"all": "all_of", "with": "with_", "marked": "marked", "let": "Let", "if": "If", "rawParam": "raw_param", "decl": "decl", "orElse": "or_else", "optional": "optional", "required": "required",
 		"markers": "markers", "usage": "usage", "patchKey": "patch_key", "patchStrategy": "patch_strategy", "sensitive": "sensitive", "defaultFrom": "default",
 		"intDiv": "int_div", "intMod": "int_mod", "intQuo": "int_quo", "intRem": "int_rem", "slice": "slice_", "sliceFrom": "slice_from", "sliceTo": "slice_to", "bottom": "bottom", "bytes": "bytes_", "add": "add", "sub": "sub", "mul": "mul", "div": "div", "neg": "neg", "gt": "gt", "ge": "ge", "lt": "lt", "le": "le", "matches": "matches", "notMatches": "not_matches", "len": "len_", "fail": "fail", "at": "at", "listFor": "list_for", "listForKV": "list_for_kv", "objFor": "obj_for", "objForKV": "obj_for_kv", "thenFor": "then_for", "thenForKV": "then_for_kv", "onlyIf": "only_if", "letIn": "let_in",
@@ -1291,7 +1295,7 @@ var goLang = lang{
 	key:    strconv.Quote,
 	call:   func(fn string, args ...string) string { return fn + "(" + strings.Join(args, ", ") + ")" },
 	method: func(recv, m string) string { return recv + "." + m },
-	names: map[string]string{"cue": "sdk.Raw", "satisfies": "sdk.Satisfies", "attribute": "sdk.Attribute", "mapTypeOf": "sdk.MapTypeOf", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
+	names: map[string]string{"cue": "sdk.Raw", "satisfies": "sdk.Satisfies", "unifies": "sdk.Unifies", "attribute": "sdk.Attribute", "mapTypeOf": "sdk.MapTypeOf", "isSet": "IsSet()", "isUnset": "IsUnset()", "eq": "sdk.Eq", "ne": "sdk.Ne", "not": "sdk.Not", "and": "sdk.And",
 		"or": "sdk.Or", "all": "sdk.All", "with": "With", "marked": "sdk.Marked", "let": "sdk.Let", "if": "sdk.If", "rawParam": "sdk.RawParam", "decl": "sdk.Decl", "orElse": "sdk.OrElse", "optional": "sdk.Optional",
 		"required": "sdk.Required", "markers": "sdk.Markers", "usage": "sdk.Usage", "patchKey": "sdk.PatchKey",
 		"patchStrategy": "sdk.PatchStrategy", "sensitive": "sdk.Sensitive", "defaultFrom": "DefaultFrom", "intDiv": "sdk.IntDiv", "intMod": "sdk.IntMod", "intQuo": "sdk.IntQuo", "intRem": "sdk.IntRem", "slice": "sdk.Slice", "sliceFrom": "sdk.SliceFrom", "sliceTo": "sdk.SliceTo", "bottom": "sdk.Bottom", "bytes": "sdk.Bytes", "add": "sdk.Add", "sub": "sdk.Sub", "mul": "sdk.Mul", "div": "sdk.Div", "neg": "sdk.Neg", "gt": "sdk.Gt", "ge": "sdk.Ge", "lt": "sdk.Lt", "le": "sdk.Le", "matches": "sdk.Matches", "notMatches": "sdk.NotMatches", "len": "sdk.Len", "fail": "sdk.Fail", "at": "sdk.At", "listFor": "sdk.ListFor", "listForKV": "sdk.ListForKV", "objFor": "sdk.ObjFor", "objForKV": "sdk.ObjForKV", "thenFor": "sdk.ThenFor", "thenForKV": "sdk.ThenForKV", "onlyIf": "sdk.OnlyIf", "letIn": "sdk.LetIn",
@@ -1659,6 +1663,19 @@ func returnsField(t *genType, name string) *genField {
 
 // jsNumber is a number literal JavaScript reads exactly: an integer past
 // 2^53 as a BigInt.
+// wholeFloat is n without its fraction when n is a float literal of a whole
+// number, such as 2.0: what a language with one number type writes as 2.
+func wholeFloat(n string) (string, bool) {
+	if !strings.ContainsAny(n, ".eE") {
+		return "", false
+	}
+	f, err := strconv.ParseFloat(n, 64)
+	if err != nil || f != math.Trunc(f) || math.Abs(f) >= 1e15 {
+		return "", false
+	}
+	return strconv.FormatFloat(f, 'f', 0, 64), true
+}
+
 func jsNumber(n string) string {
 	if strings.ContainsAny(n, ".eE") {
 		return n

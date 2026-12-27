@@ -131,7 +131,7 @@ func program(d *Definition, checking bool) (string, error) {
 		b.WriteString(strings.TrimSuffix(strings.TrimPrefix(run, "{"), "}") + "\n")
 	}
 	b.WriteString(removedParams(d.Params))
-	for _, slot := range []string{"output", "outputs", "patch", "patchOutputs", "errs", "legacyErrs", "#apply", "#read", "#delete"} {
+	for _, slot := range []string{"output", "outputs", "patch", "patchOutputs", "errs", "legacyErrs", "#apply", "#read", "#delete", "watch", "poll", "schedule", "schema", "fire"} {
 		path, ok := d.Slots[slot]
 		if !ok {
 			continue

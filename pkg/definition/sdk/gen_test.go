@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
@@ -50,11 +51,12 @@ const ktDir = "kotlin/src/io/kubevela/definitions/"
 
 func TestGeneratedSDKs(t *testing.T) {
 	// Steps render with the workflow compiler's packages, sources with the
-	// source compiler's, compositions with the composition engine's, and the
-	// other roles with the workload compiler's.
+	// source compiler's, compositions with the composition engine's, triggers
+	// and actions with theirs, and the other roles with the workload compiler's.
 	workflow := templates(providers.WorkflowPackages())
 	files := map[string]string{}
-	for name, pkgs := range map[string][]cuexruntime.Package{"workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages(), "composition": velacuex.CompositionPackages()} {
+	for name, pkgs := range map[string][]cuexruntime.Package{"workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages(), "composition": velacuex.CompositionPackages(),
+		"trigger": apptrigger.TriggerPackages(), "action": apptrigger.ActionPackages()} {
 		tpl := templates(pkgs)
 		ts, err := structured.GenerateTSProviders(tpl)
 		require.NoError(t, err)

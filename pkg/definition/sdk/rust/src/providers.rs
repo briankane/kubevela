@@ -14338,6 +14338,12 @@ pub const DEFINITION_WORKFLOW_STEP: PackageSchema = PackageSchema::new("vela/def
 /// The definition definition.#Storage of vela/definition.
 pub const DEFINITION_STORAGE: PackageSchema = PackageSchema::new("vela/definition", "definition.#Storage");
 
+/// The definition definition.#Trigger of vela/definition.
+pub const DEFINITION_TRIGGER: PackageSchema = PackageSchema::new("vela/definition", "definition.#Trigger");
+
+/// The definition definition.#TriggerAction of vela/definition.
+pub const DEFINITION_TRIGGER_ACTION: PackageSchema = PackageSchema::new("vela/definition", "definition.#TriggerAction");
+
 /// The definition definition.#Source of vela/definition.
 pub const DEFINITION_SOURCE: PackageSchema = PackageSchema::new("vela/definition", "definition.#Source");
 

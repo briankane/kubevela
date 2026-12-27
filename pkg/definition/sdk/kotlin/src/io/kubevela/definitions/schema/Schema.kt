@@ -5,6 +5,43 @@ package io.kubevela.definitions.schema
 
 import io.kubevela.definitions.*
 
+/** ActionTemplateContext is generated. */
+class ActionTemplateContext(
+    /** The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind */
+    val sourceType: Val<String>? = null,
+    /** What happened: the watch's type and cluster, a poll's changed key, or the cron's firing */
+    val event: Val<Any?>? = null,
+    /** The object or value the event is about */
+    val data: Val<Any?>? = null,
+    /** When the event happened, RFC 3339 */
+    val timestamp: Val<String>? = null,
+    /** For a watch, the fields that changed since the object was last seen */
+    val changed: Val<Map<String, Val<Any?>>>? = null,
+    /** For a watch, the object as it was before */
+    val old: Val<Any?>? = null,
+    /** For a poll, the value it read the time before */
+    val previous: Val<Any?>? = null,
+    /** The Application the action acts on */
+    val appName: Val<String>? = null,
+    /** The Application's namespace */
+    val namespace: Val<String>? = null,
+) : Val<ActionTemplateContext>, Published {
+    override fun publish(): Any? = fields("sourceType" to sourceType, "event" to event, "data" to data, "timestamp" to timestamp, "changed" to changed, "old" to old, "previous" to previous, "appName" to appName, "namespace" to namespace)
+}
+
+/** ActionTemplateContextRef reads a ActionTemplateContext through its fields. */
+class ActionTemplateContextRef(val ref: Ref<ActionTemplateContext>) {
+    val sourceType: Ref<String> get() = ref.child("sourceType")
+    val event: Ref<Any?> get() = ref.child("event")
+    val data: Ref<Any?> get() = ref.child("data")
+    val timestamp: Ref<String> get() = ref.child("timestamp")
+    val changed: Ref<Map<String, Val<Any?>>> get() = ref.child("changed")
+    val old: Ref<Any?> get() = ref.child("old")
+    val previous: Ref<Any?> get() = ref.child("previous")
+    val appName: Ref<String> get() = ref.child("appName")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
 /** AppIdentity is generated. */
 class AppIdentity(
     /** The Application's name */
@@ -238,6 +275,37 @@ class DeliveryIdentityRef(val ref: Ref<DeliveryIdentity>) {
     val clusterVersion: DeliveryIdentityClusterVersionRef get() = DeliveryIdentityClusterVersionRef(ref.child("clusterVersion"))
     val publishVersion: Ref<String> get() = ref.child("publishVersion")
     val workflowName: Ref<String> get() = ref.child("workflowName")
+}
+
+/** Event is generated. */
+class Event(
+    /** The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind */
+    val sourceType: Val<String>? = null,
+    /** What happened: the watch's type and cluster, a poll's changed key, or the cron's firing */
+    val event: Val<Any?>? = null,
+    /** The object or value the event is about */
+    val data: Val<Any?>? = null,
+    /** When the event happened, RFC 3339 */
+    val timestamp: Val<String>? = null,
+    /** For a watch, the fields that changed since the object was last seen */
+    val changed: Val<Map<String, Val<Any?>>>? = null,
+    /** For a watch, the object as it was before */
+    val old: Val<Any?>? = null,
+    /** For a poll, the value it read the time before */
+    val previous: Val<Any?>? = null,
+) : Val<Event>, Published {
+    override fun publish(): Any? = fields("sourceType" to sourceType, "event" to event, "data" to data, "timestamp" to timestamp, "changed" to changed, "old" to old, "previous" to previous)
+}
+
+/** EventRef reads a Event through its fields. */
+class EventRef(val ref: Ref<Event>) {
+    val sourceType: Ref<String> get() = ref.child("sourceType")
+    val event: Ref<Any?> get() = ref.child("event")
+    val data: Ref<Any?> get() = ref.child("data")
+    val timestamp: Ref<String> get() = ref.child("timestamp")
+    val changed: Ref<Map<String, Val<Any?>>> get() = ref.child("changed")
+    val old: Ref<Any?> get() = ref.child("old")
+    val previous: Ref<Any?> get() = ref.child("previous")
 }
 
 /** HTTPGet is generated. */
@@ -799,6 +867,43 @@ class TraitIdentity(
 /** TraitIdentityRef reads a TraitIdentity through its fields. */
 class TraitIdentityRef(val ref: Ref<TraitIdentity>) {
     val traitType: Ref<String> get() = ref.child("traitType")
+}
+
+/** TriggerTemplateContext is generated. */
+class TriggerTemplateContext(
+    /** The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind */
+    val sourceType: Val<String>? = null,
+    /** What happened: the watch's type and cluster, a poll's changed key, or the cron's firing */
+    val event: Val<Any?>? = null,
+    /** The object or value the event is about */
+    val data: Val<Any?>? = null,
+    /** When the event happened, RFC 3339 */
+    val timestamp: Val<String>? = null,
+    /** For a watch, the fields that changed since the object was last seen */
+    val changed: Val<Map<String, Val<Any?>>>? = null,
+    /** For a watch, the object as it was before */
+    val old: Val<Any?>? = null,
+    /** For a poll, the value it read the time before */
+    val previous: Val<Any?>? = null,
+    /** The Application whose trigger this is */
+    val appName: Val<String>? = null,
+    /** The Application's namespace */
+    val namespace: Val<String>? = null,
+) : Val<TriggerTemplateContext>, Published {
+    override fun publish(): Any? = fields("sourceType" to sourceType, "event" to event, "data" to data, "timestamp" to timestamp, "changed" to changed, "old" to old, "previous" to previous, "appName" to appName, "namespace" to namespace)
+}
+
+/** TriggerTemplateContextRef reads a TriggerTemplateContext through its fields. */
+class TriggerTemplateContextRef(val ref: Ref<TriggerTemplateContext>) {
+    val sourceType: Ref<String> get() = ref.child("sourceType")
+    val event: Ref<Any?> get() = ref.child("event")
+    val data: Ref<Any?> get() = ref.child("data")
+    val timestamp: Ref<String> get() = ref.child("timestamp")
+    val changed: Ref<Map<String, Val<Any?>>> get() = ref.child("changed")
+    val old: Ref<Any?> get() = ref.child("old")
+    val previous: Ref<Any?> get() = ref.child("previous")
+    val appName: Ref<String> get() = ref.child("appName")
+    val namespace: Ref<String> get() = ref.child("namespace")
 }
 
 /** WorkflowstepTemplateContextTenant is generated. */

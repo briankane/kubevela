@@ -152,6 +152,16 @@ class _List:
         return std_call("list.Take", a0, a1)
 
     @staticmethod
+    def min_items(a0: Any) -> Dyn:
+        """Min_items is CUE's list.MinItems."""
+        return std_call("list.MinItems", a0)
+
+    @staticmethod
+    def max_items(a0: Any) -> Dyn:
+        """Max_items is CUE's list.MaxItems."""
+        return std_call("list.MaxItems", a0)
+
+    @staticmethod
     def unique_items(a0: Any) -> Dyn:
         """Unique_items is CUE's list.UniqueItems."""
         return std_call("list.UniqueItems", a0)
@@ -286,6 +296,35 @@ class _Base64:
 
 
 base64_ = _Base64()
+
+
+class _Hex:
+    """CUE's encoding/hex package."""
+
+    @staticmethod
+    def decode(a0: Any) -> Dyn:
+        """Decode is CUE's hex.Decode."""
+        return std_call("hex.Decode", a0)
+
+    @staticmethod
+    def encode(a0: Any) -> Dyn:
+        """Encode is CUE's hex.Encode."""
+        return std_call("hex.Encode", a0)
+
+
+hex = _Hex()
+
+
+class _Sha256:
+    """CUE's crypto/sha256 package."""
+
+    @staticmethod
+    def sum256(a0: Any) -> Dyn:
+        """Sum256 is CUE's sha256.Sum256."""
+        return std_call("sha256.Sum256", a0)
+
+
+sha256 = _Sha256()
 
 
 class _Math:

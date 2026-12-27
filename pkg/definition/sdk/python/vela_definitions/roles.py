@@ -242,3 +242,77 @@ def define_source(
         ("storage", storage),
         ("run", run),
     ])
+
+
+def define_trigger(
+    name: str,
+    *,
+    imports: Sequence[str] = (),
+    helpers: Any = "",
+    with_: Sequence[Any] = (),
+    more: Optional[Any] = None,
+    description: Any = None,
+    alias: Any = None,
+    replaces: Any = None,
+    labels: Any = None,
+    annotations: Any = None,
+    params: Any = None,
+    parameter: Any = None,
+    attributes: Any = None,
+    watch: Any = None,
+    poll: Any = None,
+    schedule: Any = None,
+    schema: Any = None,
+    fire: Any = None,
+    output: Any = None,
+) -> str:
+    """A trigger definition: with are the values its spec is unified with, and more
+    the spec's lets, conditions, hidden fields and markers."""
+    return publish_role("trigger", name, imports, helpers, with_, more, [
+        ("description", description),
+        ("alias", alias),
+        ("replaces", replaces),
+        ("labels", labels),
+        ("annotations", annotations),
+        ("params", params),
+        ("parameter", parameter),
+        ("attributes", attributes),
+        ("watch", watch),
+        ("poll", poll),
+        ("schedule", schedule),
+        ("schema", schema),
+        ("fire", fire),
+        ("output", output),
+    ])
+
+
+def define_trigger_action(
+    name: str,
+    *,
+    imports: Sequence[str] = (),
+    helpers: Any = "",
+    with_: Sequence[Any] = (),
+    more: Optional[Any] = None,
+    description: Any = None,
+    alias: Any = None,
+    replaces: Any = None,
+    labels: Any = None,
+    annotations: Any = None,
+    params: Any = None,
+    parameter: Any = None,
+    attributes: Any = None,
+    run: Any = None,
+) -> str:
+    """A action definition: with are the values its spec is unified with, and more
+    the spec's lets, conditions, hidden fields and markers."""
+    return publish_role("action", name, imports, helpers, with_, more, [
+        ("description", description),
+        ("alias", alias),
+        ("replaces", replaces),
+        ("labels", labels),
+        ("annotations", annotations),
+        ("params", params),
+        ("parameter", parameter),
+        ("attributes", attributes),
+        ("run", run),
+    ])

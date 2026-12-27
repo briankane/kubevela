@@ -1652,3 +1652,44 @@ func statusAsText(header ast.Expr) error {
 	}
 	return nil
 }
+
+// TemplatesSource is a definition kube-trigger keeps as templates, a
+// TriggerDefinition or ActionDefinition, as the legacy CUE FromLegacyObject
+// reads: main.cue's imports first, then a header of typ, and the rest of
+// main.cue as the template.
+func TemplatesSource(typ, name, description string, attributes map[string]any, main string) (string, error) {
+	f, err := parser.ParseFile("main.cue", main, parser.ParseComments)
+	if err != nil {
+		return "", err
+	}
+	header := map[string]any{"type": typ}
+	if description != "" {
+		header["description"] = description
+	}
+	if len(attributes) > 0 {
+		header["attributes"] = attributes
+	}
+	hj, err := json.Marshal(header)
+	if err != nil {
+		return "", err
+	}
+	var imports, rest []ast.Decl
+	for _, d := range f.Decls {
+		switch d.(type) {
+		case *ast.ImportDecl:
+			imports = append(imports, d)
+		case *ast.Package:
+		default:
+			rest = append(rest, d)
+		}
+	}
+	importText, err := nodeText(&ast.File{Decls: imports})
+	if err != nil {
+		return "", err
+	}
+	body, err := nodeText(&ast.File{Decls: rest})
+	if err != nil {
+		return "", err
+	}
+	return importText + "\n" + label(name) + ": " + string(hj) + "\ntemplate: {\n" + body + "\n}\n", nil
+}

@@ -442,6 +442,10 @@ export function notMatches(s: unknown, re: unknown): Ref<boolean> { return ref(`
 /** satisfies is whether v is a value of the type t; is is the same. */
 export function satisfies(v: unknown, t: SchemaType): Ref<boolean> { return ref(`((${cueOf(v)} & ${cueOf(t)}) != _|_)`); }
 export const is = satisfies;
+/** float is n as a float, which CUE tells from an int: float(2) is 2.0. */
+export function float(n: number): Ref<number> { return ref(Number.isInteger(n) ? n.toFixed(1) : String(n)); }
+/** unifies is whether a and b are values that agree: CUE's (a & b) != _|_. */
+export function unifies(a: unknown, b: unknown): Ref<boolean> { return ref(`((${cueOf(a)} & ${cueOf(b)}) != _|_)`); }
 
 /** add, sub, mul and div are arithmetic; add also joins two strings or two lists. */
 export function add(a: unknown, b: unknown): Ref<Dyn> { return ref(`(${cueOf(a)} + ${cueOf(b)})`); }

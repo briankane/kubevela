@@ -39,7 +39,7 @@ type roleDef struct {
 }
 
 // roleOrder is the roles in the order the SDKs declare them.
-var roleOrder = []string{"Component", "Trait", "Policy", "WorkflowStep", "Source"}
+var roleOrder = []string{"Component", "Trait", "Policy", "WorkflowStep", "Source", "Trigger", "TriggerAction"}
 
 // roleReserved are the definition types' own fields, which no role's schema
 // may use.

@@ -135,8 +135,12 @@ type pollDeclaration struct {
 	Interval string `json:"interval,omitempty"`
 }
 
-// LoadTrigger reads the template of the TriggerDefinition called name.
+// LoadTrigger reads the template of the trigger called name: a Definition of
+// it first, then its TriggerDefinition.
 func LoadTrigger(ctx context.Context, cli client.Reader, name string) (string, error) {
+	if program, ok, err := v2Template(ctx, cli, name, "trigger"); ok || err != nil {
+		return program, err
+	}
 	template, err := definition.LoadTrigger(ctx, cli, name)
 	if meta.IsNoMatchError(err) {
 		return "", fmt.Errorf("the TriggerDefinition CRD is not installed")

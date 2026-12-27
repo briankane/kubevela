@@ -87,7 +87,8 @@ func mappingOfLegacyType(typ string) (*roleMapping, error) {
 // templateSlots are the runtime slots that are a legacy template's field of
 // the same name.
 var templateSlots = map[string]bool{"output": true, "patch": true, "patchOutputs": true, "errs": true, "legacyErrs": true,
-	"#apply": true, "#read": true, "#delete": true}
+	"#apply": true, "#read": true, "#delete": true,
+	"watch": true, "poll": true, "schedule": true, "schema": true, "fire": true}
 
 func loadMappings() (map[string]*roleMapping, error) {
 	out := map[string]*roleMapping{}

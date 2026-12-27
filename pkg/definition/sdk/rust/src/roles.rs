@@ -314,3 +314,106 @@ impl SourceDefinition<'_> {
         ])
     }
 }
+
+/// TriggerDefinition is a trigger definition: its schema's fields, built like a spec.
+#[derive(Default)]
+pub struct TriggerDefinition<'a> {
+    pub name: &'a str,
+    pub imports: Vec<&'a str>,
+    /// The types and values the spec uses that are not part of it.
+    pub helpers: Option<Value>,
+    /// The values the spec is unified with.
+    pub with: Vec<Value>,
+    /// The spec's other fields: lets, conditions, hidden fields and markers.
+    pub more: Value,
+    pub description: Field,
+    pub alias: Field,
+    /// replaces names the definitions this one takes over from: an Application naming one resolves to this one.
+    pub replaces: Field,
+    pub labels: Field,
+    pub annotations: Field,
+    pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
+    /// attributes is passed through to the definition's spec as written.
+    pub attributes: Field,
+    /// watch is the objects the trigger watches; one of watch, poll and schedule says what it reads.
+    pub watch: Field,
+    /// poll reads output on an interval, firing when it changes.
+    pub poll: Field,
+    /// schedule fires on a cron schedule.
+    pub schedule: Field,
+    /// schema is the shape of output, which an action's properties read.
+    pub schema: Field,
+    /// fire is whether an event fires the trigger; it always does when unset.
+    pub fire: Field,
+    /// output is what the trigger hands its actions, as context.data.
+    pub output: Field,
+}
+
+impl TriggerDefinition<'_> {
+    /// publish is the document the engine reads.
+    #[track_caller]
+    pub fn publish(self) -> String {
+        publish_role("trigger", self.name, self.imports, self.helpers, self.with, self.more, vec![
+            ("description", self.description),
+            ("alias", self.alias),
+            ("replaces", self.replaces),
+            ("labels", self.labels),
+            ("annotations", self.annotations),
+            ("params", self.params),
+            ("parameter", self.parameter),
+            ("attributes", self.attributes),
+            ("watch", self.watch),
+            ("poll", self.poll),
+            ("schedule", self.schedule),
+            ("schema", self.schema),
+            ("fire", self.fire),
+            ("output", self.output),
+        ])
+    }
+}
+
+/// TriggerActionDefinition is a action definition: its schema's fields, built like a spec.
+#[derive(Default)]
+pub struct TriggerActionDefinition<'a> {
+    pub name: &'a str,
+    pub imports: Vec<&'a str>,
+    /// The types and values the spec uses that are not part of it.
+    pub helpers: Option<Value>,
+    /// The values the spec is unified with.
+    pub with: Vec<Value>,
+    /// The spec's other fields: lets, conditions, hidden fields and markers.
+    pub more: Value,
+    pub description: Field,
+    pub alias: Field,
+    /// replaces names the definitions this one takes over from: an Application naming one resolves to this one.
+    pub replaces: Field,
+    pub labels: Field,
+    pub annotations: Field,
+    pub params: Field,
+    /// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
+    pub parameter: Field,
+    /// attributes is passed through to the definition's spec as written.
+    pub attributes: Field,
+    /// run is the action's program: the calls it makes when a trigger fires.
+    pub run: Field,
+}
+
+impl TriggerActionDefinition<'_> {
+    /// publish is the document the engine reads.
+    #[track_caller]
+    pub fn publish(self) -> String {
+        publish_role("action", self.name, self.imports, self.helpers, self.with, self.more, vec![
+            ("description", self.description),
+            ("alias", self.alias),
+            ("replaces", self.replaces),
+            ("labels", self.labels),
+            ("annotations", self.annotations),
+            ("params", self.params),
+            ("parameter", self.parameter),
+            ("attributes", self.attributes),
+            ("run", self.run),
+        ])
+    }
+}

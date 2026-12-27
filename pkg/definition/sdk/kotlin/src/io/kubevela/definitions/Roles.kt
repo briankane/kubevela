@@ -235,3 +235,75 @@ fun defineSource(
     "storage" to storage,
     "run" to run,
 ))
+
+/**
+ * defineTrigger publishes a trigger definition: with are the values its spec is unified
+ * with, and more the spec's lets, conditions, hidden fields and markers.
+ */
+fun defineTrigger(
+    name: String,
+    imports: List<String> = listOf(),
+    helpers: Any? = "",
+    with: List<Any?> = listOf(),
+    more: Obj = obj(),
+    description: Any? = Absent,
+    alias: Any? = Absent,
+    replaces: Any? = Absent,
+    labels: Any? = Absent,
+    annotations: Any? = Absent,
+    params: Any? = Absent,
+    parameter: Any? = Absent,
+    attributes: Any? = Absent,
+    watch: Any? = Absent,
+    poll: Any? = Absent,
+    schedule: Any? = Absent,
+    schema: Any? = Absent,
+    fire: Any? = Absent,
+    output: Any? = Absent,
+): String = publishRole("trigger", name, imports, helpers, with, more, listOf(
+    "description" to description,
+    "alias" to alias,
+    "replaces" to replaces,
+    "labels" to labels,
+    "annotations" to annotations,
+    "params" to params,
+    "parameter" to parameter,
+    "attributes" to attributes,
+    "watch" to watch,
+    "poll" to poll,
+    "schedule" to schedule,
+    "schema" to schema,
+    "fire" to fire,
+    "output" to output,
+))
+
+/**
+ * defineTriggerAction publishes a action definition: with are the values its spec is unified
+ * with, and more the spec's lets, conditions, hidden fields and markers.
+ */
+fun defineTriggerAction(
+    name: String,
+    imports: List<String> = listOf(),
+    helpers: Any? = "",
+    with: List<Any?> = listOf(),
+    more: Obj = obj(),
+    description: Any? = Absent,
+    alias: Any? = Absent,
+    replaces: Any? = Absent,
+    labels: Any? = Absent,
+    annotations: Any? = Absent,
+    params: Any? = Absent,
+    parameter: Any? = Absent,
+    attributes: Any? = Absent,
+    run: Any? = Absent,
+): String = publishRole("action", name, imports, helpers, with, more, listOf(
+    "description" to description,
+    "alias" to alias,
+    "replaces" to replaces,
+    "labels" to labels,
+    "annotations" to annotations,
+    "params" to params,
+    "parameter" to parameter,
+    "attributes" to attributes,
+    "run" to run,
+))

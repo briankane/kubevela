@@ -143,6 +143,28 @@ type Trait struct {
 	LegacyErrors Val[map[string][]string] `json:"legacyErrors,omitzero"`
 }
 
+type Trigger struct {
+	Base
+	// watch is the objects the trigger watches; one of watch, poll and schedule says what it reads.
+	Watch map[string]any `json:"watch,omitzero"`
+	// poll reads output on an interval, firing when it changes.
+	Poll map[string]any `json:"poll,omitzero"`
+	// schedule fires on a cron schedule.
+	Schedule map[string]any `json:"schedule,omitzero"`
+	// schema is the shape of output, which an action's properties read.
+	Schema map[string]any `json:"schema,omitzero"`
+	// fire is whether an event fires the trigger; it always does when unset.
+	Fire Val[bool] `json:"fire,omitzero"`
+	// output is what the trigger hands its actions, as context.data.
+	Output any `json:"output,omitzero"`
+}
+
+type TriggerAction struct {
+	Base
+	// run is the action's program: the calls it makes when a trigger fires.
+	Run Program `json:"run,omitzero"`
+}
+
 type WholeParameter struct {
 	// type is the CUE type of the value: *#A | #B, [string]: string, {...}.
 	Type        Cue    `json:"type,omitzero"`
@@ -184,6 +206,57 @@ type WorkloadDefinition struct {
 	ApiVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 }
+
+// ActionTemplateContext is generated.
+type ActionTemplateContext struct {
+	ValOf[ActionTemplateContext] `json:"-"`
+	// The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+	SourceType Val[string] `json:"sourceType,omitzero"`
+	// What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+	Event Val[any] `json:"event,omitzero"`
+	// The object or value the event is about
+	Data Val[any] `json:"data,omitzero"`
+	// When the event happened, RFC 3339
+	Timestamp Val[string] `json:"timestamp,omitzero"`
+	// For a watch, the fields that changed since the object was last seen
+	Changed Val[map[string]any] `json:"changed,omitzero"`
+	// For a watch, the object as it was before
+	Old Val[any] `json:"old,omitzero"`
+	// For a poll, the value it read the time before
+	Previous Val[any] `json:"previous,omitzero"`
+	// The Application the action acts on
+	AppName Val[string] `json:"appName,omitzero"`
+	// The Application's namespace
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// ActionTemplateContextRef reads a ActionTemplateContext through its fields.
+type ActionTemplateContextRef struct{ Ref[ActionTemplateContext] }
+
+// ActionTemplateContextAt reads r through its fields.
+func ActionTemplateContextAt(r Ref[ActionTemplateContext]) ActionTemplateContextRef {
+	return ActionTemplateContextRef{r}
+}
+
+func (r ActionTemplateContextRef) SourceType() Ref[string] { return Child[string](r.Ref, "sourceType") }
+
+func (r ActionTemplateContextRef) Event() Ref[any] { return Child[any](r.Ref, "event") }
+
+func (r ActionTemplateContextRef) Data() Ref[any] { return Child[any](r.Ref, "data") }
+
+func (r ActionTemplateContextRef) Timestamp() Ref[string] { return Child[string](r.Ref, "timestamp") }
+
+func (r ActionTemplateContextRef) Changed() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "changed")
+}
+
+func (r ActionTemplateContextRef) Old() Ref[any] { return Child[any](r.Ref, "old") }
+
+func (r ActionTemplateContextRef) Previous() Ref[any] { return Child[any](r.Ref, "previous") }
+
+func (r ActionTemplateContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r ActionTemplateContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
 
 // AppIdentity is generated.
 type AppIdentity struct {
@@ -543,6 +616,45 @@ func (r DeliveryIdentityRef) PublishVersion() Ref[string] {
 }
 
 func (r DeliveryIdentityRef) WorkflowName() Ref[string] { return Child[string](r.Ref, "workflowName") }
+
+// Event is generated.
+type Event struct {
+	ValOf[Event] `json:"-"`
+	// The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+	SourceType Val[string] `json:"sourceType,omitzero"`
+	// What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+	Event Val[any] `json:"event,omitzero"`
+	// The object or value the event is about
+	Data Val[any] `json:"data,omitzero"`
+	// When the event happened, RFC 3339
+	Timestamp Val[string] `json:"timestamp,omitzero"`
+	// For a watch, the fields that changed since the object was last seen
+	Changed Val[map[string]any] `json:"changed,omitzero"`
+	// For a watch, the object as it was before
+	Old Val[any] `json:"old,omitzero"`
+	// For a poll, the value it read the time before
+	Previous Val[any] `json:"previous,omitzero"`
+}
+
+// EventRef reads a Event through its fields.
+type EventRef struct{ Ref[Event] }
+
+// EventAt reads r through its fields.
+func EventAt(r Ref[Event]) EventRef { return EventRef{r} }
+
+func (r EventRef) SourceType() Ref[string] { return Child[string](r.Ref, "sourceType") }
+
+func (r EventRef) Event() Ref[any] { return Child[any](r.Ref, "event") }
+
+func (r EventRef) Data() Ref[any] { return Child[any](r.Ref, "data") }
+
+func (r EventRef) Timestamp() Ref[string] { return Child[string](r.Ref, "timestamp") }
+
+func (r EventRef) Changed() Ref[map[string]any] { return Child[map[string]any](r.Ref, "changed") }
+
+func (r EventRef) Old() Ref[any] { return Child[any](r.Ref, "old") }
+
+func (r EventRef) Previous() Ref[any] { return Child[any](r.Ref, "previous") }
 
 // HTTPGet is generated.
 type HTTPGet struct {
@@ -1314,6 +1426,59 @@ type TraitIdentityRef struct{ Ref[TraitIdentity] }
 func TraitIdentityAt(r Ref[TraitIdentity]) TraitIdentityRef { return TraitIdentityRef{r} }
 
 func (r TraitIdentityRef) TraitType() Ref[string] { return Child[string](r.Ref, "traitType") }
+
+// TriggerTemplateContext is generated.
+type TriggerTemplateContext struct {
+	ValOf[TriggerTemplateContext] `json:"-"`
+	// The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+	SourceType Val[string] `json:"sourceType,omitzero"`
+	// What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+	Event Val[any] `json:"event,omitzero"`
+	// The object or value the event is about
+	Data Val[any] `json:"data,omitzero"`
+	// When the event happened, RFC 3339
+	Timestamp Val[string] `json:"timestamp,omitzero"`
+	// For a watch, the fields that changed since the object was last seen
+	Changed Val[map[string]any] `json:"changed,omitzero"`
+	// For a watch, the object as it was before
+	Old Val[any] `json:"old,omitzero"`
+	// For a poll, the value it read the time before
+	Previous Val[any] `json:"previous,omitzero"`
+	// The Application whose trigger this is
+	AppName Val[string] `json:"appName,omitzero"`
+	// The Application's namespace
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// TriggerTemplateContextRef reads a TriggerTemplateContext through its fields.
+type TriggerTemplateContextRef struct{ Ref[TriggerTemplateContext] }
+
+// TriggerTemplateContextAt reads r through its fields.
+func TriggerTemplateContextAt(r Ref[TriggerTemplateContext]) TriggerTemplateContextRef {
+	return TriggerTemplateContextRef{r}
+}
+
+func (r TriggerTemplateContextRef) SourceType() Ref[string] {
+	return Child[string](r.Ref, "sourceType")
+}
+
+func (r TriggerTemplateContextRef) Event() Ref[any] { return Child[any](r.Ref, "event") }
+
+func (r TriggerTemplateContextRef) Data() Ref[any] { return Child[any](r.Ref, "data") }
+
+func (r TriggerTemplateContextRef) Timestamp() Ref[string] { return Child[string](r.Ref, "timestamp") }
+
+func (r TriggerTemplateContextRef) Changed() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "changed")
+}
+
+func (r TriggerTemplateContextRef) Old() Ref[any] { return Child[any](r.Ref, "old") }
+
+func (r TriggerTemplateContextRef) Previous() Ref[any] { return Child[any](r.Ref, "previous") }
+
+func (r TriggerTemplateContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r TriggerTemplateContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
 
 // WorkflowstepTemplateContextTenant is generated.
 type WorkflowstepTemplateContextTenant struct {

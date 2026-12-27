@@ -416,7 +416,8 @@ func GenerateTS() (string, error) {
 	b.WriteString("export interface Cue<T = unknown> { readonly $cue: string; readonly __type?: T }\n\n")
 	b.WriteString("/** Dyn is a value of a type the SDK does not know: any field reads further. */\nexport interface Dyn { readonly [k: string]: Dyn }\n\n")
 	b.WriteString("/** Unified is values unified, of a type the SDK does not know. */\nexport interface Unified { readonly $and: unknown[] }\n\n")
-	b.WriteString("/** Expr is a literal T, a CUE expression of type T, or a value of a type the SDK does not know. */\nexport type Expr<T> = T | Cue<T> | Cue<Dyn> | Unified;\n")
+	b.WriteString("/** Comprehension is a for loop, which a list may be. */\nexport interface Comprehension { readonly obj: boolean; readonly clauses: string[]; readonly body: unknown }\n\n")
+	b.WriteString("/** Expr is a literal T, a CUE expression of type T, a value of a type the SDK does not know, or a loop where T is a list. */\nexport type Expr<T> = T | Cue<T> | Cue<Dyn> | Unified | (T extends readonly unknown[] ? Comprehension : never);\n")
 	var tsType func(t *genType) string
 	tsType = func(t *genType) string {
 		switch t.kind {

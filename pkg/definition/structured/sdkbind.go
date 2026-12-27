@@ -88,19 +88,22 @@ func NewBindings(sets map[string]map[string]string) (Bindings, error) {
 var schemaBinding = &genType{kind: "schema"}
 
 // roleSet is the package set a role renders with; a composition, a
-// component of its own kind, renders with the composition engine's.
+// component of its own kind, renders with the composition engine's, and a
+// trigger and an action with the trigger engine's and an action's.
 func roleSet(kind string) string {
 	switch kind {
 	case "workflow-step":
 		return "workflow"
 	case "source":
 		return "source"
+	case "trigger", "action":
+		return kind
 	}
 	return "workload"
 }
 
 // sdkModule is where each SDK keeps a set's bindings.
-var sdkModule = map[string]string{"workflow": "providers", "workload": "workload", "source": "source", "composition": "composition"}
+var sdkModule = map[string]string{"workflow": "providers", "workload": "workload", "source": "source", "composition": "composition", "trigger": "trigger", "action": "action"}
 
 // gCall is a bound package function called with params: pkg.#Fn & {$params: {...}}.
 // A bare one is the function as a value, unified with whatever sets its

@@ -5783,6 +5783,12 @@ val DefinitionWorkflowStep: SchemaType = packageSchema("vela/definition", "defin
 /** The definition definition.#Storage of vela/definition. */
 val DefinitionStorage: SchemaType = packageSchema("vela/definition", "definition.#Storage")
 
+/** The definition definition.#Trigger of vela/definition. */
+val DefinitionTrigger: SchemaType = packageSchema("vela/definition", "definition.#Trigger")
+
+/** The definition definition.#TriggerAction of vela/definition. */
+val DefinitionTriggerAction: SchemaType = packageSchema("vela/definition", "definition.#TriggerAction")
+
 /** The definition definition.#Source of vela/definition. */
 val DefinitionSource: SchemaType = packageSchema("vela/definition", "definition.#Source")
 

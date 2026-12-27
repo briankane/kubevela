@@ -4,6 +4,80 @@
 use crate::{IntoValue, IntOrString, Ref, Val, Value, Action, PackageSchema, as_val, fields};
 use crate::TypeOf;
 
+/// ActionTemplateContext is generated.
+#[derive(Default)]
+pub struct ActionTemplateContext {
+    /// The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+    pub source_type: Val<String>,
+    /// What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+    pub event: Val<Value>,
+    /// The object or value the event is about
+    pub data: Val<Value>,
+    /// When the event happened, RFC 3339
+    pub timestamp: Val<String>,
+    /// For a watch, the fields that changed since the object was last seen
+    pub changed: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// For a watch, the object as it was before
+    pub old: Val<Value>,
+    /// For a poll, the value it read the time before
+    pub previous: Val<Value>,
+    /// The Application the action acts on
+    pub app_name: Val<String>,
+    /// The Application's namespace
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for ActionTemplateContext {
+    fn into_value(self) -> Value {
+        fields(vec![("sourceType", self.source_type.into_value()), ("event", self.event.into_value()), ("data", self.data.into_value()), ("timestamp", self.timestamp.into_value()), ("changed", self.changed.into_value()), ("old", self.old.into_value()), ("previous", self.previous.into_value()), ("appName", self.app_name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<ActionTemplateContext> for Val<ActionTemplateContext> {
+    fn from(x: ActionTemplateContext) -> Self {
+        as_val(x)
+    }
+}
+
+/// ActionTemplateContextRef reads a ActionTemplateContext through its fields.
+pub struct ActionTemplateContextRef(pub Ref<ActionTemplateContext>);
+
+impl From<Ref<ActionTemplateContext>> for ActionTemplateContextRef {
+    fn from(r: Ref<ActionTemplateContext>) -> Self {
+        ActionTemplateContextRef(r)
+    }
+}
+
+impl ActionTemplateContextRef {
+    pub fn source_type(&self) -> Ref<String> {
+        self.0.child("sourceType")
+    }
+    pub fn event(&self) -> Ref<Value> {
+        self.0.child("event")
+    }
+    pub fn data(&self) -> Ref<Value> {
+        self.0.child("data")
+    }
+    pub fn timestamp(&self) -> Ref<String> {
+        self.0.child("timestamp")
+    }
+    pub fn changed(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("changed")
+    }
+    pub fn old(&self) -> Ref<Value> {
+        self.0.child("old")
+    }
+    pub fn previous(&self) -> Ref<Value> {
+        self.0.child("previous")
+    }
+    pub fn app_name(&self) -> Ref<String> {
+        self.0.child("appName")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
 /// AppIdentity is generated.
 #[derive(Default)]
 pub struct AppIdentity {
@@ -526,6 +600,70 @@ impl DeliveryIdentityRef {
     }
     pub fn workflow_name(&self) -> Ref<String> {
         self.0.child("workflowName")
+    }
+}
+
+/// Event is generated.
+#[derive(Default)]
+pub struct Event {
+    /// The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+    pub source_type: Val<String>,
+    /// What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+    pub event: Val<Value>,
+    /// The object or value the event is about
+    pub data: Val<Value>,
+    /// When the event happened, RFC 3339
+    pub timestamp: Val<String>,
+    /// For a watch, the fields that changed since the object was last seen
+    pub changed: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// For a watch, the object as it was before
+    pub old: Val<Value>,
+    /// For a poll, the value it read the time before
+    pub previous: Val<Value>,
+}
+
+impl IntoValue for Event {
+    fn into_value(self) -> Value {
+        fields(vec![("sourceType", self.source_type.into_value()), ("event", self.event.into_value()), ("data", self.data.into_value()), ("timestamp", self.timestamp.into_value()), ("changed", self.changed.into_value()), ("old", self.old.into_value()), ("previous", self.previous.into_value())])
+    }
+}
+
+impl From<Event> for Val<Event> {
+    fn from(x: Event) -> Self {
+        as_val(x)
+    }
+}
+
+/// EventRef reads a Event through its fields.
+pub struct EventRef(pub Ref<Event>);
+
+impl From<Ref<Event>> for EventRef {
+    fn from(r: Ref<Event>) -> Self {
+        EventRef(r)
+    }
+}
+
+impl EventRef {
+    pub fn source_type(&self) -> Ref<String> {
+        self.0.child("sourceType")
+    }
+    pub fn event(&self) -> Ref<Value> {
+        self.0.child("event")
+    }
+    pub fn data(&self) -> Ref<Value> {
+        self.0.child("data")
+    }
+    pub fn timestamp(&self) -> Ref<String> {
+        self.0.child("timestamp")
+    }
+    pub fn changed(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("changed")
+    }
+    pub fn old(&self) -> Ref<Value> {
+        self.0.child("old")
+    }
+    pub fn previous(&self) -> Ref<Value> {
+        self.0.child("previous")
     }
 }
 
@@ -1824,6 +1962,80 @@ impl From<Ref<TraitIdentity>> for TraitIdentityRef {
 impl TraitIdentityRef {
     pub fn trait_type(&self) -> Ref<String> {
         self.0.child("traitType")
+    }
+}
+
+/// TriggerTemplateContext is generated.
+#[derive(Default)]
+pub struct TriggerTemplateContext {
+    /// The kind of source that saw the event: resource-watcher, cron, or a poll's or owner's kind
+    pub source_type: Val<String>,
+    /// What happened: the watch's type and cluster, a poll's changed key, or the cron's firing
+    pub event: Val<Value>,
+    /// The object or value the event is about
+    pub data: Val<Value>,
+    /// When the event happened, RFC 3339
+    pub timestamp: Val<String>,
+    /// For a watch, the fields that changed since the object was last seen
+    pub changed: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// For a watch, the object as it was before
+    pub old: Val<Value>,
+    /// For a poll, the value it read the time before
+    pub previous: Val<Value>,
+    /// The Application whose trigger this is
+    pub app_name: Val<String>,
+    /// The Application's namespace
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for TriggerTemplateContext {
+    fn into_value(self) -> Value {
+        fields(vec![("sourceType", self.source_type.into_value()), ("event", self.event.into_value()), ("data", self.data.into_value()), ("timestamp", self.timestamp.into_value()), ("changed", self.changed.into_value()), ("old", self.old.into_value()), ("previous", self.previous.into_value()), ("appName", self.app_name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<TriggerTemplateContext> for Val<TriggerTemplateContext> {
+    fn from(x: TriggerTemplateContext) -> Self {
+        as_val(x)
+    }
+}
+
+/// TriggerTemplateContextRef reads a TriggerTemplateContext through its fields.
+pub struct TriggerTemplateContextRef(pub Ref<TriggerTemplateContext>);
+
+impl From<Ref<TriggerTemplateContext>> for TriggerTemplateContextRef {
+    fn from(r: Ref<TriggerTemplateContext>) -> Self {
+        TriggerTemplateContextRef(r)
+    }
+}
+
+impl TriggerTemplateContextRef {
+    pub fn source_type(&self) -> Ref<String> {
+        self.0.child("sourceType")
+    }
+    pub fn event(&self) -> Ref<Value> {
+        self.0.child("event")
+    }
+    pub fn data(&self) -> Ref<Value> {
+        self.0.child("data")
+    }
+    pub fn timestamp(&self) -> Ref<String> {
+        self.0.child("timestamp")
+    }
+    pub fn changed(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("changed")
+    }
+    pub fn old(&self) -> Ref<Value> {
+        self.0.child("old")
+    }
+    pub fn previous(&self) -> Ref<Value> {
+        self.0.child("previous")
+    }
+    pub fn app_name(&self) -> Ref<String> {
+        self.0.child("appName")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
     }
 }
 

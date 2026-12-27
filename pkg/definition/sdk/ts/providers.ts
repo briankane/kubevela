@@ -137,6 +137,10 @@ export namespace definition {
   export const WorkflowStep = packageSchema("vela/definition", "definition.#WorkflowStep");
   /** The definition definition.#Storage of vela/definition. */
   export const Storage = packageSchema("vela/definition", "definition.#Storage");
+  /** The definition definition.#Trigger of vela/definition. */
+  export const Trigger = packageSchema("vela/definition", "definition.#Trigger");
+  /** The definition definition.#TriggerAction of vela/definition. */
+  export const TriggerAction = packageSchema("vela/definition", "definition.#TriggerAction");
   /** The definition definition.#Source of vela/definition. */
   export const Source = packageSchema("vela/definition", "definition.#Source");
 }

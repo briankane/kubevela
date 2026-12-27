@@ -8,6 +8,59 @@ from .core import Action, IntOrString, Ref, TypeOf, Val
 
 
 @dataclass
+class ActionTemplateContext:
+    sourceType: Optional[Val[str]] = None
+    event: Optional[Val[Any]] = None
+    data: Optional[Val[Any]] = None
+    timestamp: Optional[Val[str]] = None
+    changed: Optional[Val[Mapping[str, Val[Any]]]] = None
+    old: Optional[Val[Any]] = None
+    previous: Optional[Val[Any]] = None
+    appName: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class ActionTemplateContextRef(Ref["ActionTemplateContext"]):
+    """Reads a ActionTemplateContext through its fields."""
+
+    @property
+    def sourceType(self) -> Ref[str]:
+        return Ref(self._child("sourceType"))
+
+    @property
+    def event(self) -> Ref[Any]:
+        return Ref(self._child("event"))
+
+    @property
+    def data(self) -> Ref[Any]:
+        return Ref(self._child("data"))
+
+    @property
+    def timestamp(self) -> Ref[str]:
+        return Ref(self._child("timestamp"))
+
+    @property
+    def changed(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("changed"))
+
+    @property
+    def old(self) -> Ref[Any]:
+        return Ref(self._child("old"))
+
+    @property
+    def previous(self) -> Ref[Any]:
+        return Ref(self._child("previous"))
+
+    @property
+    def appName(self) -> Ref[str]:
+        return Ref(self._child("appName"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
 class AppIdentity:
     appName: Optional[Val[str]] = None
     namespace: Optional[Val[str]] = None
@@ -335,6 +388,49 @@ class DeliveryIdentityRef(Ref["DeliveryIdentity"]):
     @property
     def workflowName(self) -> Ref[str]:
         return Ref(self._child("workflowName"))
+
+
+@dataclass
+class Event:
+    sourceType: Optional[Val[str]] = None
+    event: Optional[Val[Any]] = None
+    data: Optional[Val[Any]] = None
+    timestamp: Optional[Val[str]] = None
+    changed: Optional[Val[Mapping[str, Val[Any]]]] = None
+    old: Optional[Val[Any]] = None
+    previous: Optional[Val[Any]] = None
+
+
+class EventRef(Ref["Event"]):
+    """Reads a Event through its fields."""
+
+    @property
+    def sourceType(self) -> Ref[str]:
+        return Ref(self._child("sourceType"))
+
+    @property
+    def event(self) -> Ref[Any]:
+        return Ref(self._child("event"))
+
+    @property
+    def data(self) -> Ref[Any]:
+        return Ref(self._child("data"))
+
+    @property
+    def timestamp(self) -> Ref[str]:
+        return Ref(self._child("timestamp"))
+
+    @property
+    def changed(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("changed"))
+
+    @property
+    def old(self) -> Ref[Any]:
+        return Ref(self._child("old"))
+
+    @property
+    def previous(self) -> Ref[Any]:
+        return Ref(self._child("previous"))
 
 
 @dataclass
@@ -1111,6 +1207,59 @@ class TraitIdentityRef(Ref["TraitIdentity"]):
     @property
     def traitType(self) -> Ref[str]:
         return Ref(self._child("traitType"))
+
+
+@dataclass
+class TriggerTemplateContext:
+    sourceType: Optional[Val[str]] = None
+    event: Optional[Val[Any]] = None
+    data: Optional[Val[Any]] = None
+    timestamp: Optional[Val[str]] = None
+    changed: Optional[Val[Mapping[str, Val[Any]]]] = None
+    old: Optional[Val[Any]] = None
+    previous: Optional[Val[Any]] = None
+    appName: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class TriggerTemplateContextRef(Ref["TriggerTemplateContext"]):
+    """Reads a TriggerTemplateContext through its fields."""
+
+    @property
+    def sourceType(self) -> Ref[str]:
+        return Ref(self._child("sourceType"))
+
+    @property
+    def event(self) -> Ref[Any]:
+        return Ref(self._child("event"))
+
+    @property
+    def data(self) -> Ref[Any]:
+        return Ref(self._child("data"))
+
+    @property
+    def timestamp(self) -> Ref[str]:
+        return Ref(self._child("timestamp"))
+
+    @property
+    def changed(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("changed"))
+
+    @property
+    def old(self) -> Ref[Any]:
+        return Ref(self._child("old"))
+
+    @property
+    def previous(self) -> Ref[Any]:
+        return Ref(self._child("previous"))
+
+    @property
+    def appName(self) -> Ref[str]:
+        return Ref(self._child("appName"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
 
 
 @dataclass

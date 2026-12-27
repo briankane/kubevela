@@ -380,6 +380,11 @@ func (c *converter) value(e ast.Expr) gNode {
 		if isIdentNamed(x.Fun, "len") && len(x.Args) == 1 && c.scope["len"] == 0 {
 			return gOp{"len", []gNode{c.operand(x.Args[0])}}
 		}
+		for name, op := range intCalls {
+			if isIdentNamed(x.Fun, name) && len(x.Args) == 2 && c.scope[name] == 0 {
+				return gOp{op, []gNode{c.operand(x.Args[0]), c.operand(x.Args[1])}}
+			}
+		}
 		if isIdentNamed(x.Fun, "error") && len(x.Args) == 1 && c.scope["error"] == 0 {
 			return gOp{"fail", []gNode{c.operand(x.Args[0])}}
 		}
@@ -499,7 +504,11 @@ func (c *converter) value(e ast.Expr) gNode {
 				return gAll{items}
 			}
 		case (x.Op == token.NEQ || x.Op == token.EQL) && bottomY:
-			if s, ok := c.satisfies(x.X); ok {
+			s, ok := c.satisfies(x.X)
+			if !ok {
+				s, ok = c.unifies(x.X)
+			}
+			if ok {
 				if x.Op == token.EQL {
 					return gOp{"not", []gNode{s}}
 				}
@@ -666,6 +675,10 @@ func (c *converter) listed(x *ast.CallExpr) (ast.Expr, bool) {
 var sizedTypes = []string{"int8", "int16", "int32", "int64", "int128", "uint", "uint8", "uint16", "uint32",
 	"uint64", "uint128", "float", "float32", "float64", "rune"}
 
+// intCalls are CUE's integer builtins called as functions, div(a, b), by
+// the op their infix form is.
+var intCalls = map[string]string{"div": "intDiv", "mod": "intMod", "quo": "intQuo", "rem": "intRem"}
+
 // constraintOps are the methods constraining a type, by CUE's unary operator.
 var constraintOps = map[token.Token]string{token.MAT: "matches", token.NMAT: "notMatches", token.GEQ: "min",
 	token.LEQ: "max", token.GTR: "above", token.LSS: "below", token.NEQ: "notEqual"}
@@ -693,6 +706,26 @@ func (c *converter) satisfies(e ast.Expr) (gNode, bool) {
 		return nil, false
 	}
 	return gOp{"satisfies", []gNode{c.operand(cs[0]), t}}, true
+}
+
+// unifies is (a & b), two values tested for agreeing: what satisfies is
+// when b is not a type.
+func (c *converter) unifies(e ast.Expr) (gNode, bool) {
+	p, ok := e.(*ast.ParenExpr)
+	if !ok {
+		return nil, false
+	}
+	b, ok := p.X.(*ast.BinaryExpr)
+	if !ok || b.Op != token.AND {
+		return nil, false
+	}
+	if cs := conjuncts(b); len(cs) == 2 {
+		x, y := c.operand(cs[0]), c.operand(cs[1])
+		if !isRaw(x) && !isRaw(y) {
+			return gOp{"unifies", []gNode{x, y}}, true
+		}
+	}
+	return nil, false
 }
 
 // attrsOf are a field's attributes, each its entry's helper or as written.

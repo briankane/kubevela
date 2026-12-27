@@ -1,0 +1,182 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package apptrigger
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"cuelang.org/go/cue"
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
+	"github.com/kubevela/pkg/cue/cuex"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
+)
+
+// topFields are the regular fields a template declares at the top, but its
+// parameter: what the trigger engine or an action reads from it.
+func topFields(t *testing.T, compiler *cuex.Compiler, template string) []string {
+	t.Helper()
+	v, err := compiler.CompileStringWithOptions(context.Background(), template+"\nparameter: _\ncontext: _\n", cuex.DisableResolveProviderFunctions{})
+	require.NoError(t, err)
+	it, err := v.Fields(cue.Optional(true))
+	require.NoError(t, err)
+	var out []string
+	for it.Next() {
+		if s := it.Selector().String(); s != "parameter" && s != "context" {
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Every shipped trigger and action converts to a v2 Definition whose program
+// declares what its template does, compiled as the trigger engine and an
+// action compile it.
+func TestShippedTriggersAndActionsAsDefinitions(t *testing.T) {
+	for dir, compiler := range map[string]*cuex.Compiler{"triggers": TriggerCompiler.Get(), "actions": ActionCompiler.Get()} {
+		files, err := filepath.Glob(filepath.Join("../../vela-templates/definitions", dir, "*.yaml"))
+		require.NoError(t, err)
+		require.NotEmpty(t, files)
+		for _, f := range files {
+			name := strings.TrimSuffix(filepath.Base(f), ".yaml")
+			t.Run(dir+"/"+name, func(t *testing.T) {
+				data, err := os.ReadFile(f)
+				require.NoError(t, err)
+				raw, err := crate.LegacyMember(f, data)
+				require.NoError(t, err)
+				var member string
+				require.NoError(t, json.Unmarshal(raw, &member))
+				spec, ok, err := structured.Read(member, func(s string) (cue.Value, error) {
+					return compiler.CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+				})
+				require.NoError(t, err)
+				require.True(t, ok)
+				program, err := v2engine.Program(spec)
+				require.NoError(t, err)
+
+				legacy, err := legacyTemplate(data)
+				require.NoError(t, err)
+				require.Equal(t, topFields(t, compiler, legacy), topFields(t, compiler, program))
+			})
+		}
+	}
+}
+
+// legacyTemplate is a shipped object's main.cue.
+func legacyTemplate(data []byte) (string, error) {
+	var obj struct {
+		Spec struct {
+			Templates map[string]string `json:"templates"`
+		} `json:"spec"`
+	}
+	if err := yaml.Unmarshal(data, &obj); err != nil {
+		return "", err
+	}
+	return obj.Spec.Templates["main.cue"], nil
+}
+
+// v2Definition is main, a trigger's or action's template, as the Definition
+// it converts to.
+func v2Definition(t *testing.T, typ, name, main string) *v2alpha1.Definition {
+	t.Helper()
+	src, err := structured.TemplatesSource(typ, name, "A test "+typ+".", nil, main)
+	require.NoError(t, err)
+	member, err := structured.FromLegacyObject(src, structured.ObjectMeta{})
+	require.NoError(t, err)
+	compiler := map[string]*cuex.Compiler{"trigger": TriggerCompiler.Get(), "action": ActionCompiler.Get()}[typ]
+	spec, ok, err := structured.Read(member, func(s string) (cue.Value, error) {
+		return compiler.CompileStringWithOptions(context.Background(), s, cuex.DisableResolveProviderFunctions{})
+	})
+	require.NoError(t, err)
+	require.True(t, ok)
+	return &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Namespace: DefinitionNamespace, Name: name}, Spec: *spec}
+}
+
+// v2Client is actionClient with Definitions known to the client, and
+// installed when crd is: the controller's scheme always has them.
+func v2Client(t *testing.T, crd bool, objs ...client.Object) client.Client {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	require.NoError(t, triggerv1alpha1.AddToScheme(scheme))
+	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, v2alpha1.AddToScheme(scheme))
+	mapper := meta.NewDefaultRESTMapper(nil)
+	mapper.Add(corev1.SchemeGroupVersion.WithKind("ConfigMap"), meta.RESTScopeNamespace)
+	mapper.Add(triggerv1alpha1.GroupVersion.WithKind("ActionDefinition"), meta.RESTScopeNamespace)
+	mapper.Add(triggerv1alpha1.GroupVersion.WithKind("TriggerDefinition"), meta.RESTScopeNamespace)
+	if crd {
+		mapper.Add(v2alpha1.DefinitionGroupVersionKind, meta.RESTScopeNamespace)
+	}
+	mapper.Add(v1beta1.SchemeGroupVersion.WithKind("Application"), meta.RESTScopeNamespace)
+	return fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objs...).Build()
+}
+
+// An action stored as a Definition runs as its ActionDefinition does.
+func TestAV2ActionRunsWithTheEvent(t *testing.T) {
+	cli := v2Client(t, true, app(), v2Definition(t, "action", "stamp", stamp), newConfigMap("shop", "release"))
+	require.NoError(t, act(t, cli, "stamp", `{"name":"release","release":"$(context.data.release)"}`))
+	cm := &corev1.ConfigMap{}
+	require.NoError(t, cli.Get(context.Background(), client.ObjectKey{Namespace: "shop", Name: "release"}, cm))
+	require.Equal(t, map[string]string{"release": "v2", "by": "shop", "on": "update"}, cm.Data)
+}
+
+// A trigger is read from a Definition of it before its TriggerDefinition; a
+// Definition of another role by the same name is not it.
+func TestATriggerIsReadFromItsDefinitionFirst(t *testing.T) {
+	const main = `parameter: {name: string}
+watch: {apiVersion: "v1", kind: "ConfigMap", name: parameter.name}
+schema: {name: string}
+output: {name: context.data.metadata.name}
+`
+	legacy := &triggerv1alpha1.TriggerDefinition{
+		ObjectMeta: metav1.ObjectMeta{Namespace: DefinitionNamespace, Name: "cm"},
+		Spec:       triggerv1alpha1.TriggerDefinitionSpec{Templates: map[string]string{"main.cue": main}},
+	}
+	template, err := LoadTrigger(context.Background(), v2Client(t, true, legacy, v2Definition(t, "trigger", "cm", main)), "cm")
+	require.NoError(t, err)
+	require.Contains(t, template, "\nwatch: _def.watch\n")
+
+	action := v2Definition(t, "action", "cm", stamp)
+	template, err = LoadTrigger(context.Background(), v2Client(t, true, legacy, action), "cm")
+	require.NoError(t, err)
+	require.Equal(t, main, template)
+
+	// Without the Definition CRD, the TriggerDefinition is read.
+	template, err = LoadTrigger(context.Background(), v2Client(t, false, legacy), "cm")
+	require.NoError(t, err)
+	require.Equal(t, main, template)
+}

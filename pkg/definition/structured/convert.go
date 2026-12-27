@@ -44,7 +44,7 @@ type Compile func(src string) (cue.Value, error)
 
 // programRoles run a program: their run field's members are lifted to the
 // template's top level, where the workflow engine finds tasks by path.
-var programRoles = map[string]bool{"workflowstep": true, "source": true}
+var programRoles = map[string]bool{"workflowstep": true, "source": true, "action": true}
 
 // schemaPreamble is the package clause and file attributes, which cannot
 // appear inside the template.

@@ -19,6 +19,7 @@ package structured
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -105,7 +106,7 @@ func parse(src string) (*parsedFile, bool, error) {
 var ErrNotSynthesized = fmt.Errorf("role not synthesized")
 
 // synthesized are the roles the engine renders.
-var synthesized = map[string]bool{"#Component": true, "#Trait": true, "#WorkflowStep": true}
+var synthesized = map[string]bool{"#Component": true, "#Trait": true, "#WorkflowStep": true, "#Trigger": true, "#TriggerAction": true}
 
 // Read evaluates a vela/definition file against the schema and returns the
 // definition as data. The schema's markers say what each field is: the
@@ -177,13 +178,13 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 	}
 	v, err := compile(importsText(d.Imports) + schemaText() + d.Helpers + "\n_def: " + schemaLet + "." + pf.role + " & " + written + "\n" + ctxText)
 	if err == nil {
-		err = v.Err()
+		err = withoutRefusals(v.Err())
 	}
 	if err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
 	def := Hidden(v, "_def")
-	if err := def.Validate(); err != nil {
+	if err := withoutRefusals(def.Validate()); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
 	if err := checkLets(compile, importsText(d.Imports)+schemaText()+d.Helpers+"\n_def: "+schemaLet+"."+pf.role+" & ", written, "\n"+ctxText); err != nil {
@@ -416,16 +417,40 @@ func checkProgram(d *Definition, compile Compile, ctxText string, s samples) err
 // definition: a field its type does not allow, or a value of the wrong type.
 // The rest come of evaluating with values that are only types, such as a
 // task's result read before the task has run, and are left to render time.
+// A refusal is not a mistake: true & [if bad {"why"}, true][0], as a
+// trigger refuses parameters that do not go together, conflicts true with
+// its reason when a pass sets them so.
 func mistakes(err error) error {
 	if err == nil {
 		return nil
 	}
 	var kept []string
-	for _, e := range cueerrors.Errors(err) {
+	for _, e := range cueerrors.Errors(withoutRefusals(err)) {
 		msg := e.Error()
 		if strings.Contains(msg, "not allowed") || strings.Contains(msg, "conflicting values") ||
 			strings.Contains(msg, "mismatched types") || strings.Contains(msg, "invalid value") {
 			kept = append(kept, msg)
+		}
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s", strings.Join(kept, "; "))
+}
+
+// refusal is a refusal's conflict: true with a reason.
+var refusal = regexp.MustCompile(`conflicting values true and "[^"]*" \(mismatched types bool and string\)`)
+
+// withoutRefusals is err less its refusals, nil when it has nothing else: a
+// definition may refuse what nobody has set yet, such as a choice it needs.
+func withoutRefusals(err error) error {
+	if err == nil {
+		return nil
+	}
+	var kept []string
+	for _, e := range cueerrors.Errors(err) {
+		if !refusal.MatchString(e.Error()) {
+			kept = append(kept, e.Error())
 		}
 	}
 	if len(kept) == 0 {
@@ -794,7 +819,7 @@ func checkLets(compile Compile, before, body, after string) error {
 		err = v.Err()
 	}
 	if err == nil {
-		err = Hidden(v, "_def").Validate(cue.Hidden(true))
+		err = withoutRefusals(Hidden(v, "_def").Validate(cue.Hidden(true)))
 	}
 	if err != nil {
 		return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), "_def."+letField, "let "))

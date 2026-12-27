@@ -163,3 +163,57 @@ export interface SourceDefinition extends RoleDefinition {
 export function defineSource(d: SourceDefinition): string {
   return publishRole("source", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "schema", "storage", "run"]);
 }
+
+/** TriggerDefinition is a trigger definition: its schema's fields, built like a spec. */
+export interface TriggerDefinition extends RoleDefinition {
+  description?: unknown;
+  alias?: unknown;
+  /** replaces names the definitions this one takes over from: an Application naming one resolves to this one. */
+  replaces?: unknown;
+  labels?: unknown;
+  annotations?: unknown;
+  params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
+  /** attributes is passed through to the definition's spec as written. */
+  attributes?: unknown;
+  /** watch is the objects the trigger watches; one of watch, poll and schedule says what it reads. */
+  watch?: unknown;
+  /** poll reads output on an interval, firing when it changes. */
+  poll?: unknown;
+  /** schedule fires on a cron schedule. */
+  schedule?: unknown;
+  /** schema is the shape of output, which an action's properties read. */
+  schema?: unknown;
+  /** fire is whether an event fires the trigger; it always does when unset. */
+  fire?: unknown;
+  /** output is what the trigger hands its actions, as context.data. */
+  output?: unknown;
+}
+
+/** defineTrigger publishes a trigger definition. */
+export function defineTrigger(d: TriggerDefinition): string {
+  return publishRole("trigger", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "watch", "poll", "schedule", "schema", "fire", "output"]);
+}
+
+/** TriggerActionDefinition is a action definition: its schema's fields, built like a spec. */
+export interface TriggerActionDefinition extends RoleDefinition {
+  description?: unknown;
+  alias?: unknown;
+  /** replaces names the definitions this one takes over from: an Application naming one resolves to this one. */
+  replaces?: unknown;
+  labels?: unknown;
+  annotations?: unknown;
+  params?: unknown;
+  /** parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open. */
+  parameter?: unknown;
+  /** attributes is passed through to the definition's spec as written. */
+  attributes?: unknown;
+  /** run is the action's program: the calls it makes when a trigger fires. */
+  run?: unknown;
+}
+
+/** defineTriggerAction publishes a action definition. */
+export function defineTriggerAction(d: TriggerActionDefinition): string {
+  return publishRole("action", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "run"]);
+}

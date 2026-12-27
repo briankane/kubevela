@@ -45,7 +45,7 @@ var stdlib = []stdPkg{
 		{"ToLower", 1}, {"ToUpper", 1}, {"ToTitle", 1}, {"Trim", 2}, {"TrimPrefix", 2}, {"TrimSuffix", 2},
 		{"TrimSpace", 1}}},
 	{"list", "list", "Lists", []stdFn{{"Concat", 1}, {"Contains", 2}, {"Drop", 2}, {"FlattenN", 2}, {"Max", 1},
-		{"Min", 1}, {"Range", 3}, {"Slice", 3}, {"Sum", 1}, {"Take", 2}, {"UniqueItems", 1}}},
+		{"Min", 1}, {"Range", 3}, {"Slice", 3}, {"Sum", 1}, {"Take", 2}, {"MinItems", 1}, {"MaxItems", 1}, {"UniqueItems", 1}}},
 	{"strconv", "strconv", "Strconv", []stdFn{{"Atoi", 1}, {"FormatBool", 1}, {"FormatFloat", 4}, {"FormatInt", 2},
 		{"ParseBool", 1}, {"ParseFloat", 2}, {"ParseInt", 3}, {"Quote", 1}, {"Unquote", 1}}},
 	{"json", "encoding/json", "JSON", []stdFn{{"Indent", 3}, {"Marshal", 1}, {"MarshalStream", 1},
@@ -53,6 +53,8 @@ var stdlib = []stdPkg{
 	{"yaml", "encoding/yaml", "YAML", []stdFn{{"Marshal", 1}, {"MarshalStream", 1}, {"Unmarshal", 1},
 		{"Validate", 2}}},
 	{"base64", "encoding/base64", "Base64", []stdFn{{"Decode", 2}, {"Encode", 2}}},
+	{"hex", "encoding/hex", "Hex", []stdFn{{"Decode", 1}, {"Encode", 1}}},
+	{"sha256", "crypto/sha256", "SHA256", []stdFn{{"Sum256", 1}}},
 	{"math", "math", "Math", []stdFn{{"Abs", 1}, {"Ceil", 1}, {"Floor", 1}, {"Round", 1}}},
 	{"regexp", "regexp", "Regexp", []stdFn{{"Find", 2}, {"FindAll", 3}, {"Match", 2}, {"ReplaceAll", 3}}},
 	// Each path function takes the OS as a last argument CUE defaults to
