@@ -59,16 +59,7 @@ func SetOperator(t *v1alpha1.Tenant, role v1alpha1.ProjectRole, run, approve []v
 	}
 	own := t.Spec.ProjectRoles[role]
 	own.OperationImpact, own.ApproveImpact = run, approve
-	if own.Sessions == nil && own.OperationImpact == nil && own.ApproveImpact == nil && own.DestinationAccess == nil {
-		if delete(t.Spec.ProjectRoles, role); len(t.Spec.ProjectRoles) == 0 {
-			t.Spec.ProjectRoles = nil
-		}
-		return nil
-	}
-	if t.Spec.ProjectRoles == nil {
-		t.Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{}
-	}
-	t.Spec.ProjectRoles[role] = own
+	setRole(t, role, own)
 	return nil
 }
 
