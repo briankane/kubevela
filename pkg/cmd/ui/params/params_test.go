@@ -91,7 +91,7 @@ func TestReadTypesWhatSetGives(t *testing.T) {
 	for set, want := range map[string]string{
 		"nodes.count=three": "nodes.count must be a number",
 		"nodes.spot=yes":    "nodes.spot must be true or false",
-		"region":            `--set takes name=value, not "region"`,
+		"region":            `--set takes name=value`,
 	} {
 		_, err := (&Flags{Sets: []string{set}}).Read(parse(t, cluster), nil)
 		require.EqualError(t, err, want)
