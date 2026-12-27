@@ -85,7 +85,7 @@ func controlWorkflow(account, kubevela context.Context, cli client.Client, key c
 	}
 
 	if workflow == nil {
-		return "", fmt.Errorf("Application %s has no workflow yet", app.Name) //nolint:staticcheck // a kind starts with a capital
+		return "", fmt.Errorf("the Application %s has no workflow yet", app.Name)
 	}
 	if action == WorkflowTerminate {
 		if workflow.Terminated || workflow.Finished {

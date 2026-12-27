@@ -212,9 +212,9 @@ func TestWhatCannotBeControlled(t *testing.T) {
 		step   string
 		why    string
 	}{
-		"suspend what has no workflow":   {action: WorkflowSuspend, why: "Application shop has no workflow yet"},
-		"resume what has no workflow":    {action: WorkflowResume, why: "Application shop has no workflow yet"},
-		"terminate what has no workflow": {action: WorkflowTerminate, why: "Application shop has no workflow yet"},
+		"suspend what has no workflow":   {action: WorkflowSuspend, why: "the Application shop has no workflow yet"},
+		"resume what has no workflow":    {action: WorkflowResume, why: "the Application shop has no workflow yet"},
+		"terminate what has no workflow": {action: WorkflowTerminate, why: "the Application shop has no workflow yet"},
 		"suspend what was terminated":    {st: over, action: WorkflowSuspend, why: "was terminated"},
 		"resume what was terminated":     {st: over, action: WorkflowResume, why: "was terminated"},
 		"suspend one step":               {st: running(), action: WorkflowSuspend, step: "deploy", why: "only restart takes a step"},

@@ -148,14 +148,14 @@ func TestAFailureInOneClusterLeavesTheOthers(t *testing.T) {
 }
 
 func TestFailFastRunsOneClusterAtATime(t *testing.T) {
-	h, broken := regions(t, failFast, "where", "where")
+	h, _ := regions(t, failFast, "where", "where")
 	names := []string{"stepa-west", "stepb-west", "stepa-east", "stepb-east"}
 	op := h.start(t, "first", "west", "east")
 	h.look(t, op, 6)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.Equal(t, names, h.ordered(names...))
 
-	h, broken = regions(t, failFast, "once", "once")
+	h, broken := regions(t, failFast, "once", "once")
 	broken["stepb-west"] = denied
 	op = h.start(t, "first", "west", "east")
 	h.look(t, op, 6)

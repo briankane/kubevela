@@ -122,7 +122,7 @@ func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (
 			}
 		}
 		if what.OnChildFailure.FailFast && c.Over() && c.Phase != v2alpha1.OperationPhaseSucceeded {
-			return "", false, fmt.Errorf("Operation %s %s", c.Name, ended(c))
+			return "", false, errors.New(ended(c))
 		}
 	}
 	return d.outcome(step, what.OnChildFailure, held)
@@ -204,7 +204,7 @@ func (d *dispatcher) outcome(step string, failure opoperation.ChildFailure, held
 		case c.Phase == v2alpha1.OperationPhaseSucceeded:
 			succeeded++
 		case c.Over():
-			bad = append(bad, fmt.Sprintf("Operation %s %s", c.Name, ended(c)))
+			bad = append(bad, ended(c))
 		case c.Phase == "":
 			open = append(open, c.Name+" (not started)")
 		default:
@@ -237,15 +237,17 @@ func atMost(list []string, sep string) string {
 	return strings.Join(list[:most], sep) + sep + fmt.Sprintf("and %d more", len(list)-most)
 }
 
+// ended is how a child that is over ended, by name.
 func ended(c *v2alpha1.OperationChild) string {
 	how := map[v2alpha1.OperationPhase]string{v2alpha1.OperationPhaseCancelled: "was cancelled", v2alpha1.OperationPhaseSucceeded: "succeeded"}[c.Phase]
 	if how == "" {
 		how = "failed"
 	}
-	if c.Message == "" {
-		return how
+	out := "Operation " + c.Name + " " + how
+	if c.Message != "" {
+		out += ": " + c.Message
 	}
-	return how + ": " + c.Message
+	return out
 }
 
 func describe(s opoperation.ComponentSelector) string {

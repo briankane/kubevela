@@ -618,9 +618,8 @@ func TestANameThatIsTakenGetsAnother(t *testing.T) {
 func TestAChildIsKeptUntilItsParentHasItOnRecord(t *testing.T) {
 	s := newStore(t, nil, dispatchStep("save", `{"selector":{"componentType":"db"},"template":"save","retention":{"ttlSecondsAfterFinished":1}}`))
 	op := s.begin(t)
-	child := s.child(t, orders)
 	s.ends(t, orders, v2alpha1.OperationPhaseSucceeded, "")
-	child = s.child(t, orders)
+	child := s.child(t, orders)
 	child.Status.CompletionTime = &metav1.Time{Time: time.Now().Add(-time.Minute)}
 	require.NoError(t, s.Client.Status().Update(context.Background(), child))
 	res := s.look(t, child, 1)

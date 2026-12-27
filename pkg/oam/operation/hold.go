@@ -56,7 +56,7 @@ func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.Operati
 	case err != nil:
 		return Hold{}, err
 	case op.Spec.Removal == nil || op.Spec.Removal.UID != uid:
-		return refused(fmt.Errorf("Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name)), nil
+		return refused(fmt.Errorf("the Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name)), nil
 	default:
 		if asked != nil {
 			if err := asked(op); err != nil {
@@ -103,7 +103,7 @@ func HoldUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 	case err != nil:
 		return Hold{}, err
 	case op.Spec.Upgrade == nil || !metav1.IsControlledBy(op, app):
-		return refused(fmt.Errorf("Operation %s/%s has the name of the one that upgrades it, and is another: delete it", op.Namespace, op.Name)), nil
+		return refused(fmt.Errorf("the Operation %s/%s has the name of the one that upgrades it, and is another: delete it", op.Namespace, op.Name)), nil
 	default:
 		return standing(op), nil
 	}
