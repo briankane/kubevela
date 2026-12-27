@@ -453,7 +453,7 @@ status:
 | **Library**, in a project | The templates it may install, by category, with icon and search. Opening one gives its readme, versions and **Install**: a name, where it goes, which versions to take, and the form. One that is `OnePerTenant` and taken shows where it is, if the person may know. |
 | **An install's Application page** | The template and version, **Update Available**, and the form in place of the component editor. Graphs, logs and rollback are the same as for any Application. |
 | **Tenant Settings, Templates** | The Tenant's own templates, and every install across its projects. |
-| **Platform, Templates** | Every template, its versions, who is granted it, and how many installs are on each version. |
+| **Extension, Templates**, for the Platform | Every template, its versions, who is granted it, and how many installs are on each version. It publishes a version from a registry, first listing the definitions installers will use and anything the hub lacks, and grants a template to a Tenant. What is installed is shown to platform admins only. |
 
 ## In the CLI
 
