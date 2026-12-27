@@ -329,6 +329,8 @@ func saSubject(project string) rbacv1.Subject {
 	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: access.ProjectServiceAccount, Namespace: project}
 }
 
+//
+//nolint:gocyclo // one flat pass over what a project is given
 func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	res := &ProjectResult{}
 	tenant, ns := ProjectTenant(p), ProjectNamespace(p)
