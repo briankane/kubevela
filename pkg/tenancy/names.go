@@ -179,7 +179,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		// KEP-2.38's views: what the project may use, rather than raw reads in vela-system; its revisions without the
 		// definitions' code an ApplicationRevision holds; and what it applied without the objects a ResourceTracker holds.
 		r([]string{"get", "list"}, []string{"vela.oam.dev"}, "definitions", "packages", "destinations", "revisions", "configtemplates",
-			"applicationresourcetrackers", "operationtemplates"),
+			"applicationresourcetrackers", "operationtemplates", "templates"),
 	}
 	// An Operation is one invocation: started and deleted, never edited. Admission checks what it may run, and lets
 	// nobody but KubeVela write more of its status than a request to restart, resume, suspend or terminate it.

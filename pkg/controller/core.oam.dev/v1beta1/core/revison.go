@@ -34,15 +34,18 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	"github.com/oam-dev/kubevela/pkg/controller/utils"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
@@ -502,10 +505,37 @@ func CleanUpDefinitionRevision(ctx context.Context, cli client.Client, def runti
 	return nil
 }
 
-// pinnedRevisions returns the names of revs that an Application or a plane pins as <definition>@v<n>. A
+// pinnedRevisions returns the names of revs that an Application, a plane or a published template pins.
+func pinnedRevisions(ctx context.Context, cli client.Client, kind common.DefinitionType, def metav1.Object, revs []v1beta1.DefinitionRevision) (map[string]bool, error) {
+	pinned, err := pinnedByApplications(ctx, cli, kind, def, revs)
+	if err != nil || def.GetNamespace() != oam.SystemDefinitionNamespace || !utilfeature.DefaultFeatureGate.Enabled(features.EnableApplicationTemplates) {
+		return pinned, err
+	}
+	// Any published version can be installed, so what it pins is kept whether or not one is.
+	published := &v1alpha1.ApplicationTemplateRevisionList{}
+	if err := cli.List(ctx, published, client.InNamespace(oam.SystemDefinitionNamespace), client.UnsafeDisableDeepCopy); err != nil {
+		return nil, err
+	}
+	types := map[string]bool{}
+	for _, t := range published.Items {
+		for _, d := range t.Spec.Definitions {
+			if strings.EqualFold(string(d.Kind), string(kind)) {
+				types[d.Type] = true
+			}
+		}
+	}
+	for _, rev := range revs {
+		if version, ok := strings.CutPrefix(rev.Name, def.GetName()+"-v"); ok && types[def.GetName()+"@v"+version] {
+			pinned[rev.Name] = true
+		}
+	}
+	return pinned, nil
+}
+
+// pinnedByApplications returns the names of revs that an Application or a plane pins as <definition>@v<n>. A
 // definition in the system namespace may be pinned from any namespace, any other only from its
 // own.
-func pinnedRevisions(ctx context.Context, cli client.Client, kind common.DefinitionType, def metav1.Object, revs []v1beta1.DefinitionRevision) (map[string]bool, error) {
+func pinnedByApplications(ctx context.Context, cli client.Client, kind common.DefinitionType, def metav1.Object, revs []v1beta1.DefinitionRevision) (map[string]bool, error) {
 	var reader client.Reader = cli
 	indexed := velacache.DefinitionPinIndexed
 	if sharding.EnableSharding && LiveReader != nil {

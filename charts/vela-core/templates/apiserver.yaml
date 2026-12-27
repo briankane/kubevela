@@ -25,7 +25,7 @@ spec:
             - "--secure-port=9443"
             - "--access-mode={{ .Values.tenancy.accessMode }}"
             - "--project-mode={{ .Values.tenancy.projectMode }}"
-            - "--feature-gates=EnableTenants=true"
+            - "--feature-gates=EnableTenants=true,EnableApplicationTemplates={{- (.Values.applicationTemplates | default dict).enabled | default false | toString -}}"
           ports:
             - {containerPort: 9443, name: https}
           readinessProbe:

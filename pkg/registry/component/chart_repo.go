@@ -134,6 +134,35 @@ func chartRepoEntry(ctx context.Context, reg Registry, name, version string) (*h
 }
 
 func chartRepoEntries(ctx context.Context, reg Registry, name string) (helmrepo.ChartVersions, error) {
+	index, err := chartRepoIndex(ctx, reg)
+	if err != nil {
+		return nil, err
+	}
+	entries := index.Entries[name]
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("%s is not in the index of %s: %w", name, reg.Helm.URL, ErrPackageNotExist)
+	}
+	return entries, nil
+}
+
+// ListChartRepositoryPackages lists every chart in a Helm chart repository's
+// index, with its versions.
+func ListChartRepositoryPackages(ctx context.Context, reg Registry) (_ map[string][]string, err error) {
+	defer func() { err = redactURLs(err) }()
+	index, err := chartRepoIndex(ctx, reg)
+	if err != nil {
+		return nil, err
+	}
+	packages := make(map[string][]string, len(index.Entries))
+	for name, entries := range index.Entries {
+		for _, e := range entries {
+			packages[name] = append(packages[name], e.Version)
+		}
+	}
+	return packages, nil
+}
+
+func chartRepoIndex(ctx context.Context, reg Registry) (*helmrepo.IndexFile, error) {
 	src := reg.ChartRepositorySource()
 	if src == nil {
 		return nil, fmt.Errorf("registry %q is not a Helm chart repository", reg.Name)
@@ -147,11 +176,7 @@ func chartRepoEntries(ctx context.Context, reg Registry, name string) (helmrepo.
 	if err := yaml.Unmarshal(body, index); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", indexURL, err)
 	}
-	entries := index.Entries[name]
-	if len(entries) == 0 {
-		return nil, fmt.Errorf("%s is not in the index of %s: %w", name, src.URL, ErrPackageNotExist)
-	}
-	return entries, nil
+	return index, nil
 }
 
 // ChartRepositoryURL is the URL a Helm chart repository is reached at: one

@@ -74,6 +74,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth/signature"
 	"github.com/oam-dev/kubevela/pkg/cache"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	apptemplatectrl "github.com/oam-dev/kubevela/pkg/controller/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
@@ -1218,6 +1219,13 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		}
 	}
 	klog.InfoS("OAM controllers setup completed successfully")
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTemplates) {
+		if err := (&apptemplatectrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller publishing Application templates")
+			return err
+		}
+	}
 
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		klog.InfoS("Setting up vela-access")

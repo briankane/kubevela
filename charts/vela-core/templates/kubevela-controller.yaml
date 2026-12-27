@@ -509,6 +509,7 @@ spec:
             - "--feature-gates=AuthenticateOperation={{ .Values.operations.authenticate | default false }}"
             - "--feature-gates=OperationsRunAsInvoker={{ .Values.operations.runAsInvoker | default false }}"
             {{- end }}
+            - "--feature-gates=EnableApplicationTemplates={{- (.Values.applicationTemplates | default dict).enabled | default false | toString -}}"
             - "--feature-gates=ZstdResourceTracker={{- .Values.featureGates.zstdResourceTracker | toString -}}"
             - "--feature-gates=ApplyOnce={{- .Values.featureGates.applyOnce | toString -}}"
             - "--feature-gates=MultiStageComponentApply= {{- .Values.featureGates.multiStageComponentApply | toString -}}"
