@@ -188,6 +188,7 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		// aux
 		KubeCommandGroup(f, "1", ioStream),
 		CueXCommandGroup(f, "2"),
+		NewCueXPackageCommand(f, true),
 		NewMCPCommand(f, "3", ioStream),
 		NewQlCommand(commandArgs, "4", ioStream),
 		NewCompletionCommand("5"),
