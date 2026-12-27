@@ -73,7 +73,8 @@ func (f *Flags) Read(s schema.UISchema, stdin io.Reader) (form.Values, error) {
 	before := clone(values)
 	for _, set := range f.Sets {
 		if !strings.Contains(set, "=") {
-			return nil, ui.Usagef("--set takes name=value, not %q", set)
+			// What was typed can be a password, so it is not repeated.
+			return nil, ui.Usagef("--set takes name=value")
 		}
 		if err := strvals.ParseIntoString(set, values); err != nil {
 			name, _, _ := strings.Cut(set, "=")
