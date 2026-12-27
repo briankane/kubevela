@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	cuexv1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/describe"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
+	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
 const testNamingCUE = `package naming
@@ -177,4 +179,22 @@ func TestPackageShowOffline(t *testing.T) {
 
 	cmd.SetArgs([]string{"show", "acme.com/naming"})
 	assert.ErrorContains(t, cmd.Execute(), "connection refused")
+}
+
+// With somebody to ask, show with no package picks one and says how to show it again.
+func TestPackageShowPicks(t *testing.T) {
+	packageUI = func(cmd *cobra.Command) *ui.UI {
+		return ui.Answering(util.IOStreams{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr()})
+	}
+	defer func() { packageUI = commandUI }()
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(testPackage("team-a", "naming", "acme.com/naming")).Build()
+	cmd := NewCueXPackageCommand(velacmd.NewTestFactory(&rest.Config{}, c), false)
+	var out, errOut bytes.Buffer
+	cmd.SetIn(strings.NewReader("1\n"))
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"show"})
+	require.NoError(t, cmd.Execute(), errOut.String())
+	assert.Contains(t, out.String(), "acme.com/naming  (team-a/naming)")
+	assert.Contains(t, errOut.String(), "vela cuex package show team-a/naming")
 }

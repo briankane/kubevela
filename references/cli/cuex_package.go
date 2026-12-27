@@ -35,6 +35,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
+// packageUI is how the package commands ask and answer.
+var packageUI = commandUI
+
 func commandUI(cmd *cobra.Command) *ui.UI {
 	return NewUI(util.IOStreams{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr()})
 }
@@ -100,7 +103,7 @@ func newCueXPackageListCommand(f velacmd.Factory) *cobra.Command {
 					out = append(out, b.Summary())
 				}
 			}
-			return printPackageList(commandUI(cmd), out, o.output)
+			return printPackageList(packageUI(cmd), out, o.output)
 		},
 	}
 	cmd.Flags().StringVarP(&o.namespace, "namespace", "n", "", "list the Packages in this namespace only")
@@ -175,7 +178,7 @@ func newCueXPackageShowCommand(f velacmd.Factory) *cobra.Command {
 			vela cuex package show ext/db/mysql --files`)),
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			u := commandUI(cmd)
+			u := packageUI(cmd)
 			if o.compiler != "" && packageCompilers[o.compiler] == "" {
 				return ui.Usagef("unknown compiler %q: use components or workflow", o.compiler)
 			}
