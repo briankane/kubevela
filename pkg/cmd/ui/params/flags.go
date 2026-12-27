@@ -133,6 +133,10 @@ func typedValue(p *schema.UIParameter, before, v any, name string) (any, error) 
 		}
 		return t, nil
 	case []any:
+		if len(t) == 1 && t[0] == "" {
+			// Helm reads name={} as a list of one empty string.
+			return []any{}, nil
+		}
 		was, _ := before.([]any)
 		for i, item := range t {
 			var had any

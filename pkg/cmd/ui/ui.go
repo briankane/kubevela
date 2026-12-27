@@ -65,9 +65,37 @@ func New(streams util.IOStreams, o Options) *UI {
 	}
 }
 
-// Answering is a UI where somebody types plain lines into streams.In, for tests of what a command asks.
-func Answering(streams util.IOStreams) *UI {
-	return &UI{IOStreams: streams, interactive: true, accessible: true}
+// Answering is a UI where somebody types plain lines into streams.In, for tests of what a command asks. Of the options,
+// only Yes applies.
+func Answering(streams util.IOStreams, o ...Options) *UI {
+	u := &UI{IOStreams: streams, interactive: true, accessible: true}
+	for _, set := range o {
+		u.yes = u.yes || set.Yes
+	}
+	return u
+}
+
+// typed is the input of plain prompts. It gives a byte at a time, since each of huh's prompts scans it with a buffer of
+// its own, which must not hold what the next prompt is to read.
+type typed struct {
+	io.Reader
+	// midLine is set part way through a line, and ended once the input ends with no answer given.
+	midLine, ended bool
+}
+
+func (r *typed) Read(p []byte) (int, error) {
+	if len(p) > 1 {
+		p = p[:1]
+	}
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.midLine = p[0] != '\n'
+	}
+	if errors.Is(err, io.EOF) {
+		r.ended = r.ended || !r.midLine
+		r.midLine = false
+	}
+	return n, err
 }
 
 func isTerminal(stream any) bool {
@@ -207,12 +235,30 @@ func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
 }
 
 func (u *UI) runGroups(ctx context.Context, groups ...*huh.Group) error {
-	err := huh.NewForm(groups...).WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16)).
-		WithAccessible(u.accessible).RunWithContext(ctx)
+	form := huh.NewForm(groups...).WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16))
+	var err error
+	if u.accessible {
+		err = runPlain(ctx, form, &typed{Reader: u.In})
+	} else {
+		err = form.RunWithContext(ctx)
+	}
 	if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, io.EOF) {
 		return ErrCancelled
 	}
 	return err
+}
+
+// runPlain runs a form as plain prompts. Input that ends before an answer is io.EOF, where huh's list panics and its
+// other prompts take their defaults.
+func runPlain(ctx context.Context, form *huh.Form, in *typed) (err error) {
+	defer func() {
+		if !in.ended {
+			return
+		}
+		_ = recover()
+		err = io.EOF
+	}()
+	return form.WithInput(in).WithAccessible(true).RunWithContext(ctx)
 }
 
 func titled(what string) string {

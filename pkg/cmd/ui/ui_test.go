@@ -152,7 +152,7 @@ func TestAnswersAreLeftOnScreenWithoutSecrets(t *testing.T) {
 func TestAFormThatEndsEarlyLeavesNothingRequiredOut(t *testing.T) {
 	u, _, _ := answering("")
 	_, err := u.Fill(context.Background(), []Field{{Name: "region", Required: true}}, nil)
-	require.EqualError(t, err, "region is required")
+	require.ErrorIs(t, err, ErrCancelled)
 }
 
 func TestPrint(t *testing.T) {
@@ -213,6 +213,63 @@ func TestAskIsNotAnsweredByYes(t *testing.T) {
 	got, err = u.Ask(context.Background(), "Add another port?")
 	require.NoError(t, err)
 	require.True(t, got)
+}
+
+func TestPickAndFillAreNotAnsweredByYes(t *testing.T) {
+	ctx := context.Background()
+	roles := []Option{{Value: "deployer"}, {Value: "admin"}}
+	fields := []Field{{Name: "reason", Required: true}, {Name: "length", Default: "1h"}}
+
+	u, _, _ := scripted()
+	u.yes = true
+	_, err := u.Pick(ctx, "role", "vela role assume <name>", roles)
+	require.Equal(t, CodeUsage, ExitCode(err))
+	_, err = u.Fill(ctx, fields, nil)
+	require.ErrorContains(t, err, "missing reason")
+
+	u, _, _ = answering("2\n")
+	u.yes = true
+	role, err := u.Pick(ctx, "role", "vela role assume <name>", roles)
+	require.NoError(t, err)
+	require.Equal(t, "admin", role)
+
+	u, _, _ = answering("fixing prod\n30m\n")
+	u.yes = true
+	got, err := u.Fill(ctx, fields, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"reason": "fixing prod", "length": "30m"}, got)
+}
+
+func TestEachPromptReadsOnlyItsOwnAnswer(t *testing.T) {
+	ctx := context.Background()
+	in := strings.NewReader("a\nb\ny\n")
+	u := Answering(util.IOStreams{In: in, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}, Options{Yes: true})
+	got, err := u.Fill(ctx, []Field{{Name: "x", Required: true}}, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"x": "a"}, got)
+	got, err = u.Fill(ctx, []Field{{Name: "y", Required: true}}, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"y": "b"}, got)
+	require.NoError(t, u.Confirm(ctx, "Create it?", ""))
+	agreed, err := u.Ask(ctx, "Another?")
+	require.NoError(t, err)
+	require.True(t, agreed, "Confirm must not have read the answer")
+}
+
+func TestEndOfInputCancels(t *testing.T) {
+	ctx := context.Background()
+	u, _, _ := answering("")
+	_, err := u.Pick(ctx, "role", "vela role assume <name>", []Option{{Value: "deployer"}, {Value: "admin"}})
+	require.ErrorIs(t, err, ErrCancelled)
+	_, err = u.Fill(ctx, []Field{{Name: "reason", Required: true}}, nil)
+	require.ErrorIs(t, err, ErrCancelled)
+	_, err = u.Ask(ctx, "Another?")
+	require.ErrorIs(t, err, ErrCancelled)
+
+	u, _, _ = answering("2")
+	role, err := u.Pick(ctx, "role", "vela role assume <name>", []Option{{Value: "deployer"}, {Value: "admin"}})
+	require.NoError(t, err, "an answer needs no newline")
+	require.Equal(t, "admin", role)
 }
 
 func TestAListIsOneItemALine(t *testing.T) {
