@@ -21,7 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -224,20 +223,8 @@ func TestVelaUXFixtures(t *testing.T) {
 // typing is a UI where each line answers one prompt.
 func typing(lines ...string) (*ui.UI, *bytes.Buffer) {
 	said := &bytes.Buffer{}
-	in := &slow{lines: lines}
+	in := strings.NewReader(strings.Join(lines, "\n") + "\n")
 	return ui.Answering(util.IOStreams{In: in, Out: &bytes.Buffer{}, ErrOut: said}), said
-}
-
-// slow gives a line a read, as a terminal does.
-type slow struct{ lines []string }
-
-func (s *slow) Read(p []byte) (int, error) {
-	if len(s.lines) == 0 {
-		return 0, io.EOF
-	}
-	n := copy(p, s.lines[0]+"\n")
-	s.lines = s.lines[1:]
-	return n, nil
 }
 
 func TestTheFormFollowsTheAnswers(t *testing.T) {
