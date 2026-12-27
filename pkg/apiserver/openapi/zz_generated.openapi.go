@@ -45,9 +45,12 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationList":                schema_pkg_apiserver_apis_v1alpha1_DestinationList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationSpec":                schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Function":                       schema_pkg_apiserver_apis_v1alpha1_Function(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Membership":                     schema_pkg_apiserver_apis_v1alpha1_Membership(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus":               schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package":                        schema_pkg_apiserver_apis_v1alpha1_Package(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageList":                    schema_pkg_apiserver_apis_v1alpha1_PackageList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec":                    schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership":              schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Render":                         schema_pkg_apiserver_apis_v1alpha1_Render(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus":                   schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject":                 schema_pkg_apiserver_apis_v1alpha1_RenderedObject(ref),
@@ -60,6 +63,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptions":                    schema_pkg_apiserver_apis_v1alpha1_RoleOptions(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsSpec":                schema_pkg_apiserver_apis_v1alpha1_RoleOptionsSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsStatus":              schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership":               schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource":                schema_pkg_apiserver_apis_v1alpha1_TrackedResource(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition":                 schema_pkg_apiserver_apis_v1alpha1_UsedDefinition(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload":                       schema_pkg_apiserver_apis_v1alpha1_Workload(ref),
@@ -874,6 +878,86 @@ func schema_pkg_apiserver_apis_v1alpha1_Function(ref common.ReferenceCallback) c
 	}
 }
 
+func schema_pkg_apiserver_apis_v1alpha1_Membership(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Membership is the Tenants and projects the caller belongs to. Nothing is asked and nothing is written: creating one answers for whoever does.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus"),
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus", v1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "MembershipStatus is what they belong to: each Tenant before those below it.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"tenants": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership"),
+									},
+								},
+							},
+						},
+					},
+					"projects": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership"),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership"},
+	}
+}
+
 func schema_pkg_apiserver_apis_v1alpha1_Package(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -996,6 +1080,120 @@ func schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref common.ReferenceCallback
 		},
 		Dependencies: []string{
 			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Function"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ProjectMembership is a project they are in.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"tenant": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"alias": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"description": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"namespace": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"message": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"environments": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Environments are its environments' namespaces, by name.",
+							Type:        []string{"object"},
+							AdditionalProperties: &spec.SchemaOrBool{
+								Allows: true,
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"destinations": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Destinations are where it may deploy, as <cluster>/<env>.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"roles": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"assumes": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"tenant", "name", "namespace"},
+			},
+		},
 	}
 }
 
@@ -1508,6 +1706,92 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref common.ReferenceCa
 		},
 		Dependencies: []string{
 			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOption"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TenantMembership is a Tenant they are in. One above it, that they are not in, has a name, alias and parent only.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"alias": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"parent": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"message": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"projects": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Projects are those of its own that they are in.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"roles": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Roles they hold there, and Assumes those they may assume for a session: tenant-admin, or a role in every project below.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"assumes": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
 	}
 }
 

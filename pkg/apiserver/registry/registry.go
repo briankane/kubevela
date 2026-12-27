@@ -327,3 +327,35 @@ func (r *RoleOptions) Create(ctx context.Context, obj runtime.Object, _ rest.Val
 	}
 	return r.Find(ctx, ns, in, user)
 }
+
+// Memberships is create-only: the result is the Tenants and projects whoever creates it belongs to.
+type Memberships struct {
+	Of func(ctx context.Context, user authenticationv1.UserInfo) (*views.Membership, error)
+}
+
+var (
+	_ rest.Creater              = &Memberships{} //nolint:misspell // the interface's name
+	_ rest.Scoper               = &Memberships{}
+	_ rest.SingularNameProvider = &Memberships{}
+)
+
+// New implements rest.Storage.
+func (r *Memberships) New() runtime.Object { return &views.Membership{} }
+
+// Destroy implements rest.Storage.
+func (r *Memberships) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (r *Memberships) NamespaceScoped() bool { return false }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (r *Memberships) GetSingularName() string { return "membership" }
+
+// Create implements the interface. Nothing is stored, so dry run and a real create are the same.
+func (r *Memberships) Create(ctx context.Context, _ runtime.Object, _ rest.ValidateObjectFunc, _ *metav1.CreateOptions) (runtime.Object, error) {
+	user, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Of(ctx, user)
+}
