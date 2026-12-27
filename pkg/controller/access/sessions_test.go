@@ -18,6 +18,7 @@ package access
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -27,12 +28,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -98,4 +101,138 @@ func TestASessionWaitsForItsRoleToBeWritten(t *testing.T) {
 	require.NoError(t, c.Create(ctx, stranger))
 	key.Name = "developer-2"
 	require.Equal(t, accessv1alpha1.SessionDenied, phase(), "and so is someone who may not assume it")
+}
+
+// approvals is a hub where everyone may assume and approve, with one role held for count approvals.
+func approvals(t *testing.T, count int, limits []accessv1alpha1.SessionLimit, objs ...client.Object) (client.Client, *Sessions) {
+	role := &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "pay-web", Name: "admin"},
+		Spec: accessv1alpha1.AccessRoleSpec{Role: "admin", Limits: limits}}
+	if count > 0 {
+		role.Spec.RequireApproval = &accessv1alpha1.Approval{Count: count}
+	}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(append(objs, role)...).WithStatusSubresource(&accessv1alpha1.AccessSession{}).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, w client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if r, ok := obj.(*authzv1.SubjectAccessReview); ok {
+					r.Status.Allowed = true
+					return nil
+				}
+				return w.Create(ctx, obj, opts...)
+			},
+			SubResourceCreate: func(_ context.Context, _ client.Client, _ string, _, sub client.Object, _ ...client.SubResourceCreateOption) error {
+				sub.(*authnv1.TokenRequest).Status = authnv1.TokenRequestStatus{Token: "t", ExpirationTimestamp: metav1.NewTime(time.Now().Add(15 * time.Minute))}
+				return nil
+			},
+		}).Build()
+	return c, &Sessions{Reader: c, Writer: c}
+}
+
+type who struct{ user, credential string }
+
+func (w who) annotations() map[string]string {
+	a := map[string]string{sessions.AnnotationUser: w.user}
+	if w.credential != "" {
+		a[sessions.AnnotationCredential] = w.credential
+	}
+	return a
+}
+
+func sessionOf(t *testing.T, name string, by who, credential string) *accessv1alpha1.AccessSession {
+	public, _, err := sessions.NewKey()
+	require.NoError(t, err)
+	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "pay-web", Name: name, UID: "1", CreationTimestamp: metav1.Now(), Annotations: by.annotations()},
+		Spec: accessv1alpha1.AccessSessionSpec{Role: "admin", Duration: metav1.Duration{Duration: 15 * time.Minute}, PublicKey: public}}
+	if credential != "" {
+		s.Status = accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionOpen, CredentialID: credential}
+	}
+	return s
+}
+
+func linked(properties string) *configv1alpha1.Config {
+	return &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "identity-links"},
+		Spec: configv1alpha1.ConfigSpec{Properties: &runtime.RawExtension{Raw: []byte(properties)}}}
+}
+
+func TestNobodyApprovesTheirOwnSession(t *testing.T) {
+	const roleAdmin = "system:serviceaccount:pay-web:vela-role-admin"
+	ann := who{user: "oidc:ann"}
+	links := linked(`{"people":[{"names":["oidc:ann","ann"]},{"names":["oidc:bob","bob"]}]}`)
+	for name, c := range map[string]struct {
+		count   int
+		by      []who
+		opens   bool
+		message string
+	}{
+		"somebody else":                        {1, []who{{user: "cal"}}, true, ""},
+		"their own username":                   {1, []who{ann}, false, "their own"},
+		"another name of theirs":               {1, []who{{user: "ann"}}, false, "their own"},
+		"a role they assumed":                  {1, []who{{roleAdmin, "JTI=anns"}}, false, "their own"},
+		"a role somebody else assumed":         {1, []who{{roleAdmin, "JTI=bobs"}}, true, "approved by oidc:bob as vela-role-admin"},
+		"a role with no session to match":      {1, []who{{roleAdmin, "JTI=gone"}}, false, "nobody can be named"},
+		"a role with no credential":            {1, []who{{user: roleAdmin}}, false, "nobody can be named"},
+		"one person twice, by two names":       {2, []who{{user: "bob"}, {user: "oidc:bob"}}, false, "1 of 2"},
+		"one person twice, in and out of role": {2, []who{{user: "bob"}, {roleAdmin, "JTI=bobs"}}, false, "1 of 2"},
+		"two people in one role":               {2, []who{{roleAdmin, "JTI=cals"}, {roleAdmin, "JTI=bobs"}}, true, "approved by cal as vela-role-admin, oidc:bob as vela-role-admin"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			objs := []client.Object{links, sessionOf(t, "asked", ann, ""), sessionOf(t, "anns", ann, "JTI=anns"),
+				sessionOf(t, "bobs", who{user: "oidc:bob"}, "JTI=bobs"), sessionOf(t, "cals", who{user: "cal"}, "JTI=cals")}
+			for i, by := range c.by {
+				objs = append(objs, &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: "pay-web", Name: fmt.Sprintf("a%d", i), Annotations: by.annotations()},
+					Spec: accessv1alpha1.AccessApprovalSpec{Session: "asked", Decision: accessv1alpha1.DecisionApprove}})
+			}
+			cl, s := approvals(t, c.count, nil, objs...)
+			key := client.ObjectKey{Namespace: "pay-web", Name: "asked"}
+			_, err := s.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+			require.NoError(t, err)
+			got := &accessv1alpha1.AccessSession{}
+			require.NoError(t, cl.Get(ctx, key, got))
+			if c.opens {
+				require.Equal(t, accessv1alpha1.SessionOpen, got.Status.Phase, got.Status.Message)
+				require.Contains(t, got.Status.Message, c.message)
+				return
+			}
+			require.Equal(t, accessv1alpha1.SessionPending, got.Status.Phase, got.Status.Message)
+			require.Contains(t, got.Status.Message, c.message)
+		})
+	}
+}
+
+func TestADenialCountsWithNobodyToName(t *testing.T) {
+	cl, s := approvals(t, 1, nil, sessionOf(t, "asked", who{user: "ann"}, ""),
+		&accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: "pay-web", Name: "a", Annotations: who{user: "system:serviceaccount:pay-web:vela-role-admin"}.annotations()},
+			Spec: accessv1alpha1.AccessApprovalSpec{Session: "asked", Decision: accessv1alpha1.DecisionDeny}})
+	key := client.ObjectKey{Namespace: "pay-web", Name: "asked"}
+	_, err := s.Reconcile(context.Background(), reconcile.Request{NamespacedName: key})
+	require.NoError(t, err)
+	got := &accessv1alpha1.AccessSession{}
+	require.NoError(t, cl.Get(context.Background(), key, got))
+	require.Equal(t, accessv1alpha1.SessionDenied, got.Status.Phase, got.Status.Message)
+}
+
+func TestAnApprovalWaitsWhileTheLinksCannotBeRead(t *testing.T) {
+	cl, s := approvals(t, 1, nil, linked(`{"people":"ann"}`), sessionOf(t, "asked", who{user: "ann"}, ""),
+		&accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: "pay-web", Name: "a", Annotations: who{user: "bob"}.annotations()},
+			Spec: accessv1alpha1.AccessApprovalSpec{Session: "asked", Decision: accessv1alpha1.DecisionApprove}})
+	key := client.ObjectKey{Namespace: "pay-web", Name: "asked"}
+	_, err := s.Reconcile(context.Background(), reconcile.Request{NamespacedName: key})
+	require.ErrorContains(t, err, "identity-links")
+	got := &accessv1alpha1.AccessSession{}
+	require.NoError(t, cl.Get(context.Background(), key, got))
+	require.NotEqual(t, accessv1alpha1.SessionOpen, got.Status.Phase)
+}
+
+func TestALimitCountsAPersonByAllTheirNames(t *testing.T) {
+	links := linked(`{"people":[{"names":["oidc:ann","ann"]}]}`)
+	earlier := sessionOf(t, "earlier", who{user: "oidc:ann"}, "JTI=anns")
+	for user, phase := range map[string]accessv1alpha1.SessionPhase{"ann": accessv1alpha1.SessionDenied, "bob": accessv1alpha1.SessionOpen} {
+		cl, s := approvals(t, 0, []accessv1alpha1.SessionLimit{{Count: 1, Per: metav1.Duration{Duration: time.Hour}}}, links, earlier.DeepCopy(), sessionOf(t, "asked", who{user: user}, ""))
+		key := client.ObjectKey{Namespace: "pay-web", Name: "asked"}
+		_, err := s.Reconcile(context.Background(), reconcile.Request{NamespacedName: key})
+		require.NoError(t, err)
+		got := &accessv1alpha1.AccessSession{}
+		require.NoError(t, cl.Get(context.Background(), key, got))
+		require.Equal(t, phase, got.Status.Phase, user+": "+got.Status.Message)
+	}
 }

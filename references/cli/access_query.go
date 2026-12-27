@@ -755,7 +755,7 @@ func newAccessDecideCommand(f clientFactory, streams util.IOStreams, d accessv1a
 				return fmt.Errorf("you may not %s in %s", what, s.Namespace)
 			}
 			a := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, GenerateName: key.Name + "-" + verb + "-",
-				Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
+				Annotations: sessions.Requester(who.Status.UserInfo)},
 				Spec: accessv1alpha1.AccessApprovalSpec{Session: key.Name, Decision: d}}
 			if err := c.Create(cmd.Context(), a); err != nil {
 				return err

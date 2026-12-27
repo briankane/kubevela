@@ -375,7 +375,7 @@ func assumeRole(ctx context.Context, role string, sf sessionFlags) (*assume.Save
 		}
 	}
 	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: ns, GenerateName: r + "-",
-		Annotations: map[string]string{sessions.AnnotationUser: h.who.Username, sessions.AnnotationGroups: sessions.JoinGroups(h.who.Groups)}},
+		Annotations: sessions.Requester(h.who)},
 		Spec: accessv1alpha1.AccessSessionSpec{Role: r, Duration: metav1.Duration{Duration: d}, Reason: sf.reason,
 			Exemption: sf.exemption, PublicKey: pub}}
 	if err := h.Create(ctx, s); err != nil {
