@@ -1,0 +1,112 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package resourcekeeper
+
+import (
+	"context"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+)
+
+// compositionStore keeps the composition engine's entries in the root
+// tracker's spec.compositions. The root tracker lives as long as the
+// Application, so no revision's garbage collection drops an entry whose
+// #delete has not run.
+type compositionStore struct{ h *resourceKeeper }
+
+// Compositions returns the store of the Application's composition entries.
+func (h *resourceKeeper) Compositions() CompositionStore { return compositionStore{h} }
+
+func (s compositionStore) Get(path, cluster string) *v1beta1.CompositionEntry {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	if s.h._rootRT == nil {
+		return nil
+	}
+	for i := range s.h._rootRT.Spec.Compositions {
+		if e := &s.h._rootRT.Spec.Compositions[i]; e.Path == path && e.Cluster == cluster {
+			return e.DeepCopy()
+		}
+	}
+	return nil
+}
+
+func (s compositionStore) List() []v1beta1.CompositionEntry {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	if s.h._rootRT == nil {
+		return nil
+	}
+	out := make([]v1beta1.CompositionEntry, 0, len(s.h._rootRT.Spec.Compositions))
+	for _, e := range s.h._rootRT.Spec.Compositions {
+		out = append(out, *e.DeepCopy())
+	}
+	return out
+}
+
+func (s compositionStore) Save(ctx context.Context, entry *v1beta1.CompositionEntry) error {
+	return s.write(ctx, entry.Path, entry.Cluster, entry, true)
+}
+
+func (s compositionStore) Remove(ctx context.Context, path, cluster string) error {
+	return s.write(ctx, path, cluster, nil, false)
+}
+
+// write replaces or drops one entry with a merge patch of the root tracker,
+// under the keeper's lock, so parallel components' writes do not race the
+// keeper's own.
+func (s compositionStore) write(ctx context.Context, path, cluster string, entry *v1beta1.CompositionEntry, create bool) error {
+	h := s.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h._rootRT == nil {
+		if !create {
+			return nil
+		}
+		if _, err := h.getRootRT(ctx); err != nil {
+			return err
+		}
+	}
+	rt := h._rootRT.DeepCopy()
+	var kept []v1beta1.CompositionEntry
+	found := false
+	for _, e := range rt.Spec.Compositions {
+		if e.Path == path && e.Cluster == cluster {
+			found = true
+			if entry != nil {
+				kept = append(kept, *entry.DeepCopy())
+			}
+			continue
+		}
+		kept = append(kept, e)
+	}
+	if !found {
+		if entry == nil {
+			return nil
+		}
+		kept = append(kept, *entry.DeepCopy())
+	}
+	rt.Spec.Compositions = kept
+	if err := resourcetracker.Patch(localCluster(ctx), h.Client, rt, client.MergeFrom(h._rootRT)); err != nil {
+		return err
+	}
+	h._rootRT = rt
+	return nil
+}

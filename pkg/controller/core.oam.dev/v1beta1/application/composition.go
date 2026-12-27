@@ -1,0 +1,785 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+	workflowerrors "github.com/kubevela/workflow/pkg/errors"
+	"github.com/pkg/errors"
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/composition"
+	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	deployprovider "github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
+)
+
+// The root tracker keeps the entries the engine runs with.
+var _ composition.Store = resourcekeeper.CompositionStore(nil)
+
+// compositionRuns is one reconcile's composition engine and what it found,
+// so the health check and the apply of one component at one placement share
+// a single run.
+type compositionRuns struct {
+	mu      sync.Mutex
+	engine  *composition.Engine
+	defs    *compositionDefinitions
+	results map[string]*composition.Result
+	// drift is composition-settings' drift block, read on first use.
+	drift *composition.DriftPolicy
+	// next is the soonest any composition wants to run again.
+	next time.Duration
+}
+
+// compositions returns this reconcile's engine, made on first use. The
+// renderer for plain inner parts is set once a render has an Appfile.
+func (h *AppHandler) compositions() *compositionRuns {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.compRuns == nil {
+		defs := &compositionDefinitions{h: h, cache: map[string]*composition.Definition{}}
+		h.compRuns = &compositionRuns{
+			defs:    defs,
+			results: map[string]*composition.Result{},
+			engine: &composition.Engine{
+				Compiler:     velacuex.CompositionCompiler.Get(),
+				Definitions:  defs,
+				Store:        h.resourceKeeper.Compositions(),
+				App:          composition.App{Name: h.app.Name, Namespace: h.app.Namespace},
+				ReadInterval: common2.CompositionReadInterval,
+				Secrets:      compositionSecrets{cli: h.Client},
+			},
+		}
+	}
+	return h.compRuns
+}
+
+// isComposition reports whether comp's type is a composition, false while
+// EnableCompositions is off: admission refuses compositions then.
+func (h *AppHandler) isComposition(ctx context.Context, comp common.ApplicationComponent) (bool, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCompositions) {
+		return false, nil
+	}
+	def, err := h.compositions().defs.Get(ctx, comp.Type)
+	if err != nil {
+		if errors.Is(err, errNotHonoured) {
+			return true, err
+		}
+		// Not a definition this lookup reads; the render reports it.
+		return false, nil
+	}
+	return def.Composition, nil
+}
+
+// reconcileComposition runs comp's composition at one placement once per
+// reconcile, records its status and its parts' in status.services, and
+// returns the result.
+func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfile.Parser, af *appfile.Appfile,
+	comp common.ApplicationComponent, cluster, namespace string) (*composition.Result, error) {
+	if _, err := compositionTraits(ctx, appParser, h.currentAppRev, comp); err != nil {
+		return nil, err
+	}
+	if namespace == "" {
+		namespace = h.app.Namespace
+	}
+	runs := h.compositions()
+	key := comp.Name + "\x00" + cluster
+	runs.mu.Lock()
+	defer runs.mu.Unlock()
+	if r, ok := runs.results[key]; ok {
+		return r, nil
+	}
+	props := map[string]any{}
+	if comp.Properties != nil && len(comp.Properties.Raw) > 0 {
+		if err := json.Unmarshal(comp.Properties.Raw, &props); err != nil {
+			return nil, errors.Wrapf(err, "component %s properties", comp.Name)
+		}
+	}
+	if runs.drift == nil {
+		settings, err := compositionDriftSettings(ctx, h.Client)
+		if err != nil {
+			return nil, err
+		}
+		runs.drift = &settings
+	}
+	engine := *runs.engine
+	engine.Plain = &plainParts{h: h, appParser: appParser, af: af}
+	drift, err := driftPolicyFor(h.app, comp.Name, *runs.drift)
+	if err != nil {
+		return nil, err
+	}
+	engine.Drift = drift
+	ctx = velaconfig.WithConsumerNamespace(ctx, h.app.Namespace)
+	placement := composition.Placement{Cluster: cluster, Namespace: namespace}
+	r, err := engine.Reconcile(ctx, comp.Name, comp.Type, props, placement)
+	if err != nil {
+		return nil, err
+	}
+	runs.results[key] = r
+	if r.Next > 0 && (runs.next == 0 || r.Next < runs.next) {
+		runs.next = r.Next
+	}
+	h.recordCompositionStatus(comp.Name, cluster, namespace, r)
+	return r, nil
+}
+
+// compositionTraits parses comp with its traits, refusing a trait that
+// patches: a composition renders no workload for it to patch. Nil when comp
+// has no traits.
+func compositionTraits(ctx context.Context, appParser *appfile.Parser, appRev *v1beta1.ApplicationRevision, comp common.ApplicationComponent) (*appfile.Component, error) {
+	if len(comp.Traits) == 0 {
+		return nil, nil
+	}
+	if appParser == nil {
+		return nil, fmt.Errorf("component %s: a composition's traits render only during a deploy", comp.Name)
+	}
+	wl, err := appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
+	if err != nil {
+		return nil, errors.WithMessage(err, "ParseWorkload")
+	}
+	for _, t := range wl.Traits {
+		if why := patchesWorkload(t); why != "" {
+			return nil, fmt.Errorf("component %s is a composition, and trait %s %s; only traits that add objects may be attached to a composition",
+				comp.Name, t.Name, why)
+		}
+	}
+	return wl, nil
+}
+
+// patchesWorkload says how a trait changes the workload, empty when it only
+// adds objects.
+func patchesWorkload(t *appfile.Trait) string {
+	if t.FullTemplate != nil && t.FullTemplate.TraitDefinition != nil && t.FullTemplate.TraitDefinition.Spec.ManageWorkload {
+		return "manages the workload"
+	}
+	fields := composition.TemplateFields(t.Template)
+	switch {
+	case fields["patch"]:
+		return "patches the workload"
+	case fields["patchOutputs"]:
+		return "patches the component's outputs"
+	}
+	return ""
+}
+
+// applyCompositionTraits renders comp's traits once its composition has
+// settled, with the composition's outputs as context.output, and dispatches
+// what they add as a component's trait objects are dispatched.
+func (h *AppHandler) applyCompositionTraits(ctx context.Context, appParser *appfile.Parser, af *appfile.Appfile,
+	comp common.ApplicationComponent, cluster, namespace string, r *composition.Result) error {
+	if len(comp.Traits) == 0 || !r.Settled {
+		return nil
+	}
+	wl, err := compositionTraits(ctx, appParser, h.currentAppRev, comp)
+	if err != nil {
+		return err
+	}
+	output := map[string]any{}
+	for k, v := range r.Outputs {
+		output[k] = v
+	}
+	output["apiVersion"], output["kind"] = "core.oam.dev/v1beta1", "CompositionOutputs"
+	ns := namespace
+	if ns == "" {
+		ns = h.app.Namespace
+	}
+	output["metadata"] = map[string]any{"name": comp.Name, "namespace": ns}
+	raw, err := json.Marshal(output)
+	if err != nil {
+		return err
+	}
+	tmpl := *wl.FullTemplate
+	tmpl.TemplateStr = fmt.Sprintf("output: %s\nparameter: {...}\n", raw)
+	wl.FullTemplate = &tmpl
+	wl.SkipApplyWorkload = true
+	manifest, err := af.GenerateComponentManifest(wl, func(ctxData *velaprocess.ContextData) {
+		ctxData.AppNamespace, ctxData.Namespace = h.app.Namespace, ns
+		ctxData.Ctx = h.withRenderScope(ctx, af)
+		ctxData.Cluster = pkgmulticluster.Local
+		if cluster != "" {
+			ctxData.Cluster = cluster
+		}
+	})
+	if err != nil {
+		return errors.WithMessage(err, "render the composition's traits")
+	}
+	if err := af.SetOAMContract(manifest); err != nil {
+		return errors.WithMessage(err, "SetOAMContract")
+	}
+	_, traits, err := renderComponentsAndTraits(manifest, h.currentAppRev, cluster, namespace)
+	if err != nil {
+		return err
+	}
+	if len(traits) == 0 {
+		return nil
+	}
+	return errors.WithMessage(h.Dispatch(ctx, h.Client, cluster, common.WorkflowResourceCreator, traits...), "Dispatch")
+}
+
+// recordCompositionStatus puts the composition and each part in
+// status.services, the parts named <component>/<inner>, replacing what an
+// earlier reconcile recorded for them.
+func (h *AppHandler) recordCompositionStatus(name, cluster, namespace string, r *composition.Result) {
+	message := r.Message
+	if len(r.Errs) > 0 {
+		message = strings.Join(r.Errs, "; ")
+	}
+	svcs := []common.ApplicationComponentStatus{{
+		Name: name, Namespace: namespace, Cluster: cluster,
+		Healthy: r.Healthy, Message: message, Details: outputDetails(r.Outputs),
+	}}
+	for _, p := range r.Parts {
+		svcs = append(svcs, common.ApplicationComponentStatus{
+			Name: p.Path, Namespace: namespace, Cluster: cluster,
+			Healthy: p.Healthy, Message: p.Message, Details: outputDetails(p.Outputs),
+		})
+	}
+	h.mu.Lock()
+	kept := make([]common.ApplicationComponentStatus, 0, len(h.services))
+	for _, svc := range h.services {
+		if svc.Cluster == cluster && strings.HasPrefix(svc.Name, name+"/") {
+			continue
+		}
+		kept = append(kept, svc)
+	}
+	h.services = kept
+	h.mu.Unlock()
+	h.addServiceStatus(true, svcs...)
+}
+
+// outputDetails is a composition's outputs as service details: strings as
+// they are, anything else as JSON.
+func outputDetails(outputs map[string]any) map[string]string {
+	if len(outputs) == 0 {
+		return nil
+	}
+	d := make(map[string]string, len(outputs))
+	for k, v := range outputs {
+		if s, ok := v.(string); ok {
+			d[k] = s
+			continue
+		}
+		b, _ := json.Marshal(v)
+		d[k] = string(b)
+	}
+	return d
+}
+
+// compositionHealth is the health check's answer for a composition: its
+// outputs are the component's output, so a downstream component reads them
+// as output.<name>.
+func compositionHealth(comp common.ApplicationComponent, cluster, namespace string, r *composition.Result) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured) {
+	status := &common.ApplicationComponentStatus{Name: comp.Name, Namespace: namespace, Cluster: cluster,
+		Healthy: r.Healthy, Message: r.Message, Details: outputDetails(r.Outputs)}
+	if len(r.Errs) > 0 {
+		status.Message = strings.Join(r.Errs, "; ")
+	}
+	output := &unstructured.Unstructured{Object: map[string]any{}}
+	for k, v := range r.Outputs {
+		output.Object[k] = v
+	}
+	return r.Healthy && r.Settled, status, output
+}
+
+// compositionApplyResult is the deploy step's answer for a composition: a
+// part still settling is a wait, an error from #apply fails the step.
+func compositionApplyResult(r *composition.Result) (bool, string, error) {
+	if len(r.Errs) > 0 {
+		return false, "", errors.New(strings.Join(r.Errs, "; "))
+	}
+	if !r.Settled {
+		msg := r.Message
+		if msg == "" {
+			msg = "settling"
+		}
+		return false, msg, nil
+	}
+	return r.Healthy, "", nil
+}
+
+// recordOrphaned sets CompositionOrphaned when parts leave what they made
+// behind, because a delete timed out with onTimeout: orphan (reason
+// DeleteTimedOut) or their drift policy keeps it (OrphanedByPolicy); the
+// condition stays until another orphaning replaces it.
+func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
+	if res == nil || len(res.Orphaned) == 0 {
+		return
+	}
+	reason := condition.ConditionReason("OrphanedByPolicy")
+	for _, o := range res.Orphaned {
+		if !o.ByPolicy {
+			reason = "DeleteTimedOut"
+		}
+	}
+	app.Status.SetConditions(condition.Condition{
+		Type: ConditionCompositionOrphaned, Status: corev1.ConditionTrue, Reason: reason,
+		LastTransitionTime: metav1.Now(), Message: orphanedMessage(res.Orphaned),
+	})
+}
+
+// ConditionCompositionOrphaned is set when what a composition made was left
+// behind: its delete timed out and its definition asked to, or its drift
+// policy keeps what it made.
+const ConditionCompositionOrphaned condition.ConditionType = "CompositionOrphaned"
+
+// ConditionCompositionConflict is True while placements of a composition
+// want one object outside the cluster changed differently: the one that
+// recorded it first keeps it, the others are held.
+const ConditionCompositionConflict condition.ConditionType = "CompositionConflict"
+
+// recordConflicts sets CompositionConflict from this reconcile's runs: True
+// naming each conflict, False once a condition set earlier no longer holds.
+// Nothing is set when no composition ran.
+func recordConflicts(app *v1beta1.Application, runs *compositionRuns) {
+	if runs == nil || len(runs.results) == 0 {
+		return
+	}
+	var msgs []string
+	for _, r := range runs.results {
+		for _, c := range r.Conflicts {
+			msgs = append(msgs, c.Message())
+		}
+	}
+	if len(msgs) == 0 {
+		if prev := app.Status.GetCondition(ConditionCompositionConflict); prev.Status == corev1.ConditionTrue {
+			app.Status.SetConditions(condition.Condition{Type: ConditionCompositionConflict, Status: corev1.ConditionFalse,
+				Reason: "PlacementsAgree", LastTransitionTime: metav1.Now()})
+		}
+		return
+	}
+	sort.Strings(msgs)
+	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionConflict, Status: corev1.ConditionTrue,
+		Reason: "PlacementsDisagree", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
+}
+
+// ConditionCompositionDrift is True while a composition's drift is reported
+// and not corrected, because another writer kept changing it back.
+const ConditionCompositionDrift condition.ConditionType = "CompositionDrift"
+
+// recordDrift sets CompositionDrift from this reconcile's runs: True naming
+// each part held, False once a condition set earlier no longer holds.
+// Nothing is set when no composition ran.
+func recordDrift(app *v1beta1.Application, runs *compositionRuns) {
+	if runs == nil || len(runs.results) == 0 {
+		return
+	}
+	var msgs []string
+	for _, r := range runs.results {
+		for _, d := range r.DriftHolds {
+			msgs = append(msgs, d.Message())
+		}
+	}
+	if len(msgs) == 0 {
+		if prev := app.Status.GetCondition(ConditionCompositionDrift); prev.Status == corev1.ConditionTrue {
+			app.Status.SetConditions(condition.Condition{Type: ConditionCompositionDrift, Status: corev1.ConditionFalse,
+				Reason: "Correcting", LastTransitionTime: metav1.Now()})
+		}
+		return
+	}
+	sort.Strings(msgs)
+	app.Status.SetConditions(condition.Condition{Type: ConditionCompositionDrift, Status: corev1.ConditionTrue,
+		Reason: "CorrectionsExceeded", LastTransitionTime: metav1.Now(), Message: strings.Join(msgs, "; ")})
+}
+
+// driftPolicyFor is how comp's compositions treat drift.
+var driftPolicyFor = composition.PolicyFor
+
+// stampCompositionRevision records that this revision's deploy ran comp at
+// cluster, so pruning can tell a placement the topology still names.
+func (h *AppHandler) stampCompositionRevision(ctx context.Context, comp, cluster string) error {
+	if h.currentAppRev == nil {
+		return nil
+	}
+	store := h.resourceKeeper.Compositions()
+	entry := store.Get(comp, cluster)
+	if entry == nil || entry.AppRevision == h.currentAppRev.Name {
+		return nil
+	}
+	entry.AppRevision = h.currentAppRev.Name
+	return store.Save(ctx, entry)
+}
+
+// pruneCompositions deletes the compositions this Application no longer
+// asks for, all of them once it is being deleted. It runs once the current
+// revision's workflow has finished, so a placement that revision's deploy did
+// not run is one the topology no longer names, and is deleted too. A delete
+// that holds is named on its service; an orphaned part is reported.
+func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composition.DeleteResult, error) {
+	store := h.resourceKeeper.Compositions()
+	if len(store.List()) == 0 {
+		return &composition.DeleteResult{}, nil
+	}
+	wanted := map[string]bool{}
+	for _, c := range h.app.Spec.Components {
+		wanted[c.Name] = true
+	}
+	current := ""
+	if h.currentAppRev != nil {
+		current = h.currentAppRev.Name
+	}
+	gone := map[string]bool{}
+	var keep func(entry v1beta1.CompositionEntry) bool
+	if !all {
+		keep = func(e v1beta1.CompositionEntry) bool {
+			if wanted[e.Path] && (e.AppRevision == "" || current == "" || e.AppRevision == current) {
+				return true
+			}
+			gone[e.Path+"\x00"+e.Cluster] = true
+			return false
+		}
+	}
+	runs := h.compositions()
+	engine := *runs.engine
+	engine.Plain = &plainParts{h: h}
+	res, err := engine.Prune(velaconfig.WithConsumerNamespace(ctx, h.app.Namespace), keep)
+	if err != nil {
+		return nil, err
+	}
+	for _, held := range res.Held {
+		root := held.Path
+		if i := strings.Index(root, "/"); i >= 0 {
+			root = root[:i]
+		}
+		h.addServiceStatus(true, common.ApplicationComponentStatus{Name: root, Cluster: held.Cluster, Namespace: h.app.Namespace,
+			Healthy: false, Message: held.Message()})
+		if runs.next == 0 || composition.DefaultRecheck < runs.next {
+			runs.next = composition.DefaultRecheck
+		}
+	}
+	if !all {
+		h.mu.Lock()
+		kept := make([]common.ApplicationComponentStatus, 0, len(h.services))
+		for _, svc := range h.services {
+			root := svc.Name
+			if i := strings.Index(root, "/"); i >= 0 {
+				root = root[:i]
+			}
+			if (wanted[root] && !gone[root+"\x00"+svc.Cluster]) || heldRoot(res.Held, root) {
+				kept = append(kept, svc)
+			}
+		}
+		h.services = kept
+		h.mu.Unlock()
+	}
+	return res, nil
+}
+
+func heldRoot(held []composition.Held, root string) bool {
+	for _, h := range held {
+		if h.Path == root || strings.HasPrefix(h.Path, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// orphanedMessage names what timed-out deletes left behind, for the
+// CompositionOrphaned condition.
+func orphanedMessage(orphaned []composition.Orphaned) string {
+	msgs := make([]string, 0, len(orphaned))
+	for _, o := range orphaned {
+		msgs = append(msgs, o.Message())
+	}
+	sort.Strings(msgs)
+	return strings.Join(msgs, "; ")
+}
+
+var errNotHonoured = errors.New("composition definitions are honoured only from vela-system")
+
+// CompositionSettingsName names the Config, in vela-system,
+// whose allowedNamespaces lists the further namespaces composition
+// definitions are honoured from, and the ConfigTemplate it is made from.
+const CompositionSettingsName = "composition-settings"
+
+// compositionNamespaceAllowed is whether composition definitions in ns are
+// honoured: vela-system always, any other namespace only when the
+// composition-settings Config lists it.
+func compositionNamespaceAllowed(ctx context.Context, cli client.Client, ns string) (bool, error) {
+	if ns == oam.SystemDefinitionNamespace {
+		return true, nil
+	}
+	props, err := compositionSettings(ctx, cli)
+	if err != nil {
+		return false, err
+	}
+	for _, allowed := range props.AllowedNamespaces {
+		if allowed == ns {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// compositionSettingsProps is the composition-settings Config's properties.
+type compositionSettingsProps struct {
+	AllowedNamespaces []string `json:"allowedNamespaces"`
+	Drift             struct {
+		MaxCorrections int    `json:"maxCorrections"`
+		Window         string `json:"window"`
+	} `json:"drift"`
+}
+
+// compositionSettings reads the composition-settings Config in vela-system,
+// empty when there is none.
+func compositionSettings(ctx context.Context, cli client.Client) (*compositionSettingsProps, error) {
+	props := &compositionSettingsProps{}
+	cfg := &configv1alpha1.Config{}
+	err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: CompositionSettingsName}, cfg)
+	if kerrors.IsNotFound(err) || meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+		return props, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Spec.Properties == nil {
+		return props, nil
+	}
+	if err := json.Unmarshal(cfg.Spec.Properties.Raw, props); err != nil {
+		return nil, fmt.Errorf("reading the Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+	}
+	return props, nil
+}
+
+// compositionDriftSettings is the composition-settings Config's drift
+// block, the defaults every drift policy starts from; zero leaves the
+// engine's.
+func compositionDriftSettings(ctx context.Context, cli client.Client) (composition.DriftPolicy, error) {
+	props, err := compositionSettings(ctx, cli)
+	if err != nil {
+		return composition.DriftPolicy{}, err
+	}
+	limit, window, err := composition.DriftLimits(props.Drift.MaxCorrections, props.Drift.Window)
+	if err != nil {
+		return composition.DriftPolicy{}, fmt.Errorf("the Config %s/%s: drift.%w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+	}
+	return composition.DriftPolicy{MaxCorrections: limit, Window: window}, nil
+}
+
+// compositionDefinitions finds the ComponentDefinitions compositions name,
+// as an Application's components are found: its own namespace first, then
+// vela-system. A composition is honoured only from vela-system, or a
+// namespace the composition-settings Config allows.
+type compositionDefinitions struct {
+	h     *AppHandler
+	mu    sync.Mutex
+	cache map[string]*composition.Definition
+}
+
+func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composition.Definition, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if def, ok := d.cache[typ]; ok {
+		return def, nil
+	}
+	ctx = oamutil.SetNamespaceInCtx(ctx, d.h.app.Namespace)
+	tmpl, err := appfile.LoadTemplate(ctx, d.h.Client, typ, types.TypeComponentDefinition, d.h.app.Annotations)
+	if err != nil {
+		return nil, err
+	}
+	def := &composition.Definition{Name: typ, Template: tmpl.TemplateStr, HealthPolicy: tmpl.Health, CustomStatus: tmpl.CustomStatus}
+	if cd := tmpl.ComponentDefinition; cd != nil {
+		def.Name, def.Namespace = cd.Name, cd.Namespace
+		def.Revision = fmt.Sprintf("%s/%d", cd.UID, cd.Generation)
+		def.Composition = cd.Spec.Type == v1beta1.ComponentTypeComposition
+	}
+	if def.Composition {
+		ok, err := compositionNamespaceAllowed(ctx, d.h.Client, def.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("ComponentDefinition %s/%s: %w, or a namespace the Config %s/%s lists in allowedNamespaces",
+				def.Namespace, def.Name, errNotHonoured, oam.SystemDefinitionNamespace, CompositionSettingsName)
+		}
+	}
+	d.cache[typ] = def
+	return def, nil
+}
+
+// plainParts renders a composition's plain inner parts as the deploy step
+// renders a component, and dispatches them into the root tracker so no
+// revision's garbage collection drops them while the composition stays
+// settled.
+type plainParts struct {
+	h         *AppHandler
+	appParser *appfile.Parser
+	af        *appfile.Appfile
+}
+
+// partComponent is the part as an Application component: its name is its
+// path with "/" as "-", so what it renders has a valid name.
+func partComponent(c composition.PlainComponent) (common.ApplicationComponent, error) {
+	raw, err := json.Marshal(c.Properties)
+	if err != nil {
+		return common.ApplicationComponent{}, err
+	}
+	return common.ApplicationComponent{Name: strings.ReplaceAll(c.Path, "/", "-"), Type: c.Type,
+		Properties: &runtime.RawExtension{Raw: raw}}, nil
+}
+
+func (p *plainParts) render(ctx context.Context, c composition.PlainComponent) (*appfile.Component, []*unstructured.Unstructured, context.Context, error) {
+	if p.appParser == nil || p.af == nil {
+		return nil, nil, nil, errors.New("plain parts render only during a deploy")
+	}
+	comp, err := partComponent(c)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ctx = multicluster.ContextWithClusterName(p.h.withRenderScope(ctx, p.af), c.Placement.Cluster)
+	ctx = contextWithComponentNamespace(ctx, c.Placement.Namespace)
+	wl, manifest, err := p.h.prepareWorkloadAndManifests(ctx, p.appParser, comp, nil, p.af)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	workload, traits, err := renderComponentsAndTraits(manifest, p.h.currentAppRev, c.Placement.Cluster, c.Placement.Namespace)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	checkSkipApplyWorkload(wl)
+	objs := traits
+	if !wl.SkipApplyWorkload {
+		objs = append([]*unstructured.Unstructured{workload}, traits...)
+	}
+	return wl, multicluster.ResourcesWithClusterName(c.Placement.Cluster, objs...), ctx, nil
+}
+
+// health judges the part as a component is judged, then names its service
+// <component>/<inner> rather than by the rendered name.
+func (p *plainParts) health(ctx context.Context, wl *appfile.Component, c composition.PlainComponent) (*composition.PlainResult, error) {
+	status, output, outputs, healthy, err := p.h.collectHealthStatus(ctx, wl, c.Placement.Namespace, false)
+	p.h.mu.Lock()
+	kept := make([]common.ApplicationComponentStatus, 0, len(p.h.services))
+	for _, svc := range p.h.services {
+		if svc.Name == wl.Name && svc.Cluster == c.Placement.Cluster {
+			continue
+		}
+		kept = append(kept, svc)
+	}
+	p.h.services = kept
+	p.h.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	res := &composition.PlainResult{Healthy: healthy, Message: status.Message}
+	if err := partOutputs(c, output, outputs, res); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// partOutputs looks the outputs c names up in its live objects, as the deploy
+// step does for an Application component's outputs. One not there yet leaves
+// the part waiting.
+func partOutputs(c composition.PlainComponent, output *unstructured.Unstructured, outputs []*unstructured.Unstructured, res *composition.PlainResult) error {
+	if len(c.Outputs) == 0 {
+		return nil
+	}
+	cc := cuecontext.New()
+	view, err := deployprovider.OutputView(output, outputs, func(s string) cue.Value { return cc.CompileString(s) })
+	if err != nil {
+		return err
+	}
+	res.Outputs = map[string]any{}
+	for _, o := range c.Outputs {
+		v, err := deployprovider.LookupOutput(view, o.ValueFrom)
+		var notFound workflowerrors.LookUpNotFoundErr
+		if errors.As(err, &notFound) {
+			res.Waiting = fmt.Sprintf("output %s is not there yet", o.Name)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var value any
+		if err := v.Decode(&value); err != nil {
+			return errors.Wrapf(err, "output %s", o.Name)
+		}
+		res.Outputs[o.Name] = value
+	}
+	return nil
+}
+
+func (p *plainParts) Apply(ctx context.Context, c composition.PlainComponent) (*composition.PlainResult, error) {
+	wl, objs, rctx, err := p.render(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.h.resourceKeeper.Dispatch(rctx, objs, nil, resourcekeeper.UseRootOption{}); err != nil {
+		return nil, p.h.keepRecordRefusal(err)
+	}
+	res, err := p.health(rctx, wl, c)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range objs {
+		res.Objects = append(res.Objects, common.ClusterObjectReference{Cluster: c.Placement.Cluster,
+			ObjectReference: corev1.ObjectReference{APIVersion: o.GetAPIVersion(), Kind: o.GetKind(), Namespace: o.GetNamespace(), Name: o.GetName()}})
+	}
+	return res, nil
+}
+
+func (p *plainParts) Check(ctx context.Context, c composition.PlainComponent, _ []common.ClusterObjectReference) (*composition.PlainResult, error) {
+	wl, _, rctx, err := p.render(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return p.health(rctx, wl, c)
+}
+
+func (p *plainParts) Delete(ctx context.Context, objects []common.ClusterObjectReference) error {
+	manifests := make([]*unstructured.Unstructured, 0, len(objects))
+	for _, o := range objects {
+		u := &unstructured.Unstructured{}
+		u.SetAPIVersion(o.APIVersion)
+		u.SetKind(o.Kind)
+		u.SetNamespace(o.Namespace)
+		u.SetName(o.Name)
+		oam.SetCluster(u, o.Cluster)
+		manifests = append(manifests, u)
+	}
+	return p.h.resourceKeeper.Delete(ctx, manifests, resourcekeeper.UseRootOption{})
+}
