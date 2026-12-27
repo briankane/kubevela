@@ -53,6 +53,7 @@ const (
 	// KindVersion is a version of a blueprint, by the name of its revision.
 	KindVersion Kind = "version"
 	KindPlane   Kind = "plane"
+	KindCluster Kind = "cluster"
 )
 
 // NotFoundError is something named that is not there, or that the caller may not see.
@@ -72,6 +73,9 @@ func (e *NotFoundError) Error() string {
 		return fmt.Sprintf("there is no published version of a blueprint %s in namespace %s", e.Blueprint, e.Namespace)
 	case e.Kind == KindVersion:
 		return fmt.Sprintf("blueprint %s has no version %s", e.Blueprint, e.Name)
+	}
+	if e.Namespace == "" {
+		return fmt.Sprintf("there is no %s %s", e.Kind, e.Name)
 	}
 	return fmt.Sprintf("there is no %s %s in namespace %s", e.Kind, e.Name, e.Namespace)
 }
