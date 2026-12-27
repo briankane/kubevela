@@ -325,7 +325,13 @@ func IsOperation(role string) bool { return strings.HasPrefix(role, operationsPr
 
 // Split is the roles of all that are operations, or those that are not: a Tenant and a project list them apart.
 func Split(all []string, operations bool) []string {
-	return slices.DeleteFunc(slices.Clone(all), func(r string) bool { return IsOperation(r) != operations })
+	var out []string
+	for _, r := range all {
+		if IsOperation(r) == operations {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Holds reports whether the roles named allow all that role does.

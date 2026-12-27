@@ -32,21 +32,9 @@ type Members struct{ Client client.Client }
 
 // Of is what user belongs to.
 func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*views.Membership, error) {
-	ctx = hub(ctx)
-	var tl v1alpha1.TenantList
-	if err := m.Client.List(ctx, &tl); err != nil {
+	tenants, projects, err := m.load(hub(ctx))
+	if err != nil {
 		return nil, err
-	}
-	var pl v1alpha1.ProjectList
-	if err := m.Client.List(ctx, &pl); err != nil {
-		return nil, err
-	}
-	tenants, projects := make(map[string]*v1alpha1.Tenant, len(tl.Items)), make([]*v1alpha1.Project, 0, len(pl.Items))
-	for i := range tl.Items {
-		tenants[tl.Items[i].Name] = &tl.Items[i]
-	}
-	for i := range pl.Items {
-		projects = append(projects, &pl.Items[i])
 	}
 	out := &views.Membership{TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Membership"}}
 	in, of := tenancy.Belongs(user.Username, user.Groups, tenants, projects)
@@ -77,4 +65,24 @@ func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*view
 		out.Status.Tenants = append(out.Status.Tenants, v)
 	}
 	return out, nil
+}
+
+// load is every Tenant, by name, and every project.
+func (m *Members) load(ctx context.Context) (map[string]*v1alpha1.Tenant, []*v1alpha1.Project, error) {
+	var tl v1alpha1.TenantList
+	if err := m.Client.List(ctx, &tl); err != nil {
+		return nil, nil, err
+	}
+	var pl v1alpha1.ProjectList
+	if err := m.Client.List(ctx, &pl); err != nil {
+		return nil, nil, err
+	}
+	tenants, projects := make(map[string]*v1alpha1.Tenant, len(tl.Items)), make([]*v1alpha1.Project, 0, len(pl.Items))
+	for i := range tl.Items {
+		tenants[tl.Items[i].Name] = &tl.Items[i]
+	}
+	for i := range pl.Items {
+		projects = append(projects, &pl.Items[i])
+	}
+	return tenants, projects, nil
 }

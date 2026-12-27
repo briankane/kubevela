@@ -361,6 +361,55 @@ type ProjectMembership struct {
 // DeepCopyObject implements runtime.Object.
 func (in *Membership) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
+// GrantOptions asks what may be granted in the namespace of a Tenant or a project, and what to write to change it. Nothing
+// is written.
+type GrantOptions struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              GrantOptionsSpec   `json:"spec,omitempty"`
+	Status            GrantOptionsStatus `json:"status,omitempty"`
+}
+
+// GrantOptionsSpec is what to change, by name or by role; empty only asks.
+type GrantOptionsSpec struct {
+	// Limit asks about the most the Tenant may be given, rather than what its projects are.
+	Limit  bool     `json:"limit,omitempty"`
+	Add    []string `json:"add,omitempty"`
+	Remove []string `json:"remove,omitempty"`
+}
+
+// GrantOptionsStatus is what there is to choose from.
+type GrantOptionsStatus struct {
+	Options []GrantOption `json:"options,omitempty"`
+	// Limited is, for a limit, whether there is one now.
+	Limited bool `json:"limited,omitempty"`
+	// Now is what is written, and Next what to write for the change asked.
+	Now  GrantLists `json:"now"`
+	Next GrantLists `json:"next"`
+}
+
+// GrantOption is something that may be granted: one thing, or a group of them that later ones join.
+type GrantOption struct {
+	Name string `json:"name"`
+	Role string `json:"role"`
+	// Granted is set where it is granted here, by itself.
+	Granted bool `json:"granted,omitempty"`
+	// From are those above who give it already: the hub, or a Tenant's alias.
+	From []string `json:"from,omitempty"`
+	// Deprecated is "true", or what to use instead.
+	Deprecated string `json:"deprecated,omitempty"`
+}
+
+// GrantLists are the roles in a Tenant's or a project's grants and operations, or in a Tenant's ceiling for a limit.
+type GrantLists struct {
+	Grants     []string `json:"grants,omitempty"`
+	Operations []string `json:"operations,omitempty"`
+	Ceiling    []string `json:"ceiling,omitempty"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *GrantOptions) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
 func deepCopy[T any](in *T) *T {
 	if in == nil {
 		return nil

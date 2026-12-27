@@ -359,3 +359,43 @@ func (r *Memberships) Create(ctx context.Context, _ runtime.Object, _ rest.Valid
 	}
 	return r.Of(ctx, user)
 }
+
+// GrantOptions is create-only: the result is what may be granted in the namespace, and what to write for the change in the body.
+type GrantOptions struct {
+	Find func(ctx context.Context, ns string, o *views.GrantOptions, user authenticationv1.UserInfo) (*views.GrantOptions, error)
+}
+
+var (
+	_ rest.Creater              = &GrantOptions{}
+	_ rest.Scoper               = &GrantOptions{}
+	_ rest.SingularNameProvider = &GrantOptions{}
+)
+
+// New implements rest.Storage.
+func (r *GrantOptions) New() runtime.Object { return &views.GrantOptions{} }
+
+// Destroy implements rest.Storage.
+func (r *GrantOptions) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (r *GrantOptions) NamespaceScoped() bool { return true }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (r *GrantOptions) GetSingularName() string { return "grantoptions" }
+
+// Create implements rest.Creater. Nothing is stored, so dry run and a real create are the same.
+func (r *GrantOptions) Create(ctx context.Context, obj runtime.Object, _ rest.ValidateObjectFunc, _ *metav1.CreateOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, ok := obj.(*views.GrantOptions)
+	if !ok {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf("not GrantOptions: %T", obj))
+	}
+	user, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Find(ctx, ns, in, user)
+}
