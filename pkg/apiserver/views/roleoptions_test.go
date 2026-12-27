@@ -119,6 +119,11 @@ func TestTheRolesThatWouldAllowIt(t *testing.T) {
 	got, err = find("ann", "vela-tenant-payments", api.RoleNeed{Verb: "create", Group: "core.oam.dev", Resource: "tenants", ClusterScoped: true})
 	require.NoError(t, err)
 	require.Equal(t, []string{"vela-system/break-glass (approval)"}, got)
+	members := api.RoleNeed{Verb: "update", Group: "core.oam.dev", Resource: "projects", Name: "api"}
+	allow("system:serviceaccount:payments-api:vela-role-developer", "vela-tenant-payments", "update", "projects/api")
+	got, err = find("ann", "vela-tenant-payments", members)
+	require.NoError(t, err)
+	require.Equal(t, []string{"payments-api/developer"}, got, "a project's own role, for its Project")
 	got, err = find("bob", "payments-api", update)
 	require.NoError(t, err)
 	require.Empty(t, got, "nothing is said of roles bob may not assume")

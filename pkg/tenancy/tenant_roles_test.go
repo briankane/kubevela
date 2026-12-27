@@ -205,3 +205,51 @@ func TestAProjectsPeopleOperateOnTheHubWhereverItDeploys(t *testing.T) {
 		require.NotEqual(t, "OperateCluster", problem.Kind, problem.Name)
 	}
 }
+
+// Whoever is a project's admin now edits it: its people and environments are theirs to say.
+func TestWhoEditsAProject(t *testing.T) {
+	no := false
+	user := func(n string) rbacv1.Subject {
+		return rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: n}
+	}
+	account := "ServiceAccount payments-api/" + sessions.RoleAccount("admin")
+	for name, c := range map[string]struct {
+		change func(t *v1alpha1.Tenant, p *v1alpha1.Project)
+		want   []string
+	}{
+		"nobody, with no admins": {func(*v1alpha1.Tenant, *v1alpha1.Project) {}, nil},
+		"its own admin": {func(_ *v1alpha1.Tenant, p *v1alpha1.Project) {
+			p.Spec.Members = []v1alpha1.Member{{Role: "admin", Subject: user("ann")}}
+		}, []string{"User /ann"}},
+		"an admin of every project of its Tenant": {func(tn *v1alpha1.Tenant, _ *v1alpha1.Project) {
+			tn.Spec.Members = []v1alpha1.Member{{Role: "admin", Subject: user("ann")}}
+		}, []string{"User /ann"}},
+		"whoever assumes admin, and only while they do": {func(_ *v1alpha1.Tenant, p *v1alpha1.Project) {
+			p.Spec.Members = []v1alpha1.Member{{Role: "viewer", Assume: []v1alpha1.ProjectRole{"admin"}, Subject: user("ann")}}
+		}, []string{account}},
+		"nobody standing where the Tenant has no standing roles": {func(tn *v1alpha1.Tenant, p *v1alpha1.Project) {
+			tn.Spec.StandingGrants = &no
+			p.Spec.Members = []v1alpha1.Member{{Role: "admin", Subject: user("ann")}}
+		}, []string{account}},
+		"no developer": {func(_ *v1alpha1.Tenant, p *v1alpha1.Project) {
+			p.Spec.Members = []v1alpha1.Member{{Role: "developer", Subject: user("ann")}}
+		}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := kepState()
+			for _, tn := range s.Tenants {
+				tn.Spec.Admins, tn.Spec.Members = nil, nil
+			}
+			c.change(s.Tenants["payments"], s.Projects["payments-api"])
+			var got []string
+			for _, b := range Compute(s).RoleBindings {
+				if b.Name == ProjectEditRole("api") && b.Namespace == "vela-tenant-payments" {
+					for _, x := range b.Subjects {
+						got = append(got, x.Kind+" "+x.Namespace+"/"+x.Name)
+					}
+				}
+			}
+			require.ElementsMatch(t, c.want, got)
+		})
+	}
+}

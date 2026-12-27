@@ -18,6 +18,7 @@ package views
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -56,6 +57,23 @@ func (f *RoleFinder) Find(ctx context.Context, ns string, o *views.RoleOptions, 
 	homes, err := f.homes(ctx, ns)
 	if err != nil {
 		return nil, err
+	}
+	// A project's own roles reach its Project, which is in the Tenant's namespace.
+	if tenant, ok := tenancy.TenantOfNamespace(ns); ok {
+		for _, n := range o.Spec.Needs {
+			if n.Group != v1alpha1.Group || n.Resource != "projects" || n.Name == "" {
+				continue
+			}
+			p := &v1alpha1.Project{}
+			err := f.Client.Get(ctx, client.ObjectKey{Namespace: tenancy.TenantNamespace(tenant), Name: n.Name}, p)
+			if client.IgnoreNotFound(err) != nil {
+				return nil, err
+			}
+			if own := tenancy.ProjectNamespace(p); err == nil && !slices.Contains(homes, own) {
+				homes = append([]string{own}, homes...)
+			}
+			break
+		}
 	}
 	out := deepCopied(o)
 	out.Namespace, out.Status = ns, views.RoleOptionsStatus{}
