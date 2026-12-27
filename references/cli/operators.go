@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -384,7 +385,8 @@ func listHeld(ctx context.Context, u *ui.UI, c client.Client, home, format, tena
 		return err
 	}
 	var templates configv1alpha1.ConfigTemplateList
-	if err := c.List(ctx, &templates, client.InNamespace(home)); err != nil {
+	// A Tenant's admins hold its Configs, and not its templates.
+	if err := c.List(ctx, &templates, client.InNamespace(home)); err != nil && !apierrors.IsForbidden(err) {
 		return err
 	}
 	all, table := []heldView{}, ui.Table{Columns: []string{"NAME", "ITS PROJECTS MAY READ IT"}, Empty: "Tenant " + tenant + " holds no Configs or config templates."}
