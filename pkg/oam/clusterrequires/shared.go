@@ -32,7 +32,8 @@ func Shared(si *v1beta1.SharedInfrastructure) *v1beta1.SpokeCluster {
 	out.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(v1beta1.SharedInfrastructureKind))
 	out.Spec.Shared = si.Spec.Shared
 	s := &si.Status
-	out.Status = v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateConnected, Health: s.Health, Shared: s.Shared, Triggers: s.Triggers}
+	out.Status = v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateConnected, Health: s.Health, Shared: s.Shared, Triggers: s.Triggers,
+		PlaneRequest: s.PlaneRequest, PlaneRequests: s.PlaneRequests}
 	if s.Phase != "" || s.Run != nil {
 		out.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: v1beta1.SharedInfrastructurePlane, Phase: s.Phase, Outputs: s.Outputs, Components: s.Components, Sources: s.Sources, Run: s.Run}}
 	}
@@ -41,7 +42,8 @@ func Shared(si *v1beta1.SharedInfrastructure) *v1beta1.SpokeCluster {
 
 // written is sc as the SharedInfrastructure it is, with what Patch and PatchStatus write of it.
 func written(sc *v1beta1.SpokeCluster) *v1beta1.SharedInfrastructure {
-	out := v1beta1.SharedInfrastructureStatus{Health: sc.Status.Health, Shared: sc.Status.Shared, Triggers: sc.Status.Triggers}
+	out := v1beta1.SharedInfrastructureStatus{Health: sc.Status.Health, Shared: sc.Status.Shared, Triggers: sc.Status.Triggers,
+		PlaneRequest: sc.Status.PlaneRequest, PlaneRequests: sc.Status.PlaneRequests}
 	for _, p := range sc.Status.Planes {
 		out.Phase, out.Outputs, out.Components, out.Sources, out.Run = p.Phase, p.Outputs, p.Components, p.Sources, p.Run
 	}

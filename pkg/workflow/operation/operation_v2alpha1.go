@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/sources"
+	wfsteps "github.com/oam-dev/kubevela/pkg/workflow/operation/steps"
 )
 
 // Ask requests asked of op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
@@ -607,44 +608,12 @@ func (wo operator) resume(step string) error {
 // suspended at step.
 func resumeIn(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
 	steps := unwrapSteps(ws.Steps)
-	if !ResumeSteps(steps, step) {
+	if !wfsteps.Resume(steps, step) {
 		return false
 	}
 	ws.Suspend = false
 	rewrapSteps(ws.Steps, steps)
 	return true
-}
-
-// ResumeSteps lets steps go on from what is suspended among them, or from step alone when that is given, and reports whether
-// step was suspended.
-func ResumeSteps(steps []workflowv1alpha1.WorkflowStepStatus, step string) bool {
-	found := step == ""
-
-	for i, s := range steps {
-		for j, sub := range s.SubStepsStatus {
-			if sub.Phase != workflowv1alpha1.WorkflowStepPhaseSuspending {
-				continue
-			}
-			if step == "" {
-				wfUtils.OperateSteps(steps, i, j, workflowv1alpha1.WorkflowStepPhaseRunning)
-			} else if step == sub.Name {
-				wfUtils.OperateSteps(steps, i, j, workflowv1alpha1.WorkflowStepPhaseRunning)
-				found = true
-				break
-			}
-		}
-		if s.Phase != workflowv1alpha1.WorkflowStepPhaseSuspending {
-			continue
-		}
-		if step == "" {
-			wfUtils.OperateSteps(steps, i, -1, workflowv1alpha1.WorkflowStepPhaseRunning)
-		} else if step == s.Name {
-			wfUtils.OperateSteps(steps, i, -1, workflowv1alpha1.WorkflowStepPhaseRunning)
-			found = true
-			break
-		}
-	}
-	return found
 }
 
 // restart does request: the workflows it acts on start over, or go on from its step.

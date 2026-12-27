@@ -480,6 +480,34 @@ func TestLooksAreWrittenForARollout(t *testing.T) {
 	require.False(t, look(moved), "healthy, so nothing waits for it")
 }
 
+// What is asked of a plane is done whether or not the cluster answers, and the plane goes on from it.
+func TestWhatIsAskedOfAPlane(t *testing.T) {
+	e := start(t)
+	e.create(e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.blueprint("1.0.0", in("net", "")))
+	e.follow("std-v1.0.0")
+	e.pass()
+	require.Equal(t, "net=Healthy@v1.0.0", e.phases())
+	ask := func(action v1beta1.ClusterPlaneAction) {
+		before, sc := e.spoke(), e.spoke()
+		sc.Status.PlaneRequest = &v1beta1.ClusterPlaneRequest{Action: action, Plane: "net", By: "ann"}
+		require.NoError(t, e.Status().Update(context.Background(), sc))
+		require.True(t, worthALook.Update(event.UpdateEvent{ObjectOld: before, ObjectNew: e.spoke()}))
+		e.once()
+		require.Nil(t, e.spoke().Status.PlaneRequest)
+	}
+	ran := e.spoke().Status.Planes[0].Run.Status.Workflow.StartTime
+	time.Sleep(time.Until(ran.Add(time.Second)))
+	ask(v1beta1.ClusterPlaneRestart)
+	e.pass()
+	require.Equal(t, "net=Healthy@v1.0.0", e.phases())
+	require.True(t, e.spoke().Status.Planes[0].Run.Status.Workflow.StartTime.After(ran.Time), "it ran again")
+
+	e.connected(v1beta1.ConnectionStateDisconnected)
+	ask(v1beta1.ClusterPlaneRestart)
+	require.Len(t, e.spoke().Status.PlaneRequests, 2)
+	require.Nil(t, e.spoke().Status.Planes[0].Run.Status.Workflow)
+}
+
 // A cluster goes back from a revision that never came to be healthy to the one before it, and forward again.
 func TestBackFromAnUnfinishedRevision(t *testing.T) {
 	e := start(t)

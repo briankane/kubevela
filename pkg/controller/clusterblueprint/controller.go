@@ -158,6 +158,9 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 	if ctrlrec.IsPaused(sc) {
 		return reconcile.Result{}, nil
 	}
+	if err := clusterplane.Answer(ctx, r.Client, r.Reader, sc); err != nil {
+		return reconcile.Result{}, client.IgnoreNotFound(err)
+	}
 	next := sc.Status.DeepCopy()
 	if !connected(sc) && sc.Spec.Mode != v1beta1.SpokeClusterModeProvision {
 		if sc.Spec.BlueprintRef != nil {
@@ -805,6 +808,7 @@ var worthALook = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 	b, ok2 := clusterrequires.As(e.ObjectNew)
 	return !ok || !ok2 || a.Generation != b.Generation || a.Status.Connection != b.Status.Connection ||
 		a.Assigned() != b.Assigned() || asked(a.Status.Planes, b.Status.Planes) ||
+		(b.Status.PlaneRequest != nil && !equality.Semantic.DeepEqual(a.Status.PlaneRequest, b.Status.PlaneRequest)) ||
 		!maps.Equal(a.Labels, b.Labels) || (waitsForHolders(b) && !maps.Equal(a.Annotations, b.Annotations)) ||
 		a.Annotations[v1beta1.AnnotationBreakRequirements] != b.Annotations[v1beta1.AnnotationBreakRequirements] ||
 		(a.DeletionTimestamp == nil) != (b.DeletionTimestamp == nil)

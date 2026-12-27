@@ -66,7 +66,7 @@ import (
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
-	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
+	wfsteps "github.com/oam-dev/kubevela/pkg/workflow/operation/steps"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 	"github.com/oam-dev/kubevela/pkg/workflow/template"
@@ -562,7 +562,7 @@ func answer(ro *v1beta1.ClusterRollout) {
 	ws := ro.Status.Workflow
 	switch asked.Action {
 	case v1beta1.RolloutResume:
-		if ws != nil && workflowoperation.ResumeSteps(ws.Steps, asked.Step) {
+		if ws != nil && wfsteps.Resume(ws.Steps, asked.Step) {
 			ws.Suspend = false
 		}
 	case v1beta1.RolloutTerminate:

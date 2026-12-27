@@ -647,6 +647,69 @@ spec:
                 - Held
                 - Removing
                 type: string
+              planeRequest:
+                description: PlaneRequest is what somebody asked of a plane, which
+                  KubeVela clears once done.
+                properties:
+                  action:
+                    description: ClusterPlaneAction is something to do with a plane
+                      that is on a cluster.
+                    enum:
+                    - Resume
+                    - Restart
+                    - Terminate
+                    type: string
+                  by:
+                    description: By is who asked. KubeVela writes it.
+                    type: string
+                  plane:
+                    description: Plane is its name in the blueprint. Left out for
+                      a SharedInfrastructure, which has one.
+                    type: string
+                  step:
+                    description: Step to resume. Left out, it is every one that is
+                      suspended.
+                    type: string
+                  time:
+                    description: Time is when they did. KubeVela writes it.
+                    format: date-time
+                    type: string
+                required:
+                - action
+                type: object
+              planeRequests:
+                description: PlaneRequests are the last that were done, oldest first.
+                items:
+                  description: ClusterPlaneRequest is something asked of a plane that
+                    is on a cluster.
+                  properties:
+                    action:
+                      description: ClusterPlaneAction is something to do with a plane
+                        that is on a cluster.
+                      enum:
+                      - Resume
+                      - Restart
+                      - Terminate
+                      type: string
+                    by:
+                      description: By is who asked. KubeVela writes it.
+                      type: string
+                    plane:
+                      description: Plane is its name in the blueprint. Left out for
+                        a SharedInfrastructure, which has one.
+                      type: string
+                    step:
+                      description: Step to resume. Left out, it is every one that
+                        is suspended.
+                      type: string
+                    time:
+                      description: Time is when they did. KubeVela writes it.
+                      format: date-time
+                      type: string
+                  required:
+                  - action
+                  type: object
+                type: array
               run:
                 description: Run is how far the plane has got.
                 properties:

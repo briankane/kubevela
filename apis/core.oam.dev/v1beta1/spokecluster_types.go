@@ -386,6 +386,14 @@ type SpokeClusterStatus struct {
 	// +listMapKey=name
 	Planes []SpokeClusterPlane `json:"planes,omitempty"`
 
+	// PlaneRequest is what somebody asked of a plane, which KubeVela clears once done.
+	// +optional
+	PlaneRequest *ClusterPlaneRequest `json:"planeRequest,omitempty"`
+
+	// PlaneRequests are the last that were done, oldest first.
+	// +optional
+	PlaneRequests []ClusterPlaneRequest `json:"planeRequests,omitempty"`
+
 	// Rollout is the last ClusterRollout that had this cluster. Until that is over, and any it is part of, no other may
 	// have it.
 	// +optional
@@ -534,6 +542,36 @@ const (
 	// SpokePlaneRemoving means what it made is being removed. Nothing new may use it.
 	SpokePlaneRemoving SpokePlanePhase = "Removing"
 )
+
+// ClusterPlaneAction is something to do with a plane that is on a cluster.
+// +kubebuilder:validation:Enum=Resume;Restart;Terminate
+type ClusterPlaneAction string
+
+const (
+	// ClusterPlaneResume lets it go on from a step that waits for approval.
+	ClusterPlaneResume ClusterPlaneAction = "Resume"
+	// ClusterPlaneRestart has its workflow run again from the start.
+	ClusterPlaneRestart ClusterPlaneAction = "Restart"
+	// ClusterPlaneTerminate ends its workflow where it is.
+	ClusterPlaneTerminate ClusterPlaneAction = "Terminate"
+)
+
+// ClusterPlaneRequest is something asked of a plane that is on a cluster.
+type ClusterPlaneRequest struct {
+	Action ClusterPlaneAction `json:"action"`
+	// Plane is its name in the blueprint. Left out for a SharedInfrastructure, which has one.
+	// +optional
+	Plane string `json:"plane,omitempty"`
+	// Step to resume. Left out, it is every one that is suspended.
+	// +optional
+	Step string `json:"step,omitempty"`
+	// By is who asked. KubeVela writes it.
+	// +optional
+	By string `json:"by,omitempty"`
+	// Time is when they did. KubeVela writes it.
+	// +optional
+	Time *metav1.Time `json:"time,omitempty"`
+}
 
 // SpokeClusterPlane is one plane on a spoke.
 type SpokeClusterPlane struct {

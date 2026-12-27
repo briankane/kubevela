@@ -133,6 +133,12 @@ type SharedInfrastructureStatus struct {
 	// Run is how far the plane has got.
 	// +optional
 	Run *SpokeClusterPlaneRun `json:"run,omitempty"`
+	// PlaneRequest is what somebody asked of a plane, which KubeVela clears once done.
+	// +optional
+	PlaneRequest *ClusterPlaneRequest `json:"planeRequest,omitempty"`
+	// PlaneRequests are the last that were done, oldest first.
+	// +optional
+	PlaneRequests []ClusterPlaneRequest `json:"planeRequests,omitempty"`
 	// Shared is what spec.shared came to.
 	// +optional
 	// +listType=map
