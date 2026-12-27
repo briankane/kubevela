@@ -313,6 +313,54 @@ type RoleOption struct {
 // DeepCopyObject implements runtime.Object.
 func (in *RoleOptions) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
+// Membership is the Tenants and projects the caller belongs to. Nothing is asked and nothing is written: creating one
+// answers for whoever does.
+type Membership struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Status            MembershipStatus `json:"status,omitempty"`
+}
+
+// MembershipStatus is what they belong to: each Tenant before those below it.
+type MembershipStatus struct {
+	Tenants  []TenantMembership  `json:"tenants,omitempty"`
+	Projects []ProjectMembership `json:"projects,omitempty"`
+}
+
+// TenantMembership is a Tenant they are in. One above it, that they are not in, has a name, alias and parent only.
+type TenantMembership struct {
+	Name    string `json:"name"`
+	Alias   string `json:"alias,omitempty"`
+	Parent  string `json:"parent,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Projects are those of its own that they are in.
+	Projects []string `json:"projects,omitempty"`
+	// Roles they hold there, and Assumes those they may assume for a session: tenant-admin, or a role in every project below.
+	Roles   []string `json:"roles,omitempty"`
+	Assumes []string `json:"assumes,omitempty"`
+}
+
+// ProjectMembership is a project they are in.
+type ProjectMembership struct {
+	Tenant      string `json:"tenant"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias,omitempty"`
+	Description string `json:"description,omitempty"`
+	Namespace   string `json:"namespace"`
+	Status      string `json:"status,omitempty"`
+	Message     string `json:"message,omitempty"`
+	// Environments are its environments' namespaces, by name.
+	Environments map[string]string `json:"environments,omitempty"`
+	// Destinations are where it may deploy, as <cluster>/<env>.
+	Destinations []string `json:"destinations,omitempty"`
+	Roles        []string `json:"roles,omitempty"`
+	Assumes      []string `json:"assumes,omitempty"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *Membership) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
 func deepCopy[T any](in *T) *T {
 	if in == nil {
 		return nil

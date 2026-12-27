@@ -39,7 +39,7 @@ var (
 
 func init() {
 	for _, gv := range []schema.GroupVersion{SchemeGroupVersion, {Group: GroupName, Version: runtime.APIVersionInternal}} {
-		Scheme.AddKnownTypes(gv, &Definition{}, &DefinitionList{}, &Package{}, &PackageList{}, &Destination{}, &DestinationList{}, &Revision{}, &RevisionList{}, &Render{}, &RoleOptions{},
+		Scheme.AddKnownTypes(gv, &Definition{}, &DefinitionList{}, &Package{}, &PackageList{}, &Destination{}, &DestinationList{}, &Revision{}, &RevisionList{}, &Render{}, &RoleOptions{}, &Membership{},
 			&Config{}, &ConfigTemplate{}, &ConfigTemplateList{}, &ApplicationResourceTracker{}, &ApplicationResourceTrackerList{})
 	}
 	metav1.AddToGroupVersion(Scheme, SchemeGroupVersion)

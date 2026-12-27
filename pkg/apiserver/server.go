@@ -276,5 +276,6 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 		"configs":     &registry.Configs{Write: w.Write},
 		"renders":     &registry.Renders{Render: r.Render},
 		"roleoptions": &registry.RoleOptions{Find: (&viewspkg.RoleFinder{Client: w.Client}).Find},
+		"memberships": &registry.Memberships{Of: (&viewspkg.Members{Client: w.Client}).Of},
 	}
 }
