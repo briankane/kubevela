@@ -27,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/utils/ptr"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -391,6 +392,12 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	}
 	notSystem := admissionv1.MatchCondition{Name: "not-a-system-controller", Expression: "!(request.userInfo.username in [" + strings.Join(system, ", ") + "])"}
 	for _, s := range specs {
+		// One that asks who somebody is refuses them, not what they wrote.
+		for i := range s.validations {
+			if strings.Contains(s.validations[i].Expression, "authorizer.") {
+				s.validations[i].Reason = ptr.To(metav1.StatusReasonForbidden)
+			}
+		}
 		pols = append(pols, admissionv1.ValidatingAdmissionPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
 			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,

@@ -1020,6 +1020,11 @@ spec:
                 items:
                   type: string
                 type: array
+              tenants:
+                description: Tenants are those directly below it.
+                items:
+                  type: string
+                type: array
             type: object
         type: object
         x-kubernetes-validations:
