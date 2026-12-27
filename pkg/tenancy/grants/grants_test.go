@@ -17,6 +17,7 @@ package grants
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,7 +32,9 @@ import (
 )
 
 // hub is one with the roles KubeVela writes for a few of everything.
-func hub(t *testing.T) *Catalogue {
+func hub(t *testing.T) *Catalogue { return hubWith(t, roles.FreshInstall()) }
+
+func hubWith(t *testing.T, config roles.Config) *Catalogue {
 	comp, trait := roles.DefinitionKinds[0], roles.DefinitionKinds[1]
 	def := func(k roles.DefinitionKind, name, module, category, as string) roles.Definition {
 		return roles.Definition{Kind: k, Namespace: "vela-system", Name: name, Module: module, Category: category, Type: as}
@@ -39,7 +42,7 @@ func hub(t *testing.T) *Catalogue {
 	fn := func(name, effect string, groups ...string) roles.Function {
 		return roles.Function{Name: name, Effect: effect, Groups: groups}
 	}
-	out := roles.Desired(roles.Inputs{SystemNamespace: "vela-system", Config: roles.FreshInstall(),
+	out := roles.Desired(roles.Inputs{SystemNamespace: "vela-system", Config: config,
 		Definitions:          []roles.Definition{def(comp, "webservice", "", "", ""), def(comp, "aws-v1-rds", "aws", "Database", "aws/v1/rds"), def(trait, "scaler", "", "", "")},
 		Packages:             []roles.Package{{Path: "vela/kube", Catalog: true, Functions: []roles.Function{fn("#Get", "read", "objects"), fn("#Delete", "write", "objects")}}},
 		ApplicationTemplates: []roles.ApplicationTemplate{{Namespace: "vela-system", Name: "redis", Category: "Database"}},
@@ -139,6 +142,17 @@ func TestWhatIsGivenAbove(t *testing.T) {
 	require.Equal(t, []string{"payments"}, from("module/aws", false))
 	require.Empty(t, from("packages:read", false), "its own is not above it")
 	require.Equal(t, []string{"cards"}, from("packages:read", true), "but is above its projects")
+}
+
+func TestAHubThatGivesEverythingSaysSo(t *testing.T) {
+	c := hubWith(t, roles.Parity())
+	nodes := c.Visible(nil)
+	above := c.Above(nodes, []*v1alpha1.Tenant{{ObjectMeta: metav1.ObjectMeta{Name: "cards"}}}, false)
+	for _, n := range nodes {
+		if !slices.ContainsFunc(above, func(s Source) bool { return s.From == Hub && s.Gives(n) }) {
+			t.Errorf("%s is not said to come from the hub", n)
+		}
+	}
 }
 
 func TestAModuleIsTickedByVersionAndApartFromItsPrereleases(t *testing.T) {

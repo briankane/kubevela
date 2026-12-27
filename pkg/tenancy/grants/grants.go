@@ -366,8 +366,12 @@ func (c *Catalogue) Visible(limits [][]string) []Node {
 
 // LevelsOf are what a role gives, as levels of the trees.
 func (c *Catalogue) LevelsOf(role string) []Level {
-	if role == roles.RoleAll {
-		return []Level{{Tree: TreeDefinitions}, {Tree: TreePackages}, {Tree: TreeTemplates}, {Tree: TreeOperations}}
+	use := []Level{{Tree: TreeDefinitions}, {Tree: TreePackages}, {Tree: TreeTemplates}}
+	switch role {
+	case roles.RoleAll:
+		return append(use, Level{Tree: TreeOperations})
+	case roles.RoleAllUse:
+		return use
 	}
 	if n, ok := c.byID[role]; ok {
 		return []Level{n.Level}
