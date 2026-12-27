@@ -345,9 +345,14 @@ func (e *env) pass() {
 
 func (e *env) published() {
 	e.Helper()
-	// The publisher covers every test's namespace, so it may meet a template another test is writing.
-	for i := 0; ; i++ {
-		_, err := e.publish.Reconcile(context.Background(), everything)
+	// The publisher covers every test's namespace, so it may meet a template another test is writing, or one that another
+	// test's publisher publishes first, which it waits a pass for. Some templates are meant to go on waiting.
+	for i, waited := 0, 0; ; i++ {
+		res, err := e.publish.Reconcile(context.Background(), everything)
+		if err == nil && res.RequeueAfter > 0 && waited < 3 {
+			waited++
+			continue
+		}
 		if err == nil {
 			break
 		}
@@ -1023,4 +1028,37 @@ func TestAnotherBlueprintStartsOnItsNewest(t *testing.T) {
 	e.pass()
 	require.Equal(t, "alt-v3.0.0", e.spoke().Assigned())
 	require.Equal(t, "alt-v3.0.0", e.spoke().Status.DispatchedRevision)
+}
+
+// betweenReads has another publisher publish the planes alone, once, between the reads of the revisions and of the planes.
+type betweenReads struct {
+	client.Client
+	done bool
+}
+
+func (c *betweenReads) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*v1beta1.ClusterPlaneList); ok && !c.done {
+		c.done = true
+		_, _ = (&Publisher{Client: planesAlone{c.Client}}).Reconcile(ctx, everything)
+	}
+	return c.Client.List(ctx, list, opts...)
+}
+
+// planesAlone has no blueprints to list.
+type planesAlone struct{ client.Client }
+
+func (c planesAlone) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*v1beta1.ClusterBlueprintList); ok {
+		return nil
+	}
+	return c.Client.List(ctx, list, opts...)
+}
+
+// published publishes a blueprint where another test's publisher gets to its plane first.
+func TestPublishedBesideAnotherPublisher(t *testing.T) {
+	e := start(t)
+	e.create(e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.blueprint("1.0.0", in("net", "")))
+	e.publish = &Publisher{Client: &betweenReads{Client: e.Client}}
+	e.published()
+	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std-v1.0.0"}, &v1beta1.ClusterBlueprintRevision{}))
 }
