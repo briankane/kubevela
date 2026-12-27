@@ -23,6 +23,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -57,20 +60,71 @@ func NewTemplateCommandGroup(f velacmd.Factory, order string, streams util.IOStr
 	return cmd
 }
 
+// templateArgs has a wrong number of arguments exit as wrong usage.
+func templateArgs(check cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if err := check(cmd, args); err != nil {
+			return ui.Usagef("%w", err)
+		}
+		return nil
+	}
+}
+
+func addTemplateOutputFlag(cmd *cobra.Command, format *string) {
+	cmd.Flags().StringVarP(format, "output", "o", ui.FormatTable, "How to answer: table, json or yaml.")
+}
+
+// templateRun is run with the command's prompts and answers, and with an error that says how to exit. format is what -o asks
+// for, or nil for a command without it.
+func templateRun(streams util.IOStreams, format *string, run func(cmd *cobra.Command, args []string, u *ui.UI) error) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		if format != nil && !slices.Contains([]string{ui.FormatTable, ui.FormatJSON, ui.FormatYAML}, *format) {
+			return ui.Usagef("-o %s is not one of table, json, yaml", *format)
+		}
+		return templateError(run(cmd, args, NewUI(streams)))
+	}
+}
+
+var (
+	// webhookSays is what comes before the words of one of KubeVela's webhooks.
+	webhookSays = regexp.MustCompile(`(?s)^admission webhook ".*?" denied the request: `)
+	// notGranted is admission refusing a template that the project was not granted.
+	notGranted = regexp.MustCompile(`spec\.template: Forbidden: `)
+)
+
+// templateError is err in words for whoever ran the command, with the code to exit with.
+func templateError(err error) error {
+	var coded *ui.ExitError
+	if err == nil || errors.As(err, &coded) {
+		return err
+	}
+	if text := err.Error(); webhookSays.MatchString(text) {
+		says := webhookSays.ReplaceAllString(text, "")
+		if notGranted.MatchString(says) {
+			return ui.Exit(ui.CodeNotPermitted, "%s", notGranted.ReplaceAllString(says, ""))
+		}
+		return errors.New(says)
+	}
+	if kerrors.IsForbidden(err) || kerrors.IsUnauthorized(err) {
+		return ui.Exit(ui.CodeNotPermitted, "%w", err)
+	}
+	return err
+}
+
 func newTemplateLintCommand(streams util.IOStreams) *cobra.Command {
 	return &cobra.Command{
 		Use:     "lint <folder>",
 		Short:   "Check a template's folder and render it with its defaults. Needs no cluster.",
 		Example: "  vela template lint ./redis",
-		Args:    cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		Args:    templateArgs(cobra.ExactArgs(1)),
+		RunE: templateRun(streams, nil, func(_ *cobra.Command, args []string, u *ui.UI) error {
 			t, err := lintTemplate(args[0], streams.ErrOut)
 			if err != nil {
 				return err
 			}
-			streams.Infof("%s %s is ready to publish\n", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion])
+			u.Notef("%s %s is ready to publish", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion])
 			return nil
-		},
+		}),
 	}
 }
 
@@ -81,8 +135,8 @@ func newTemplatePackageCommand(f clientFactory, streams util.IOStreams) *cobra.C
 		Short: "Write the ApplicationTemplate a folder or a registry's template publishes, as YAML.",
 		Example: `  vela template package ./redis > redis.yaml
   vela template package catalog/redis --version 1.2.0 > redis.yaml`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args: templateArgs(cobra.ExactArgs(1)),
+		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
 			t, _, err := templateSource{client: f.Client, warn: streams.ErrOut}.read(cmd.Context(), args[0], version)
 			if err != nil {
 				return err
@@ -92,9 +146,9 @@ func newTemplatePackageCommand(f clientFactory, streams util.IOStreams) *cobra.C
 			if err != nil {
 				return err
 			}
-			streams.Info(string(out))
-			return nil
-		},
+			_, err = fmt.Fprint(u.Out, string(out))
+			return err
+		}),
 	}
 	addTemplateVersionFlag(cmd, &version)
 	return cmd
@@ -115,13 +169,13 @@ func newTemplatePushCommand(f clientFactory, streams util.IOStreams) *cobra.Comm
 			"Nobody can install it until vela template publish puts it on their hub.",
 		Example: `  vela template push ./redis catalog
   vela template push ./redis oci://ghcr.io/org/templates`,
-		Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args: templateArgs(cobra.ExactArgs(2)),
+		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
 			if err := setCratePublishPasswordFromStdin(cmd); err != nil {
 				return err
 			}
-			return pushTemplate(cmd.Context(), &o, f.Client, args[0], args[1], streams)
-		},
+			return pushTemplate(cmd.Context(), &o, f.Client, args[0], args[1], u.IOStreams)
+		}),
 	}
 	cmd.Flags().BoolVar(&o.force, cratePublishForceFlag, false, "Overwrite a version the registry already holds.")
 	cmd.Flags().BoolVar(&o.dryRun, cratePublishDryRunFlag, false, "Print where it would go without pushing.")
@@ -200,8 +254,8 @@ func newTemplatePublishCommand(f clientFactory, streams util.IOStreams) *cobra.C
 			"publishing it again with other content is refused.",
 		Example: `  vela template publish ./redis
   vela template publish catalog/redis --version 1.2.0`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args: templateArgs(cobra.ExactArgs(1)),
+		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
 			t, from, err := templateSource{client: f.Client, warn: streams.ErrOut}.read(cmd.Context(), args[0], version)
 			if err != nil {
 				return err
@@ -210,15 +264,15 @@ func newTemplatePublishCommand(f clientFactory, streams util.IOStreams) *cobra.C
 			if err != nil {
 				return err
 			}
-			streams.Infof("Published %s %s from %s\n", t.Name, rev.Spec.Version, from)
+			u.Notef("Published %s %s from %s", t.Name, rev.Spec.Version, from)
 			if len(rev.Spec.Definitions) > 0 {
-				streams.Infof("\nWhoever may install it uses these through it, with no grant on them:\n")
+				u.Notef("\nWhoever may install it uses these through it, with no grant on them:")
 			}
 			for _, d := range rev.Spec.Definitions {
-				streams.Infof("  %-13s %s\n", d.Kind, d.Type)
+				u.Notef("  %-13s %s", d.Kind, d.Type)
 			}
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Second, "How long to wait for the hub to publish it.")
 	addTemplateVersionFlag(cmd, &version)

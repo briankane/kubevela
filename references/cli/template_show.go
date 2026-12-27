@@ -18,7 +18,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -35,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/schema"
@@ -42,23 +42,32 @@ import (
 )
 
 func newTemplateListCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
-	var from, project string
+	var from, project, format string
+	var only templateFilter
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List the templates published to the hub, or those in a registry.",
+		Use:     "list [search]",
+		Aliases: []string{"ls"},
+		Short:   "List the templates published to the hub, or those in a registry.",
 		Long: "List the templates published to the hub, which are the ones that can be installed, or with --registry those a registry " +
 			"holds. GHCR, Docker Hub and ECR cannot list what they hold. With --project it lists what that project may install, as it does " +
-			"for the project you are working in when the hub's templates are not open to you.",
+			"for the project you are working in when the hub's templates are not open to you. A search looks in names, titles, " +
+			"descriptions and tags.",
 		Example: `  vela template list
-  vela template list --project payments/api
+  vela template list cache --category database
+  vela template list --project payments/api -o json
   vela template list --registry catalog`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if from != "" && project != "" {
-				return errors.New("a project installs templates from the hub: give --registry or --project, not both")
+		Args: templateArgs(cobra.MaximumNArgs(1)),
+		RunE: templateRun(streams, &format, func(cmd *cobra.Command, args []string, u *ui.UI) error {
+			if len(args) > 0 {
+				only.search = args[0]
 			}
-			if from != "" {
-				return listRegistryTemplates(cmd.Context(), f.Client(), from, streams)
+			switch {
+			case from != "" && project != "":
+				return ui.Usagef("a project installs templates from the hub: give --registry or --project, not both")
+			case from != "" && only.category != "":
+				return ui.Usagef("a registry lists only names and versions: --category is for the hub's templates")
+			case from != "":
+				return listRegistryTemplates(cmd.Context(), f.Client(), from, only, u, format)
 			}
 			ns, err := templateProject(cmd.Context(), f.Client(), project)
 			if err != nil {
@@ -68,15 +77,17 @@ func newTemplateListCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if ns != "" {
 				may = projectMayInstall(f.Client(), ns)
 			}
-			err = listHubTemplates(cmd.Context(), f.Client(), may, streams)
+			err = listHubTemplates(cmd.Context(), f.Client(), may, only, u, format)
 			if !kerrors.IsForbidden(err) {
 				return err
 			}
-			return listInstallableTemplates(cmd.Context(), f, ns, err, streams)
-		},
+			return listInstallableTemplates(cmd.Context(), f, ns, err, only, u, format)
+		}),
 	}
 	cmd.Flags().StringVar(&from, "registry", "", "List the templates in this registry instead of the hub's.")
 	cmd.Flags().StringVar(&project, "project", "", "List only what this project may install: <tenant>/<project>, or its namespace.")
+	cmd.Flags().StringVar(&only.category, "category", "", "List only the templates of this category.")
+	addTemplateOutputFlag(cmd, &format)
 	return cmd
 }
 
@@ -106,26 +117,69 @@ func projectMayInstall(cli client.Client, project string) mayInstall {
 	}
 }
 
-func listRegistryTemplates(ctx context.Context, cli client.Client, from string, streams util.IOStreams) error {
-	listed, err := registry.List(ctx, crate.NewStore(cli), from)
+// listedTemplate is a template as a list answers with it.
+type listedTemplate struct {
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	// Version is its newest release.
+	Version     string   `json:"version"`
+	Versions    []string `json:"versions"`
+	Category    string   `json:"category,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+func listed(name string, versions []string, about v1alpha1.ApplicationTemplateSpec) listedTemplate {
+	newest, _ := registry.Newest(versions)
+	return listedTemplate{Name: name, Title: about.Title, Version: newest, Versions: versions, Category: about.Category,
+		Tags: about.Tags, Description: about.Description}
+}
+
+// templateFilter is which templates to list. The zero value is all of them.
+type templateFilter struct{ search, category string }
+
+func (o templateFilter) has(t listedTemplate) bool {
+	if o.category != "" && !strings.EqualFold(o.category, t.Category) {
+		return false
+	}
+	search := strings.ToLower(o.search)
+	return slices.ContainsFunc(append([]string{t.Name, t.Title, t.Description}, t.Tags...),
+		func(s string) bool { return strings.Contains(strings.ToLower(s), search) })
+}
+
+// print answers with those of all that o has. none is said where there are none at all.
+func (o templateFilter) print(u *ui.UI, format string, all []listedTemplate, none string) error {
+	found := slices.DeleteFunc(all, func(t listedTemplate) bool { return !o.has(t) })
+	if o != (templateFilter{}) {
+		none = "No template matches"
+	}
+	table := ui.Table{Columns: []string{"NAME", "VERSION", "OTHER VERSIONS", "CATEGORY", "DESCRIPTION"}, Empty: none}
+	for _, t := range found {
+		table.Rows = append(table.Rows, []string{t.Name, t.Version, otherVersions(t), t.Category, t.Description})
+	}
+	// A registry says no more than what versions it has.
+	if !slices.ContainsFunc(found, func(t listedTemplate) bool { return t.Category+t.Description != "" }) {
+		table.Columns = table.Columns[:3]
+		for i := range table.Rows {
+			table.Rows[i] = table.Rows[i][:3]
+		}
+	}
+	return u.Print(format, found, table)
+}
+
+func listRegistryTemplates(ctx context.Context, cli client.Client, from string, only templateFilter, u *ui.UI, format string) error {
+	held, err := registry.List(ctx, crate.NewStore(cli), from)
 	if err != nil {
 		return err
 	}
-	if len(listed) == 0 {
-		streams.Infof("Registry %s has no templates\n", from)
-		return nil
+	all := make([]listedTemplate, len(held))
+	for i, t := range held {
+		all[i] = listed(t.Name, t.Versions, v1alpha1.ApplicationTemplateSpec{})
 	}
-	table := newUITable()
-	table.AddRow("NAME", "VERSION", "OTHER VERSIONS")
-	for _, t := range listed {
-		newest, others := splitVersions(t.Versions)
-		table.AddRow(tl(t.Name), tl(newest), tl(others))
-	}
-	streams.Info(table.String())
-	return nil
+	return only.print(u, format, all, "Registry "+from+" has no templates")
 }
 
-func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, streams util.IOStreams) error {
+func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, only templateFilter, u *ui.UI, format string) error {
 	revs, templates := &v1alpha1.ApplicationTemplateRevisionList{}, &v1alpha1.ApplicationTemplateList{}
 	if err := listTemplateObjects(ctx, cli, revs); err != nil {
 		return err
@@ -161,24 +215,22 @@ func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, st
 		}
 		published[name][rev.Spec.Version] = rev
 	}
-	switch {
-	case len(published) == 0 && may != nil:
-		streams.Info(noneToInstall)
-	case len(published) == 0:
-		streams.Info("No templates are published to this hub")
-	default:
-		rows := make([]templateListRow, 0, len(published))
-		for _, name := range slices.Sorted(maps.Keys(published)) {
-			versions := registry.NewestFirst(slices.Collect(maps.Keys(published[name])))
-			newest, _ := registry.Newest(versions)
-			t := published[name][newest].Spec.Template
-			rows = append(rows, templateListRow{name, versions, t.Category, t.Description})
-		}
-		printTemplates(rows, streams)
+	all := make([]listedTemplate, 0, len(published))
+	for _, name := range slices.Sorted(maps.Keys(published)) {
+		versions := registry.NewestFirst(slices.Collect(maps.Keys(published[name])))
+		newest, _ := registry.Newest(versions)
+		all = append(all, listed(name, versions, published[name][newest].Spec.Template))
+	}
+	none := "No templates are published to this hub"
+	if may != nil {
+		none = noneToInstall
+	}
+	if err := only.print(u, format, all, none); err != nil {
+		return err
 	}
 	for _, t := range templates.Items {
-		if why := notPublished(&t); why != "" && (may == nil || allowed[t.Name]) {
-			streams.Infof("\n%s %s is not published: %s\n", tl(t.Name), tl(t.Annotations[v1alpha1.AnnotationTemplateVersion]), tl(why))
+		if why := notPublished(&t); why != "" && (may == nil || allowed[t.Name]) && only.has(listed(t.Name, nil, t.Spec)) {
+			u.Notef("\n%s %s is not published: %s", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], why)
 		}
 	}
 	return nil
@@ -187,38 +239,20 @@ func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, st
 const noneToInstall = "The project may install no template on this hub"
 
 // listInstallableTemplates lists what the project in ns may install, for someone refused the hub's templates.
-func listInstallableTemplates(ctx context.Context, f velacmd.Factory, ns string, refused error, streams util.IOStreams) error {
+func listInstallableTemplates(ctx context.Context, f velacmd.Factory, ns string, refused error, only templateFilter, u *ui.UI, format string) error {
 	found, _, ns, err := installableTemplates(ctx, f, ns, refused)
 	if err != nil {
 		return err
 	}
-	if len(found) == 0 {
-		streams.Info(noneToInstall)
-		return nil
-	}
-	rows := make([]templateListRow, len(found))
+	all := make([]listedTemplate, len(found))
 	for i, t := range found {
-		rows[i] = templateListRow{t.Spec.Name, t.Spec.Versions, t.Spec.Category, t.Spec.Description}
+		all[i] = listed(t.Spec.Name, t.Spec.Versions, v1alpha1.ApplicationTemplateSpec{Title: t.Spec.Title, Category: t.Spec.Category,
+			Tags: t.Spec.Tags, Description: t.Spec.Description})
 	}
-	streams.Infof("What can be installed in namespace %s\n\n", ns)
-	printTemplates(rows, streams)
-	return nil
-}
-
-type templateListRow struct {
-	name                  string
-	versions              []string
-	category, description string
-}
-
-func printTemplates(rows []templateListRow, streams util.IOStreams) {
-	table := newUITable()
-	table.AddRow("NAME", "VERSION", "OTHER VERSIONS", "CATEGORY", "DESCRIPTION")
-	for _, r := range rows {
-		newest, others := splitVersions(r.versions)
-		table.AddRow(tl(r.name), newest, others, tl(r.category), tl(r.description))
+	if len(all) > 0 {
+		u.Notef("What can be installed in namespace %s\n", ns)
 	}
-	streams.Info(table.String())
+	return only.print(u, format, all, noneToInstall)
 }
 
 func listTemplateObjects(ctx context.Context, cli client.Client, list client.ObjectList, opts ...client.ListOption) error {
@@ -237,31 +271,30 @@ func notPublished(t *v1alpha1.ApplicationTemplate) string {
 	return ""
 }
 
-// splitVersions is the version to show of versions, newest first, and a few of the others.
-func splitVersions(versions []string) (newest, others string) {
+// otherVersions are a few of the versions t has beside the one it shows.
+func otherVersions(t listedTemplate) string {
 	const shown = 3
-	newest, _ = registry.Newest(versions)
-	rest := slices.DeleteFunc(slices.Clone(versions), func(v string) bool { return v == newest })
-	others = strings.Join(rest[:min(len(rest), shown)], ", ")
+	rest := slices.DeleteFunc(slices.Clone(t.Versions), func(v string) bool { return v == t.Version })
+	others := strings.Join(rest[:min(len(rest), shown)], ", ")
 	if len(rest) > shown {
 		others += fmt.Sprintf(" and %d more", len(rest)-shown)
 	}
-	return newest, others
+	return others
 }
 
 func newTemplateShowCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
-	var version, project string
+	var version, project, format string
 	cmd := &cobra.Command{
 		Use:   "show <name | registry/name | ./folder>",
 		Short: "Show a template: what it needs, its parameters and its readme.",
 		Example: `  vela template show redis
   vela template show redis --project payments-api
   vela template show catalog/redis --version 1.2.0
-  vela template show ./redis`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+  vela template show ./redis -o json`,
+		Args: templateArgs(cobra.ExactArgs(1)),
+		RunE: templateRun(streams, &format, func(cmd *cobra.Command, args []string, u *ui.UI) error {
 			if project != "" && strings.Contains(args[0], "/") {
-				return errors.New("a project installs templates from the hub: give --project with one of those, by its bare name")
+				return ui.Usagef("a project installs templates from the hub: give --project with one of those, by its bare name")
 			}
 			ns, err := templateProject(cmd.Context(), f.Client(), project)
 			if err != nil {
@@ -271,12 +304,16 @@ func newTemplateShowCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if err != nil {
 				return err
 			}
+			if format != ui.FormatTable {
+				return u.Print(format, s.data(cmd.Context(), u), ui.Table{})
+			}
 			s.print(cmd.Context(), streams)
 			return nil
-		},
+		}),
 	}
 	cmd.Flags().StringVar(&version, "version", "", "The version to show. Empty means the newest release.")
 	cmd.Flags().StringVar(&project, "project", "", "The project to read it as, when the hub's templates are not open to you: <tenant>/<project>, or its namespace.")
+	addTemplateOutputFlag(cmd, &format)
 	return cmd
 }
 
@@ -331,6 +368,33 @@ func findTemplate(ctx context.Context, f velacmd.Factory, ns, ref, version strin
 		return nil, fmt.Errorf("version %s of template %s is not published to this hub, which has %s", version, ref, strings.Join(versions, ", "))
 	}
 	return &shownTemplate{name: ref, version: version, from: "the hub", versions: versions, spec: rev.Spec.Template, pinned: rev.Spec.Definitions}, nil
+}
+
+// templateData is a version of a template as show answers with it: all but its code.
+type templateData struct {
+	listedTemplate `json:",inline"`
+	From           string                    `json:"from"`
+	Icon           string                    `json:"icon,omitempty"`
+	Requires       v1alpha1.TemplateRequires `json:"requires"`
+	// Definitions are what the hub resolved the ones it requires to.
+	Definitions []v1alpha1.PinnedDefinition `json:"definitions,omitempty"`
+	// Schema is of its parameters, as OpenAPI v3.
+	Schema *openapi3.Schema `json:"schema,omitempty"`
+	Readme string           `json:"readme,omitempty"`
+}
+
+func (s *shownTemplate) data(ctx context.Context, u *ui.UI) templateData {
+	about := listed(s.name, s.versions, s.spec)
+	about.Version = s.version
+	if len(about.Versions) == 0 {
+		about.Versions = []string{s.version}
+	}
+	of, err := s.schema(ctx)
+	if err != nil {
+		u.Notef("the parameters could not be read: %s", err)
+	}
+	return templateData{listedTemplate: about, From: s.from, Icon: s.spec.Icon, Requires: s.spec.Requires, Definitions: s.pinned,
+		Schema: of, Readme: s.spec.Files["README.md"]}
 }
 
 func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
@@ -393,22 +457,24 @@ func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 
 type templateParameter struct{ name, typ, byDefault, description string }
 
-func (s *shownTemplate) listParameters(ctx context.Context) ([]templateParameter, error) {
-	read := s.parameters
-	if read == nil {
-		read = func(ctx context.Context) (*openapi3.Schema, error) {
-			src, err := apptemplate.Source(s.spec.Files)
-			if err != nil {
-				return nil, err
-			}
-			schemas, err := schema.GenerateParameterSchemas(ctx, src)
-			if err != nil {
-				return nil, err
-			}
-			return schemas.OpenAPI, nil
-		}
+// schema is of its parameters.
+func (s *shownTemplate) schema(ctx context.Context) (*openapi3.Schema, error) {
+	if s.parameters != nil {
+		return s.parameters(ctx)
 	}
-	of, err := read(ctx)
+	src, err := apptemplate.Source(s.spec.Files)
+	if err != nil {
+		return nil, err
+	}
+	schemas, err := schema.GenerateParameterSchemas(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	return schemas.OpenAPI, nil
+}
+
+func (s *shownTemplate) listParameters(ctx context.Context) ([]templateParameter, error) {
+	of, err := s.schema(ctx)
 	if err != nil {
 		return nil, err
 	}

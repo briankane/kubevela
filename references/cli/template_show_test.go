@@ -19,7 +19,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -65,21 +65,26 @@ func TestHubTemplates(t *testing.T) {
 	ctx, hub := context.Background(), as(c)
 
 	var out bytes.Buffer
-	streams := util.IOStreams{Out: &out, ErrOut: io.Discard}
-	require.NoError(t, listHubTemplates(ctx, c, nil, streams))
+	var said bytes.Buffer
+	streams := util.IOStreams{Out: &out, ErrOut: &said}
+	list := func(may mayInstall) {
+		out.Reset()
+		said.Reset()
+		require.NoError(t, listHubTemplates(ctx, c, may, templateFilter{}, NewUI(streams), ui.FormatTable))
+	}
+	list(nil)
 	require.Regexp(t, `redis\s+1\.10\.0\s+2\.0\.0-rc\.1, 1\.9\.0\s+database\s+newest`, out.String())
-	require.Contains(t, out.String(), "mysql 1.0.0 is not published: needs addon mysql")
+	require.Contains(t, said.String(), "mysql 1.0.0 is not published: needs addon mysql")
 
 	only := func(name string) mayInstall {
 		return func(_ context.Context, template string) (bool, error) { return template == name, nil }
 	}
-	out.Reset()
-	require.NoError(t, listHubTemplates(ctx, c, only("redis"), streams))
+	list(only("redis"))
 	require.Contains(t, out.String(), "1.10.0")
-	require.NotContains(t, out.String(), "mysql", "nor why one it may not install is not published")
-	out.Reset()
-	require.NoError(t, listHubTemplates(ctx, c, only("other"), streams))
-	require.Equal(t, "The project may install no template on this hub\n", out.String())
+	require.NotContains(t, said.String(), "mysql", "nor why one it may not install is not published")
+	list(only("other"))
+	require.Empty(t, out.String())
+	require.Equal(t, "The project may install no template on this hub\n", said.String())
 
 	s, err := findTemplate(ctx, hub, "", "redis", "")
 	require.NoError(t, err)

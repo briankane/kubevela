@@ -40,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	pkgcomponent "github.com/oam-dev/kubevela/pkg/registry/component"
 	"github.com/oam-dev/kubevela/pkg/registry/component/gittest"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -150,7 +151,7 @@ func TestTemplateRegistries(t *testing.T) {
 
 	list := func(reg string) string {
 		var out bytes.Buffer
-		require.NoError(t, listRegistryTemplates(ctx, c, reg, util.IOStreams{Out: &out, ErrOut: io.Discard}))
+		require.NoError(t, listRegistryTemplates(ctx, c, reg, templateFilter{}, NewUI(util.IOStreams{Out: &out, ErrOut: io.Discard}), ui.FormatTable))
 		return strings.Join(strings.Fields(out.String()), " ")
 	}
 	t.Run("list", func(t *testing.T) {
@@ -158,7 +159,7 @@ func TestTemplateRegistries(t *testing.T) {
 			require.Equal(t, "NAME VERSION OTHER VERSIONS redis 1.1.0 2.0.0-rc.1, 1.0.0", list(reg), reg)
 		}
 		for _, reg := range []string{"together", "alone"} {
-			require.Equal(t, "NAME VERSION OTHER VERSIONS redis 1.0.0", list(reg), reg)
+			require.Equal(t, "NAME VERSION OTHER VERSIONS redis 1.0.0 -", list(reg), reg)
 			_, err := read(reg+"/redis", "")
 			require.NoError(t, err, reg)
 		}
