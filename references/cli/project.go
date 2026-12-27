@@ -282,7 +282,8 @@ func projectMade(ctx context.Context, u *ui.UI, c client.Client, p *v1alpha1.Pro
 	ref := tenancy.ProjectRef(p)
 	for until := time.Now().Add(madeWait); time.Now().Before(until); {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(p), p); err != nil {
-			break // whoever may make one need not be able to read it back
+			u.Notef("Project %s is made.", ref)
+			return nil //nolint:nilerr // whoever may make one need not be able to read it back
 		}
 		switch p.Status.Phase {
 		case v1alpha1.NamespaceReady:
