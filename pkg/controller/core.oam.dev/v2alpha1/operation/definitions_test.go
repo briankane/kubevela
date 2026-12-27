@@ -116,3 +116,9 @@ func TestAnOperationWhoseDefinitionsCannotBeRead(t *testing.T) {
 	_, err = sourceDefinitions(op.Status.Template.SourceDefinitions, nil)
 	require.EqualError(t, err, "source type a: status.definitions does not hold DefinitionRevision vela-system/a-v1, which the Operation started with")
 }
+
+func TestAChildIsNotStartedWithoutADefinitionItsParentNeverKept(t *testing.T) {
+	taken := v2alpha1.OperationTemplateSnapshot{Name: "a", StepDefinitions: []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}}}
+	_, err := opoperation.PassDefinitions(nil, taken)
+	require.EqualError(t, err, "step type a: the Operation above did not keep DefinitionRevision vela-system/a-v1 when it started")
+}
