@@ -73,6 +73,14 @@ const (
 	// RoleSessionRequester lets anyone signed in ask for a session; the minter decides.
 	RoleSessionRequester = "vela-access-session-requester"
 	RoleAuthorPrefix     = "vela-project-author:"
+	// RoleClustersViewer, RoleClustersOperator and RoleClustersAdmin read clusters and what they are made of, roll changes
+	// out to them, and change them; RoleTemplatesPublisher publishes ApplicationTemplates and RoleAddonsAdmin enables
+	// addons. No project role holds any of it: an AccessRole in vela-system grants them.
+	RoleClustersViewer     = "vela-clusters-viewer"
+	RoleClustersOperator   = "vela-clusters-operator"
+	RoleClustersAdmin      = "vela-clusters-admin"
+	RoleTemplatesPublisher = "vela-templates-publisher"
+	RoleAddonsAdmin        = "vela-addons-admin"
 	// RoleOperationApprover lets someone outside a project open an Operation and answer it. What they may approve is
 	// the approve role bound beside it.
 	RoleOperationApprover = "vela-operation-approver"
@@ -89,6 +97,9 @@ const (
 	LabelPlane = "tenant.oam.dev/plane"
 	// LabelScope is the plane's scope an object was made for: tenant, project or destination.
 	LabelScope = "tenant.oam.dev/scope"
+	// AnnotationLeftBy is, on an object a plane made and was told to leave, the Tenant it was for, whose planes may take it
+	// up again.
+	AnnotationLeftBy = "tenant.oam.dev/left-by"
 	// AnnotationExpose is how much of an object a plane made the Tenant's own people are shown: Hidden, Name or Detail.
 	AnnotationExpose = "tenant.oam.dev/expose"
 	// LabelInUse marks a revision that a blueprint, a Tenant or the default names, which stays until none does.
@@ -222,7 +233,7 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		// Admission holds deleting a session to tenant admins, and the minter counts an answer only from an approver.
 		shipped(RoleSessionRequester, r([]string{"get", "list", "watch", "create", "update", "patch", "delete"}, []string{"access.oam.dev"}, "accesssessions"),
 			r([]string{"get", "list", "watch", "create"}, []string{"access.oam.dev"}, "accessapprovals"),
-			r(read, []string{"access.oam.dev"}, "accessroles")),
+			r(read, []string{"access.oam.dev"}, "accessroles"), r([]string{"create"}, []string{"vela.oam.dev"}, "roleoptions")),
 		// It writes any of an Application's status, so only the hub's own templates may run as the account.
 		shipped(RoleWorkflowControls, r([]string{"get"}, []string{"core.oam.dev"}, "applications"),
 			r([]string{"get", "patch", "update"}, []string{"core.oam.dev"}, "applications/status")),
@@ -233,7 +244,41 @@ func ShippedRoles() []rbacv1.ClusterRole {
 		out = append(out, shipped(RoleAuthorPrefix+string(k), r(write, []string{"core.oam.dev"}, definitionResources[k])))
 	}
 	out = append(out, DestinationAccessRoles()...)
-	return out
+	return append(out, platformRoles()...)
+}
+
+// clusterKinds are what clusters are made of. KubeVela writes the revisions, which are only read.
+var (
+	clusterKinds     = []string{"spokeclusters", "clusterplanes", "clusterblueprints", "clusterpools", "clusterrollouts", "clusterrolloutstrategies", "sharedinfrastructures"}
+	clusterRevisions = []string{"clusterplanerevisions", "clusterblueprintrevisions"}
+)
+
+// platformRoles are the roles for work on the Platform (KEP-2.37, Work on the Platform). The chart binds nobody to them.
+func platformRoles() []rbacv1.ClusterRole {
+	see := []rbacv1.PolicyRule{r(read, []string{"core.oam.dev"}, append(append([]string{"operations", "operationtemplates"}, clusterKinds...), clusterRevisions...)...)}
+	operate := append(append([]rbacv1.PolicyRule{}, see...),
+		// KubeVela's webhook lets nobody else write more of a rollout's status, or an Operation's, than what they ask of it.
+		r([]string{"create", "patch"}, []string{"core.oam.dev"}, "clusterrollouts"),
+		r([]string{"patch"}, []string{"core.oam.dev"}, "clusterrollouts/status", "operations/status"),
+		r([]string{"create", "delete"}, []string{"core.oam.dev"}, "operations"),
+		r([]string{access.VerbOperate}, []string{"cluster.core.oam.dev"}, "virtualclusters"))
+	admin := append(append([]rbacv1.PolicyRule{}, operate...),
+		r(write, []string{"core.oam.dev"}, clusterKinds...),
+		// A plane is resumed or restarted through the status of the cluster it is on.
+		r([]string{"patch"}, []string{"core.oam.dev"}, "spokeclusters/status", "sharedinfrastructures/status"))
+	definitions := []string{"operationtemplates", "crates"}
+	for _, k := range AllLocalDefinitionKinds {
+		definitions = append(definitions, definitionResources[k])
+	}
+	return []rbacv1.ClusterRole{
+		shipped(RoleClustersViewer, see...), shipped(RoleClustersOperator, operate...), shipped(RoleClustersAdmin, admin...),
+		shipped(RoleTemplatesPublisher, r(write, []string{"core.oam.dev"}, "applicationtemplates")),
+		// Applications in vela-system act as KubeVela, so whoever holds this has its power, whatever it leaves out.
+		shipped(RoleAddonsAdmin, r(write, []string{"core.oam.dev"}, append([]string{"applications"}, definitions...)...),
+			r([]string{"patch", "update"}, []string{"core.oam.dev"}, "applications/status"),
+			r(write, []string{"config.oam.dev"}, "configs", "configtemplates"), r(write, []string{"cue.oam.dev"}, "packages"),
+			r(write, []string{""}, "configmaps", "secrets")),
+	}
 }
 
 // TenantNamespacePrefix starts every Tenant's namespace but the Platform's.

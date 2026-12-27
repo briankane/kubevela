@@ -27,7 +27,10 @@ import (
 	"time"
 
 	"golang.org/x/crypto/nacl/box"
+	authnv1 "k8s.io/api/authentication/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
+	"k8s.io/apiserver/pkg/authentication/user"
 )
 
 // The names assumed roles use.
@@ -39,6 +42,9 @@ const (
 	// AnnotationUser and AnnotationGroups record the requester; admission refuses any other value.
 	AnnotationUser   = "access.oam.dev/user"
 	AnnotationGroups = "access.oam.dev/groups"
+	// AnnotationCredential records the credential ID of a requester acting as a role's ServiceAccount, which its
+	// holders share: it says whose session that is.
+	AnnotationCredential = "access.oam.dev/credential"
 	// LabelSession marks a session's Secret, and LabelRole a role's ServiceAccount and bindings.
 	LabelSession = "access.oam.dev/session"
 	LabelRole    = "access.oam.dev/role"
@@ -54,6 +60,30 @@ var MaxDuration = 12 * time.Hour
 
 // RoleAccount is the ServiceAccount a role's sessions act as.
 func RoleAccount(role string) string { return RolePrefix + role }
+
+// RoleOf is the namespace and role of a username that is a role's ServiceAccount.
+func RoleOf(user string) (namespace, role string, ok bool) {
+	rest, ok := strings.CutPrefix(user, serviceaccount.ServiceAccountUsernamePrefix)
+	if !ok {
+		return "", "", false
+	}
+	if namespace, role, ok = strings.Cut(rest, ":"); !ok {
+		return "", "", false
+	}
+	role, ok = strings.CutPrefix(role, RolePrefix)
+	return namespace, role, ok
+}
+
+// Requester is the annotations that record who asks for a session, or answers one, as the API server sees them.
+func Requester(u authnv1.UserInfo) map[string]string {
+	a := map[string]string{AnnotationUser: u.Username, AnnotationGroups: JoinGroups(u.Groups)}
+	if _, _, ok := RoleOf(u.Username); ok {
+		if ids := u.Extra[user.CredentialIDKey]; len(ids) > 0 {
+			a[AnnotationCredential] = ids[0]
+		}
+	}
+	return a
+}
 
 // SecretName is the Secret a session's token is bound to.
 func SecretName(session string) string { return SecretPrefix + session }

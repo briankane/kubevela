@@ -297,6 +297,11 @@ func (pl *planner) tenant(t *v1alpha1.Tenant) {
 		}
 		pl.bindCluster(TenantGrantBinding(t.Name, g), g, map[string]string{LabelTenant: t.Name}, group)
 	}
+	for _, o := range t.Spec.Operations {
+		if msg := pl.mayRun(o, chain); msg != "" {
+			res.Problems = append(res.Problems, "operation withheld: "+msg)
+		}
+	}
 	account := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: TenantNamespace(t.Name), Name: access.TenantDefinitionAccount}
 	pl.inherited(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name}, account)
 	pl.defaultWithin(TenantNamespace(t.Name), chain, map[string]string{LabelTenant: t.Name}, account)
@@ -577,7 +582,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		if verb == access.VerbUse {
 			k8s = RoleProjectUser
 		}
-		pl.bind(to, "vela-share:"+ns+":"+verb, k8s, map[string]string{LabelProject: ns}, sa)
+		pl.bind(to, ReachBinding(ns, verb), k8s, map[string]string{LabelProject: ns}, sa)
 	}
 	for verb, list := range map[string][]string{access.VerbRead: p.Spec.Reads, access.VerbUse: p.Spec.Uses} {
 		for _, to := range list {

@@ -272,6 +272,15 @@ func refusalReason(ctx context.Context, g *Grants, access Access, t Target) (str
 			describeGK(t.GroupKind)), false, false
 	}
 	if err := g.Allowed(ctx, access, s.AppNamespace, t.Namespace, t.GroupKind); err != nil {
+		if g.Shared != nil {
+			shared, sharedErr := g.Shared(ctx, access, s.AppNamespace, t)
+			if sharedErr == nil && shared {
+				return "", false, false
+			}
+			if sharedErr != nil {
+				err = fmt.Errorf("%w, and what its project was given there could not be read: %w", err, sharedErr)
+			}
+		}
 		return fmt.Sprintf("%s for an Application in %s may not %s %s: %v; %s", who, s.AppNamespace, verb, t.describe(), err,
 			grantHint(access, s.AppNamespace, t.Namespace)), true, false
 	}

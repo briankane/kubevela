@@ -59,6 +59,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -270,7 +271,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, time.Minute).Should(Succeed(), "what e2e-acme gives and e2e-pay allows is bound to the project")
 		err := hub.Create(ctx, app(webNS, "from-above", "k8s-objects"), client.DryRunAll)
 		Expect(err).Should(HaveOccurred())
-		Expect(err.Error()).Should(ContainSubstring("not found"))
+		Expect(err.Error()).Should(ContainSubstring("has no component type of this name that it may use"))
 	})
 
 	It("refuses a destination outside the project", func() {
@@ -356,6 +357,44 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "e2e-sourced"}, cm)).Should(Succeed(), string(b))
 			return cm.Data["value"]
 		}, time.Minute).Should(Equal("eu"))
+	})
+
+	It("reads another project's objects once its reads names it", func() {
+		batchNS := "e2e-pay-batch"
+		rates := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: batchNS, Name: "e2e-rates"}, Data: map[string]string{"value": "four"}}
+		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, rates))).Should(Succeed())
+		reading := func(name string) *v1beta1.Application {
+			a := app(webNS, name, "e2e-echo")
+			a.Annotations = map[string]string{"app.oam.dev/cel-expressions": "true"}
+			a.Spec.Sources = []v1beta1.ApplicationSource{{Name: "rates", Type: "e2e-neighbour",
+				Properties: &runtime.RawExtension{Raw: []byte(`{"namespace":"` + batchNS + `"}`)}}}
+			a.Spec.Components[0].Properties = &runtime.RawExtension{Raw: []byte(`{"value":"$(source.rates.value)"}`)}
+			return a
+		}
+		before := reading("reads-before")
+		Expect(hub.Create(ctx, before)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(before), before)).Should(Succeed())
+			b, _ := json.Marshal(before.Status)
+			return string(b)
+		}, time.Minute).Should(ContainSubstring("may not read ConfigMap " + batchNS + "/e2e-rates"))
+		Expect(hub.Delete(ctx, before)).Should(Succeed())
+
+		p := &v1alpha1.Project{}
+		edit(p, webKey, func() { p.Spec.Reads = []string{"batch"} })
+		Eventually(func() error {
+			return hub.Get(ctx, client.ObjectKey{Namespace: batchNS, Name: tenancy.ReachBinding(webNS, access.VerbRead)}, &rbacv1.RoleBinding{})
+		}, time.Minute).Should(Succeed())
+		after := reading("reads-after")
+		Expect(hub.Create(ctx, after)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(after), after)).Should(Succeed())
+			b, _ := json.Marshal(after.Status)
+			cm := &corev1.ConfigMap{}
+			g.Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "reads-after"}, cm)).Should(Succeed(), string(b))
+			return cm.Data["value"]
+		}, 2*time.Minute).Should(Equal("four"))
+		edit(p, webKey, func() { p.Spec.Reads = nil })
 	})
 
 	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {
@@ -1603,6 +1642,29 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return hub.Update(ctx, pay)
 		}, time.Minute).Should(Succeed())
 		Eventually(quota, 2*time.Minute).Should(Equal("3"))
+	})
+
+	It("keeps a published plane's definitions at their version, and warns of one with none", func() {
+		types := func(name string) string {
+			rev := &v1alpha1.TenantPlaneRevision{}
+			Expect(hub.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: name}, rev)).Should(Succeed())
+			if s := rev.Spec.Plane.Scopes.Project; s != nil {
+				return s.Components[0].Type
+			}
+			return rev.Spec.Plane.Scopes.Destination.Components[0].Type
+		}
+		Expect(types("e2e-quotas-v1.0.0")).Should(Equal("e2e-quota@v1.2.0"))
+		Expect(types("e2e-limits-v1.0.0")).Should(Equal("e2e-limits"))
+		r, err := tenancyctrl.CheckBlueprint(ctx, hub, tenancyctrl.CheckOptions{Ref: v1alpha1.BlueprintRef{Name: "e2e-team"}})
+		Expect(err).ShouldNot(HaveOccurred())
+		Expect(r.Problems()).Should(BeZero(), "%v", r.Findings)
+		var keeps []string
+		for _, f := range r.Findings {
+			if strings.Contains(f.Message, "keeps no version") {
+				keeps = append(keeps, f.Message)
+			}
+		}
+		Expect(keeps).Should(ConsistOf(ContainSubstring("plane limits keeps no version of component definition e2e-limits,")))
 	})
 
 	It("gives projects the Platform's rules their Tenant takes for all", func() {

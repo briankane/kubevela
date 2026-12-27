@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -472,6 +473,38 @@ func TestSetupInANamedNamespace(t *testing.T) {
 	require.Nil(t, e.cm("monitoring", "acme-folder"), "and it goes with the Tenant")
 }
 
+// A definition that sets spec.version names its revisions by it, and "@v2" is then any 2.x release rather than revision 2.
+func TestPlanePinsAVersionedDefinition(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	release := func(def *v1beta1.ComponentDefinition, version, says string, n int64) {
+		def.Spec.Version = version
+		def.Spec.Schematic = &common.Schematic{CUE: &common.CUE{Template: strings.Replace(cmTemplate, "data: parameter.data", `data: says: "`+says+`"`, 1)}}
+		if n == 1 {
+			e.create(def)
+		} else {
+			require.NoError(t, e.admin.Update(ctx, def))
+		}
+		e.versioned(def, version, n)
+	}
+	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "note"}, Spec: v1beta1.ComponentDefinitionSpec{
+		Workload: common.WorkloadTypeDescriptor{Type: "configmaps"}}}
+	release(def, "1.4.0", "old", 1)
+	note := common.ApplicationComponent{Name: "note", Type: "note", Properties: raw(`{}`)}
+	e.create(plane("notes", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(note)}), blueprint("standard", "1.0.0", inBlueprint("notes", "1.0.0")),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local"), BlueprintRef: &v1alpha1.BlueprintRef{Name: "standard"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}})
+	e.pass()
+	c := ready(e.tenant("acme"))
+	require.Equal(t, metav1.ConditionTrue, c.Status, c.Message)
+
+	release(def, "1.5.0", "new", 2)
+	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "later"}})
+	e.setup.done = nil
+	e.pass()
+	require.Equal(t, "old", e.cm("acme-later", "note").Data["says"], "the plane was published with 1.4.0")
+}
+
 // What a plane made may be left behind, but never the right to read it.
 func TestSetupTakesAccessBack(t *testing.T) {
 	e := startSetup(t)
@@ -515,6 +548,42 @@ func TestSetupTakesAccessBack(t *testing.T) {
 	e.changeTenant("other", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "none"} })
 	require.NotNil(t, e.cm("acme-web", "open"), "deletionPolicy Retain")
 	require.Empty(t, access())
+}
+
+// What a Tenant's planes left behind is theirs to carry on with, and nobody else's.
+func TestSetupComesBack(t *testing.T) {
+	e := startSetup(t)
+	ctx := context.Background()
+	tenant := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{AllowedDestinations: anywhere("local")}}
+	e.create(plane("quotas", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("made", `{}`)), Tenant: scope(cm("once", `{}`))}),
+		blueprint("standard", "1.0.0", inBlueprint("quotas", "1.0.0")), blueprint("none", "1.0.0"),
+		tenant, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-acme", Name: "web"}})
+	e.follow("standard")
+	e.pass()
+	healthy := func() {
+		t.Helper()
+		c := ready(e.tenant("acme"))
+		require.Equal(t, metav1.ConditionTrue, c.Status, c.Message)
+	}
+	healthy()
+	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "none"} })
+	left := e.cm("acme-web", "made")
+	require.NotNil(t, left, "deletionPolicy Retain")
+	require.Empty(t, left.Labels[tenancy.LabelPlane], "it is the project's to change or remove")
+	r, err := CheckBlueprint(ctx, e.admin, CheckOptions{Ref: v1alpha1.BlueprintRef{Name: "standard"}, Tenants: []string{"acme"}})
+	require.NoError(t, err)
+	require.Zero(t, r.Problems())
+
+	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = nil })
+	healthy()
+	require.NotEmpty(t, e.cm("acme-web", "made").Labels[tenancy.LabelPlane])
+	require.Equal(t, left.UID, e.cm("acme-web", "made").UID)
+
+	// One that says another Tenant left it is not taken.
+	e.create(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "acme-web", Name: "other", Annotations: map[string]string{tenancy.AnnotationLeftBy: "globex"}}},
+		plane("more", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("other", `{}`))}), blueprint("standard2", "1.0.0", inBlueprint("more", "1.0.0")))
+	e.changeTenant("acme", func(o *v1alpha1.Tenant) { o.Spec.BlueprintRef = &v1alpha1.BlueprintRef{Name: "standard2"} })
+	require.Equal(t, metav1.ConditionFalse, ready(e.tenant("acme")).Status)
 }
 
 func TestSetupExposes(t *testing.T) {
@@ -649,4 +718,18 @@ func (e *env) versioned(def *v1beta1.ComponentDefinition, version string, n int6
 		Spec: v1beta1.DefinitionRevisionSpec{Revision: n, DefinitionType: common.ComponentType, ComponentDefinition: v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: def.Name, Namespace: def.Namespace}, Spec: def.Spec}}})
 	def.Status.LatestRevision = &common.Revision{Name: name, Revision: n}
 	require.NoError(e.t, e.admin.Status().Update(context.Background(), def))
+}
+
+// A revision that turns up between the read and the create is the latest one, and is read again.
+func TestPublishRevisionExists(t *testing.T) {
+	e := startSetup(t)
+	p := plane("late", "1.0.0", "", v1alpha1.PlaneScopes{Project: scope(cm("a", `{}`))})
+	e.create(p)
+	wait, err := e.publish.publish(context.Background(), p, &p.Status, "1.0.0", "h", nil, func(string) string { return "" },
+		func(at metav1.ObjectMeta, _, _ string) error {
+			return apierrors.NewAlreadyExists(schema.GroupResource{Resource: "tenantplanerevisions"}, at.Name)
+		})
+	require.NoError(t, err)
+	require.True(t, wait)
+	require.Equal(t, "late-v1.0.0", p.Status.LatestRevision)
 }

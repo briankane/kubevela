@@ -281,7 +281,7 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	}
 	var errs field.ErrorList
 	var warnings []string
-	reader, refuse := v.Client, func(errs field.ErrorList) field.ErrorList { return errs }
+	reader := v.Client
 	// Its steps sit at the same path in an Application, so the errors name them as the author wrote them.
 	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: tmpl.Namespace, Name: tmpl.Name, Annotations: tmpl.Annotations},
 		Spec: v1beta1.ApplicationSpec{Workflow: &v1beta1.Workflow{Mode: tmpl.Spec.Workflow.Mode, Steps: tmpl.Spec.Workflow.Steps}}}
@@ -290,8 +290,10 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	}
 	if asProject {
 		a := (&application.ValidatingHandler{Client: v.Client}).ValidateAccess(ctx, app)
-		errs, warnings = a.Errs, a.Warnings
-		reader, refuse = a.Client(), a.Refuse
+		if len(a.Errs) > 0 {
+			return a.Errs, a.Warnings, nil
+		}
+		reader, warnings = a.Client(), a.Warnings
 	}
 	ctx = oamutil.SetNamespaceInCtx(ctx, tmpl.Namespace)
 	check := func(typ string, at *field.Path) error {
@@ -346,7 +348,7 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 		errs = append(errs, checkBefore(approval.Before, tmpl.Spec.Workflow.Steps)...)
 		errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateApprovalRules(ctx, approval.Rules, oamoperation.StepContext(&tmpl.Spec))...)
 	}
-	return refuse(errs), warnings, nil
+	return errs, warnings, nil
 }
 
 // checkBefore checks that before, where an approval holds the run, is a step the run can be held at.

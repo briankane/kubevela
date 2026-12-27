@@ -18,6 +18,7 @@ package access
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -37,6 +38,7 @@ import (
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 )
 
@@ -105,7 +107,7 @@ func (s *Sessions) Reconcile(ctx context.Context, req reconcile.Request) (reconc
 		return reconcile.Result{Requeue: true}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionDenied, Message: msg})
 	}
 	if a := approvalFor(&sess, role); a != nil {
-		wait, msg, err := s.approval(ctx, &sess, a, now)
+		wait, msg, by, err := s.approval(ctx, &sess, a, now)
 		if err != nil || wait > 0 {
 			if err == nil && (sess.Status.Phase != accessv1alpha1.SessionPending || sess.Status.Message != msg) {
 				err = s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionPending, Message: msg})
@@ -119,7 +121,7 @@ func (s *Sessions) Reconcile(ctx context.Context, req reconcile.Request) (reconc
 			}
 			return reconcile.Result{Requeue: true}, s.setStatus(ctx, &sess, accessv1alpha1.AccessSessionStatus{Phase: phase, Message: msg})
 		}
-		return s.open(ctx, &sess, role, now, approvedBy(ctx, s, &sess))
+		return s.open(ctx, &sess, role, now, strings.Join(by, ", "))
 	}
 	return s.open(ctx, &sess, role, now, "")
 }
@@ -197,35 +199,62 @@ func verbFor(sess *accessv1alpha1.AccessSession) string {
 
 // approval counts the answers of approvers who may approve the role, never the requester's own. It returns how long
 // to wait for more, or why the session cannot open ("" with no wait when it is approved).
-func (s *Sessions) approval(ctx context.Context, sess *accessv1alpha1.AccessSession, a *accessv1alpha1.Approval, now time.Time) (time.Duration, string, error) {
+func (s *Sessions) approval(ctx context.Context, sess *accessv1alpha1.AccessSession, a *accessv1alpha1.Approval, now time.Time) (wait time.Duration, msg string, by []string, err error) {
 	answers, err := s.approvals(ctx, sess)
 	if err != nil {
-		return 0, "", err
+		return 0, "", nil, err
 	}
 	need := a.Count
 	if need < 1 {
 		need = 1
 	}
+	links, err := people.LoadLinks(ctx, s.Reader)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	asked, _, err := s.person(ctx, links, sess)
+	if err != nil {
+		return 0, "", nil, err
+	}
 	approvers := map[string]bool{}
-	for _, ans := range answers {
+	var passed []string
+	for i := range answers {
+		ans := &answers[i]
 		who := ans.Annotations[sessions.AnnotationUser]
-		if who == "" || who == sess.Annotations[sessions.AnnotationUser] || approvers[who] {
+		if who == "" {
+			continue
+		}
+		person, name, err := s.person(ctx, links, ans)
+		if err != nil {
+			return 0, "", nil, err
+		}
+		switch named := person != "" && asked != ""; {
+		case named && person == asked:
+			passed = append(passed, "the answer from "+name+" is their own, so it does not count")
+			continue
+		case !named && ans.Spec.Decision != accessv1alpha1.DecisionDeny:
+			passed = append(passed, "nobody can be named for "+unnamed(asked, sess, ans)+", so it does not count")
+			continue
+		}
+		if approvers[person] {
 			continue
 		}
 		ok, err := s.may(ctx, who, ans.Annotations[sessions.AnnotationGroups], verbFor(sess), sess)
 		if err != nil {
-			return 0, "", err
+			return 0, "", nil, err
 		}
 		if !ok {
 			continue
 		}
 		if ans.Spec.Decision == accessv1alpha1.DecisionDeny {
-			return 0, "denied by " + who, nil
+			return 0, "denied by " + name, nil, nil
 		}
-		approvers[who] = true
+		approvers[person] = true
+		by = append(by, name)
 	}
 	if len(approvers) >= need {
-		return 0, "", nil
+		sort.Strings(by)
+		return 0, "", by, nil
 	}
 	lapse := a.ExpiresAfter.Duration
 	if lapse == 0 {
@@ -233,36 +262,40 @@ func (s *Sessions) approval(ctx context.Context, sess *accessv1alpha1.AccessSess
 	}
 	until := sess.CreationTimestamp.Add(lapse)
 	if !now.Before(until) {
-		return 0, fmt.Sprintf("not approved within %s", short(lapse)), nil
+		return 0, fmt.Sprintf("not approved within %s", short(lapse)), nil, nil
 	}
 	what := "approval"
 	if sess.Spec.Exemption {
 		what = "an exemption from the limits"
 	}
-	return until.Sub(now), fmt.Sprintf("waiting for %s (%d of %d)", what, len(approvers), need), nil
+	msg = fmt.Sprintf("waiting for %s (%d of %d)", what, len(approvers), need)
+	if len(passed) > 0 {
+		msg += ": " + strings.Join(passed, "; ")
+	}
+	return until.Sub(now), msg, nil, nil
 }
 
-func approvedBy(ctx context.Context, s *Sessions, sess *accessv1alpha1.AccessSession) string {
-	answers, _ := s.approvals(ctx, sess)
-	var names []string
-	for _, a := range answers {
-		if who := a.Annotations[sessions.AnnotationUser]; a.Spec.Decision == accessv1alpha1.DecisionApprove && who != sess.Annotations[sessions.AnnotationUser] {
-			if ok, _ := s.may(ctx, who, a.Annotations[sessions.AnnotationGroups], verbFor(sess), sess); ok && !contains(names, who) {
-				names = append(names, who)
-			}
-		}
+// person is who made obj, a session or an answer to one, the same for all of their usernames, and what to call them:
+// their username, and the role they were in. With nobody to name, person is "".
+func (s *Sessions) person(ctx context.Context, links people.Links, obj client.Object) (person, name string, err error) {
+	a := obj.GetAnnotations()
+	who := a[sessions.AnnotationUser]
+	user, err := people.Username(ctx, s.Reader, who, a[sessions.AnnotationCredential])
+	if errors.Is(err, people.ErrUnnamed) {
+		return "", who, nil
 	}
-	sort.Strings(names)
-	return strings.Join(names, ", ")
+	if _, role, ok := sessions.RoleOf(who); ok {
+		return links.Person(user), user + " as " + sessions.RoleAccount(role), err
+	}
+	return links.Person(user), user, err
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
+// unnamed is the username with nobody behind it: the requester's, or else the answer's.
+func unnamed(asked string, sess, answer client.Object) string {
+	if asked == "" {
+		return sess.GetAnnotations()[sessions.AnnotationUser]
 	}
-	return false
+	return answer.GetAnnotations()[sessions.AnnotationUser]
 }
 
 // may asks the API server whether user may verb the session's role.
@@ -287,19 +320,34 @@ func (s *Sessions) overLimit(ctx context.Context, sess *accessv1alpha1.AccessSes
 	if err := s.Reader.List(ctx, &list, client.InNamespace(sess.Namespace)); err != nil {
 		return "", err
 	}
+	links, err := people.LoadLinks(ctx, s.Reader)
+	if err != nil {
+		return "", err
+	}
 	user := sess.Annotations[sessions.AnnotationUser]
+	asked, _, err := s.person(ctx, links, sess)
+	if err != nil {
+		return "", err
+	}
+	mine := make([]bool, len(list.Items))
+	for i := range list.Items {
+		person, _, err := s.person(ctx, links, &list.Items[i])
+		if err != nil {
+			return "", err
+		}
+		mine[i] = person == asked
+	}
 	for _, l := range role.Spec.Limits {
 		n := 0
-		for _, o := range list.Items {
+		for i, o := range list.Items {
 			if o.Name == sess.Name || o.Status.Phase == accessv1alpha1.SessionDenied || o.Status.Phase == "" ||
 				o.CreationTimestamp.Time.Before(now.Add(-l.Per.Duration)) {
 				continue
 			}
-			mine := o.Annotations[sessions.AnnotationUser] == user
 			same := o.Spec.Role == sess.Spec.Role
 			switch l.Scope {
 			case accessv1alpha1.LimitPerson:
-				if !mine {
+				if !mine[i] {
 					continue
 				}
 			case accessv1alpha1.LimitRole:
@@ -307,7 +355,7 @@ func (s *Sessions) overLimit(ctx context.Context, sess *accessv1alpha1.AccessSes
 					continue
 				}
 			default:
-				if !mine || !same {
+				if !mine[i] || !same {
 					continue
 				}
 			}

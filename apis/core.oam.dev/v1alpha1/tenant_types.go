@@ -186,10 +186,15 @@ type ProjectRoleSettings struct {
 	// Sessions limit a session assuming the role.
 	// +optional
 	Sessions *SessionLimits `json:"sessions,omitempty"`
+	// OperationImpact is what the role runs of the operations its project is given. An empty list is nothing.
 	// +optional
-	OperationImpact []OperationImpact `json:"operationImpact,omitempty"`
+	OperationImpact []OperationImpact `json:"operationImpact,omitzero"`
+	// ApproveImpact is what it approves of them, never one the same person started. Admins approve every impact and nobody
+	// else any, unless this says otherwise.
 	// +optional
-	DestinationAccess []DestinationAccess `json:"destinationAccess,omitempty"`
+	ApproveImpact []OperationImpact `json:"approveImpact,omitzero"`
+	// +optional
+	DestinationAccess []DestinationAccess `json:"destinationAccess,omitzero"`
 }
 
 // OperationImpact is an operation template's declared impact.
@@ -257,6 +262,9 @@ type TenantSpec struct {
 	// Grants go to every project below, through the group vela:tenant:<name>.
 	// +optional
 	Grants []string `json:"grants,omitempty"`
+	// Operations are the operation templates, by role, that every project below may run, its roles' impacts allowing.
+	// +optional
+	Operations []string `json:"operations,omitempty"`
 	// ClusterScopedRules take up rules of the Platform's cluster-scoped-access Config, by name, for every project
 	// below. A rule applies only where the Platform names this Tenant, or one above it.
 	// +optional

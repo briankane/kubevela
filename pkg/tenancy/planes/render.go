@@ -20,13 +20,17 @@ package planes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"cuelang.org/go/cue"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+	"github.com/kubevela/workflow/pkg/cue/model/sets"
+	"github.com/kubevela/workflow/pkg/cue/process"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -80,9 +84,11 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 	version := multicluster.GetVersionInfoFromObject(ctx, cli, place.Cluster)
 	out := make([]Component, 0, len(af.ParsedComponents))
 	for i, comp := range af.ParsedComponents {
+		var data velaprocess.ContextData
 		manifest, err := af.GenerateComponentManifest(comp, func(d *velaprocess.ContextData) {
 			d.Ctx = ctx
 			d.Namespace, d.Cluster, d.ClusterVersion = place.Namespace, place.Cluster, version
+			data = *d
 		})
 		if err != nil {
 			return nil, fmt.Errorf("component %s: %w", comp.Name, err)
@@ -91,6 +97,9 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 		err = af.SetOAMContract(manifest)
 		af.Namespace = home
 		if err != nil {
+			return nil, fmt.Errorf("component %s: %w", comp.Name, err)
+		}
+		if err := settle(comp, data); err != nil {
 			return nil, fmt.Errorf("component %s: %w", comp.Name, err)
 		}
 		rendered := Component{Name: comp.Name, DependsOn: components[i].DependsOn, comp: comp, place: place}
@@ -113,6 +122,59 @@ func Render(ctx context.Context, cli client.Client, home, plane string, place Pl
 	}
 	return out, nil
 }
+
+// settle keeps of comp's render only what its health is judged by. Whoever renders holds the component for as long as it is
+// set up, and the CUE it was made with is many times the size of what came out.
+func settle(comp *appfile.Component, data velaprocess.ContextData) error {
+	base, others := comp.Ctx.Output()
+	data.Ctx = context.Background()
+	kept := appfile.NewBasicContext(data, nil)
+	kept.PushData(velaprocess.ContextComponentName, comp.Name)
+	kept.PushData(velaprocess.ContextComponentType, comp.Type)
+	if base != nil {
+		o, err := base.Unstructured()
+		if err != nil {
+			return err
+		}
+		if err := kept.SetBase(output{object: o}); err != nil {
+			return err
+		}
+	}
+	for _, a := range others {
+		o, err := a.Ins.Unstructured()
+		if err != nil {
+			return err
+		}
+		if err := kept.AppendAuxiliaries(process.Auxiliary{Ins: output{object: o}, Type: a.Type, Name: a.Name}); err != nil {
+			return err
+		}
+	}
+	comp.Ctx = kept
+	return nil
+}
+
+// output is a rendered object with nothing of the CUE it came from.
+type output struct{ object *unstructured.Unstructured }
+
+var errSettled = errors.New("the CUE this was rendered with is not kept")
+
+// Unstructured implements model.Instance.
+func (o output) Unstructured() (*unstructured.Unstructured, error) { return o.object.DeepCopy(), nil }
+
+// IsBase implements model.Instance.
+func (o output) IsBase() bool { return true }
+
+// Value implements model.Instance.
+func (o output) Value() cue.Value { return cue.Value{} }
+
+// String implements model.Instance.
+func (o output) String() (string, error) { return "", errSettled }
+
+// Compile implements model.Instance.
+func (o output) Compile() ([]byte, error) { return nil, errSettled }
+
+// Unify implements model.Instance.
+func (o output) Unify(cue.Value, ...sets.UnifyOption) error { return errSettled }
 
 // Health judges the component from what is running, as its definitions do. The message says what it waits for.
 func (c Component) Health(ctx context.Context, cli client.Client) (bool, string, error) {

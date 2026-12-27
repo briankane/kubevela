@@ -25,10 +25,13 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
+	"k8s.io/apiserver/pkg/authentication/user"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
@@ -100,6 +103,13 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		return admissionv1.NamedRuleWithOperations{RuleWithOperations: admissionv1.RuleWithOperations{Operations: o,
 			Rule: admissionv1.Rule{APIGroups: []string{group}, APIVersions: []string{"*"}, Resources: []string{resource}}}}
 	}
+	// A role's ServiceAccount is shared, so whoever asks or answers as one gives the credential that says whose session
+	// it is. Nobody else has one to give.
+	credential := func(obj string) string { return annotation(obj, sessions.AnnotationCredential) }
+	ownCredential := "(request.userInfo.username.matches('^" + serviceaccount.ServiceAccountUsernamePrefix + "[^:]+:" + sessions.RolePrefix + "') ? " +
+		credential("object") + " != '' && " + credential("object") + " == request.userInfo.?extra[?'" + user.CredentialIDKey + "'][?0].orValue('') : " +
+		credential("object") + " == '')"
+	credentialMessage := "in a role, " + sessions.AnnotationCredential + " is the credential ID the API server gives the session, and otherwise it is left out: vela access sets it"
 	tokenFor := annotation("object", corev1.ServiceAccountNameKey)
 	type spec struct {
 		name        string
@@ -151,6 +161,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description, members and the environments under its name\""},
 				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || " + isMove,
 					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
+				{Expression: "['" + strings.Join([]string{AnnotationEndWith, AnnotationMovedTo, AnnotationReleased}, "', '") + "'].all(k, object.?metadata.annotations[k] == (request.operation == 'UPDATE' ? oldObject.?metadata.annotations[k] : optional.none())) || " + hubAdmin,
+					Message: "how a Project ends, and what a move left, are KubeVela's to write: its Tenant's deletionPolicy says what happens to its namespace"},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || " + hubAdmin,
 					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
 				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || " + hubAdmin + " || " + isMove,
@@ -302,8 +314,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
 					Message: "a session records its requester as the API server sees them: set " + sessions.AnnotationUser + " and " +
 						sessions.AnnotationGroups + " from kubectl auth whoami, or use vela access assume"},
+				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
-					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
+					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
 					Message: "a session's requester cannot change"},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("object", accessv1alpha1.AnnotationEnd) + " == " + annotation("oldObject", accessv1alpha1.AnnotationEnd) +
 					" || (" + annotation("object", accessv1alpha1.AnnotationEnd) + " == request.userInfo.username && (" + annotation("oldObject", sessions.AnnotationUser) +
@@ -317,6 +330,22 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			},
 		},
 		{
+			// The credential in a session's status says who is behind a role's ServiceAccount.
+			name:  "vela-access-session-status",
+			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions/status", ops(admissionv1.Update))},
+			validations: []admissionv1.Validation{{Expression: isController + " || request.userInfo.username == '" + sessions.Minter + "'",
+				Message: "a session's status is written by KubeVela"}},
+		},
+		{
+			// Whoever could take a link away could approve what they asked for under their other name.
+			name:  "vela-access-identity-links",
+			rules: []admissionv1.NamedRuleWithOperations{rule("config.oam.dev", "configs", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "identity-links", Expression: "request.namespace == " + platform +
+				" && (object != null ? object : oldObject).metadata.?name.orValue('') == '" + people.LinksConfig + "'"}},
+			validations: []admissionv1.Validation{{Expression: isController + " || " + hubAdmin,
+				Message: "only a hub admin says which usernames are one person"}},
+		},
+		{
 			// The minter counts an answer from whoever this names, so only the API server's word for the approver stands.
 			name:  "vela-access-approval-approver",
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accessapprovals", cud)},
@@ -325,8 +354,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
 					Message: "an approval records its approver as the API server sees them: set " + sessions.AnnotationUser + " and " +
 						sessions.AnnotationGroups + " from kubectl auth whoami"},
+				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
-					" && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
+					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
 					Message: "an approval's approver cannot change"},
 				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || " +
 					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
@@ -440,14 +470,14 @@ func SpokePolicies(controllers []string) ([]admissionv1.ValidatingAdmissionPolic
 
 // aboveFields are a Tenant's spec fields that only the level above changes: every field but its people, its parent,
 // which moving guards, its blueprint and values, which are a hub admin's, and its sharing rules, which a
-// connection caps, the Platform's rules it takes, which apply only where the Platform names it, and its grants, which
+// connection caps, the Platform's rules it takes, which apply only where the Platform names it, and its grants and operations, which
 // every ceiling from its own up caps, as it does the grants its admins write on each Project.
 var aboveFields = func() []string {
 	var out []string
 	t := reflect.TypeOf(v1alpha1.TenantSpec{})
 	for i := 0; i < t.NumField(); i++ {
 		name := strings.Split(t.Field(i).Tag.Get("json"), ",")[0]
-		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprintRef", "values", "sharingRules", "targets", "grants", "clusterScopedRules", "platformNamespaceRules"}, name) {
+		if name != "" && !slices.Contains([]string{"admins", "members", "parent", "blueprintRef", "values", "sharingRules", "targets", "grants", "operations", "clusterScopedRules", "platformNamespaceRules"}, name) {
 			out = append(out, name)
 		}
 	}

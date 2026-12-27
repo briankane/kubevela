@@ -34,10 +34,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
-type oneClient struct{ c client.Client }
-
-func (o oneClient) Client() client.Client { return o.c }
-
 func TestRestartRemoval(t *testing.T) {
 	now := metav1.Now()
 	leaving := func(ns, name string, deleted bool) metav1.ObjectMeta {

@@ -115,6 +115,14 @@ spec:
                   type: object
                   x-kubernetes-map-type: atomic
                 type: array
+              grantScope:
+                description: |-
+                  GrantScope is where a hub role's grants are held: Hub, across the hub and so when unset, or Namespace, in the
+                  role's own namespace alone.
+                enum:
+                - Hub
+                - Namespace
+                type: string
               grants:
                 description: Grants are a hub role's grants, for an AccessRole in
                   vela-system.

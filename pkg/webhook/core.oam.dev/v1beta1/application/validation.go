@@ -1049,7 +1049,7 @@ func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.App
 	if len(errs) > 0 {
 		return errs, warnings
 	}
-	return as.Refuse(h.validateRendering(ctx, app)), warnings
+	return h.validateRendering(ctx, app), warnings
 }
 
 // validateSoundness runs every check that can be made without rendering: whether
@@ -1213,7 +1213,7 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	renderErrs, stored := withoutStoredProblems(h.validateRendering(ctx, newApp), specUnchanged, func() field.ErrorList {
 		return h.validateRendering(ctx, oldApp)
 	})
-	return as.Refuse(renderErrs), append(warnings, stored...)
+	return renderErrs, append(warnings, stored...)
 }
 
 // usesMissingDefinition reports a type in app whose definition does not exist: a component, trait,

@@ -231,26 +231,35 @@ func semantic(version string) bool { _, err := semver.StrictNewVersion(version);
 func (r *Publisher) pinned(ctx context.Context, p *v1alpha1.TenantPlane) (*v1alpha1.TenantPlaneSpec, error) {
 	ctx = oamutil.SetNamespaceInCtx(ctx, p.Namespace)
 	spec := p.Spec.DeepCopy()
-	at := func(typ string, kind velatypes.CapType) (string, error) { return PinnedType(ctx, r.Client, typ, kind) }
-	var err error
+	return spec, eachType(spec, func(typ *string, kind velatypes.CapType) (err error) {
+		*typ, err = PinnedType(ctx, r.Client, *typ, kind)
+		return err
+	})
+}
+
+// eachType calls f with each component and trait type of a plane, until one fails.
+func eachType(spec *v1alpha1.TenantPlaneSpec, f func(typ *string, kind velatypes.CapType) error) error {
 	for _, scope := range []*v1alpha1.PlaneScope{spec.Scopes.Tenant, spec.Scopes.Project, spec.Scopes.Destination} {
 		if scope == nil {
 			continue
 		}
 		for i := range scope.Components {
 			c := &scope.Components[i]
-			if c.Type, err = at(c.Type, velatypes.TypeComponentDefinition); err != nil {
-				return nil, err
+			if err := f(&c.Type, velatypes.TypeComponentDefinition); err != nil {
+				return err
 			}
 			for j := range c.Traits {
-				if c.Traits[j].Type, err = at(c.Traits[j].Type, velatypes.TypeTrait); err != nil {
-					return nil, err
+				if err := f(&c.Traits[j].Type, velatypes.TypeTrait); err != nil {
+					return err
 				}
 			}
 		}
 	}
-	return spec, nil
+	return nil
 }
+
+// kept is whether typ names a version, or as a crate's type does, an API line. Any other is the latest.
+func kept(typ string) bool { return strings.ContainsAny(typ, "@/") }
 
 // PinnedType is typ at the version its definition has now, looked up from the namespace in ctx. A crate's type names its
 // API line, and a definition with no version is always the latest: both stay as written, as does a type with a version.
@@ -286,7 +295,7 @@ func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatyp
 // AtVersion is typ at version, which its definition sets, where typ names neither a version nor an API line. A pin to it needs
 // the definition's revision for that version to exist.
 func AtVersion(typ, version string) (string, error) {
-	if version == "" || strings.ContainsAny(typ, "@/") {
+	if version == "" || kept(typ) {
 		return typ, nil
 	}
 	v, err := semver.NewVersion(version)

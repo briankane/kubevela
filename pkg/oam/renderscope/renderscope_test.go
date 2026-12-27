@@ -699,3 +699,27 @@ func TestIsolatedValue(t *testing.T) {
 		require.Equal(t, want, IsolatedValue(v), v)
 	}
 }
+
+func TestSharedObjectsOpenWhatNoNamespaceGrantDoes(t *testing.T) {
+	withGrants(t, nsWith("team-a", nil), nsWith("shared", nil), nsWith("locked", map[string]string{AnnotationIsolated: "true"}))
+	asked := 0
+	DefaultGrants.Shared = func(_ context.Context, access Access, consumer string, target Target) (bool, error) {
+		asked++
+		if target.Name == "broken" {
+			return true, errors.New("cannot say")
+		}
+		return access == Read && consumer == "team-a", nil
+	}
+	ctx := With(context.Background(), Scope{AppNamespace: "team-a", Tier: TierTenant})
+	cm := schema.GroupKind{Kind: "ConfigMap"}
+	require.NoError(t, CheckRead(ctx, Target{Namespace: "shared", Name: "x", GroupKind: cm, Namespaced: true}))
+	require.NoError(t, CheckRead(ctx, Target{Namespace: "shared", GroupKind: cm, Namespaced: true, List: true}))
+	require.Error(t, CheckWrite(ctx, Target{Namespace: "shared", Name: "x", GroupKind: cm, Namespaced: true}))
+	require.Error(t, CheckRead(ctx, Target{Namespace: "shared", Name: "broken", GroupKind: cm, Namespaced: true}), "an error opens nothing")
+
+	asked = 0
+	require.Error(t, CheckRead(ctx, Target{Namespace: "locked", Name: "x", GroupKind: cm, Namespaced: true}), "an isolated namespace stays closed")
+	require.Error(t, CheckRead(ctx, Target{Namespace: "shared", Name: "x", GroupKind: schema.GroupKind{Kind: "Secret"}, Namespaced: true}), "a Secret needs its own grant")
+	require.Error(t, CheckRead(ctx, Target{Cluster: "eu", Namespace: "shared", Name: "x", GroupKind: cm, Namespaced: true}), "the hub's namespaces only")
+	require.Zero(t, asked, "none of these is a question for it")
+}

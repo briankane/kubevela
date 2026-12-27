@@ -92,6 +92,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/monitor/watcher"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
@@ -1167,8 +1168,9 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		klog.InfoS("Setting up vela-access")
 		_, opsErr := manager.GetRESTMapper().RESTMapping(velaaccess.OperationTemplateGVK.GroupKind(), velaaccess.OperationTemplateGVK.Version)
+		_, templatesErr := manager.GetRESTMapper().RESTMapping(velaaccess.ApplicationTemplateGVK.GroupKind(), velaaccess.ApplicationTemplateGVK.Version)
 		rolesConfig := &velaaccess.ConfigSource{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}
-		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, Config: rolesConfig}
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, WithTemplates: templatesErr == nil, Config: rolesConfig}
 		if err := gen.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup vela-access")
 			return err
@@ -1177,6 +1179,7 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
 		velacuex.SetCallCheck(check.Call)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
+		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
 		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}
 		if err := tenants.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")

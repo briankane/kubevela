@@ -261,6 +261,10 @@ type Grants struct {
 	TTL time.Duration
 	// Rules, when set, grants beside the annotations.
 	Rules RuleGrants
+	// Shared, when set, reports whether consumer's project was given the object t, or for a list its whole kind, in
+	// another namespace of the hub (KEP-2.37). It is asked last, never about a Secret, a built-in exclusion or an
+	// isolated namespace, and an error grants nothing.
+	Shared func(ctx context.Context, access Access, consumer string, t Target) (bool, error)
 
 	mu      sync.Mutex
 	cache   map[string]grantEntry

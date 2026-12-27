@@ -28,6 +28,7 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -47,7 +48,7 @@ var ErrAccessRefused = errors.New("refused")
 var thingGroups = map[string]string{
 	"componentdefinitions": roles.GroupCore, "traitdefinitions": roles.GroupCore, "policydefinitions": roles.GroupCore,
 	"workflowstepdefinitions": roles.GroupCore, "sourcedefinitions": roles.GroupCore, "operationtemplates": roles.GroupCore,
-	"tenantplanes": roles.GroupCore, "projects": roles.GroupCore, "applications": roles.GroupCore, "crates": roles.GroupCore,
+	"tenantplanes": roles.GroupCore, "applicationtemplates": roles.GroupCore, "projects": roles.GroupCore, "applications": roles.GroupCore, "crates": roles.GroupCore,
 	"virtualclusters": roles.GroupCluster, "envs": roles.GroupAccess, "destinations": roles.GroupAccess, "roles": roles.GroupAccess,
 	"packages": roles.GroupCue,
 }
@@ -203,7 +204,8 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			}
 			why := ""
 			if !ok && req.Verb == access.VerbUse {
-				if why, err = explain(ctx, c, req); err != nil {
+				// Why is for somebody who may read the hub's roles. A project's member is told no, and nothing else.
+				if why, err = explain(ctx, c, req); err != nil && !apierrors.IsForbidden(err) {
 					return err
 				}
 			}
@@ -288,7 +290,7 @@ func tierOf(role string) string {
 	for _, t := range []struct{ prefix, tier string }{
 		{"vela:definitions:", "definitions"}, {"vela:packages:", "packages"}, {"vela:crates:", "crates"},
 		{"vela:operations:", "operations"}, {"vela:clusters:", "clusters"}, {"vela:tenant:", "clusters"},
-		{"vela:envs:", "envs"}, {"vela:destinations:", "destinations"}, {"vela:projects:", "projects"}, {"vela:planes:", "planes"},
+		{"vela:envs:", "envs"}, {"vela:destinations:", "destinations"}, {"vela:projects:", "projects"}, {"vela:planes:", "planes"}, {"vela:templates:", "templates"},
 		{"vela-project-", "people"},
 	} {
 		if strings.HasPrefix(role, t.prefix) {
@@ -759,7 +761,7 @@ func newAccessDecideCommand(f clientFactory, streams util.IOStreams, d accessv1a
 				return fmt.Errorf("you may not %s in %s", what, s.Namespace)
 			}
 			a := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, GenerateName: key.Name + "-" + verb + "-",
-				Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
+				Annotations: sessions.Requester(who.Status.UserInfo)},
 				Spec: accessv1alpha1.AccessApprovalSpec{Session: key.Name, Decision: d}}
 			if err := c.Create(cmd.Context(), a); err != nil {
 				return err

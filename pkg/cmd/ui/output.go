@@ -95,6 +95,11 @@ func (u *UI) Repeat(command string, args ...Arg) {
 	if !u.interactive {
 		return
 	}
+	u.Notef("To do this again:\n  %s", Command(command, args...))
+}
+
+// Command is a command line to copy, with command and args, each quoted where a shell needs it.
+func Command(command string, args ...Arg) string {
 	var b strings.Builder
 	b.WriteString(command)
 	for _, a := range args {
@@ -110,7 +115,7 @@ func (u *UI) Repeat(command string, args ...Arg) {
 			b.WriteString(" " + quote(a.Value))
 		}
 	}
-	u.Notef("To do this again:\n  %s", b.String())
+	return b.String()
 }
 
 const unquoted = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=@,+%"
