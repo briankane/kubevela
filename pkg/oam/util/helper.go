@@ -313,7 +313,8 @@ func ResolveWorkflowStepRevision(ctx context.Context, cli client.Reader, definit
 	d := &defv2alpha1.Definition{}
 	v2rev, v2err := resolveRevision(ctx, cli, d, definitionName, common.DefinitionV2Type, annotations, func() *common.Revision { return d.Status.LatestRevision })
 	switch {
-	case apierrors.IsNotFound(v2err):
+	case apierrors.IsNotFound(v2err), meta.IsNoMatchError(v2err), runtime.IsNotRegisteredError(v2err):
+		// No such Definition, or none can exist here.
 		return nil, err
 	case v2err != nil:
 		return nil, v2err
