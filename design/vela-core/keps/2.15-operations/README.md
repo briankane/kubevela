@@ -3197,12 +3197,47 @@ A step mostly works in `context.cluster`, and [`dispatch-operations`](#compositi
 virtualclusters.cluster.core.oam.dev "eu-west" is forbidden: ann may not operate on cluster eu-west for payments
 ```
 
-- **A run can still be refused half way**, where a cluster is only known once the step gets to it, or is named by a step with an `if` or a step type that is not KubeVela's. An author who wants the answer before anything starts names the cluster outright or by a parameter.
+- **A run can still be refused half way**, where a cluster is only known once the step gets to it, or is named by a step with an `if` or a step type that is not KubeVela's. An author who wants the answer before anything starts names the cluster outright or by a parameter, and one whose own step type goes there has it [ask first](#a-step-that-asks-first).
 - **It is asked as the run goes, not once.** Somebody who loses `operate` on a cluster loses it for the runs they have going too, in the clusters those run in as in any other. KubeVela asks once for each cluster each time it looks at an Operation.
-- **A child counts as its parent's.** One that a person's run dispatched goes by that person, and one that a migration dispatched by the migration.
+- **A child counts as its parent's.** One that a person's run dispatched goes by that person, and one that a migration dispatched by the migration, wherever the child itself runs.
 - **It applies inside a project and out.** In a project the step still acts as the project there, so it needs both.
 - **`--access-mode=audit` only logs it**, as it only warns at admission.
 - **A source is not a step.** KubeVela reads [sources](#source-resolution) with its own access, confined to the Operation's namespace, whichever cluster they name.
+
+#### A step that asks first
+
+A step definition may ask what its runner may do before it does anything, with **`vela/access`**. There is a function for each kind of thing, so an author need not know that operating on a cluster is a verb on `virtualclusters`:
+
+```cue
+import (
+	"vela/access"
+	"vela/kube"
+)
+
+standby: access.#Cluster & {$params: name: parameter.standby}
+promote: kube.#Apply & {...}   // not reached if they may not operate on standby
+```
+
+| Function | Asks whether whoever runs the Operation may |
+|---|---|
+| `#Cluster` | operate on the cluster `name` |
+| `#Application` | operate on the Application `name`, in the Operation's namespace |
+| `#OperationTemplate` | run the template `name`, in `namespace` (`vela-system` if unset) |
+
+**A no ends the step and the run**, with the client's own words and without trying again, and the calls written after it are not made. With `optional: true` it answers instead, so that a step can take another path:
+
+```cue
+standby: access.#Cluster & {$params: {name: parameter.standby, optional: true}}
+if standby.$returns != _|_ if !standby.$returns.allowed {
+	skipped: standby.$returns.reason   // ann may not operate on cluster eu-west for payments
+}
+```
+
+- **It is advice, not a gate.** The client asks again whatever a step asked, or did not, and both go by the same answer for as long as KubeVela is looking at the Operation.
+- **It asks only about whoever runs the Operation.** There is no parameter for anybody else, or whoever can write a step could look up everybody's access.
+- **In a run nobody started** it says whether the change takes it there: the clusters above, the Application being migrated, and the templates its own dispatches.
+- **It works in a step of an Operation only**, and is an error anywhere else. A component that asked would render differently for different people, and nobody runs an Application's workflow that KubeVela could ask about.
+- **It says nothing about whether a thing exists.** A role for every cluster is a yes for a cluster that was never joined.
 
 **A platform that does not want the distinction pays nothing for it.** Granting `operate` on `virtualclusters` with no `resourceNames` covers every cluster, so the check passes always and the gate costs one rule per role. The verbosity only arrives when a platform actually wants to draw the line, which is the right way round.
 
