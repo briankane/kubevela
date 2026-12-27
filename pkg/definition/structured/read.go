@@ -116,6 +116,16 @@ func Read(src string, compile Compile) (d *Definition, ok bool, err error) {
 	return read(src, compile)
 }
 
+// RoleOf is the role src's definition is written against, such as
+// #Component; ok is false for source that is not one.
+func RoleOf(src string) (role string, ok bool, err error) {
+	pf, ok, err := parse(src)
+	if !ok || err != nil {
+		return "", ok, err
+	}
+	return pf.role, true, nil
+}
+
 func read(src string, compile Compile) (*Definition, bool, error) {
 	pf, ok, err := parse(src)
 	if !ok || err != nil {

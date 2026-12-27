@@ -32,6 +32,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -179,4 +180,51 @@ output: {name: context.data.metadata.name}
 	template, err = LoadTrigger(context.Background(), v2Client(t, false, legacy), "cm")
 	require.NoError(t, err)
 	require.Equal(t, main, template)
+}
+
+// A crate carries the shipped triggers and actions as its members, as YAML,
+// each read with the packages its engine compiles it with.
+func TestTreeTriggersAndActions(t *testing.T) {
+	dir := t.TempDir()
+	for p, s := range map[string]string{
+		"_crate.cue":      "crate: \"kit\"\nversion: \"1.0.0\"\n",
+		"v1/_version.cue": "apiVersion: \"v1\"\n",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, p)), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, p), []byte(s), 0o600))
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "v1/definitions"), 0o750))
+	var want []string
+	for _, kind := range []string{"triggers", "actions"} {
+		files, err := filepath.Glob(filepath.Join("../../vela-templates/definitions", kind, "*.yaml"))
+		require.NoError(t, err)
+		for _, f := range files {
+			data, err := os.ReadFile(f)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "v1/definitions", filepath.Base(f)), data, 0o600))
+			want = append(want, strings.TrimSuffix(filepath.Base(f), ".yaml"))
+		}
+	}
+	doc, warnings, err := crate.TreeDocument(os.DirFS(dir))
+	require.NoError(t, err)
+	require.Empty(t, warnings)
+	c, err := crate.ReadDocument(doc)
+	require.NoError(t, err)
+	var got []string
+	for _, d := range c.Lines["v1"].Definitions {
+		require.Contains(t, []string{"trigger", "action"}, headerType(t, d), u(d).GetName())
+		got = append(got, u(d).GetName())
+	}
+	require.ElementsMatch(t, want, got)
+}
+
+func headerType(t *testing.T, obj map[string]interface{}) string {
+	t.Helper()
+	typ, _, err := unstructured.NestedString(obj, "spec", "header", "type")
+	require.NoError(t, err)
+	return typ
+}
+
+func u(obj map[string]interface{}) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: obj}
 }

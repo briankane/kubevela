@@ -433,13 +433,44 @@ func ReadDocument(data []byte) (*Crate, error) {
 	return out, nil
 }
 
-// memberCompiler compiles a member with the workflow packages and the
-// crate's own, so an import of a package member is checked against it.
-func memberCompiler(pkgs []cuexruntime.Package) structured.Compile {
-	c := cuex.NewCompilerWithInternalPackages(append(providers.WorkflowPackages(), pkgs...)...)
-	return func(src string) (cue.Value, error) {
+// memberCompilers compile a member with the packages its role renders with,
+// the workflow packages unless the role registered its own, and the crate's
+// own, so an import of a package member is checked against it.
+type memberCompilers struct {
+	pkgs   []cuexruntime.Package
+	byRole map[string]structured.Compile
+}
+
+func memberCompiler(pkgs []cuexruntime.Package) *memberCompilers {
+	return &memberCompilers{pkgs: pkgs, byRole: map[string]structured.Compile{}}
+}
+
+// forRole is the compiler of a member of role, such as #Trigger.
+func (m *memberCompilers) forRole(role string) structured.Compile {
+	base := providers.WorkflowPackages
+	if f, ok := rolePackages[role]; ok {
+		base = f
+	} else {
+		role = ""
+	}
+	if c, ok := m.byRole[role]; ok {
+		return c
+	}
+	c := cuex.NewCompilerWithInternalPackages(append(base(), m.pkgs...)...)
+	m.byRole[role] = func(src string) (cue.Value, error) {
 		return c.CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
 	}
+	return m.byRole[role]
+}
+
+// rolePackages are the packages a role's members compile with, for a role
+// whose engine has its own: triggers and actions, registered by
+// pkg/apptrigger, which this package cannot import.
+var rolePackages = map[string]func() []cuexruntime.Package{}
+
+// RegisterRolePackages sets the packages members of role compile with.
+func RegisterRolePackages(role string, pkgs func() []cuexruntime.Package) {
+	rolePackages[role] = pkgs
 }
 
 // packageMember is a package member as the Package it installs as, and as a
@@ -545,11 +576,16 @@ func DefinitionObject(raw json.RawMessage) (map[string]interface{}, error) {
 // installs as, and its kind. A role the engine renders installs as a
 // v2alpha1 Definition; any other role (policy, source) as the legacy
 // definition the converter writes.
-func definitionMember(raw json.RawMessage, name string, compile structured.Compile) (map[string]interface{}, string, error) {
+func definitionMember(raw json.RawMessage, name string, compilers *memberCompilers) (map[string]interface{}, string, error) {
 	src, head, err := definitionSource(raw, name)
 	if err != nil {
 		return nil, "", err
 	}
+	role, _, err := structured.RoleOf(src)
+	if err != nil {
+		return nil, "", structured.Trace(raw, fmt.Errorf("%s %q: %w", head.Kind, head.Name, err))
+	}
+	compile := compilers.forRole(role)
 	spec, ok, err := structured.Read(src, compile)
 	switch {
 	case err == nil && !ok:

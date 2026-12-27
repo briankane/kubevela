@@ -27,8 +27,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate"
 	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 )
+
+// A crate's triggers and actions are read with the packages their engines
+// compile them with.
+func init() {
+	crate.RegisterRolePackages("#Trigger", TriggerPackages)
+	crate.RegisterRolePackages("#TriggerAction", ActionPackages)
+}
 
 // v2Template is the program of the Definitions 2.0 Definition called name in
 // DefinitionNamespace, when it is one of typ, trigger or action; ok is false
