@@ -56,7 +56,8 @@ func AccessCommandGroup(f velacmd.Factory, order string, streams util.IOStreams)
 		newAccessRequestsCommand(f, streams), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionApprove), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionDeny),
 		newAccessCanICommand(f, streams), newAccessWhyCommand(f, streams), newAccessListCommand(f, streams), newAccessRolesCommand(f, streams),
 		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams), newAccessRenameCommand(f, streams),
-		newAccessGrantCommand(f, streams), newAccessRevokeCommand(f, streams), newAccessGrantableCommand(f, streams))
+		newAccessGrantCommand(f, streams), newAccessRevokeCommand(f, streams), newAccessGrantableCommand(f, streams),
+		newAccessShareCommand(f, streams), newAccessUnshareCommand(f, streams), newAccessSharedCommand(f, streams))
 	return cmd
 }
 
