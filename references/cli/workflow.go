@@ -63,7 +63,10 @@ func NewWorkflowCommand(c common.Args, order string, ioStreams cmdutil.IOStreams
 		Writer: ioStreams.Out,
 	}
 	cmd.SetOut(ioStreams.Out)
+	steps := newWorkflowStepCommand(c, ioStreams)
 	cmd.AddCommand(
+		newWorkflowEditCommand(ioStreams, steps),
+		steps,
 		NewWorkflowSuspendCommand(c, ioStreams, wargs),
 		NewWorkflowResumeCommand(c, ioStreams, wargs),
 		NewWorkflowTerminateCommand(c, ioStreams, wargs),

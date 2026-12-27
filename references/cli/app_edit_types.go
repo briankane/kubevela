@@ -28,6 +28,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	wftypes "github.com/kubevela/workflow/pkg/types"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -53,8 +55,12 @@ type definitionPart struct {
 var (
 	partComponent = definitionPart{"component", v1beta1.ComponentDefinitionKind, types.TypeComponentDefinition, func() client.Object { return &v1beta1.ComponentDefinition{} }}
 	partTrait     = definitionPart{"trait", v1beta1.TraitDefinitionKind, types.TypeTrait, func() client.Object { return &v1beta1.TraitDefinition{} }}
+	partStep      = definitionPart{"workflowstep", v1beta1.WorkflowStepDefinitionKind, types.TypeWorkflowStep, func() client.Object { return &v1beta1.WorkflowStepDefinition{} }}
 	partPolicy    = definitionPart{"policy", v1beta1.PolicyDefinitionKind, types.TypePolicy, func() client.Object { return &v1beta1.PolicyDefinition{} }}
 )
+
+// says is what a person calls it.
+func (p definitionPart) says() string { return strings.TrimPrefix(p.what, "workflow") }
 
 // appDefinition is a definition the project may use.
 type appDefinition struct {
@@ -94,7 +100,7 @@ func (r *appEditor) definitions(ctx context.Context) ([]appDefinition, error) {
 		return r.defs, nil
 	}
 	for _, ns := range slices.Compact([]string{r.ns, types.DefaultKubeVelaNS}) {
-		for _, of := range []definitionPart{partComponent, partTrait, partPolicy} {
+		for _, of := range []definitionPart{partComponent, partTrait, partPolicy, partStep} {
 			list := &unstructured.UnstructuredList{}
 			list.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind(of.kind + "List"))
 			err := r.hub.List(ctx, list, client.InNamespace(ns))
@@ -146,6 +152,9 @@ func (r *appEditor) typeOptions(ctx context.Context, of definitionPart, on strin
 		}
 		if i >= 0 && !r.appliesTo(d, defs[i], on) {
 			continue
+		}
+		if of.kind == partStep.kind && d.typ == wftypes.WorkflowStepTypeStepGroup {
+			continue // which --group makes
 		}
 		out = append(out, ui.Option{Value: d.typ, Note: d.GetAnnotations()[types.AnnoDefinitionDescription]})
 	}
@@ -272,7 +281,7 @@ func (r *appEditor) toldForm(ctx context.Context, of definitionPart, typ string)
 
 // noType says that there is no type of that name, and which are close to it.
 func (r *appEditor) noType(ctx context.Context, of definitionPart, typ string) error {
-	says := "there is no " + of.what + " type " + typ + " that " + r.ns + " may use"
+	says := "there is no " + of.says() + " type " + typ + " that " + r.ns + " may use"
 	base, _, _ := strings.Cut(typ, "@")
 	if options, err := r.typeOptions(ctx, of, ""); err == nil {
 		var close []string
@@ -299,7 +308,7 @@ func (r *appEditor) checkUsable(ctx context.Context, of definitionPart, typ stri
 			continue
 		}
 		if why := notUsable(&d.Unstructured); why != "" {
-			return errors.Errorf("the %s type %s %s", of.what, typ, why)
+			return errors.Errorf("the %s type %s %s", of.says(), typ, why)
 		}
 		return nil
 	}

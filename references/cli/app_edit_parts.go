@@ -116,6 +116,9 @@ func (r *appEditor) addComponent(ctx context.Context, f *partFlags) error {
 	if err != nil {
 		return err
 	}
+	if !appedit.Deploys(&r.app.Spec) && len(appedit.StepsFor(&r.app.Spec, name)) == 0 {
+		r.Notef("No step of the workflow deploys %s yet. To add one: vela workflow step add %s", name, r.app.Name)
+	}
 	return r.save(ctx, func(spec *v1beta1.ApplicationSpec) error {
 		return appedit.AddComponent(spec, commontypes.ApplicationComponent{Name: name, Type: typ, Properties: properties, DependsOn: f.dependsOn})
 	}, fmt.Sprintf("Add component %s to %s?", name, r.app.Name), fmt.Sprintf("Component %s is added to %s.", name, r.app.Name))
@@ -347,7 +350,7 @@ func (r *appEditor) addPolicy(ctx context.Context, f *partFlags) error {
 		return err
 	}
 	if appedit.NeedsStep(&r.app.Spec, typ) {
-		r.Notef("No step of the workflow uses %s yet: a deploy step has to name it before it does anything.", name)
+		r.Notef("No step of the workflow uses %s yet: a deploy step has to name it before it does anything. To add one: vela workflow step add %s --type deploy", name, r.app.Name)
 	}
 	return r.save(ctx, func(spec *v1beta1.ApplicationSpec) error {
 		return appedit.AddPolicy(spec, v1beta1.AppPolicy{Name: name, Type: typ, Properties: properties})
