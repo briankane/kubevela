@@ -37,6 +37,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -107,49 +108,27 @@ func TenantCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 }
 
 // ProjectCommandGroup is vela project (KEP-2.36).
-func ProjectCommandGroup(f clientFactory, c common.Args, order string, streams util.IOStreams) *cobra.Command {
-	cmd := &cobra.Command{Use: "project", Short: "Show projects, choose the current one, and move one between tenants.",
+func ProjectCommandGroup(f velacmd.Factory, c common.Args, order string, streams util.IOStreams) *cobra.Command {
+	cmd := &cobra.Command{Use: "project", Short: "Make and change projects and their people, and choose the current one.",
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "list",
-		Short: "Show projects with their tenant and destinations.",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var pl v1alpha1.ProjectList
-			if err := f.Client().List(cmd.Context(), &pl); err != nil {
-				return err
-			}
-			cur, _ := env.GetCurrentEnv()
-			streams.Infof("  %-24s %-20s %-10s %s\n", "PROJECT", "NAMESPACE", "STATUS", "DESTINATIONS")
-			for i := range pl.Items {
-				p := &pl.Items[i]
-				mark, ready := " ", "Ready"
-				if cur != nil && cur.Namespace == tenancy.ProjectNamespace(p) {
-					mark = "*"
+	cmd.AddCommand(newProjectListCommand(f, streams), newProjectShowCommand(f, streams), newProjectCreateCommand(f, streams), newProjectEditCommand(f, streams),
+		newProjectDeleteCommand(f, streams), newProjectMembersCommand(f, streams), &cobra.Command{
+			Use:   "use <tenant>/<project>",
+			Short: "Make a project current: vela commands that follow the current env follow it.",
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				p, err := findProject(cmd.Context(), f.Client(), args[0])
+				if err != nil {
+					return err
 				}
-				if c := meta.FindStatusCondition(p.Status.Conditions, "Ready"); c != nil && c.Status != metav1.ConditionTrue {
-					ready = c.Reason
+				ns := tenancy.ProjectNamespace(p)
+				if err := env.SetCurrentEnv(&types.EnvMeta{Name: ns, Namespace: ns}); err != nil {
+					return err
 				}
-				streams.Infof("%s %-24s %-20s %-10s %s\n", mark, tenancy.ProjectRef(p), tenancy.ProjectNamespace(p), ready, strings.Join(p.Status.Destinations, ", "))
-			}
-			return nil
-		},
-	}, &cobra.Command{
-		Use:   "use <tenant>/<project>",
-		Short: "Make a project current: vela commands that follow the current env follow it.",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			p, err := findProject(cmd.Context(), f.Client(), args[0])
-			if err != nil {
-				return err
-			}
-			ns := tenancy.ProjectNamespace(p)
-			if err := env.SetCurrentEnv(&types.EnvMeta{Name: ns, Namespace: ns}); err != nil {
-				return err
-			}
-			streams.Infof("Now using project %s (namespace %s).\n", tenancy.ProjectRef(p), ns)
-			return nil
-		},
-	}, newProjectMoveCommand(f, streams))
+				streams.Infof("Now using project %s (namespace %s).\n", tenancy.ProjectRef(p), ns)
+				return nil
+			},
+		}, newProjectMoveCommand(f, streams))
 	cmd.AddCommand(newProjectViewCommands(c, streams)...)
 	return cmd
 }
