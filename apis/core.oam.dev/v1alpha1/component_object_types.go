@@ -190,6 +190,20 @@ type ComponentHealthSubject struct {
 	// Ancestors are the snippets of the definitions this one extends, nearest parent first.
 	// +optional
 	Ancestors []HealthSnippets `json:"ancestors,omitempty"`
+	// Program is a Definitions 2.0 definition's prepared program, whose status
+	// slots are evaluated in place of the snippets.
+	// +optional
+	Program *ComponentHealthProgram `json:"program,omitempty"`
+}
+
+// ComponentHealthProgram is a Definitions 2.0 definition's program and where
+// its status slots are in it.
+type ComponentHealthProgram struct {
+	// Source is the program, imports first.
+	Source string `json:"source"`
+	// Slots map each status slot (health, message, details, kstatus) to its path.
+	// +optional
+	Slots map[string]string `json:"slots,omitempty"`
 }
 
 // ComponentTraitHealth is a trait's health subject, with its type.

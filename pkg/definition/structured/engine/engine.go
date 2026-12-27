@@ -91,6 +91,40 @@ func CompositionJudge(spec *v2alpha1.DefinitionSpec) (func(observed, outputs map
 	}, nil
 }
 
+// StatusSlots are the slots a status program reads.
+var StatusSlots = []string{"health", "message", "details", "kstatus"}
+
+// HealthProgram is spec's prepared program and its status slots, which is
+// what a component's health is evaluated from where it is dispatched to.
+func HealthProgram(spec *v2alpha1.DefinitionSpec) (program string, slots map[string]string, err error) {
+	if program, err = Program(spec); err != nil {
+		return "", nil, err
+	}
+	for _, s := range StatusSlots {
+		if path, ok := spec.Slots[s]; ok {
+			if slots == nil {
+				slots = map[string]string{}
+			}
+			slots[s] = path
+		}
+	}
+	return program, slots, nil
+}
+
+// Status evaluates a HealthProgram's status slots, as the component's engine
+// does on the hub.
+type Status struct{ e *engine }
+
+// NewStatus is the status of a prepared program.
+func NewStatus(program string, slots map[string]string) Status {
+	return Status{&engine{program: program, slots: slots, compiler: velacuex.WorkloadCompiler.Get()}}
+}
+
+// Evaluate reads the status slots against templateContext and parameter.
+func (s Status) Evaluate(templateContext map[string]interface{}, parameter map[string]interface{}) (*health.StatusResult, error) {
+	return s.e.Status(templateContext, &health.StatusRequest{Parameter: parameter})
+}
+
 // engine renders a Definitions 2.0 definition. Rendering is the legacy
 // engine of its role, given the prepared program, so parameters, context, the
 // workload, its outputs and patches meet everything else exactly as they always

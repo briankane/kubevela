@@ -465,6 +465,23 @@ spec:
                           description: Parameter is what the health CUE reads as parameter.
                           type: object
                           x-kubernetes-preserve-unknown-fields: true
+                        program:
+                          description: |-
+                            Program is a Definitions 2.0 definition's prepared program, whose status
+                            slots are evaluated in place of the snippets.
+                          properties:
+                            slots:
+                              additionalProperties:
+                                type: string
+                              description: Slots map each status slot (health, message,
+                                details, kstatus) to its path.
+                              type: object
+                            source:
+                              description: Source is the program, imports first.
+                              type: string
+                          required:
+                          - source
+                          type: object
                         type:
                           type: string
                       required:
@@ -500,6 +517,23 @@ spec:
                         description: Parameter is what the health CUE reads as parameter.
                         type: object
                         x-kubernetes-preserve-unknown-fields: true
+                      program:
+                        description: |-
+                          Program is a Definitions 2.0 definition's prepared program, whose status
+                          slots are evaluated in place of the snippets.
+                        properties:
+                          slots:
+                            additionalProperties:
+                              type: string
+                            description: Slots map each status slot (health, message,
+                              details, kstatus) to its path.
+                            type: object
+                          source:
+                            description: Source is the program, imports first.
+                            type: string
+                        required:
+                        - source
+                        type: object
                     type: object
                 type: object
               observe:

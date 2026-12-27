@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"strings"
 
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -84,6 +86,9 @@ func healthSubject(s v1alpha1.ComponentHealthSubject, resources []v1alpha1.Compo
 		}
 	}
 	subject := componenthealth.Subject{Status: request}
+	if s.Program != nil {
+		subject.Program = v2engine.NewStatus(s.Program.Source, s.Program.Slots)
+	}
 	for _, res := range resources {
 		if res.Definition.Trait() != trait {
 			continue

@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
+
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -238,7 +240,7 @@ func (h *AppHandler) renderedComponent(af *appfile.Appfile, wl *appfile.Componen
 	}
 	if !wl.SkipApplyWorkload {
 		r.workload = workload
-		s, err := healthSubject(wl.FullTemplate.AsStatusRequest(wl.Params))
+		s, err := healthSubject(wl.FullTemplate, wl.FullTemplate.AsStatusRequest(wl.Params))
 		if err != nil {
 			return r, errors.WithMessagef(err, "component %s", wl.Name)
 		}
@@ -249,7 +251,7 @@ func (h *AppHandler) renderedComponent(af *appfile.Appfile, wl *appfile.Componen
 		return r, err
 	}
 	for _, tr := range append(slices.Clone(wl.Traits), wl.PostDispatchTraits...) {
-		s, err := healthSubject(tr.FullTemplate.AsStatusRequest(tr.Params))
+		s, err := healthSubject(tr.FullTemplate, tr.FullTemplate.AsStatusRequest(tr.Params))
 		if err != nil {
 			return r, errors.WithMessagef(err, "component %s, trait %s", wl.Name, tr.Name)
 		}
@@ -292,10 +294,21 @@ func (h *AppHandler) admitRendered(ctx context.Context, r renderedComponent) err
 	return nil
 }
 
-func healthSubject(req *health.StatusRequest) (v1alpha1.ComponentHealthSubject, error) {
+// healthSubject is what vela-agent evaluates a definition's health from: the
+// snippets of a legacy definition, the program of a Definitions 2.0 one.
+func healthSubject(tmpl *appfile.Template, req *health.StatusRequest) (v1alpha1.ComponentHealthSubject, error) {
 	s := v1alpha1.ComponentHealthSubject{HealthSnippets: v1alpha1.HealthSnippets{
 		HealthPolicy: req.Health, CustomStatus: req.Custom, Details: req.Details,
 	}}
+	if tmpl != nil && tmpl.Definition != nil {
+		program, slots, err := v2engine.HealthProgram(&tmpl.Definition.Spec)
+		if err != nil {
+			return s, errors.Wrapf(err, "definition %s", tmpl.Definition.Name)
+		}
+		if len(slots) > 0 {
+			s.Program = &v1alpha1.ComponentHealthProgram{Source: program, Slots: slots}
+		}
+	}
 	for _, a := range req.Ancestors {
 		s.Ancestors = append(s.Ancestors, v1alpha1.HealthSnippets{HealthPolicy: a.Health, CustomStatus: a.Custom, Details: a.Details})
 	}
