@@ -337,7 +337,7 @@ func TestCrateDeployNoAuxiliaryKeepsInstalledAuxiliary(t *testing.T) {
 			assert.Contains(t, err.Error(), "crate s3 has auxiliary resources installed (tier s3-aux); --no-auxiliary would delete them")
 
 			cli = crateDeployClient(t, "catalog")
-			require.NoError(t, cli.Create(context.Background(), owned("s3-v1-defs")))
+			require.NoError(t, cli.Create(context.Background(), owned("s3-v1-defs", "s3-v1-ops", "s3-v1-ops-2")))
 			o = form(cli)
 			o.noAuxiliary = true
 			require.NoError(t, o.run(context.Background(), cli, &bytes.Buffer{}))

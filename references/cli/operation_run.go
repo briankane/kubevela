@@ -482,7 +482,9 @@ func operationToRun(ctx context.Context, cmd *cobra.Command, c common.Args, k8sC
 		return nil, nil, err
 	}
 	// Admission says why one that is not offered can't be run.
-	if i := slices.IndexFunc(offered, func(t views.OperationTemplate) bool { return naming.DefinitionNameOf(t.Spec.Name) == naming.DefinitionNameOf(template) }); i >= 0 {
+	if i := slices.IndexFunc(offered, func(t views.OperationTemplate) bool {
+		return naming.DefinitionNameOf(t.Spec.Name) == naming.DefinitionNameOf(template)
+	}); i >= 0 {
 		attach, err := operationAttach(&offered[i])
 		if err != nil {
 			return nil, nil, err

@@ -284,9 +284,27 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 		}
 		defsTier := fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
 		comps = append(comps, objectsTier(defsTier, defs, dep))
-		if len(line.Operations) > 0 {
-			comps = append(comps, operationsTier(parsed.Name, apiVersion, line.Operations, definitionNamespace, defsTier))
+	}
+
+	tiers, err := operationsTiers(parsed, enabledLines(parsed))
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tiers {
+		c, after := t.component(parsed.Name, definitionNamespace), []string{}
+		for _, v := range t.definitions {
+			after = append(after, fmt.Sprintf("%s-%s-defs", parsed.Name, v))
 		}
+		for _, below := range t.operations {
+			after = append(after, below.name(parsed.Name))
+		}
+		sort.Strings(after)
+		dependsOn := make([]interface{}, len(after))
+		for i, name := range after {
+			dependsOn[i] = name
+		}
+		c["dependsOn"] = dependsOn
+		comps = append(comps, c)
 	}
 
 	return ownedApplication(parsed, records, map[string]interface{}{
@@ -488,8 +506,9 @@ func anyTriggers(objs []map[string]interface{}, inherited ...string) (bool, erro
 // hub, under the same tier name a flat render would have used. The steps run
 // as a DAG: the crate's hub tier first, then its runtime tier; a line's hub
 // tier after the crate's hub tier; a line's runtime tier after the crate's
-// tiers and its own hub tier; a line's definitions last, after all of those.
-// One line never waits for another. A deploy step finishes only when its tier
+// tiers and its own hub tier; a line's definitions after all of those; and the
+// operations last, after the definitions and operations they name. One line
+// waits for another only where its operations name what is in it. A deploy step finishes only when its tier
 // is healthy on every cluster it targets, so definitions wait for their
 // runtime objects on every cluster.
 func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Placement, records crateRecords) (map[string]interface{}, error) {
@@ -544,19 +563,29 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 			defName = fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
 			comps = append(comps, objectsTier(defName, defs, ""))
 		}
-		opsName := ""
-		if len(line.Definitions) > 0 && len(line.Operations) > 0 {
-			opsName = parsed.Name + "-" + apiVersion + operationsTierSuffix
-			comps = append(comps, operationsTier(parsed.Name, apiVersion, line.Operations, namespace, ""))
-		}
 		lineHubStage := crateStage(apiVersion, "hub", oam.PlacementHub, lineHub, []string{hubStage.Step})
 		lineRuntimeStage := crateStage(apiVersion, "runtime", oam.PlacementRuntime, lineRuntime,
 			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step})
 		defsStage := crateStage(apiVersion, "definitions", oam.PlacementHub, defName,
 			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step, lineRuntimeStage.Step})
-		opsStage := crateStage(apiVersion, "operations", oam.PlacementHub, opsName,
-			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step, lineRuntimeStage.Step, defsStage.Step})
-		stages = append(stages, lineHubStage, lineRuntimeStage, defsStage, opsStage)
+		stages = append(stages, lineHubStage, lineRuntimeStage, defsStage)
+	}
+
+	tiers, err := operationsTiers(parsed, enabledLines(parsed))
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tiers {
+		comps = append(comps, t.component(parsed.Name, namespace))
+		var after []string
+		for _, v := range t.definitions {
+			after = append(after, crateStage(v, "definitions", oam.PlacementHub, "", nil).Step)
+		}
+		for _, below := range t.operations {
+			after = append(after, crateStage(below.line, below.numbered("operations"), oam.PlacementHub, "", nil).Step)
+		}
+		sort.Strings(after)
+		stages = append(stages, crateStage(t.line, t.numbered("operations"), oam.PlacementHub, t.name(parsed.Name), after))
 	}
 
 	extraPolicies, steps := placement.Assemble(stages, place, crateTopologies)
@@ -694,23 +723,6 @@ func objectsTier(name string, objects []interface{}, dependsOn string) map[strin
 		c["dependsOn"] = []interface{}{dependsOn}
 	}
 	return c
-}
-
-// operationsTierSuffix ends the name of a line's operations tier,
-// <crate>-<line>-ops.
-const operationsTierSuffix = "-ops"
-
-// operationsTier is the tier of a line's OperationTemplates. The webhook
-// checks the steps a template names, so it installs after the definitions of
-// its line. A template carries its crate identity in its metadata only.
-func operationsTier(crateName, apiVersion string, operations []map[string]interface{}, namespace, dependsOn string) map[string]interface{} {
-	objects := make([]interface{}, 0, len(operations))
-	for _, o := range operations {
-		out := deepCopyMap(o)
-		stampMetadata(out, crateName, apiVersion, namespace)
-		objects = append(objects, out)
-	}
-	return objectsTier(crateName+"-"+apiVersion+operationsTierSuffix, objects, dependsOn)
 }
 
 // stampIdentity returns a copy of def carrying its crate identity: the

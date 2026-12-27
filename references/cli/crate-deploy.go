@@ -474,7 +474,7 @@ func checkNoInstalledAuxiliary(ctx context.Context, cli client.Client, crateName
 		return fmt.Errorf("failed to read Application %s/%s: %w", velatypes.DefaultKubeVelaNS, name, err)
 	}
 	for _, c := range owned.Spec.Components {
-		if !strings.HasSuffix(c.Name, "-defs") {
+		if strings.HasSuffix(strings.TrimSuffix(c.Name, placement.HubSuffix), "-aux") {
 			return fmt.Errorf("crate %s has auxiliary resources installed (tier %s); --%s would delete them", crateName, c.Name, crateDeployNoAuxFlag)
 		}
 	}
