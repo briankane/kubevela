@@ -1,0 +1,212 @@
+{
+  "description": "A field shows when every enable condition holds and no disable condition does; an unset field reads as its default; hidden fields' values are not submitted. A field with only disable conditions never shows. A disabled field is left out.",
+  "schema": [
+    {
+      "jsonKey": "installWith",
+      "label": "InstallWith",
+      "sort": 100,
+      "uiType": "Select",
+      "validate": {
+        "defaultValue": "vela"
+      }
+    },
+    {
+      "jsonKey": "releaseName",
+      "label": "ReleaseName",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "installWith",
+          "value": "vela"
+        }
+      ]
+    },
+    {
+      "jsonKey": "pullRequest",
+      "label": "PullRequest",
+      "sort": 100,
+      "uiType": "Switch"
+    },
+    {
+      "jsonKey": "prBranch",
+      "label": "PrBranch",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "pullRequest",
+          "value": true
+        }
+      ]
+    },
+    {
+      "jsonKey": "expose",
+      "label": "Expose",
+      "sort": 100,
+      "uiType": "Select"
+    },
+    {
+      "jsonKey": "host",
+      "label": "Host",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "expose",
+          "op": "in",
+          "value": [
+            "ingress",
+            "gateway"
+          ]
+        }
+      ]
+    },
+    {
+      "jsonKey": "mode",
+      "label": "Mode",
+      "sort": 100,
+      "uiType": "Input"
+    },
+    {
+      "jsonKey": "offOnly",
+      "label": "OffOnly",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "mode",
+          "value": "off",
+          "action": "disable"
+        }
+      ]
+    },
+    {
+      "jsonKey": "internal",
+      "label": "Internal",
+      "sort": 100,
+      "uiType": "Input",
+      "disable": true
+    }
+  ],
+  "cases": [
+    {
+      "name": "nothing set: defaults drive conditions",
+      "input": {},
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "installWith",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "releaseName",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "pullRequest",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "prBranch",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "expose",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "host",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "mode",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "offOnly",
+            "shown": false,
+            "tab": "General"
+          }
+        ],
+        "values": {}
+      }
+    },
+    {
+      "name": "choices hide and show fields, and hidden values are dropped",
+      "input": {
+        "values": {
+          "installWith": "flux",
+          "releaseName": "mine",
+          "pullRequest": true,
+          "prBranch": "main",
+          "expose": "gateway",
+          "host": "a.example",
+          "mode": "on",
+          "offOnly": "x",
+          "extra": 1
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "installWith",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "releaseName",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "pullRequest",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "prBranch",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "expose",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "host",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "mode",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "offOnly",
+            "shown": false,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "installWith": "flux",
+          "pullRequest": true,
+          "prBranch": "main",
+          "expose": "gateway",
+          "host": "a.example",
+          "mode": "on",
+          "extra": 1
+        }
+      }
+    }
+  ]
+}
