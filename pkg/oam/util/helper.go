@@ -257,6 +257,10 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 	// of another kind is a zero struct, so the caller gets an empty definition
 	// and no error. That surfaces much later as "declares no parameters" or
 	// "undefined field", neither of which points at the collision.
+	if defRev.Spec.DefinitionType == common.DefinitionV2Type && definitionType != common.DefinitionV2Type {
+		// The pin names a Definitions 2.0 Definition, which the caller loads next.
+		return apierrors.NewNotFound(v1beta1.SchemeGroupVersion.WithResource(strings.ToLower(kindName(definitionType))+"s").GroupResource(), definitionName)
+	}
 	if defRev.Spec.DefinitionType != definitionType {
 		return fmt.Errorf("definition revision %q holds a %s definition, but %s was requested as a %s; "+
 			"revision names do not carry the kind, so definitions of different kinds sharing the name %q share revisions",

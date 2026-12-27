@@ -18,6 +18,7 @@ package appfile
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"cuelang.org/go/cue"
@@ -28,11 +29,15 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
+	velacommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -89,8 +94,41 @@ func TestV2CompositionIsLoadedAsOne(t *testing.T) {
 		v2Def("web", `{"type":"component","attributes":{"workload":{"type":"deployments.apps"}}}`),
 	).Build()
 	for name, want := range map[string]types.CapabilityCategory{"thing": types.CompositionCategory, "web": types.CUECategory} {
-		tmpl, err := loadDefinition(context.Background(), cli, name, "component")
+		tmpl, err := loadDefinition(context.Background(), cli, name, "component", nil)
 		require.NoError(t, err)
 		require.Equal(t, want, tmpl.CapabilityCategory, name)
+	}
+}
+
+// An Application pins a v2 definition with @v<n> as it pins a legacy one,
+// and loads the Definition as that revision holds it.
+func TestAV2DefinitionIsPinnedByRevision(t *testing.T) {
+	for _, c := range []struct {
+		kind   string
+		capTyp types.CapType
+	}{{"component", types.TypeComponentDefinition}, {"trait", types.TypeTrait}, {"workflow-step", types.TypeWorkflowStep}} {
+		t.Run(c.kind, func(t *testing.T) {
+			live := v2Def("thing", `{"type":"`+c.kind+`"}`)
+			live.Spec.Body = "now"
+			live.Status.LatestRevision = &velacommon.Revision{Name: "thing-v2", Revision: 2}
+			old := live.DeepCopy()
+			old.Spec.Body = "then"
+			rev := func(n int64, d *v2alpha1.Definition) *v1beta1.DefinitionRevision {
+				return &v1beta1.DefinitionRevision{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: fmt.Sprintf("thing-v%d", n), Labels: map[string]string{oam.LabelV2DefinitionName: "thing"}},
+					Spec:       v1beta1.DefinitionRevisionSpec{Revision: n, DefinitionType: velacommon.DefinitionV2Type, Definition: d},
+				}
+			}
+			cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(live, rev(1, old), rev(2, live.DeepCopy())).Build()
+			ctx := oamutil.SetNamespaceInCtx(context.Background(), "default")
+
+			tmpl, err := LoadTemplate(ctx, cli, "thing@v1", c.capTyp, nil)
+			require.NoError(t, err)
+			require.Equal(t, "then", tmpl.Definition.Spec.Body)
+
+			tmpl, err = LoadTemplate(ctx, cli, "thing", c.capTyp, nil)
+			require.NoError(t, err)
+			require.Equal(t, "now", tmpl.Definition.Spec.Body)
+		})
 	}
 }

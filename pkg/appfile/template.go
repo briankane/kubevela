@@ -133,7 +133,7 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		err := oamutil.GetCapabilityDefinition(ctx, cli, cd, capName, annotations)
 		if err != nil {
 			if kerrors.IsNotFound(err) {
-				if tmpl, err := loadDefinition(ctx, cli, capName, "component"); err == nil || !definitionAbsent(err) {
+				if tmpl, err := loadDefinition(ctx, cli, capName, "component", annotations); err == nil || !definitionAbsent(err) {
 					return tmpl, err
 				}
 				wd := new(v1beta1.WorkloadDefinition)
@@ -171,7 +171,7 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		td := new(v1beta1.TraitDefinition)
 		err := oamutil.GetCapabilityDefinition(ctx, cli, td, capName, annotations)
 		if kerrors.IsNotFound(err) {
-			if tmpl, err := loadDefinition(ctx, cli, capName, "trait"); err == nil || !definitionAbsent(err) {
+			if tmpl, err := loadDefinition(ctx, cli, capName, "trait", annotations); err == nil || !definitionAbsent(err) {
 				return tmpl, err
 			}
 		}
@@ -198,7 +198,7 @@ func loadTemplate(ctx context.Context, cli client.Client, capName string, capTyp
 		d := new(v1beta1.WorkflowStepDefinition)
 		err := oamutil.GetCapabilityDefinition(ctx, cli, d, capName, annotations)
 		if kerrors.IsNotFound(err) {
-			if tmpl, err := loadDefinition(ctx, cli, capName, "workflow-step"); err == nil || !definitionAbsent(err) {
+			if tmpl, err := loadDefinition(ctx, cli, capName, "workflow-step", annotations); err == nil || !definitionAbsent(err) {
 				return tmpl, err
 			}
 		}
@@ -265,10 +265,11 @@ func headerOf(d *v2alpha1.Definition) (v2Header, error) {
 	return h, nil
 }
 
-// loadDefinition loads a Definitions 2.0 Definition of the given kind.
-func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (*Template, error) {
+// loadDefinition loads a Definitions 2.0 Definition of the given kind: the
+// revision name@v<n> pins, or the Definition as it is.
+func loadDefinition(ctx context.Context, cli client.Client, name, kind string, annotations map[string]string) (*Template, error) {
 	d := new(v2alpha1.Definition)
-	if err := oamutil.GetDefinition(ctx, cli, d, name); err != nil {
+	if err := oamutil.GetCapabilityDefinition(ctx, cli, d, name, annotations); err != nil {
 		return nil, err
 	}
 	header, err := headerOf(d)
