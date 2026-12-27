@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	cuexv1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
@@ -206,7 +207,10 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 	pflg.Name = "verbosity"
 	pflg.Shorthand = "V"
 
-	klog.SetLogger(velalog.NewLogger("vela-cli"))
+	logger := velalog.NewLogger("vela-cli")
+	klog.SetLogger(logger)
+	// controller-runtime prints a stack trace 30 seconds in when it has no logger of its own.
+	ctrllog.SetLogger(logger)
 	// init global flags
 	cmds.PersistentFlags().BoolVarP(&assumeYes, "yes", "y", false, "Assume yes for all user prompts")
 	cmds.PersistentFlags().AddFlag(pflg)
