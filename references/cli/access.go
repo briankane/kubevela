@@ -38,14 +38,15 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
 // AccessCommandGroup is vela access: assumed roles (KEP-2.37).
-func AccessCommandGroup(f clientFactory, order string, streams util.IOStreams) *cobra.Command {
+func AccessCommandGroup(f velacmd.Factory, order string, streams util.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "access",
-		Short: i18n.T("Assume a project role for a session."),
+		Short: i18n.T("Assume a role for a session, and say what Tenants and projects may use."),
 		Annotations: map[string]string{
 			types.TagCommandType:  types.TypePlatform,
 			types.TagCommandOrder: order,
@@ -54,7 +55,8 @@ func AccessCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 	cmd.AddCommand(newAccessAssumeCommand(streams), newAccessTokenCommand(streams), newAccessKubeconfigCommand(streams), newAccessEndCommand(streams),
 		newAccessRequestsCommand(f, streams), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionApprove), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionDeny),
 		newAccessCanICommand(f, streams), newAccessWhyCommand(f, streams), newAccessListCommand(f, streams), newAccessRolesCommand(f, streams),
-		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams), newAccessRenameCommand(f, streams))
+		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams), newAccessRenameCommand(f, streams),
+		newAccessGrantCommand(f, streams), newAccessRevokeCommand(f, streams), newAccessGrantableCommand(f, streams))
 	return cmd
 }
 
