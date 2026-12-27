@@ -18,6 +18,7 @@ package resourcekeeper
 
 import (
 	"context"
+	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -45,6 +46,21 @@ func (h *resourceKeeper) ContainsResources(resources []*unstructured.Unstructure
 	return true
 }
 
+// RecordsResources is ContainsResources that also counts what the tracked Application's earlier revisions recorded, leaving
+// out a history tracker marked for deletion. A component a new revision has not dispatched yet is recorded only there.
+func (h *resourceKeeper) RecordsResources(resources []*unstructured.Unstructured) bool {
+	h.ClearNamespaceForClusterScopedResources(resources)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rts := h.liveTrackers()
+	for _, rsc := range resources {
+		if !slices.ContainsFunc(rts, func(rt *v1beta1.ResourceTracker) bool { return rt.ContainsManagedResource(rsc) }) {
+			return false
+		}
+	}
+	return true
+}
+
 // ComponentResources is every resource the tracked Application has applied for a
 // component and not since deleted. Only trackers already loaded are read: a
 // tracker that does not exist yet holds nothing applied.
@@ -66,13 +82,24 @@ func (h *resourceKeeper) ComponentResources(component string) []v1beta1.ManagedR
 func (h *resourceKeeper) RecordedComponentResources(component string) []v1beta1.ManagedResource {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	rts := []*v1beta1.ResourceTracker{h._currentRT, h._rootRT}
+	return componentResourcesIn(component, h.liveTrackers()...)
+}
+
+// liveTrackers are the current and root trackers, where there are such, and the history trackers not marked for deletion.
+// The caller holds the keeper's lock.
+func (h *resourceKeeper) liveTrackers() []*v1beta1.ResourceTracker {
+	var rts []*v1beta1.ResourceTracker
+	for _, rt := range []*v1beta1.ResourceTracker{h._currentRT, h._rootRT} {
+		if rt != nil {
+			rts = append(rts, rt)
+		}
+	}
 	for _, rt := range h._historyRTs {
 		if rt != nil && rt.GetDeletionTimestamp() == nil {
 			rts = append(rts, rt)
 		}
 	}
-	return componentResourcesIn(component, rts...)
+	return rts
 }
 
 // componentResourcesIn is what rts record, not since deleted, for component. The

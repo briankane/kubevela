@@ -1,0 +1,233 @@
+# Two Tenants under e2e-acme and the definitions the checks name. Their projects are in projects.yaml.
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-db, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec: {workload: {definition: {apiVersion: v1, kind: ConfigMap}}, schematic: {cue: {template: "output: {apiVersion: \"v1\", kind: \"ConfigMap\", metadata: name: context.name}\nparameter: {}"}}}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-echo, namespace: vela-system}
+spec: {workload: {definition: {apiVersion: v1, kind: ConfigMap}}, schematic: {cue: {template: "output: {apiVersion: \"v1\", kind: \"ConfigMap\", metadata: name: context.name, data: value: parameter.value}\nparameter: value: string"}}}
+---
+# A source of the Platform's that reads the hub, for a project whose own roles open no function that does.
+apiVersion: core.oam.dev/v1beta1
+kind: SourceDefinition
+metadata: {name: e2e-shared-region, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        schema: {region: string}
+        $internal: {key: "e2e-shared-region-\(context.namespace)", keyInputs: ["namespace"]}
+        parameter: {}
+        _ns: kube.#Get & {$params: resource: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-region", namespace: context.namespace}}}
+        output: region: _ns.$returns.data.region
+---
+# A source that reads a ConfigMap in a namespace it is given, as the Application's project.
+apiVersion: core.oam.dev/v1beta1
+kind: SourceDefinition
+metadata: {name: e2e-neighbour, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        schema: {value: string}
+        $internal: {key: "e2e-neighbour", keyInputs: []}
+        parameter: {namespace: string}
+        _cm: kube.#Get & {$params: resource: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "e2e-rates", namespace: parameter.namespace}}}
+        output: value: _cm.$returns.data.value
+---
+# A cluster-scoped object of the component's name: only a rule of the Platform's lets a project write it.
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-storage, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  workload: {definition: {apiVersion: storage.k8s.io/v1, kind: StorageClass}}
+  schematic:
+    cue:
+      template: |
+        output: {
+          apiVersion:  "storage.k8s.io/v1"
+          kind:        "StorageClass"
+          metadata: name: context.name
+          provisioner: "e2e.oam.dev/none"
+        }
+        parameter: {}
+---
+# Patches a StorageClass by name, as a step reaching past what its Application made.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-relabel, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+
+        patch: kube.#Patch & {
+          $params: {
+            value: {apiVersion: "storage.k8s.io/v1", kind: "StorageClass", metadata: name: parameter.name}
+            patch: {type: "merge", data: metadata: annotations: "e2e.oam.dev/taken": "yes"}
+          }
+        }
+        parameter: name: string
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-context, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: ConfigMap}}
+  schematic:
+    cue:
+      template: |
+        import "strings"
+
+        output: {
+          apiVersion: "v1"
+          kind:       "ConfigMap"
+          metadata: name: context.name
+          data: {
+            tenant:     context.tenant.name
+            path:       strings.Join(context.tenant.path, "/")
+            costCentre: context.tenant.attributes.costCentre
+            project:    context.project.name
+            logIndex:   context.project.attributes.logIndex
+          }
+        }
+        parameter: {}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: PolicyDefinition
+metadata: {name: e2e-whose, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: {tenant: context.tenant.name, project: context.project.name}}
+        parameter: {}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-limits, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: LimitRange}}
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "LimitRange", metadata: name: context.name, spec: limits: [{type: "Container", default: cpu: parameter.defaultCpu}]}
+        parameter: defaultCpu: *"500m" | string
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-quota, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: ResourceQuota}}
+  schematic:
+    cue:
+      template: |
+        output: {apiVersion: "v1", kind: "ResourceQuota", metadata: name: context.name, spec: hard: "limits.cpu": parameter.cpu}
+        parameter: cpu: string
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantPlane
+metadata: {name: e2e-limits, namespace: vela-system, annotations: {plane.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  scopes:
+    project:
+      components:
+        - {name: limits, type: e2e-limits}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantPlane
+metadata: {name: e2e-quotas, namespace: vela-system, annotations: {plane.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  parameter: 'cpu: *"20" | string'
+  scopes:
+    destination:
+      components:
+        - {name: quota, type: e2e-quota, properties: {cpu: "$(parameter.cpu)"}}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: TenantBlueprint
+metadata: {name: e2e-team, namespace: vela-system, annotations: {blueprint.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  planes:
+    - {name: limits, ref: {name: e2e-limits, revision: e2e-limits-v1.0.0}}
+    - {name: quotas, ref: {name: e2e-quotas, revision: e2e-quotas-v1.0.0}, dependsOn: [limits]}
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata: {name: access-roles, namespace: vela-system}
+spec:
+  properties: {defaultGrant: none, wildcards: {packages: true}, visibleClusterLabels: [region]}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: e2e-acme}
+spec:
+  deletionPolicy: Delete
+  attributes: {costCentre: "4410"}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: e2e-pay}
+spec:
+  parent: e2e-acme
+  deletionPolicy: Delete
+  admins: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-leads}}]
+  ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all, vela:packages:all]
+  grants: [vela:definitions:standard]
+  localDefinitions: [workflowstep]
+  allowedDestinations: [{clusters: [local], envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
+  sets: [{name: e2e-eu, kind: clusters, selector: {matchLabels: {team: payments}}}]
+  blueprintRef: {name: e2e-team}
+  values: {quotas: {cpu: "2"}}
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: e2e-risk}
+spec:
+  parent: e2e-acme
+  deletionPolicy: Delete
+  ceiling: [vela:definitions:standard]
+  allowedDestinations: [{clusters: [local], envs: ["e2e-risk-*"]}]
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata: {name: e2e-conn, namespace: vela-system}
+spec:
+  scope: system
+  template: |
+    metadata: {name: "e2e-conn", scope: "system"}
+    template: {
+      parameter: {
+        // +usage=Where it is
+        host: string
+      }
+      output: {apiVersion: "v1", kind: "Secret", stringData: host: parameter.host}
+    }
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata: {name: e2e-kept, namespace: vela-system, labels: {access.oam.dev/private: "true"}}
+spec:
+  scope: namespace
+  template: |
+    template: {
+      parameter: host: string
+      output: {apiVersion: "v1", kind: "Secret", stringData: host: parameter.host}
+    }
+---
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata: {name: e2e-hush, namespace: vela-system}
+spec:
+  scope: system
+  sensitive: true
+  template: |
+    template: {
+      parameter: password: string
+      output: {apiVersion: "v1", kind: "Secret", stringData: password: parameter.password}
+    }

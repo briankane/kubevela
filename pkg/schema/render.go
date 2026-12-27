@@ -470,6 +470,7 @@ func (f *Field) uiParameter() *uischema.UIParameter {
 			Pattern:      allPatterns(f.Patterns),
 			Immutable:    f.Immutable,
 		},
+		Exposed: f.Exposed,
 	}
 	if f.MinLength != nil {
 		p.Validate.MinLength = *f.MinLength

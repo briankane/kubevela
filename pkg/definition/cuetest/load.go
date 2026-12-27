@@ -47,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/sources"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
@@ -1047,6 +1048,17 @@ func checkContext(v cue.Value, kind Kind) error {
 		field := it.Selector().Unquoted()
 		if how, derived := derivedContextFields[kind][field]; derived {
 			return fmt.Errorf("context.%s is derived: %s", field, how)
+		}
+		// Every template sees whose it is, though no expression reads it.
+		if whose := map[string]any{"tenant": &tenancyctx.Tenant{}, "project": &tenancyctx.Project{}}[field]; whose != nil {
+			raw, err := it.Value().MarshalJSON()
+			if err == nil {
+				err = utils.StrictUnmarshal(raw, whose)
+			}
+			if err != nil {
+				return fmt.Errorf("context.%s: %w", field, err)
+			}
+			continue
 		}
 		want, offered := surface.FieldValue(field)
 		if !offered {

@@ -267,8 +267,7 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 			return err
 		}
 
-		fmt.Printf("Successfully rollback workflow to the latest revision: %s\n", app.Name)
-		return nil
+		return writeOutputF(wo.outputWriter, "Successfully rollback workflow to the latest revision: %s\n", app.Name)
 	}
 
 	appRevs, err := application.GetSortedAppRevisions(ctx, wo.cli, app.Name, app.Namespace)

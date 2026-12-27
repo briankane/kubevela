@@ -66,11 +66,23 @@ func CarryIdentity(from, to *metav1.ObjectMeta) {
 	}
 }
 
+// ProjectIdentity is, when set, the identity an Application in a project namespace acts as (KEP-2.37, Acting as the
+// project): the project's ServiceAccount with its tenant groups. It reports false outside a project, where the
+// Application's own identity applies.
+var ProjectIdentity func(ctx context.Context, namespace string) (user.Info, bool)
+
 // ContextWithUserInfo inject username & group from app annotations into context
-// If serviceAccount is set and username is empty, identity will user the serviceAccount
+// If serviceAccount is set and username is empty, identity will user the serviceAccount.
+// In a project namespace, with ProjectIdentity set, it is the project's identity instead; the requester
+// annotations are then for audit only.
 func ContextWithUserInfo(ctx context.Context, app *v1beta1.Application) context.Context {
 	if app == nil {
 		return ctx
+	}
+	if ProjectIdentity != nil {
+		if u, ok := ProjectIdentity(ctx, app.Namespace); ok {
+			return request.WithUser(ctx, u)
+		}
 	}
 	return request.WithUser(ctx, GetUserInfoInAnnotation(&app.ObjectMeta))
 }

@@ -29,6 +29,12 @@ const (
 	ContextAppName = "appName"
 	// ContextAppRevision is the revision name of app of context
 	ContextAppRevision = "appRevision"
+	// ContextTenant is the tenant the render is for (KEP-2.36): name, path and attributes.
+	ContextTenant = "tenant"
+	// ContextProject is the project the render is for: name, attributes and environments.
+	ContextProject = "project"
+	// ContextDestination is the cluster and env a Tenant's plane is set up on, empty elsewhere.
+	ContextDestination = "destination"
 	// ContextAppRevisionNum is the revision num of app of context
 	ContextAppRevisionNum = "appRevisionNum"
 	// ContextAppLabels is the labels of app of context
@@ -47,6 +53,8 @@ const (
 	ContextAppSourceTypes = "appSourceTypes"
 	// ContextAppSourceTemplates maps source definition type to CUE template.
 	ContextAppSourceTemplates = "appSourceTemplates"
+	// ContextAppSourceNamespaces maps source definition type to the namespace it is installed in.
+	ContextAppSourceNamespaces = "appSourceNamespaces"
 	// ContextAppSourceSensitivePaths maps source definition type to platform-sensitive paths.
 	ContextAppSourceSensitivePaths = "appSourceSensitivePaths"
 	// ContextAppSourceCacheStore stores the source cache store used for source cache access.
@@ -99,4 +107,28 @@ const (
 	ContextPolicyRevision = "policyRevision"
 	// ContextPolicyRevisionHash is the template content hash
 	ContextPolicyRevisionHash = "policyRevisionHash"
+	// ContextOperationName is the name of the currently executing Operation
+	// (core.oam.dev/v2alpha1), populated the same way ContextAppName is for
+	// an Application-driven workflow.
+	ContextOperationName = "operationName"
+	// ContextOperationParams is the resolved spec.parameters of the
+	// currently executing Operation.
+	ContextOperationParams = "operationParams"
+	// ContextOperationScope is the attach.scope of the OperationTemplate the
+	// currently executing Operation invoked (e.g. "Component").
+	ContextOperationScope = "operationScope"
+	// ContextMigration is the from and to of an Operation that migrates its component.
+	ContextMigration = "migration"
+	// ContextRemoval is what goes with the Tenant, Project or addon an Operation removes.
+	ContextRemoval = "removal"
+	// ContextUpgrade is the addon an Operation upgrades, and the versions it goes from and to.
+	ContextUpgrade = "upgrade"
+	// ContextStartTime is the start time of the currently executing
+	// Operation, RFC3339-formatted.
+	ContextStartTime = "startTime"
+	// ContextComponentParams is the properties of an Operation's target component.
+	ContextComponentParams = "componentParams"
+	// ContextStatus is the health status of an Operation's target,
+	// evaluated the same way a healthPolicy evaluates a component's status.
+	ContextStatus = "status"
 )

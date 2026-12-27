@@ -49,6 +49,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	types2 "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -198,8 +199,11 @@ func GetDefinition(ctx context.Context, cli client.Reader, definition client.Obj
 		if !apierrors.IsNotFound(err) {
 			return err
 		}
-
-		for _, ns := range []string{GetXDefinitionNamespaceWithCtx(ctx), oam.SystemDefinitionNamespace} {
+		later, chainErr := laterDefinitionNamespaces(ctx, cli)
+		if chainErr != nil {
+			return chainErr
+		}
+		for _, ns := range later {
 			err = GetDefinitionFromNamespace(ctx, cli, definition, definitionName, ns)
 			if !apierrors.IsNotFound(err) {
 				return err
@@ -272,6 +276,50 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 	// The definition is in the namespace its revision is in.
 	definition.SetNamespace(defRev.Namespace)
 	return nil
+}
+
+// ErrDefinitionNotRecorded is a definition whose controller has not recorded a revision of it yet.
+var ErrDefinitionNotRecorded = errors.New("the definition has no revision yet")
+
+// ResolveWorkflowStepRevision is the DefinitionRevision that definitionName stands for now, where GetCapabilityDefinition
+// would look: the one it pins, or the latest.
+func ResolveWorkflowStepRevision(ctx context.Context, cli client.Reader, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
+	def := &v1beta1.WorkflowStepDefinition{}
+	return resolveRevision(ctx, cli, def, definitionName, common.WorkflowStepType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+}
+
+// ResolveSourceRevision is ResolveWorkflowStepRevision for a SourceDefinition.
+func ResolveSourceRevision(ctx context.Context, cli client.Reader, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
+	def := &v1beta1.SourceDefinition{}
+	return resolveRevision(ctx, cli, def, definitionName, common.SourceType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+}
+
+func resolveRevision(ctx context.Context, cli client.Reader, def client.Object, definitionName string, typ common.DefinitionType,
+	annotations map[string]string, latestOf func() *common.Revision) (*v1beta1.DefinitionRevision, error) {
+	latest, defRev, err := fetchDefinitionRevision(ctx, cli, def, definitionName, typ, annotations)
+	if err != nil {
+		return nil, err
+	}
+	if latest {
+		if err := GetDefinition(ctx, cli, def, definitionName); err != nil {
+			return nil, err
+		}
+		recorded := latestOf()
+		if recorded == nil {
+			return nil, fmt.Errorf("%sDefinition %s/%s: %w", typ, def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
+		}
+		defRev = &v1beta1.DefinitionRevision{}
+		if err := cli.Get(ctx, types.NamespacedName{Namespace: def.GetNamespace(), Name: recorded.Name}, defRev); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("%sDefinition %s/%s: %w", typ, def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
+			}
+			return nil, err
+		}
+	}
+	if defRev.Spec.DefinitionType != typ {
+		return nil, fmt.Errorf("definition revision %s/%s holds a %s definition, not a %s", defRev.Namespace, defRev.Name, defRev.Spec.DefinitionType, typ)
+	}
+	return defRev, nil
 }
 
 func getDefinitionType(definition client.Object) (common.DefinitionType, error) {
@@ -468,8 +516,11 @@ func IsAutoUpdate(annotations map[string]string) bool {
 // that has either: a definition named defName there with no such revision is not served one from
 // a later namespace. The revision found must belong to defName.
 func getRevisionOf(ctx context.Context, cli client.Reader, definition client.Object, defName, defRevName string) (*v1beta1.DefinitionRevision, error) {
-	var err error
-	for i, ns := range []string{GetDefinitionNamespaceWithCtx(ctx), GetXDefinitionNamespaceWithCtx(ctx), oam.SystemDefinitionNamespace} {
+	later, err := laterDefinitionNamespaces(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	for i, ns := range append([]string{GetDefinitionNamespaceWithCtx(ctx)}, later...) {
 		defRev := new(v1beta1.DefinitionRevision)
 		if i == 0 {
 			err = cli.Get(ctx, types.NamespacedName{Name: defRevName, Namespace: ns}, defRev)
@@ -541,7 +592,11 @@ func revisionOwner(defRev *v1beta1.DefinitionRevision) string {
 
 // GetLatestDefinitionRevisionName returns the latest definition revision name in specified version range.
 func GetLatestDefinitionRevisionName(ctx context.Context, cli client.Reader, definitionName, revisionName string, definitionType common.DefinitionType) (string, error) {
-	for _, ns := range []string{GetDefinitionNamespaceWithCtx(ctx), oam.SystemDefinitionNamespace} {
+	above, err := tenantNamespacesAbove(ctx, cli, GetDefinitionNamespaceWithCtx(ctx))
+	if err != nil {
+		return "", err
+	}
+	for _, ns := range append(append([]string{GetDefinitionNamespaceWithCtx(ctx)}, above...), oam.SystemDefinitionNamespace) {
 
 		revisionListForDefinition, err := fetchAllRevisionsForDefinitionName(ctx, cli, ns, definitionName, definitionType)
 		if err != nil {
@@ -1125,4 +1180,27 @@ func GetResourceFromObj(ctx context.Context, pctx process.Context, obj *unstruct
 		}
 	}
 	return nil, errors.Errorf("no resources found gvk(%v) labels(%v)", obj.GroupVersionKind(), labels)
+}
+
+// laterDefinitionNamespaces are where a definition is looked for after the application's namespace: each Tenant
+// namespace above it, nearest first, then the x-definition namespace when one is set, then the system namespace.
+func laterDefinitionNamespaces(ctx context.Context, cli client.Reader) ([]string, error) {
+	out, err := tenantNamespacesAbove(ctx, cli, GetDefinitionNamespaceWithCtx(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if x := GetXDefinitionNamespaceWithCtx(ctx); x != oam.SystemDefinitionNamespace {
+		out = append(out, x)
+	}
+	return append(out, oam.SystemDefinitionNamespace), nil
+}
+
+// tenantNamespacesAbove is access.TenantNamespacesAbove, with none for a client that does not serve Tenants or may
+// not read them, as a CLI user outside any project may not.
+func tenantNamespacesAbove(ctx context.Context, cli client.Reader, ns string) ([]string, error) {
+	out, err := access.TenantNamespacesAbove(ctx, cli, ns)
+	if runtime.IsNotRegisteredError(err) || meta.IsNoMatchError(err) || apierrors.IsForbidden(err) {
+		return nil, nil
+	}
+	return out, err
 }

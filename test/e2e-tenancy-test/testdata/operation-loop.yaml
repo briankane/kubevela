@@ -1,0 +1,89 @@
+# Loops, their logs, and the components that let people run them. A copy of an item leaves a ConfigMap and a pod that says
+# so, in the cluster it runs in, and fails where a ConfigMap called hold-copy-<item> is.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-copy, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  idempotent: true
+  schematic:
+    cue:
+      template: |
+        import (
+          "vela/builtin"
+          "vela/kube"
+          "vela/util"
+        )
+        _made: {cluster: context.cluster}
+        _in: {namespace: context.namespace}
+        hold: kube.#Read & {$params: _made & {value: {apiVersion: "v1", kind: "ConfigMap", metadata: _in & {name: "hold-copy-\(parameter.item)"}}}}
+        if hold.$returns != _|_ if hold.$returns.err == _|_ {
+          fail: builtin.#Fail & {$params: message: "no room for \(parameter.item)"}
+        }
+        if hold.$returns.err != _|_ {
+          copy: kube.#Apply & {$params: _made & {value: {apiVersion: "v1", kind: "ConfigMap", metadata: _in & {name: "copy-\(parameter.item)"}}}}
+          say: kube.#Apply & {$params: _made & {value: {
+            apiVersion: "v1"
+            kind:       "Pod"
+            metadata: _in & {name: "say-\(parameter.item)"}
+            spec: {
+              restartPolicy: "Never"
+              containers: [{name: "say", image: "rancher/mirrored-library-busybox:1.36.1", command: ["echo", "copied \(parameter.item) in \(context.cluster)"],
+                resources: {requests: {cpu: "10m", memory: "8Mi"}, limits: {cpu: "50m", memory: "16Mi"}}}]
+            }
+          }}}
+        }
+        log: util.#Log & {$params: source: resources: [{name: "say-\(parameter.item)", namespace: context.namespace, cluster: context.cluster}]}
+        parameter: item: string
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-copy-each, namespace: vela-system}
+spec:
+  description: Copies each item
+  startDelay: 1s
+  attach: {scope: Application}
+  runAs:
+    serviceAccountName: e2e-copier
+    requires:
+      - {apiGroups: [""], resources: [configmaps, pods], verbs: [get, create, patch]}
+  parameters:
+    cue: |
+      parameter: {
+        // +usage=The items to copy
+        items: *["a", "b", "c"] | [...string]
+      }
+  workflow:
+    steps:
+      - {name: copy, type: e2e-copy, forEach: {items: "$(context.operationParams.items)"}, properties: {item: "$(each.item)"}}
+      - {name: last, type: e2e-copy, properties: {item: last}}
+---
+# The same component twice, one Operation after the other.
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-backup-rounds, namespace: vela-system}
+spec:
+  attach: {scope: Application}
+  workflow:
+    steps:
+      - {name: round, type: dispatch-operations, forEach: {items: [first, second]}, properties: {selector: {componentType: e2e-db}, template: e2e-backup-part}}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: Application
+metadata: {name: e2e-operation-access, namespace: vela-system}
+spec:
+  components:
+    - name: e2e-copier
+      type: operation-permissions
+      properties:
+        namespaces: [e2e-pay-web]
+        rules:
+          - {apiGroups: [""], resources: [configmaps, pods], verbs: [get, create, patch]}
+        templateAuthors: [{kind: Group, name: e2e-authors}]
+    - name: e2e-pagers
+      type: operation-access
+      properties:
+        namespace: e2e-pay-web
+        subjects: [{kind: Group, name: e2e-pagers}]
+        applications: [stock]
+        clusters: [local, spoke]
+        templates: [{names: [e2e-copy-each, e2e-backup-rounds]}]

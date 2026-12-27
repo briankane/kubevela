@@ -87,6 +87,17 @@ type AppHandler struct {
 	// recordRefusal is a dispatch's refusal at the tracker decode ceiling in this reconcile
 	// (keepRecordRefusal), reported as resourcesRecordedCondition.
 	recordRefusal atomic.Pointer[resourcetracker.RecordRefusedError]
+	// destinationRefusals are the clusters that refused a dispatch as the project (keepDestinationRefusal), reported as
+	// destinationAllowedCondition.
+	destinationRefusals destinationRefusals
+	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
+	blueprintGates blueprintGates
+	// migrations are the components changing type through an Operation, or nil where there are none.
+	migrations *migrations
+	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
+	madeDestinations sync.Map
+	// statusDetails are each component's status details as CUE typed them (StatusDetails).
+	statusDetails sync.Map
 	// lastReportedSources is what the Application arrived with, captured before
 	// this reconcile reports anything over it.
 	lastReportedSources []common.ApplicationSourceStatus
@@ -170,7 +181,10 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
-	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
+	if err := h.makeDestinations(ctx, manifests); err != nil {
+		return err
+	}
+	if err := h.keepDestinationRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, nil)); err != nil {
 		return h.keepRecordRefusal(err)
 	}
 	for _, mf := range manifests {
@@ -387,6 +401,9 @@ func (h *AppHandler) collectWorkloadHealthStatus(ctx context.Context, comp *appf
 			}
 			if statusResult.Details != nil {
 				status.Details = statusResult.Details
+			}
+			if evaluated, ok := templateContext["status"].(map[string]interface{}); ok {
+				h.statusDetails.Store(comp.Name, evaluated["details"])
 			}
 		} else {
 			status.Healthy = false
@@ -1002,6 +1019,10 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			}
 		}
 		if !found {
+			continue
+		}
+
+		if h.migrations.hold(comp, svc.Cluster) != "" {
 			continue
 		}
 

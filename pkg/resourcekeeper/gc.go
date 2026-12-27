@@ -61,6 +61,8 @@ type gcConfig struct {
 	order v1alpha1.GarbageCollectOrder
 
 	revisionLimit int
+
+	keep KeepGCOption
 }
 
 func newGCConfig(options ...GCOption) *gcConfig {
@@ -439,6 +441,13 @@ func (h *gcHandler) deleteManagedResource(ctx context.Context, mr v1beta1.Manage
 	if !entry.exists {
 		return nil
 	}
+	if h.cfg.keep != nil && !mr.SkipGC {
+		keep, err := h.cfg.keep(rt, mr, entry.obj)
+		if err != nil {
+			return err
+		}
+		mr.SkipGC = keep
+	}
 	// a copy: a retry overwrites it
 	if err := deleteManagedResourceWithRetry(ctx, h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true); err != nil {
 		return err
@@ -513,6 +522,9 @@ func deleteManagedResource(ctx context.Context, cli client.Client, mr v1beta1.Ma
 	if mr.SkipGC || owner.Orphaning() || isOrphan {
 		owner.Release(obj)
 		return errors.Wrapf(cli.Update(ctx, obj), "skipping deletion for resource")
+	}
+	if deletesAsSelf != nil && obj.GetNamespace() == "" && IsResourceManaged(obj, owner) && deletesAsSelf(ctx) {
+		ctx = asSelf(ctx)
 	}
 
 	// guard against a replaced object, and a sharer joining the last one

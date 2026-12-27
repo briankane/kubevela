@@ -212,9 +212,18 @@ func startReferenceDocsSite(ctx context.Context, ns string, c common.Args, ioStr
 			return err
 		}
 	}
-	capabilities, err := docgen.GetNamespacedCapabilitiesFromCluster(ctx, ns, c, nil)
+	capabilities, err := givenCapabilities(ctx, c, ns, "", 0, "")
 	if err != nil {
 		return err
+	}
+	given := capabilities != nil
+	if given && (rev != 0 || version != "") {
+		return errors.New("reading a definition's revisions needs access to the definitions themselves")
+	}
+	if !given {
+		if capabilities, err = docgen.GetNamespacedCapabilitiesFromCluster(ctx, ns, c, nil); err != nil {
+			return err
+		}
 	}
 	// check whether input capability is valid
 	var capabilityIsValid bool
@@ -245,13 +254,17 @@ func startReferenceDocsSite(ctx context.Context, ns string, c common.Args, ioStr
 		},
 	}
 
+	if given {
+		ref.Given = capabilities
+	}
+	ref.Compiler = providers.DefaultCompiler.Get()
 	if err := ref.CreateMarkdown(ctx, capabilities, docsPath, true); err != nil {
 		return err
 	}
 
 	// Pages for each spec.version of the named definition, and the page --revision selects.
 	var versionDocs *docgen.VersionDocs
-	if capabilityName != "" {
+	if capabilityName != "" && !given {
 		if versionDocs, err = ref.CreateVersionMarkdown(ctx, c, ns, capabilityName, capabilityType, docsPath, rev, version); err != nil {
 			return err
 		}
@@ -556,17 +569,28 @@ func ShowReferenceConsole(ctx context.Context, c common.Args, ioStreams cmdutil.
 	if err != nil {
 		return err
 	}
-	// The vela providers compiler, not the upstream default: a definition
-	// importing vela/registry or vela/velaconfig cannot have its parameters
-	// extracted without it, and fails with "parameter not exist".
-	ref := &docgen.ConsoleReference{Compiler: providers.DefaultCompiler.Get()}
 	paserRef, err := genRefParser(capabilityName, ns, location, i18nPath, rev, version)
 	if err != nil {
 		return err
 	}
 	paserRef.Client = cli
+	if paserRef.Local == nil {
+		if paserRef.Given, err = givenCapabilities(ctx, c, ns, capabilityName, rev, version); err != nil {
+			return err
+		}
+	}
+	// The vela providers compiler, not the upstream default: a definition
+	// importing vela/registry or vela/velaconfig cannot have its parameters
+	// extracted without it, and fails with "parameter not exist".
+	ref := &docgen.ConsoleReference{Compiler: providers.DefaultCompiler.Get()}
 	ref.ParseReference = paserRef
-	return ref.Show(ctx, c, ioStreams, capabilityName, ns, rev)
+	if err := ref.Show(ctx, c, ioStreams, capabilityName, ns, rev); err != nil {
+		return err
+	}
+	if paserRef.Local == nil && paserRef.Given == nil && keptFrom(ctx, c, ns, capabilityName) {
+		ioStreams.Errorf("Note: %s may not use %s.\n", ns, capabilityName)
+	}
+	return nil
 }
 
 // ShowReferenceMarkdown will show capability in "markdown" format
@@ -581,7 +605,13 @@ func ShowReferenceMarkdown(ctx context.Context, c common.Args, ioStreams cmdutil
 		return err
 	}
 	parseRef.Client = cli
+	if parseRef.Local == nil {
+		if parseRef.Given, err = givenCapabilities(ctx, c, ns, capabilityNameOrPath, rev, version); err != nil {
+			return err
+		}
+	}
 	ref.ParseReference = parseRef
+	ref.Compiler = providers.DefaultCompiler.Get()
 	if err := ref.GenerateReferenceDocs(ctx, c, outputPath); err != nil {
 		return errors.Wrap(err, "failed to generate reference docs")
 	}

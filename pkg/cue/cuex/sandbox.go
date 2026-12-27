@@ -98,13 +98,13 @@ func sandboxed(pkgs []cuexruntime.Package) []cuexruntime.Package {
 // call to a server the platform runs.
 var (
 	sandboxWorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-		return cuex.NewCompilerWithInternalPackages(sandboxed(WorkloadPackages())...)
+		return checked(cuex.NewCompilerWithInternalPackages(sandboxed(WorkloadPackages())...))
 	})
 	sandboxSourceCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-		return cuex.NewCompilerWithInternalPackages(sandboxed(SourcePackages())...)
+		return checked(cuex.NewCompilerWithInternalPackages(sandboxed(SourcePackages())...))
 	})
 	sandboxDefaultCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-		return cuex.NewCompilerWithInternalPackages(sandboxed(DefaultPackages())...)
+		return checked(cuex.NewCompilerWithInternalPackages(sandboxed(DefaultPackages())...))
 	})
 )
 

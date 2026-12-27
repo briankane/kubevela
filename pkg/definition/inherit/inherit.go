@@ -23,6 +23,8 @@ import (
 	"strings"
 
 	"cuelang.org/go/cue"
+
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 )
 
 const (
@@ -73,6 +75,9 @@ type Level struct {
 	Name string
 	// Template is the CUE the definition was authored with.
 	Template string
+	// Definition is the installed definition, when known. The level compiles as it, so its provider calls are
+	// checked as its own home rather than the child's.
+	Definition renderscope.DefinitionRef
 }
 
 // CompileFunc compiles one CUE file. Callers pass their render path's own
@@ -131,6 +136,9 @@ func chainPath(trail []string, name string) string {
 func renderFrom(ctx context.Context, chain []Level, paramFile, contextFile string, s Surface, compile CompileFunc, trail []string) (*Result, error) {
 	self := chain[0]
 	parents := chain[1:]
+	if self.Definition.Name != "" {
+		ctx = renderscope.WithDefinition(ctx, self.Definition)
+	}
 	at := chainPath(trail, self.Name)
 	below := append(append([]string{}, trail...), self.Name)
 

@@ -40,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/logging"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	webhookutils "github.com/oam-dev/kubevela/pkg/webhook/utils"
 )
 
@@ -64,6 +65,9 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if err := nesting.CheckJSONStrings(req.Object.Raw, nesting.MaxDepth); err != nil {
 			return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 		}
+	}
+	if msg := tenancy.LocalDefinitionRefusal(ctx, h.Client, req, "policy"); msg != "" {
+		return admission.Denied(msg)
 	}
 	startTime := time.Now()
 	ctx = logging.WithRequestID(ctx, string(req.UID))

@@ -31,8 +31,10 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/config"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // ComponentApply apply oam component. A non-empty waiting is why the component
@@ -46,6 +48,41 @@ type ComponentRender func(ctx context.Context, comp common.ApplicationComponent,
 // ComponentHealthCheck health check oam component.
 type ComponentHealthCheck func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error)
 
+// DispatchOperations starts the Operations that a step of an Operation dispatches, or looks at those it started.
+type DispatchOperations func(step string, what oamoperation.DispatchProperties) Dispatched
+
+// Dispatched is how the children of a step stand, and what that makes of the step: failed, waiting, or done.
+type Dispatched struct {
+	Failed, Waiting bool
+	Message         string
+	Children        []v2alpha1.OperationChild
+}
+
+// ControlWorkflow does action to the workflow of the Application that an Operation runs against, from step if one is given.
+// ctx is the call's, so made as whoever the Operation's steps act as. An error may pass; Outcome says what will not.
+type ControlWorkflow func(ctx context.Context, action, step string) (Outcome, error)
+
+// WriteStatus merges patch, a JSON merge patch, into what Operations have recorded about the target of the running one, in
+// the cluster it runs in. An error may pass; Outcome says what will not.
+type WriteStatus func(patch []byte) (Outcome, error)
+
+// MigrateComponent says how the component stands that the running Operation migrates, for the run of the step with ID
+// session.
+type MigrateComponent func(session string) Outcome
+
+// RemoveTarget says how the Tenant, Project or addon stands that the running Operation removes.
+type RemoveTarget func() (Outcome, error)
+
+// UpgradeAddon says how the rollout of the new version stands of the addon that the running Operation upgrades.
+type UpgradeAddon func() (Outcome, error)
+
+// Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
+type Outcome struct {
+	Failed  bool
+	Waiting bool
+	Message string
+}
+
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
 
@@ -58,6 +95,12 @@ const (
 	appfileKey              providertypes.ContextKey = "appfile"
 	configFactoryKey        providertypes.ContextKey = "configFactory"
 	kubeconfigKey           providertypes.ContextKey = "kubeconfig"
+	dispatchOperationsKey   providertypes.ContextKey = "dispatchOperations"
+	controlWorkflowKey      providertypes.ContextKey = "controlWorkflow"
+	writeStatusKey          providertypes.ContextKey = "writeStatus"
+	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
+	removeTargetKey         providertypes.ContextKey = "removeTarget"
+	upgradeAddonKey         providertypes.ContextKey = "upgradeAddon"
 )
 
 // RuntimeParams is the params for runtime
@@ -75,6 +118,13 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget and UpgradeAddon are there in a step of an Operation only.
+	DispatchOperations DispatchOperations
+	ControlWorkflow    ControlWorkflow
+	WriteStatus        WriteStatus
+	MigrateComponent   MigrateComponent
+	RemoveTarget       RemoveTarget
+	UpgradeAddon       UpgradeAddon
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -183,7 +233,39 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, providertypes.KubeClientKey, params.KubeClient)
 	ctx = context.WithValue(ctx, kubeconfigKey, params.KubeConfig)
 
-	return ctx
+	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
+	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
+	return WithUpgradeAddon(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeAddon)
+}
+
+// WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
+func WithMigrateComponent(parent context.Context, migrate MigrateComponent) context.Context {
+	return context.WithValue(parent, migrateComponentKey, migrate)
+}
+
+// WithRemoveTarget returns a copy of parent whose steps have the Operation's target go with remove.
+func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Context {
+	return context.WithValue(parent, removeTargetKey, remove)
+}
+
+// WithUpgradeAddon returns a copy of parent whose steps have the Operation's addon upgraded with upgrade.
+func WithUpgradeAddon(parent context.Context, upgrade UpgradeAddon) context.Context {
+	return context.WithValue(parent, upgradeAddonKey, upgrade)
+}
+
+// WithWriteStatus returns a copy of parent whose steps record on the Operation's target with write.
+func WithWriteStatus(parent context.Context, write WriteStatus) context.Context {
+	return context.WithValue(parent, writeStatusKey, write)
+}
+
+// WithControlWorkflow returns a copy of parent whose steps control the Application's workflow with control.
+func WithControlWorkflow(parent context.Context, control ControlWorkflow) context.Context {
+	return context.WithValue(parent, controlWorkflowKey, control)
+}
+
+// WithDispatchOperations returns a copy of parent whose steps dispatch Operations with dispatch.
+func WithDispatchOperations(parent context.Context, dispatch DispatchOperations) context.Context {
+	return context.WithValue(parent, dispatchOperationsKey, dispatch)
 }
 
 // RuntimeParamsFrom returns the runtime params value stored in ctx, if any.
@@ -223,6 +305,24 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 		params.KubeClient = kubeClient
 	} else {
 		params.KubeClient = singleton.KubeClient.Get()
+	}
+	if dispatch, ok := ctx.Value(dispatchOperationsKey).(DispatchOperations); ok {
+		params.DispatchOperations = dispatch
+	}
+	if control, ok := ctx.Value(controlWorkflowKey).(ControlWorkflow); ok {
+		params.ControlWorkflow = control
+	}
+	if write, ok := ctx.Value(writeStatusKey).(WriteStatus); ok {
+		params.WriteStatus = write
+	}
+	if migrate, ok := ctx.Value(migrateComponentKey).(MigrateComponent); ok {
+		params.MigrateComponent = migrate
+	}
+	if remove, ok := ctx.Value(removeTargetKey).(RemoveTarget); ok {
+		params.RemoveTarget = remove
+	}
+	if upgrade, ok := ctx.Value(upgradeAddonKey).(UpgradeAddon); ok {
+		params.UpgradeAddon = upgrade
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

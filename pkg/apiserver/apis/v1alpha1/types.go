@@ -1,0 +1,412 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	"encoding/json"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// Definition is a definition the namespace's project may use, named <home>.<name>.
+type Definition struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              DefinitionSpec `json:"spec"`
+}
+
+// DefinitionSpec says what the definition is and what lets the project use it.
+type DefinitionSpec struct {
+	// Kind is component, trait, policy, workflowstep or source.
+	Kind string `json:"kind"`
+	// Home is the namespace it is installed in: vela-system or the project's own.
+	Home        string `json:"home"`
+	Name        string `json:"name"`
+	Module      string `json:"module,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Description string `json:"description,omitempty"`
+	// APIVersion is the crate line, so with Module and Name it gives what an Application writes as the type.
+	APIVersion string `json:"apiVersion,omitempty"`
+	Version    string `json:"version,omitempty"`
+	// Addon is the addon that installed it.
+	Addon string `json:"addon,omitempty"`
+	// Abstract definitions are only extended, never used by an Application.
+	Abstract bool `json:"abstract,omitempty"`
+	// Workload is what a component runs.
+	Workload *Workload `json:"workload,omitempty"`
+	// AppliesTo is what a trait may be put on.
+	AppliesTo []string `json:"appliesTo,omitempty"`
+	// Granted names what lets the project use it: the binding and role, or the project's own catalogue.
+	Granted string `json:"granted,omitempty"`
+	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
+	Schema *runtime.RawExtension `json:"schema,omitempty"`
+}
+
+// Workload is what a component runs: a named type, or an API version and kind.
+type Workload struct {
+	Type       string `json:"type,omitempty"`
+	APIVersion string `json:"apiVersion,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+}
+
+// DefinitionList is a list of Definitions.
+type DefinitionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Definition `json:"items"`
+}
+
+// Package is a CueX package the project may call functions of, named by its path's role segment (kube-5a8b8be1).
+type Package struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              PackageSpec `json:"spec"`
+}
+
+// PackageSpec is the package's path and the functions the project may call.
+type PackageSpec struct {
+	Path      string     `json:"path"`
+	Functions []Function `json:"functions"`
+}
+
+// Function is one function the project may call: its definition, #effect and #groups.
+type Function struct {
+	Name   string   `json:"name"`
+	Effect string   `json:"effect"`
+	Groups []string `json:"groups,omitempty"`
+}
+
+// PackageList is a list of Packages.
+type PackageList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Package `json:"items"`
+}
+
+// Destination is a place the project may deploy to, named <cluster>.<env>.
+type Destination struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              DestinationSpec `json:"spec"`
+}
+
+// DestinationSpec is the cluster and the env, and the cluster's alias and labels.
+type DestinationSpec struct {
+	Cluster string `json:"cluster"`
+	Env     string `json:"env"`
+	Alias   string `json:"alias,omitempty"`
+	// Labels are those of the cluster's that the platform shows to projects, for choosing clusters by them.
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// DestinationList is a list of Destinations.
+type DestinationList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Destination `json:"items"`
+}
+
+// Revision is an ApplicationRevision without the code of the definitions it was rendered from.
+type Revision struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              RevisionSpec   `json:"spec"`
+	Status            RevisionStatus `json:"status,omitempty"`
+}
+
+// RevisionSpec is what was deployed.
+type RevisionSpec struct {
+	// Application is the Application as it was.
+	Application runtime.RawExtension `json:"application"`
+	// Policies are the Policy objects it used, by name.
+	Policies map[string]runtime.RawExtension `json:"policies,omitempty"`
+	// Workflow is the Workflow object it used.
+	Workflow *runtime.RawExtension `json:"workflow,omitempty"`
+	// Undecoded is why the stored revision could not be read, when it could not: the rest of the spec is then empty.
+	Undecoded string `json:"undecoded,omitempty"`
+	// Definitions are the definitions it used.
+	Definitions []UsedDefinition `json:"definitions,omitempty"`
+}
+
+// UsedDefinition names a definition a revision was rendered from.
+type UsedDefinition struct {
+	// Kind is component, trait, policy, workflowstep or source.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// RevisionStatus is how the revision's workflow went.
+type RevisionStatus struct {
+	Succeeded bool                  `json:"succeeded"`
+	Workflow  *runtime.RawExtension `json:"workflow,omitempty"`
+}
+
+// RevisionList is a list of Revisions.
+type RevisionList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Revision `json:"items"`
+}
+
+// ConfigTemplate is a template a Config in the namespace may use, named <home>.<name>, without its CUE.
+type ConfigTemplate struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              ConfigTemplateSpec `json:"spec"`
+}
+
+// ConfigTemplateSpec says what the template is and what a Config fills in.
+type ConfigTemplateSpec struct {
+	// Home is the namespace it is in: the project's, a Tenant's above it, or vela-system.
+	Home        string `json:"home"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Scope is system, usable from every namespace, or namespace.
+	Scope string `json:"scope"`
+	// Sensitive is whether a Config made from it can not be read back.
+	Sensitive bool `json:"sensitive,omitempty"`
+	// Legacy is whether it is still a config-template-* ConfigMap.
+	Legacy bool   `json:"legacy,omitempty"`
+	Phase  string `json:"phase,omitempty"`
+	// Schema is the schema of its properties as OpenAPI v3 JSON, on get only.
+	Schema *runtime.RawExtension `json:"schema,omitempty"`
+}
+
+// ConfigTemplateList is a list of ConfigTemplates.
+type ConfigTemplateList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ConfigTemplate `json:"items"`
+}
+
+// OperationTemplate is a template whoever asks may invoke in the namespace, named <home>.<name>, without its steps.
+type OperationTemplate struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              OperationTemplateSpec `json:"spec"`
+}
+
+// OperationTemplateSpec says what the template is for and what an Operation gives it.
+type OperationTemplateSpec struct {
+	// Home is the namespace it is in: the one asked about, or vela-system.
+	Home string `json:"home"`
+	// Name is what an Operation in the namespace calls it.
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	// Attach is the template's own spec.attach.
+	Attach *runtime.RawExtension `json:"attach,omitempty"`
+	// Impact is the highest impact among its steps: safe, disruptive or irreversible.
+	Impact     string               `json:"impact,omitempty"`
+	Parameters []OperationParameter `json:"parameters,omitempty"`
+	// Approval is the template's own spec.approval: how many people must approve a run, when, and before which step.
+	Approval *runtime.RawExtension `json:"approval,omitempty"`
+	// StartSuspended is whether a run waits to be resumed before its first step.
+	StartSuspended bool `json:"startSuspended,omitempty"`
+	// StartDelay is how long a run waits before its first step, such as 30s.
+	StartDelay string `json:"startDelay,omitempty"`
+	// RunAs is the template's own spec.runAs: whose permissions the steps run with and what they need, on get only.
+	RunAs *runtime.RawExtension `json:"runAs,omitempty"`
+	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
+	Schema *runtime.RawExtension `json:"schema,omitempty"`
+	// Parallel is whether steps run at the same time, but for what dependsOn holds back, on get only.
+	Parallel bool `json:"parallel,omitempty"`
+	// Steps are what a run does, on get only.
+	Steps []OperationTemplateStep `json:"steps,omitempty"`
+}
+
+// OperationTemplateStep is one of a template's steps, without the properties it is given.
+type OperationTemplateStep struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Alias       string `json:"alias,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Impact is safe, disruptive or irreversible.
+	Impact string `json:"impact,omitempty"`
+	// If is the condition it runs on.
+	If string `json:"if,omitempty"`
+	// Loop is whether it runs once for each item of a list.
+	Loop bool `json:"loop,omitempty"`
+	// ParallelPasses is whether a loop runs for its items at the same time.
+	ParallelPasses bool `json:"parallelPasses,omitempty"`
+	// DependsOn are the steps it waits for: those it names and, where they run at the same time, those whose outputs it reads.
+	DependsOn []string `json:"dependsOn,omitempty"`
+	// Parallel is whether a group's steps run at the same time, but for what dependsOn holds back.
+	Parallel bool `json:"parallel,omitempty"`
+	// Steps are those of a group.
+	Steps []OperationTemplateStep `json:"steps,omitempty"`
+}
+
+// OperationParameter is one of a template's parameters.
+type OperationParameter struct {
+	Name string `json:"name"`
+	// Type is CUE's name for its kind, such as string, int or struct.
+	Type        string `json:"type"`
+	Description string `json:"description,omitempty"`
+	// Required is whether an Operation without it is refused.
+	Required bool `json:"required,omitempty"`
+}
+
+// OperationTemplateList is a list of OperationTemplates.
+type OperationTemplateList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []OperationTemplate `json:"items"`
+}
+
+// Config asks the hub for a Config made from a sensitive template: it keeps the properties in a Secret and writes the
+// Config that refers to it. The answer leaves the properties out.
+type Config struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              ConfigSpec `json:"spec"`
+}
+
+// ConfigSpec is what the Config is made from.
+type ConfigSpec struct {
+	// Template is a ConfigTemplate view's name, <home>.<name>.
+	Template    string                `json:"template"`
+	Properties  *runtime.RawExtension `json:"properties,omitempty"`
+	Alias       string                `json:"alias,omitempty"`
+	Description string                `json:"description,omitempty"`
+}
+
+// ApplicationResourceTracker is what one version of an Application applied and where, without the objects.
+type ApplicationResourceTracker struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              ApplicationResourceTrackerSpec `json:"spec"`
+}
+
+// ApplicationResourceTrackerSpec has the shape of a ResourceTracker's spec.
+type ApplicationResourceTrackerSpec struct {
+	// Type is root, versioned or component-revision.
+	Type                  string            `json:"type,omitempty"`
+	ApplicationGeneration int64             `json:"applicationGeneration"`
+	ManagedResources      []TrackedResource `json:"managedResources,omitempty"`
+}
+
+// TrackedResource is one object the Application applied.
+type TrackedResource struct {
+	Cluster    string `json:"cluster,omitempty"`
+	APIVersion string `json:"apiVersion,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name,omitempty"`
+	// Creator is what applied it, such as a workflow step.
+	Creator   string `json:"creator,omitempty"`
+	Component string `json:"component,omitempty"`
+	Trait     string `json:"trait,omitempty"`
+	Deleted   bool   `json:"deleted,omitempty"`
+	SkipGC    bool   `json:"skipGC,omitempty"`
+}
+
+// ApplicationResourceTrackerList is a list of ApplicationResourceTrackers.
+type ApplicationResourceTrackerList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ApplicationResourceTracker `json:"items"`
+}
+
+// Render is an Application rendered as the project: what the controller would apply, nothing written. Its
+// metadata names the Application and carries its labels and annotations.
+type Render struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	// Spec is the Application's spec.
+	Spec   runtime.RawExtension `json:"spec"`
+	Status RenderStatus         `json:"status,omitempty"`
+}
+
+// RenderStatus is what the render produced.
+type RenderStatus struct {
+	Objects []RenderedObject `json:"objects,omitempty"`
+	// Warnings are what --access-mode=enforce would refuse, under audit.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// RenderedObject is one object a component, trait or policy rendered.
+type RenderedObject struct {
+	Component string `json:"component,omitempty"`
+	// From is output, outputs or a trait, or policy.
+	From   string               `json:"from"`
+	Object runtime.RawExtension `json:"object"`
+}
+
+func deepCopy[T any](in *T) *T {
+	if in == nil {
+		return nil
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		panic(err)
+	}
+	out := new(T)
+	if err := json.Unmarshal(b, out); err != nil {
+		panic(err)
+	}
+	return out
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *Definition) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *DefinitionList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Package) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *PackageList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Destination) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *DestinationList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Revision) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *RevisionList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Render) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ConfigTemplate) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ConfigTemplateList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ApplicationResourceTracker) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *ApplicationResourceTrackerList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *Config) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *OperationTemplate) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// DeepCopyObject implements runtime.Object.
+func (in *OperationTemplateList) DeepCopyObject() runtime.Object { return deepCopy(in) }
