@@ -139,6 +139,17 @@ func (u *UI) Pick(ctx context.Context, what, usage string, of []Option) (string,
 	return picked, nil
 }
 
+// Menu asks which of the options to go on with, leaving nothing on screen. Without anybody to ask it picks none.
+func (u *UI) Menu(ctx context.Context, title string, of []Option) (string, error) {
+	if !u.interactive || len(of) == 0 {
+		return "", nil
+	}
+	picked := of[0].Value
+	err := u.run(ctx, huh.NewSelect[string]().Title(titled(title)).Options(options(of)...).
+		Height(min(len(of)+1, listHeight)).Filtering(len(of) >= filterFrom).Value(&picked))
+	return picked, err
+}
+
 // answered leaves an answer on screen, where the prompt was.
 func (u *UI) answered(what, answer string) {
 	u.Notef("%s: %s", titled(what), util.SanitizeTerminalLine(answer))
@@ -161,6 +172,17 @@ func (u *UI) Confirm(ctx context.Context, question, detail string) error {
 		return ErrCancelled
 	}
 	return nil
+}
+
+// Ask asks a question that decides what is asked next. It agrees to nothing, so --yes does not answer it, and without
+// anybody to ask the answer is no.
+func (u *UI) Ask(ctx context.Context, question string) (bool, error) {
+	if !u.interactive {
+		return false, nil
+	}
+	var yes bool
+	err := u.run(ctx, huh.NewConfirm().Title(util.SanitizeTerminalLine(question)).Affirmative("Yes").Negative("No").Value(&yes))
+	return yes && err == nil, err
 }
 
 func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
