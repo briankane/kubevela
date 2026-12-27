@@ -112,6 +112,18 @@ Application. A label the team sets on its own Application wins over the template
 | `context.install.previousVersion` | the version it is upgrading from, empty on an install |
 | `context.tenant`, `context.project` | with their attributes, as every render has them |
 
+**A template never takes a password.** An Application keeps its parameters in plain text, so a credential is a Config, made from a
+ConfigTemplate, and the parameter holds its name:
+
+```cue
+// +usage=The user name and password it is made with
+// +ui:optionsFrom=configs:db-login
+login: string
+```
+
+The form lists the project's Configs of that template and makes a new one, and VelaUX sends the one chosen to wherever the install runs.
+`vela template lint`, `push` and `publish` refuse a parameter with `+ui:type=Password`.
+
 A template renders on the hub, the same way each time: it may use CueX packages that only read or compute, and
 none that writes. A component of type `addon` or `crate` is refused, since those extend the Platform.
 
