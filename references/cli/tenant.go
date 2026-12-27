@@ -27,6 +27,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
@@ -35,6 +37,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/assume"
+	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -51,23 +54,19 @@ type tenantView struct {
 	Message        string   `json:"message,omitempty"`
 	Projects       []string `json:"projects,omitempty"`
 	Tenants        []string `json:"tenants,omitempty"`
-	StandingRoles  bool     `json:"standingRoles"`
-	DeletionPolicy string   `json:"deletionPolicy"`
+	StandingRoles  *bool    `json:"standingRoles,omitempty"`
+	DeletionPolicy string   `json:"deletionPolicy,omitempty"`
 	Blueprint      string   `json:"blueprint,omitempty"`
 	BlueprintFrom  string   `json:"blueprintFrom,omitempty"`
+	// Roles and Assumes are the caller's own, where the hub answers with what they belong to.
+	Roles   []string `json:"roles,omitempty"`
+	Assumes []string `json:"assumes,omitempty"`
 }
 
 func viewTenant(t *v1alpha1.Tenant) tenantView {
-	v := tenantView{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Status: "Ready", Projects: t.Status.Projects,
-		Tenants: t.Status.Tenants, StandingRoles: t.StandingGrantsEnabled(), DeletionPolicy: string(t.DeletionPolicyOrDefault())}
-	switch c := meta.FindStatusCondition(t.Status.Conditions, "Ready"); {
-	case t.DeletionTimestamp != nil:
-		v.Status = "Deleting"
-	case c == nil:
-		v.Status = "Pending"
-	case c.Status != metav1.ConditionTrue:
-		v.Status, v.Message = c.Reason, c.Message
-	}
+	v := tenantView{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Projects: t.Status.Projects,
+		Tenants: t.Status.Tenants, StandingRoles: ptr.To(t.StandingGrantsEnabled()), DeletionPolicy: string(t.DeletionPolicyOrDefault())}
+	v.Status, v.Message = tenancy.Readiness(t, t.Status.Conditions)
 	if b := t.Status.Blueprint; b != nil {
 		if v.Blueprint, v.BlueprintFrom = b.Revision, b.From; v.Blueprint == "" {
 			v.Blueprint = b.Name
@@ -82,16 +81,15 @@ func newTenantListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 		Use: "list", Aliases: []string{"ls"}, Args: cobra.NoArgs,
 		Short: "Show the Tenants, each below the one above it, with their projects.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var list v1alpha1.TenantList
-			if err := f.Client().List(cmd.Context(), &list); err != nil {
-				return listing(err, "Tenants", "vela tenant show <tenant>")
+			views, mine, err := tenantViews(cmd.Context(), f.Client())
+			if err != nil {
+				return err
 			}
 			known, below := map[string]bool{}, map[string][]tenantView{}
-			for i := range list.Items {
-				known[list.Items[i].Name] = true
+			for _, v := range views {
+				known[v.Name] = true
 			}
-			for i := range list.Items {
-				v := viewTenant(&list.Items[i])
+			for _, v := range views {
 				above := v.Parent
 				if !known[above] {
 					above = "" // one whose Tenant above is gone is still shown
@@ -99,6 +97,9 @@ func newTenantListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 				below[above] = append(below[above], v)
 			}
 			all, table := []tenantView{}, ui.Table{Columns: []string{"TENANT", "ALIAS", "STATUS", "PROJECTS"}, Empty: "There are no Tenants."}
+			if mine {
+				table.Columns, table.Empty = append(table.Columns, "YOUR ROLES"), "You belong to no Tenant."
+			}
 			var walk func(above string, depth int)
 			walk = func(above string, depth int) {
 				slices.SortFunc(below[above], func(a, b tenantView) int { return strings.Compare(a.Name, b.Name) })
@@ -108,7 +109,11 @@ func newTenantListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 					if depth > 0 {
 						name = strings.Repeat("  ", depth-1) + "└ " + name
 					}
-					table.Rows = append(table.Rows, []string{name, v.Alias, v.Status, strings.Join(v.Projects, ", ")})
+					row := []string{name, v.Alias, v.Status, strings.Join(v.Projects, ", ")}
+					if mine {
+						row = append(row, rolesOf(v.Roles, v.Assumes))
+					}
+					table.Rows = append(table.Rows, row)
 					walk(v.Name, depth+1)
 				}
 			}
@@ -137,7 +142,7 @@ func newTenantShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			}
 			v := viewTenant(t)
 			standing := "held all the time"
-			if !v.StandingRoles {
+			if !*v.StandingRoles {
 				standing = "assumed for a session"
 			}
 			from := v.BlueprintFrom
@@ -160,12 +165,61 @@ func newTenantShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 	return cmd
 }
 
-// listing says what somebody who may not list a hub's kind can do instead.
-func listing(err error, kind, instead string) error {
-	if !apierrors.IsForbidden(err) {
-		return err
+// tenantViews are the hub's Tenants, or for somebody who may not list them, those they belong to.
+func tenantViews(ctx context.Context, c client.Client) (out []tenantView, mine bool, err error) {
+	var list v1alpha1.TenantList
+	switch err := c.List(ctx, &list); {
+	case apierrors.IsForbidden(err):
+		m, err := belongTo(ctx, c, "Tenants", "vela tenant show <tenant>")
+		if err != nil {
+			return nil, false, err
+		}
+		for _, t := range m.Tenants {
+			v := tenantView{Name: t.Name, Alias: t.Alias, Parent: t.Parent, Status: t.Status, Message: t.Message, Projects: t.Projects, Roles: t.Roles, Assumes: t.Assumes}
+			for _, x := range m.Tenants {
+				if x.Parent == t.Name {
+					v.Tenants = append(v.Tenants, x.Name)
+				}
+			}
+			out = append(out, v)
+		}
+		return out, true, nil
+	case err != nil:
+		return nil, false, err
 	}
-	return ui.Exit(ui.CodeNotPermitted, "you may not list every one of the hub's %s. %s shows one you belong to", kind, instead)
+	for i := range list.Items {
+		out = append(out, viewTenant(&list.Items[i]))
+	}
+	return out, false, nil
+}
+
+// belongTo is what the hub says the caller belongs to. Where it does not answer that, it says what shows one of kind.
+func belongTo(ctx context.Context, c client.Client, kind, instead string) (*views.MembershipStatus, error) {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(views.SchemeGroupVersion.WithKind("Membership"))
+	switch err := c.Create(ctx, u); {
+	case meta.IsNoMatchError(err), apierrors.IsNotFound(err), apierrors.IsServiceUnavailable(err), apierrors.IsForbidden(err):
+		return nil, ui.Exit(ui.CodeNotPermitted, "you may not list every one of the hub's %s. %s shows one you belong to", kind, instead)
+	case err != nil:
+		return nil, fmt.Errorf("asking the hub what you belong to: %w", err)
+	}
+	got := &views.Membership{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, got); err != nil {
+		return nil, err
+	}
+	return &got.Status, nil
+}
+
+// rolesOf are the roles held, and those only assumed.
+func rolesOf(holds, assumes []string) string {
+	out := strings.Join(holds, ", ")
+	if len(assumes) == 0 {
+		return out
+	}
+	if out != "" {
+		out += "; "
+	}
+	return out + "may assume " + strings.Join(assumes, ", ")
 }
 
 func readTenant(ctx context.Context, c client.Client, name string) (*v1alpha1.Tenant, error) {

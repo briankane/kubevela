@@ -21,14 +21,19 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -179,11 +184,54 @@ func TestATenantFollowsABlueprint(t *testing.T) {
 	}
 }
 
-func TestSomebodyWhoMayNotListIsToldWhatTheyMayDo(t *testing.T) {
-	refused := apierrors.NewForbidden(tenants.GroupResource(), "", nil)
-	err := listing(refused, "Tenants", "vela tenant show <tenant>")
+func TestSomebodyWhoMayNotListSeesWhatTheyBelongTo(t *testing.T) {
+	served, empty := true, false
+	c := interceptor.NewClient(fake.NewClientBuilder().WithScheme(common.Scheme).Build(), interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return apierrors.NewForbidden(tenants.GroupResource(), "", nil)
+		},
+		Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
+			if !served {
+				return apierrors.NewNotFound(tenants.GroupResource(), "")
+			}
+			u := obj.(*unstructured.Unstructured)
+			require.Equal(t, "Membership", u.GetKind())
+			s, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&views.MembershipStatus{
+				Tenants:  []views.TenantMembership{{Name: "acme"}, {Name: "payments", Parent: "acme", Status: "Ready", Projects: []string{"api"}, Assumes: []string{"tenant-admin"}}},
+				Projects: []views.ProjectMembership{{Tenant: "payments", Name: "api", Namespace: "payments-api", Status: "Ready", Roles: []string{"viewer"}, Assumes: []string{"admin"}}}})
+			if !empty {
+				u.Object["status"] = s
+			}
+			return err
+		},
+	})
+	projectGroup := func(f velacmd.Factory, order string, streams util.IOStreams) *cobra.Command {
+		return ProjectCommandGroup(f, common.Args{Schema: common.Scheme}, order, streams)
+	}
+	run := func(group func(velacmd.Factory, string, util.IOStreams) *cobra.Command, args ...string) (string, error) {
+		out := &bytes.Buffer{}
+		cmd := group(velacmd.NewTestFactory(&rest.Config{}, c), "", util.IOStreams{In: &bytes.Buffer{}, Out: out, ErrOut: &bytes.Buffer{}})
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetArgs(args)
+		err := cmd.ExecuteContext(t.Context())
+		return out.String(), err
+	}
+	out, err := run(TenantCommandGroup, "list")
+	require.NoError(t, err)
+	require.Regexp(t, `(?s)YOUR ROLES\nacme .*\n└ payments +- +Ready +api +may assume tenant-admin`, out)
+	out, err = run(projectGroup, "ls")
+	require.NoError(t, err)
+	require.Regexp(t, `payments/api +payments-api +Ready +- +viewer; may assume admin`, out)
+	out, err = run(projectGroup, "ls", "-o", "json")
+	require.NoError(t, err)
+	require.Contains(t, out, `"name": "payments/api"`)
+
+	empty = true
+	out, err = run(projectGroup, "ls", "-o", "json")
+	require.NoError(t, err)
+	require.JSONEq(t, `[]`, out)
+	served = false
+	_, err = run(TenantCommandGroup, "list")
 	require.Equal(t, ui.CodeNotPermitted, ui.ExitCode(err))
 	require.ErrorContains(t, err, "vela tenant show <tenant> shows one")
-	other := apierrors.NewTimeoutError("slow", 1)
-	require.Equal(t, error(other), listing(other, "Tenants", ""))
 }
