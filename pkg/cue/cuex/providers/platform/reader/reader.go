@@ -21,9 +21,16 @@ package reader
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/kubevela/pkg/util/singleton"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -76,6 +83,15 @@ func (c Catalogue) Definitions(ctx context.Context, in platform.DefinitionsVars)
 	for i := range l.Items {
 		out = append(out, describe(in.Type, &l.Items[i]))
 	}
+	v2, err := c.v2Definitions(ctx, in, kind)
+	if err != nil {
+		return nil, err
+	}
+	if len(out)+len(v2) > platform.MaxListItems {
+		return nil, fmt.Errorf("namespace %s has more than %d %s definitions that match, the most one call may return; narrow it with labels",
+			in.Namespace, platform.MaxListItems, in.Type)
+	}
+	out = append(out, v2...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
@@ -94,7 +110,7 @@ func (c Catalogue) Definition(ctx context.Context, in platform.DefinitionVars) (
 	err = c.client().Get(ctx, client.ObjectKey{Namespace: in.Namespace, Name: naming.DefinitionNameOf(in.Name)}, obj)
 	switch {
 	case apierrors.IsNotFound(err):
-		return nil, nil
+		return c.v2Definition(ctx, in, kind)
 	case err != nil:
 		return nil, fmt.Errorf("read %s definition %s/%s: %w", in.Type, in.Namespace, in.Name, err)
 	}
@@ -149,6 +165,85 @@ func (c Catalogue) Crates(ctx context.Context) ([]platform.Crate, error) {
 			continue
 		}
 		out = append(out, cr)
+	}
+	return out, nil
+}
+
+// v2Definitions are the Definitions 2.0 Definitions in matches whose role is
+// kind; none where their CRD is absent.
+func (c Catalogue) v2Definitions(ctx context.Context, in platform.DefinitionsVars, kind string) ([]platform.Definition, error) {
+	role := roles.V2Role(strings.ToLower(kind) + "s")
+	l := &defv2alpha1.DefinitionList{}
+	if err := c.client().List(ctx, l, client.InNamespace(in.Namespace), client.MatchingLabels(in.Labels),
+		client.Limit(int64(platform.MaxListItems))); err != nil {
+		if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("list %s Definitions in %s: %w", in.Type, in.Namespace, err)
+	}
+	var out []platform.Definition
+	for i := range l.Items {
+		if l.Items[i].Spec.Role != role {
+			continue
+		}
+		d, err := describeV2(in.Type, &l.Items[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// v2Definition reads a Definitions 2.0 Definition whose role is kind, and the
+// schema of its parameters from its program; nil when there is none.
+func (c Catalogue) v2Definition(ctx context.Context, in platform.DefinitionVars, kind string) (*platform.DefinitionResult, error) {
+	d := &defv2alpha1.Definition{}
+	err := c.client().Get(ctx, client.ObjectKey{Namespace: in.Namespace, Name: naming.DefinitionNameOf(in.Name)}, d)
+	switch {
+	case apierrors.IsNotFound(err), meta.IsNoMatchError(err), runtime.IsNotRegisteredError(err):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("read %s Definition %s/%s: %w", in.Type, in.Namespace, in.Name, err)
+	}
+	if d.Spec.Role != roles.V2Role(strings.ToLower(kind)+"s") {
+		return nil, nil
+	}
+	described, err := describeV2(in.Type, d)
+	if err != nil {
+		return nil, err
+	}
+	out := &platform.DefinitionResult{Definition: described, Found: true}
+	program, err := v2engine.Program(&d.Spec)
+	if err != nil {
+		reason, _, _ := strings.Cut(err.Error(), "\n")
+		out.Message = "its parameters cannot be read: " + reason
+		return out, nil
+	}
+	params, required, _, warning, err := schema.DescribeParameters(ctx, program)
+	if err != nil {
+		reason, _, _ := strings.Cut(err.Error(), "\n")
+		out.Message = "its parameters cannot be read: " + reason
+		return out, nil
+	}
+	out.Parameters, out.Required, out.Message = params, required, warning
+	return out, nil
+}
+
+// describeV2 is a Definition as a legacy one is described, its description
+// from its header.
+func describeV2(defType string, d *defv2alpha1.Definition) (platform.Definition, error) {
+	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(d)
+	if err != nil {
+		return platform.Definition{}, err
+	}
+	out := describe(defType, &unstructured.Unstructured{Object: raw})
+	if out.Description == "" && d.Spec.Header != nil {
+		var h struct {
+			Description string `json:"description"`
+		}
+		_ = json.Unmarshal(d.Spec.Header.Raw, &h)
+		out.Description = h.Description
 	}
 	return out, nil
 }
