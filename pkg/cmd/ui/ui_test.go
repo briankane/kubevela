@@ -215,6 +215,47 @@ func TestAskIsNotAnsweredByYes(t *testing.T) {
 	require.True(t, got)
 }
 
+func TestPickAndFillAreNotAnsweredByYes(t *testing.T) {
+	ctx := context.Background()
+	roles := []Option{{Value: "deployer"}, {Value: "admin"}}
+	fields := []Field{{Name: "reason", Required: true}, {Name: "length", Default: "1h"}}
+
+	u, _, _ := scripted()
+	u.yes = true
+	_, err := u.Pick(ctx, "role", "vela role assume <name>", roles)
+	require.Equal(t, CodeUsage, ExitCode(err))
+	_, err = u.Fill(ctx, fields, nil)
+	require.ErrorContains(t, err, "missing reason")
+
+	u, _, _ = answering("2\n")
+	u.yes = true
+	role, err := u.Pick(ctx, "role", "vela role assume <name>", roles)
+	require.NoError(t, err)
+	require.Equal(t, "admin", role)
+
+	u, _, _ = answering("fixing prod\n30m\n")
+	u.yes = true
+	got, err := u.Fill(ctx, fields, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"reason": "fixing prod", "length": "30m"}, got)
+}
+
+func TestEachPromptReadsOnlyItsOwnAnswer(t *testing.T) {
+	ctx := context.Background()
+	in := strings.NewReader("a\nb\ny\n")
+	u := Answering(util.IOStreams{In: in, Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}, Options{Yes: true})
+	got, err := u.Fill(ctx, []Field{{Name: "x", Required: true}}, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"x": "a"}, got)
+	got, err = u.Fill(ctx, []Field{{Name: "y", Required: true}}, nil)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"y": "b"}, got)
+	require.NoError(t, u.Confirm(ctx, "Create it?", ""))
+	agreed, err := u.Ask(ctx, "Another?")
+	require.NoError(t, err)
+	require.True(t, agreed, "Confirm must not have read the answer")
+}
+
 func TestAListIsOneItemALine(t *testing.T) {
 	args := Field{Name: "args", Kind: KindList, Items: KindString}
 	got, err := args.Parse("--a=1,2\n\n 07 \n")

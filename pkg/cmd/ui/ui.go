@@ -65,9 +65,25 @@ func New(streams util.IOStreams, o Options) *UI {
 	}
 }
 
-// Answering is a UI where somebody types plain lines into streams.In, for tests of what a command asks.
-func Answering(streams util.IOStreams) *UI {
-	return &UI{IOStreams: streams, interactive: true, accessible: true}
+// Answering is a UI where somebody types plain lines into streams.In, for tests of what a command asks. Of the options,
+// only Yes applies.
+func Answering(streams util.IOStreams, o ...Options) *UI {
+	u := &UI{IOStreams: streams, interactive: true, accessible: true}
+	for _, set := range o {
+		u.yes = u.yes || set.Yes
+	}
+	return u
+}
+
+// unbuffered reads a byte at a time. Each of huh's plain prompts scans the input with a buffer of its own, which must not
+// hold what the next prompt is to read.
+type unbuffered struct{ io.Reader }
+
+func (r unbuffered) Read(p []byte) (int, error) {
+	if len(p) > 1 {
+		p = p[:1]
+	}
+	return r.Reader.Read(p)
 }
 
 func isTerminal(stream any) bool {
@@ -207,7 +223,11 @@ func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
 }
 
 func (u *UI) runGroups(ctx context.Context, groups ...*huh.Group) error {
-	err := huh.NewForm(groups...).WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16)).
+	in := u.In
+	if u.accessible {
+		in = unbuffered{in}
+	}
+	err := huh.NewForm(groups...).WithInput(in).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16)).
 		WithAccessible(u.accessible).RunWithContext(ctx)
 	if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, io.EOF) {
 		return ErrCancelled
