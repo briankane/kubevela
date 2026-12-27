@@ -101,6 +101,9 @@ func TestGrantingAndRevokingByName(t *testing.T) {
 	require.Equal(t, []string{"vela:clusters:all", aws}, now, "the module holds the component")
 	require.Equal(t, now, change(now, []string{"component/aws/v1/rds"}, nil), "it is granted already")
 
+	mixed := []string{scaler, "vela:clusters:all", rds}
+	require.Equal(t, mixed, change(mixed, []string{"trait/scaler"}, nil), "nothing changed is nothing moved")
+
 	for want, remove := range map[string]string{"component/aws/v1/rds is granted here as part of module/aws": "component/aws/v1/rds", "trait/scaler is not granted here": "trait/scaler", "nope is not granted here": "nope"} {
 		_, err := Change(nodes, Granted(nodes, now), nil, []string{remove})
 		require.EqualError(t, err, want)
