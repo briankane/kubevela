@@ -75,6 +75,10 @@ type compositionRuns struct {
 	next time.Duration
 }
 
+// unsavedCompositionRecords outlives each reconcile's engine, so a record a
+// tracker write lost is kept by the next one.
+var unsavedCompositionRecords = composition.NewUnsavedRecords()
+
 // compositions returns this reconcile's engine, made on first use. The
 // renderer for plain inner parts is set once a render has an Appfile.
 func (h *AppHandler) compositions() *compositionRuns {
@@ -92,6 +96,7 @@ func (h *AppHandler) compositions() *compositionRuns {
 				App:          composition.App{Name: h.app.Name, Namespace: h.app.Namespace},
 				ReadInterval: common2.CompositionReadInterval,
 				Secrets:      compositionSecrets{cli: h.Client},
+				Unsaved:      unsavedCompositionRecords,
 			},
 		}
 	}

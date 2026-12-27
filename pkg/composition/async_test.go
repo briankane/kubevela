@@ -17,7 +17,9 @@ limitations under the License.
 package composition
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +29,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
 // itemsAPI assigns each item's id itself and creates asynchronously: POST
@@ -295,3 +299,39 @@ const itemRead = `
 	outputs: {}
 }
 `
+
+// failingStore refuses to keep an entry once it holds a record of kind, as
+// a tracker write that fails just after the object was made.
+type failingStore struct {
+	*MemoryStore
+	kind string
+	fail bool
+}
+
+func (s *failingStore) Save(ctx context.Context, e *v1beta1.CompositionEntry) error {
+	if s.fail && hasKind(e.Records, s.kind) {
+		return errors.New("the tracker refused the write")
+	}
+	return s.MemoryStore.Save(ctx, e)
+}
+
+// An object made just before its record failed to save is recorded by the
+// next reconcile, not made again.
+func TestAnObjectWhoseRecordFailedToSaveIsNotMadeAgain(t *testing.T) {
+	f, api, props := itemFixture(t)
+	api.sync = true
+	store := &failingStore{MemoryStore: f.store, kind: "item", fail: true}
+	f.e.Store = store
+	f.e.Unsaved = NewUnsavedRecords()
+
+	_, err := f.e.Reconcile(context.Background(), "x", "item", props, local)
+	require.Error(t, err)
+	require.Equal(t, 1, api.posts)
+
+	store.fail = false
+	r := f.reconcile(t, "x", "item", props, local)
+	require.Empty(t, r.Errs)
+	require.Equal(t, 1, api.posts, "the object made before the failed save is the one recorded")
+	require.Equal(t, []string{"item"}, kinds(f))
+	require.True(t, r.Settled)
+}

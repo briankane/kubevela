@@ -125,23 +125,14 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 	if in.Params.Desired != nil {
 		rec.Desired = hashOf(in.Params.Desired)
 	}
+	rec.RecordedAt = &metav1.Time{Time: r.e.now()}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if ref := in.Params.Replaces; ref != nil {
-		r.entry.Records = dropRecord(r.entry.Records, ref.Kind, ref.ID)
-	}
-	replaced := false
-	for i, have := range r.entry.Records {
-		if have.Kind == rec.Kind && sameJSON(have.ID, rec.ID) {
-			rec.RecordedAt = have.RecordedAt
-			r.entry.Records[i], replaced = rec, true
-		}
-	}
-	if !replaced {
-		rec.RecordedAt = &metav1.Time{Time: r.e.now()}
-		r.entry.Records = append(r.entry.Records, rec)
-	}
+	r.entry.Records = keepRecord(r.entry.Records, rec, in.Params.Replaces)
 	if err := r.e.Store.Save(ctx, r.entry); err != nil {
+		// What the record names is already made: losing the record would
+		// make it again next time.
+		r.e.Unsaved.add(r.e.unsavedKey(r.entry.Path, r.entry.Cluster), unsavedRecord{record: rec, replaces: in.Params.Replaces})
 		r.err = err
 		return nil, err
 	}

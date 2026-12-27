@@ -157,6 +157,9 @@ type Engine struct {
 	Drift DriftPolicy
 	// Secrets writes what #WriteSecret is given; nil refuses it.
 	Secrets Secrets
+	// Unsaved keeps records Store refused until the next reconcile; nil
+	// keeps none.
+	Unsaved *UnsavedRecords
 
 	// secret is the values written to Secrets, which nothing else this
 	// engine records or returns may hold.
@@ -370,6 +373,9 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 	entry := e.Store.Get(path, p.Cluster)
 	if entry == nil {
 		entry = &v1beta1.CompositionEntry{Path: path, Cluster: p.Cluster}
+	}
+	if err := e.restoreUnsaved(ctx, entry); err != nil {
+		return nil, err
 	}
 	entry.Namespace, entry.Type, entry.Definition = p.Namespace, typ, def.Namespace+"/"+def.Name
 	entry.Orphan = e.Drift.orphans()
