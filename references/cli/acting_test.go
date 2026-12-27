@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -117,4 +118,42 @@ func TestWithNoRoleToOfferItIsRefused(t *testing.T) {
 	require.ErrorContains(t, err, "there is no role you may assume that would let you")
 	_, _, err = up(t, "--as-role", "payments-api")
 	require.Equal(t, ui.CodeUsage, ui.ExitCode(err))
+}
+
+func TestTheCommandToRepeatIsRunnableAndKeepsSecretsOut(t *testing.T) {
+	again := func(who *acting, set func(*cobra.Command), args ...string) string {
+		cmd := &cobra.Command{Use: "x"}
+		who.addFlags(cmd)
+		cmd.Flags().StringArray("set", nil, "")
+		cmd.Flags().StringSlice("clusters", nil, "")
+		cmd.Flags().StringToString("labels", nil, "")
+		cmd.Flags().String("registry-password", "", "")
+		cmd.Flags().String("version", "", "")
+		cmd.Flags().Bool("force", false, "")
+		cmd.Flags().Bool("wait", true, "")
+		require.NoError(t, cmd.ParseFlags(args))
+		if set != nil {
+			set(cmd)
+		}
+		return ui.Command("vela x", who.again(cmd, cmd.Flags().Args(), "p/r")...)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"web", "--clusters", "eu,us", "--version", "1.2.0"}, "vela x web --clusters eu --clusters us --version 1.2.0 --as-role p/r"},
+		{[]string{"--set", "password=hunter2", "--set", "a=b c"}, "vela x --set password=... --set a=... --as-role p/r"},
+		{[]string{"web", "token=hunter2"}, "vela x web token=... --as-role p/r"},
+		{[]string{"--registry-password", "hunter2"}, "vela x --registry-password ... --as-role p/r"},
+		{[]string{"--labels", "team=pay"}, "vela x --labels team=pay --as-role p/r"},
+		{[]string{"--version", "https://ann:hunter2@acme.com/app.yaml"}, "vela x --version https://ann:xxxxx@acme.com/app.yaml --as-role p/r"},
+		{[]string{"--force", "--wait=false"}, "vela x --force --wait=false --as-role p/r"},
+	} {
+		require.Equal(t, c.want, again(&acting{}, nil, c.args...))
+	}
+	own := &acting{repeat: func() []ui.Arg {
+		return []ui.Arg{{Flag: "--set", Value: "size=3"}, {Flag: "--set", Value: "password", Secret: true}}
+	}}
+	require.Equal(t, "vela x --set size=3 --set password=... --as-role p/r --reason why", again(own, func(*cobra.Command) { own.reason = "why" }, "--set", "size=3", "--set", "password=hunter2"),
+		"a command that knows which are secret says the rest")
 }

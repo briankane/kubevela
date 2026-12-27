@@ -19,6 +19,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +43,10 @@ var approvalWait = 30 * time.Second
 type acting struct {
 	role, reason string
 	length       time.Duration
+	// repeat is the command's own arguments and flags, for the line that says how to do it again: from a command that
+	// knows which of its parameters are secret, or that asked for some of them. Without it they are read from the command
+	// line, and a value that may be secret is left out.
+	repeat func() []ui.Arg
 }
 
 func (a *acting) addFlags(cmd *cobra.Command) {
@@ -251,19 +258,10 @@ func (a *acting) explain(cmd *cobra.Command, args []string, err error) error {
 
 // again is the command as it was given, in role.
 func (a *acting) again(cmd *cobra.Command, args []string, role string) []ui.Arg {
-	var out []ui.Arg
-	for _, v := range args {
-		out = append(out, ui.Arg{Value: v})
+	out := given(cmd, args)
+	if a.repeat != nil {
+		out = a.repeat()
 	}
-	cmd.Flags().Visit(func(f *pflag.Flag) {
-		switch {
-		case f.Name == "as-role" || f.Name == "reason" || f.Name == "for" || f.Name == "no-input" || f.Name == "yes":
-		case f.Value.Type() == "bool" && f.Value.String() == "true":
-			out = append(out, ui.Arg{Flag: "--" + f.Name})
-		default:
-			out = append(out, ui.Arg{Flag: "--" + f.Name, Value: f.Value.String()})
-		}
-	})
 	out = append(out, ui.Arg{Flag: "--as-role", Value: role})
 	if a.reason != "" {
 		out = append(out, ui.Arg{Flag: "--reason", Value: a.reason})
@@ -273,3 +271,51 @@ func (a *acting) again(cmd *cobra.Command, args []string, role string) []ui.Arg 
 	}
 	return out
 }
+
+// given is cmd's arguments and flags as they were given, without the values that may be secret: a parameter's, name=value
+// among the arguments or in --set and its like, and any flag that is called one.
+func given(cmd *cobra.Command, args []string) []ui.Arg {
+	var out []ui.Arg
+	for _, v := range args {
+		if name, _, ok := strings.Cut(v, "="); ok {
+			v = name + "=..."
+		}
+		out = append(out, ui.Arg{Value: v})
+	}
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		flag := "--" + f.Name
+		if slices.Contains([]string{"as-role", "reason", "for", "no-input", "yes"}, f.Name) {
+			return
+		}
+		values := []string{f.Value.String()}
+		switch v := f.Value.(type) {
+		case pflag.SliceValue:
+			values = v.GetSlice()
+		default:
+			if f.Value.Type() == "stringToString" {
+				values = strings.Split(strings.Trim(values[0], "[]"), ",")
+			}
+		}
+		for _, v := range values {
+			switch {
+			case slices.Contains([]string{"set", "param", "parameter", "properties"}, f.Name):
+				name, _, _ := strings.Cut(v, "=")
+				out = append(out, ui.Arg{Flag: flag, Value: name + "=..."})
+			case secretFlag.MatchString(f.Name):
+				out = append(out, ui.Arg{Flag: flag, Secret: true})
+			case f.Value.Type() == "bool" && v == "true":
+				out = append(out, ui.Arg{Flag: flag})
+			case f.Value.Type() == "bool":
+				out = append(out, ui.Arg{Flag: flag + "=" + v})
+			default:
+				if u, err := url.Parse(v); err == nil && u.User != nil {
+					v = u.Redacted()
+				}
+				out = append(out, ui.Arg{Flag: flag, Value: v})
+			}
+		}
+	})
+	return out
+}
+
+var secretFlag = regexp.MustCompile(`(?i)password|passwd|token|secret|credential|private|api-?key`)
