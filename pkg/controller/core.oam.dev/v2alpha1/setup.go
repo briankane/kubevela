@@ -38,3 +38,8 @@ func Setup(mgr ctrl.Manager, args controller.Args) error {
 	}
 	return nil
 }
+
+// SetupTearDown adds what is left to do for the Operations there are while Operations are off.
+func SetupTearDown(mgr ctrl.Manager) error {
+	return operation.SetupTearDown(mgr)
+}

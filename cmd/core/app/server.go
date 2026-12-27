@@ -40,7 +40,9 @@ import (
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/apimachinery/pkg/util/wait"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -58,6 +60,7 @@ import (
 	ctrlwebhook "sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/cmd/core/app/config"
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks"
@@ -1095,6 +1098,14 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 			klog.ErrorS(err, "Unable to setup the Operation controller")
 			return err
 		}
+	} else if _, err := manager.GetRESTMapper().RESTMapping(schema.GroupKind{Group: v2alpha1.Group, Kind: v2alpha1.OperationKind}, v2alpha1.Version); err == nil {
+		if err := oamv2alpha1.SetupTearDown(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller that lets Operations be deleted")
+			return err
+		}
+	} else if !apimeta.IsNoMatchError(err) {
+		klog.ErrorS(err, "Unable to tell whether there are Operations")
+		return err
 	}
 	klog.InfoS("OAM controllers setup completed successfully")
 

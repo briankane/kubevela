@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	coordinationv1 "k8s.io/api/coordination/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -316,4 +317,25 @@ func TestOneThatIsCalledOffWaitsForNothing(t *testing.T) {
 	h.look(t, second, 2)
 	require.Equal(t, v2alpha1.OperationPhaseCancelled, second.Status.Phase)
 	require.Nil(t, second.Status.WaitsFor)
+}
+
+func TestWithOperationsOffOnlyADeletedOneIsLookedAt(t *testing.T) {
+	ctx, h := context.Background(), shopHub(t, approvedBefore("stepb"), "note", "risky")
+	kept, gone := h.start(t, "kept"), h.start(t, "gone")
+	h.look(t, gone, 3)
+	require.Equal(t, v2alpha1.OperationPhaseSuspended, gone.Status.Phase, gone.Status.Message)
+	require.Equal(t, "gone", h.holder(t))
+
+	require.NoError(t, h.Client.Delete(ctx, gone))
+	off := &Reconciler{Client: h.Client, APIReader: h.Client, TearDownOnly: true}
+	for _, op := range []*v2alpha1.Operation{kept, gone} {
+		for range 3 {
+			_, err := off.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(op)})
+			require.NoError(t, err)
+		}
+	}
+	require.True(t, kerrors.IsNotFound(h.Client.Get(ctx, client.ObjectKeyFromObject(gone), &v2alpha1.Operation{})))
+	require.Empty(t, h.holder(t), "its target is free")
+	require.NoError(t, h.Client.Get(ctx, client.ObjectKeyFromObject(kept), kept))
+	require.Empty(t, kept.Status.Phase, "it does not start")
 }

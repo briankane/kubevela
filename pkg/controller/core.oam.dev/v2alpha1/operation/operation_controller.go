@@ -77,6 +77,9 @@ type Reconciler struct {
 	// spec.ttlSecondsAfterFinished. Zero disables the default (no automatic
 	// deletion), threaded from core.Args.DefaultOperationTTLSeconds.
 	DefaultOperationTTL time.Duration
+	// TearDownOnly leaves every Operation alone but one that is being deleted, which would otherwise wait for good for
+	// its finalizer.
+	TearDownOnly bool
 }
 
 // +kubebuilder:rbac:groups=core.oam.dev,resources=operations,verbs=get;list;watch;create;update;patch;delete
@@ -100,6 +103,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	if op.DeletionTimestamp != nil {
 		return r.tearDown(logCtx, op)
+	}
+	if r.TearDownOnly {
+		return ctrl.Result{}, nil
 	}
 	if op.Status.Request != nil {
 		if err := r.answer(logCtx, op); err != nil {
@@ -652,5 +658,12 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		Recorder:            xpevent.NewAPIRecorder(mgr.GetEventRecorderFor("Operation")),
 		DefaultOperationTTL: time.Duration(args.DefaultOperationTTLSeconds) * time.Second,
 	}
+	return r.SetupWithManager(mgr)
+}
+
+// SetupTearDown adds to Manager, in place of Setup while Operations are off, what lets those there were be deleted, and so
+// the namespaces they are in.
+func SetupTearDown(mgr ctrl.Manager) error {
+	r := Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), TearDownOnly: true}
 	return r.SetupWithManager(mgr)
 }
