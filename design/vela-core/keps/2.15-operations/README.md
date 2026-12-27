@@ -3089,16 +3089,20 @@ Three separate questions, answered with existing mechanisms rather than new ones
 
 **The webhook fails closed.** Its `failurePolicy` is `Fail` and is not configurable, so no `Operation` is ever admitted unchecked. The checks here also run whether or not [`AuthenticateOperation`](#two-settings-not-one) is on: that setting decides who executes, not who may ask.
 
-**The webhook says who asked.** It stamps `spec.invoker` from the request on create, and `by` on every [attempt](#attempts), and refuses either from a client. A child copies its parent's `invoker`.
+**The webhook says who asked.** It stamps `spec.invoker` from the request on create, and `by` on every [attempt](#attempts), and refuses either from a client. A child copies its parent's `invoker`, or whoever restarted the parent where somebody has.
 
 **An `Operation` started from a role needs its session until it starts.** Somebody who has assumed a role (KEP-2.37) asks as the role's ServiceAccount, which every holder shares and which outlives their session. So the webhook also records the person behind it (`invoker.person`) and the ID of the credential they used (`invoker.credential`), and the controller looks at that session until a step has run:
 
 | The session ends | The `Operation` |
 |---|---|
-| before its first step, whatever it waits for: an approval, its `startDelay`, a resume, or another Operation on the target | ends `Cancelled`, saying whose session ended and to start a new one. A newer session of the same role doesn't rescue it, nor does a restart |
-| after a step has run (`status.firstStepTime`) | goes on to its end, and so do its children |
+| before its first step, whatever it waits for: an approval, its `startDelay`, a resume, or another Operation on the target | ends `Cancelled`, saying whose session ended and to start a new one. A newer session of the same role doesn't rescue it |
+| after a step has run (`status.firstStepTime`), even if it then waits for an approval | goes on to its end, and so do its children |
 
 Where the sessions can't be read just then, it waits: it is neither run nor refused.
+
+**A restart runs for whoever makes it.** Ann starts a failover and it fails overnight; Bob restarts it in the morning. From then on it is Bob's run: with `runAs.mode: Invoker` its steps act as Bob, and it is Bob who is asked about for each cluster, whatever the template runs as. If Bob did it from a role, that session has to be open when the first step the restart runs does, as for a new `Operation`. Where the steps would act as Bob, Bob must hold what `runAs.requires` lists too, or the restart is refused. KubeVela writes Bob to `status.restarted`, and `spec.invoker` still says that Ann started it.
+
+Two restarts are nobody's own. One that a parent makes of its child is for whoever the parent runs for. One of an `Operation` that KubeVela started for a change, such as a migration or a removal, stays KubeVela's.
 
 This mirrors what creating an `Application` requires when a platform has opted in: RBAC on the `Application` resource itself, *and* a `SubjectAccessReview` against every X-Definition it references. An `Operation` is the same shape, with the target in place of the Application and the template in place of the definitions. Note the Application check is gated on `authorization.definitionValidationEnabled`, which defaults to `false`, so wherever this document says Applications already do something, it means they can be configured to.
 
@@ -3212,7 +3216,7 @@ virtualclusters.cluster.core.oam.dev "eu-west" is forbidden: ann may not operate
 - **A child counts as its parent's.** One that a person's run dispatched goes by that person, and one that a migration dispatched by the migration, wherever the child itself runs.
 - **It applies inside a project and out.** In a project the step still acts as the project there, so it needs both.
 - **`--access-mode=audit` only logs it**, as it only warns at admission.
-- **A cluster's own refusal says who was refused.** Where the step gets past this check and the cluster's RBAC refuses it, KubeVela adds to the message who the Operation acts as there and what would let it: a role that has the access, or, for an account, the access itself or `runAs.mode: Invoker`.
+- **A cluster's own refusal says who was refused.** Where the step gets past this check and the RBAC of a cluster, the hub included, refuses it, KubeVela adds to the message who the Operation acts as there and what would let it: a role that has the access, or, for an account, the access itself or `runAs.mode: Invoker`.
 - **A source is not a step.** KubeVela reads [sources](#source-resolution) with its own access, confined to the Operation's namespace, whichever cluster they name.
 
 #### A step that asks first
