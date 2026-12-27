@@ -115,6 +115,29 @@ Application. A label the team sets on its own Application wins over the template
 A template renders on the hub, the same way each time: it may use CueX packages that only read or compute, and
 none that writes. A component of type `addon` or `crate` is refused, since those extend the Platform.
 
+### Tests
+
+A folder's `*_test.cue` files say what the template makes of its parameters. `vela template test` runs them with no cluster, as `vela def
+test` does.
+
+```cue
+import "vela/test"
+
+"a copy on disk": test.#TemplateRender & {
+	context: install: name: "cache"
+	parameter: persistent: true
+	expect: components: redis: properties: {memory: "1Gi", storage: "10Gi"}
+}
+
+"a size that is not offered": test.#TemplateRender & {
+	parameter: memory: "3Gi"
+	expect: error: =~"parameter.memory"
+}
+```
+
+`expect` holds `components`, `policies`, `sources` and `triggers`, each by name, and `workflow`. It stops there: what a component makes is
+for its definition's own tests. A template's tests stay in its folder; a registry's package and the hub's version leave them out.
+
 ### Registries
 
 A registry is where templates are shared. The hub is where the Platform decides which of them its teams may use.
@@ -175,7 +198,7 @@ spec:
 | **Its definitions are fixed with it** | Publishing records the revision of every definition it can use, so an upgraded definition reaches an install with a new template version. One naming a type its home may not `use` is refused. |
 | **In use, it stays** | A revision an install, a retained ApplicationRevision or another template names is not deleted. Others are collected past the newest ten. |
 | **What it requires is there** | Checked before a revision is made ([What it requires](#what-it-requires)). |
-| **The tests go with it** | `vela template publish` runs the folder's tests, and `vela template lint` renders it with its defaults. |
+| **Its tests pass first** | `vela template publish` and `push` run a folder's tests, and `vela template lint` renders it with its defaults. |
 | **What it opens up is said** | `vela template publish` lists the definitions its installs use with the home's rights, since a project needs no grant on those itself. |
 | **A parameter reaches no other type** | Rendering refuses a component, trait, policy, step, source, trigger or action of a type that `requires.definitions` does not list, KubeVela's built-in ones aside. A parameter can choose among those, and nothing else. |
 
@@ -423,11 +446,19 @@ status:
 
 | Command | Does |
 |---|---|
-| `vela template init`, `lint`, `test` | Start, check and test a folder |
+| `vela template init`, `lint`, `test` | Start, check and test a folder, with no cluster |
 | `vela template push` | Put it in a Helm or OCI registry |
 | `vela template publish`, `package` | Publish it to the hub, from a folder or a registry, or write the object as YAML |
-| `vela template list`, `show` | The templates on the hub, or with `--registry` in a registry, and one's needs, parameters and readme |
+| `vela template list`, `show` | The templates on the hub, by words or `--category`, or with `--registry` in a registry; and one's needs, parameters and readme |
 | `vela template install`, `upgrade` | Write the Application, or change its version and parameters, with `--dry-run` to see what would change |
+| `vela template installs` | What is made from templates in a project or in all of them, and with `--outdated` what has a newer version |
+
+In a terminal, `install` and `upgrade` ask for what they were not told: the project, the template, where it goes, and its parameters in the
+form VelaUX draws. They show what it makes or changes and ask before writing, then follow it until it is healthy. A password is never shown.
+In a script, or with `--no-input`, nothing is asked: a parameter that is needed and not given is refused before the hub is called.
+
+`--to` says where an install goes, as a cluster or `<cluster>.<namespace>`, and may be repeated. `--wait` makes how it went the exit
+code: 0 healthy, 1 failed or out of time, 4 waiting for approval, 5 suspended. A template the project was not granted exits 3.
 
 An upgrade keeps the parameters it is not told to change, and `--set name=null` takes one out. It goes to the newest release unless
 `--version` names one, never down unless told to. For an Application that sets `publishVersion` it asks for the new one, since nothing
@@ -439,7 +470,7 @@ commands above work for them the same:
 | Request | Answers |
 |---|---|
 | `list` `templates.vela.oam.dev` in the project's namespace | The templates the project may install: name, versions, title, description, category, tags, icon and what grants it |
-| `get` `<home>.<name>`, or `<home>.<name>-v<version>` for one version | The same with its parameter schema and readme, never its CUE or the definitions it uses. One the project may not install is not found. |
+| `get` `<home>.<name>`, or `<home>.<name>-v<version>` for one version | The same with its parameter schema, the form for it and its readme, never its CUE or the definitions it uses. One the project may not install is not found. |
 | `create` a `render` of an Application with `spec.template` | The objects it would make, which is what an upgrade's `--dry-run` compares |
 
 `vela delete` removes an install, as it does any Application.
