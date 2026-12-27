@@ -17,6 +17,7 @@ limitations under the License.
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,6 +42,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -61,20 +63,21 @@ func (o *templateInstall) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringArrayVar(&o.setString, "set-string", nil, "Set a parameter to a string, whatever it looks like.")
 }
 
-// in settles the namespace, from --project or what -n and the current env say.
+// in settles the namespace.
 func (o *templateInstall) in(cmd *cobra.Command, f velacmd.Factory) (err error) {
-	if o.project == "" {
-		o.namespace = velacmd.GetNamespace(f, cmd)
-		if o.namespace == "" {
-			o.namespace = metav1.NamespaceDefault
-		}
-		return nil
+	o.namespace, err = commandNamespace(cmd, f, o.project)
+	return err
+}
+
+// commandNamespace is the namespace of project, or for none what -n and the current env say.
+func commandNamespace(cmd *cobra.Command, f velacmd.Factory, project string) (string, error) {
+	if project == "" {
+		return cmp.Or(velacmd.GetNamespace(f, cmd), metav1.NamespaceDefault), nil
 	}
 	if cmd.Flags().Changed("namespace") {
-		return errors.New("give --project or --namespace, not both")
+		return "", ui.Usagef("give --project or --namespace, not both")
 	}
-	o.namespace, err = projectNamespace(cmd.Context(), f.Client(), o.project)
-	return err
+	return projectNamespace(cmd.Context(), f.Client(), project)
 }
 
 func newTemplateInstallCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {

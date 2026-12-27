@@ -56,7 +56,7 @@ func NewTemplateCommandGroup(f velacmd.Factory, order string, streams util.IOStr
 		Annotations: map[string]string{types.TagCommandOrder: order, types.TagCommandType: types.TypeExtension},
 	}
 	cmd.AddCommand(newTemplateListCommand(f, streams), newTemplateShowCommand(f, streams), newTemplateLintCommand(streams), newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams),
-		newTemplateInstallCommand(f, streams), newTemplateUpgradeCommand(f, streams))
+		newTemplateInstallCommand(f, streams), newTemplateUpgradeCommand(f, streams), newTemplateInstallsCommand(f, streams))
 	return cmd
 }
 
