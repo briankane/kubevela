@@ -413,8 +413,12 @@ func newTenantDeleteCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if err != nil {
 				return err
 			}
-			if len(t.Status.Tenants) > 0 {
-				return fmt.Errorf("delete %s first: a Tenant stays until those below it are gone", strings.Join(t.Status.Tenants, ", "))
+			// The status is a moment behind, so one it names may be gone.
+			below := slices.DeleteFunc(slices.Clone(t.Status.Tenants), func(name string) bool {
+				return apierrors.IsNotFound(f.Client().Get(ctx, client.ObjectKey{Name: name}, &v1alpha1.Tenant{}))
+			})
+			if len(below) > 0 {
+				return fmt.Errorf("delete %s first: a Tenant stays until those below it are gone", strings.Join(below, ", "))
 			}
 			if err := u.Confirm(ctx, "Delete Tenant "+t.Name+"?", whatGoesWith(t)); err != nil {
 				return err

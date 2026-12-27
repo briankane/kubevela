@@ -118,6 +118,15 @@ func TestATenantIsDeletedAfterThoseBelowIt(t *testing.T) {
 	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), client.ObjectKey{Name: "payments"}, &v1alpha1.Tenant{})))
 }
 
+func TestATenantIsNotKeptByOneAlreadyGone(t *testing.T) {
+	c, vela := tenantHub(t)
+	assumeYes = true
+	require.NoError(t, c.Delete(context.Background(), tenant(t, c, "payments")))
+	require.Equal(t, []string{"payments"}, tenant(t, c, "acme").Status.Tenants, "the status is a moment behind")
+	_, _, err := vela("delete", "acme")
+	require.NoError(t, err)
+}
+
 func TestTenantsPeople(t *testing.T) {
 	c, vela := tenantHub(t)
 	_, said, err := vela("members", "add", "payments", "group:oncall", "--role", "viewer", "--may-assume", "operator", "--admin", "ann", "--admin-by-session", "bob")
