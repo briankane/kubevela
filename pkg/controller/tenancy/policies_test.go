@@ -165,18 +165,19 @@ func TestWhoSetsWhatOfOperations(t *testing.T) {
 	ann := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "ann"}
 	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: ann}}}})
 	e.reconcile()
-	change := func(c client.Client, f func(*v1alpha1.Tenant)) error {
+	change := func(c client.Client, f func(*v1alpha1.Tenant), opts ...client.UpdateOption) error {
 		x := &v1alpha1.Tenant{}
 		if err := c.Get(ctx, client.ObjectKey{Name: "payments"}, x); err != nil {
 			return err
 		}
 		f(x)
-		return c.Update(ctx, x)
+		return c.Update(ctx, x, opts...)
 	}
 	approves := func(x *v1alpha1.Tenant) {
 		x.Spec.ProjectRoles = map[v1alpha1.ProjectRole]v1alpha1.ProjectRoleSettings{v1alpha1.ProjectRoleAdmin: {ApproveImpact: []v1alpha1.OperationImpact{}}}
 	}
-	refused(t, "its own admin says who approves", "only a hub admin", func() error { return change(e.as("ann"), approves) })
+	// A dry run, so an attempt made before the policy is in force changes nothing.
+	refused(t, "its own admin says who approves", "only a hub admin", func() error { return change(e.as("ann"), approves, client.DryRunAll) })
 	require.NoError(t, change(e.as("ann"), func(x *v1alpha1.Tenant) { x.Spec.Operations = []string{"vela:operations:module:postgres"} }))
 	require.NoError(t, change(e.admin, approves))
 	e.reconcile()
