@@ -98,3 +98,17 @@ func TestEverybodyWithARoleInAProject(t *testing.T) {
 	require.Equal(t, v1alpha1.ProjectRole("developer"), got[1].Holds, "a machine keeps its role")
 	require.Equal(t, v1alpha1.ProjectRole("admin"), got[2].Holds, "and a Tenant's admins theirs")
 }
+
+func TestATenantsAdmins(t *testing.T) {
+	ann, leads := subject(t, "ann"), subject(t, "group:leads")
+	a := AddAdmin(nil, ann, true)
+	a = AddAdmin(a, leads, false)
+	require.Equal(t, []v1alpha1.TenantAdmin{{Subject: ann, Assume: true}, {Subject: leads}}, a)
+	require.Equal(t, a, AddAdmin(a, ann, false), "nobody is made a standing admin by being added again")
+	left, had := RemoveAdmin(a, ann)
+	require.True(t, had)
+	require.Equal(t, []v1alpha1.TenantAdmin{{Subject: leads}}, left)
+	require.Len(t, a, 2)
+	_, had = RemoveAdmin(left, ann)
+	require.False(t, had)
+}

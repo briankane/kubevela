@@ -172,3 +172,18 @@ func People(p *v1alpha1.Project, chain []*v1alpha1.Tenant) []Person {
 	}
 	return out
 }
+
+// AddAdmin is admins with who among them, standing or, with assume, only for a session. One who is there already is left
+// as they are.
+func AddAdmin(admins []v1alpha1.TenantAdmin, who rbacv1.Subject, assume bool) []v1alpha1.TenantAdmin {
+	if slices.ContainsFunc(admins, func(a v1alpha1.TenantAdmin) bool { return sameSubject(a.Subject, who) }) {
+		return admins
+	}
+	return append(slices.Clone(admins), v1alpha1.TenantAdmin{Subject: who, Assume: assume})
+}
+
+// RemoveAdmin is admins without who, and whether they were among them.
+func RemoveAdmin(admins []v1alpha1.TenantAdmin, who rbacv1.Subject) ([]v1alpha1.TenantAdmin, bool) {
+	out := slices.DeleteFunc(slices.Clone(admins), func(a v1alpha1.TenantAdmin) bool { return sameSubject(a.Subject, who) })
+	return out, len(out) < len(admins)
+}
