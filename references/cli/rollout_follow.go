@@ -97,7 +97,12 @@ func (r *rollouts) waitFor(ctx context.Context, w *waitFlags, name string, endin
 	if !w.on {
 		return nil
 	}
-	return r.follow(ctx, name, w.timeout, r.held, ending)
+	return r.follow(ctx, name, w.timeout, func(ro *fleet.Rollout) error {
+		if err := r.held(ro); err != nil {
+			return err
+		}
+		return r.planesHeld(ctx, ro)
+	}, ending)
 }
 
 // follow shows how a rollout goes until it is over, or stop has an error for how it stands. With ending, being over is all that
