@@ -241,6 +241,12 @@ func (r *fleetRun) deleteCluster(ctx context.Context, sc *v1beta1.SpokeCluster) 
 		says = "Cluster %s is being destroyed.\n"
 	} else {
 		r.Notef("%s", staysBehind(sc))
+		if was := sc.Status.AssignedBlueprint; sc.Spec.BlueprintRef == nil && was != nil {
+			r.Notef("What %s installed is still being removed, and what is left of it will stay.", stringOf(was))
+		}
+		if at := sc.Spec.Credential.Kubeconfig; sc.Spec.Credential.Type == v1beta1.CredentialTypeKubeconfig && at != nil {
+			r.Notef("Its kubeconfig stays in the Secret %s/%s.", sc.Namespace, at.SecretRef.Name)
+		}
 		if on, err := fleet.ApplicationsOn(ctx, r.hub, sc.Name); err == nil && len(on) > 0 {
 			names := make([]string, len(on))
 			for i, a := range on {

@@ -136,7 +136,7 @@ func (c fleetCommands) list() *cobra.Command {
 			if n := ro.Status.Counts; n != nil {
 				updated = fmt.Sprintf("%d/%d", n.Updated, n.Total)
 			}
-			table.Rows = append(table.Rows, []string{ro.Metadata.Name, targetOf(ro), phaseOf(ro), updated, strategyOf(ro), ago(ro.Metadata.CreationTimestamp), ro.Status.Message})
+			table.Rows = append(table.Rows, []string{ro.Metadata.Name, targetOf(ro), phaseOf(ro), updated, strategyOf(ro), timeSince(ro.Metadata.CreationTimestamp), ro.Status.Message})
 		}
 		return r.Print(r.output, all, r.withNamespaces(table, func(i int) string { return all[i].Metadata.Namespace }))
 	})
@@ -173,7 +173,7 @@ func (r *fleetRun) showRollout(ctx context.Context, name string) error {
 	if r.output != ui.FormatTable {
 		return r.Print(r.output, ro, ui.Table{})
 	}
-	started := ago(cmp.Or(ro.Status.StartTime, ro.Metadata.CreationTimestamp)) + " ago"
+	started := timeSince(cmp.Or(ro.Status.StartTime, ro.Metadata.CreationTimestamp)) + " ago"
 	if ro.Spec.Invoker != nil {
 		started += " by " + ro.Spec.Invoker.User
 	}
@@ -466,7 +466,7 @@ func (c fleetCommands) strategy() *cobra.Command {
 		}
 		table := ui.Table{Columns: []string{"NAME", "DESCRIPTION", "STEPS", "ROLLOUTS", "LAST USED"}, Empty: r.none("rollout strategies")}
 		for _, s := range all {
-			table.Rows = append(table.Rows, []string{s.Metadata.Name, s.Description, fmt.Sprint(len(s.Steps)), fmt.Sprint(s.Rollouts), ago(s.LastUsed)})
+			table.Rows = append(table.Rows, []string{s.Metadata.Name, s.Description, fmt.Sprint(len(s.Steps)), fmt.Sprint(s.Rollouts), timeSince(s.LastUsed)})
 		}
 		return r.Print(r.output, all, r.withNamespaces(table, func(i int) string { return all[i].Metadata.Namespace }))
 	}), c.ready(show, func(ctx context.Context, r *fleetRun, args []string) error {
@@ -489,7 +489,7 @@ func (c fleetCommands) strategy() *cobra.Command {
 		if r.output != ui.FormatTable {
 			return r.Print(r.output, s, ui.Table{})
 		}
-		r.facts([][2]string{{"Name", s.Metadata.Name}, {"Description", s.Description}, {"Rollouts", fmt.Sprint(s.Rollouts)}, {"Last used", ago(s.LastUsed)},
+		r.facts([][2]string{{"Name", s.Metadata.Name}, {"Description", s.Description}, {"Rollouts", fmt.Sprint(s.Rollouts)}, {"Last used", timeSince(s.LastUsed)},
 			{"Running", strings.Join(s.Running, ", ")}, {"Yet to start", strings.Join(s.Waiting, ", ")}})
 		steps := ui.Table{Columns: []string{"STEP", "TYPE", "AFTER"}}
 		for _, st := range s.Steps {

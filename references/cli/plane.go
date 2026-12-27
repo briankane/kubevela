@@ -60,7 +60,7 @@ func (c planeCommands) list() *cobra.Command {
 				}
 			}
 			table.Rows = append(table.Rows, []string{p.Metadata.Name, p.Version, string(p.Stage), fmt.Sprint(len(of)), fmt.Sprint(len(p.Clusters)),
-				standing(p.Unpublished, p.Version), ago(p.Metadata.CreationTimestamp), p.Description})
+				standing(p.Unpublished, p.Version), timeSince(p.Metadata.CreationTimestamp), p.Description})
 		}
 		return r.Print(r.output, all, r.withNamespaces(table, func(i int) string { return all[i].Metadata.Namespace }))
 	})
@@ -195,7 +195,7 @@ func (c planeCommands) versionList() *cobra.Command {
 		}
 		table := ui.Table{Columns: []string{"VERSION", "PUBLISHED", "CLUSTERS"}}
 		for _, v := range p.Versions {
-			table.Rows = append(table.Rows, []string{v.Version, ago(&v.Created), fmt.Sprint(v.Clusters)})
+			table.Rows = append(table.Rows, []string{v.Version, timeSince(&v.Created), fmt.Sprint(v.Clusters)})
 		}
 		return p.Versions, table, nil
 	})

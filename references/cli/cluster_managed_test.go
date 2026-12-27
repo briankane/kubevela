@@ -313,8 +313,7 @@ func TestAClusterIsProvisioned(t *testing.T) {
 	h := infraHub(theMaker()...)
 	args := []string{"create", "gpu-eu", "--mode", "provision", "--blueprint", "maker", "--provider", "aws", "--config", "clusterName=$(context.planes.eks.clusterName)", "--deletion-policy", "delete"}
 	_, _, err := onCluster(t, h, args...)
-	exits(t, ui.CodeUsage, err, "plane eks: ")
-	require.ErrorContains(t, err, "region")
+	exits(t, ui.CodeUsage, err, "missing eks.region: set with --set")
 	args = append(args, "--set", "eks.region=eu-west-1")
 	_, _, err = onCluster(t, h, args...)
 	exits(t, ui.CodeUsage, err, "--shared vpc=<name>")
@@ -518,6 +517,23 @@ func TestWhatDeletingAClusterDoesIsSaidFirst(t *testing.T) {
 			require.False(t, h.has(&v1beta1.SpokeCluster{}, c.name))
 		})
 	}
+}
+
+func TestWhatDeletingAClusterLeavesIsSaid(t *testing.T) {
+	setGlobal(t, &assumeYes, true)
+	h := newRolloutHub(aSpoke("half", func(sc *v1beta1.SpokeCluster) {
+		sc.Spec.BlueprintRef = nil
+		sc.Spec.Credential = v1beta1.CredentialSpec{Type: v1beta1.CredentialTypeKubeconfig, Kubeconfig: &v1beta1.KubeconfigCredential{SecretRef: v1beta1.SecretKeyRef{Name: "half-kubeconfig"}}}
+		sc.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: "edge", Revision: "edge-v1.0.0"}
+		sc.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: "net"}}
+	}))
+	out, _, err := onCluster(t, h, "show", "half")
+	require.NoError(t, err)
+	require.Contains(t, squeeze(out), "Blueprint:|none, while what edge 1.0.0 installed is being removed\n")
+	_, says, err := onCluster(t, h, "delete", "half")
+	require.NoError(t, err)
+	require.Contains(t, says, "What edge 1.0.0 installed is still being removed, and what is left of it will stay.")
+	require.Contains(t, says, "Its kubeconfig stays in the Secret vela-system/half-kubeconfig.")
 }
 
 func TestAClusterInUseIsNotDestroyed(t *testing.T) {

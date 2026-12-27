@@ -352,7 +352,7 @@ func (c clusterPlaneCommands) show() *cobra.Command {
 		}
 		facts := [][2]string{of, {"Plane", p.plane.Name}, {"Version", p.plane.Revision}, {"Status", string(p.plane.Phase)}, {"Message", p.plane.Message}, {"Requested", requested}}
 		if ws == nil {
-			facts = append(facts, [2]string{"Workflow", "not started"})
+			facts = append(facts, [2]string{"Workflow", "waiting to start"})
 		} else {
 			facts = append(facts, [2]string{"Workflow", string(ws.Phase)})
 			if waitsForApproval(p.plane) && shown.Requested == nil {

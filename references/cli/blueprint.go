@@ -64,7 +64,7 @@ func (c blueprintCommands) list() *cobra.Command {
 		table := ui.Table{Columns: []string{"NAME", "VERSION", "CLUSTERS", "UNPUBLISHED", "ROLLOUT", "AGE", "DESCRIPTION"}, Empty: r.none("blueprints")}
 		for _, b := range all {
 			table.Rows = append(table.Rows, []string{b.Metadata.Name, b.Version, fmt.Sprint(len(b.Clusters)), standing(b.Unpublished, b.Version), b.Rollout,
-				ago(b.Metadata.CreationTimestamp), b.Description})
+				timeSince(b.Metadata.CreationTimestamp), b.Description})
 		}
 		return r.Print(r.output, all, r.withNamespaces(table, func(i int) string { return all[i].Metadata.Namespace }))
 	})
@@ -140,7 +140,7 @@ func (c blueprintCommands) versionList() *cobra.Command {
 					breaks = append(breaks, x.Cluster)
 				}
 			}
-			table.Rows = append(table.Rows, []string{v.Version, ago(&v.Created), fmt.Sprint(v.Clusters), strings.Join(breaks, ", ")})
+			table.Rows = append(table.Rows, []string{v.Version, timeSince(&v.Created), fmt.Sprint(v.Clusters), strings.Join(breaks, ", ")})
 		}
 		return b.Versions, table, nil
 	})
@@ -347,8 +347,8 @@ func (r *fleetRun) fillPlanes(ctx context.Context, forms uischema.UISchema, valu
 			if ask {
 				r.Notef(heading, name)
 			}
-			if out[name], err = (params.Form{Schema: f.SubParameters}).Fill(ctx, on, out[name]); err != nil {
-				return nil, nil, ui.Exit(ui.ExitCode(err), "plane %s: %w", name, err)
+			if out[name], err = (params.Form{Schema: f.SubParameters, Prefix: name + "."}).Fill(ctx, on, out[name]); err != nil {
+				return nil, nil, err
 			}
 		}
 		sets = append(sets, setArgs(name+".", f.SubParameters, out[name])...)

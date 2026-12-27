@@ -275,7 +275,7 @@ func (r *fleetRun) printCluster(sc *v1beta1.SpokeCluster, c clusterShown, want c
 
 func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) error {
 	if c.Unmanaged {
-		r.facts([][2]string{{"Name", c.Metadata.Name}, {"Alias", c.Alias}, {"Joined", ago(c.Metadata.CreationTimestamp)}, {"Blueprint", "none"}})
+		r.facts([][2]string{{"Name", c.Metadata.Name}, {"Alias", c.Alias}, {"Joined", timeSince(c.Metadata.CreationTimestamp)}, {"Blueprint", "none"}})
 		r.Notef("It is only joined: KubeVela deploys to it, and does not manage it.")
 		return nil
 	}
@@ -344,6 +344,9 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 func standsOn(c *fleet.Cluster) string {
 	ref := c.Spec.BlueprintRef
 	if ref == nil {
+		if was := c.Status.AssignedBlueprint; was != nil {
+			return "none, while what " + stringOf(was) + " installed is being removed"
+		}
 		return "none"
 	}
 	on := versionOf(ref.Name, cmp.Or(c.Status.DispatchedRevision, ref.Revision))
@@ -359,6 +362,10 @@ func standsOn(c *fleet.Cluster) string {
 		out += " (the newest is " + newest + ")"
 	}
 	return out
+}
+
+func stringOf(at *v1beta1.BlueprintReference) string {
+	return strings.TrimSpace(at.Name + " " + versionOf(at.Name, at.Revision))
 }
 
 // whenDeleted says what becomes of the cluster itself.
@@ -404,7 +411,7 @@ func applicationRows(all []fleet.ClusterApplication) ui.Table {
 				says = append(says, x.Name+": "+x.Message)
 			}
 		}
-		out.Rows = append(out.Rows, []string{a.Namespace, a.Name, string(a.Health), strings.Join(names, ", "), strings.Join(a.AlsoOn, ", "), ago(a.DeployedAt), strings.Join(says, "; ")})
+		out.Rows = append(out.Rows, []string{a.Namespace, a.Name, string(a.Health), strings.Join(names, ", "), strings.Join(a.AlsoOn, ", "), timeSince(a.DeployedAt), strings.Join(says, "; ")})
 	}
 	return out
 }
@@ -416,7 +423,7 @@ func historyRows(all []fleet.HistoryEntry) ui.Table {
 		if h.PutBack {
 			phase = strings.TrimSpace(phase + ", put back")
 		}
-		out.Rows = append(out.Rows, []string{h.Rollout.Name, revisionVersion(h.From), revisionVersion(h.To), ago(h.MovedAt), phase, h.Rollout.By})
+		out.Rows = append(out.Rows, []string{h.Rollout.Name, revisionVersion(h.From), revisionVersion(h.To), timeSince(h.MovedAt), phase, h.Rollout.By})
 	}
 	return out
 }

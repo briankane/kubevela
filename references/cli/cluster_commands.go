@@ -164,7 +164,7 @@ func versionOf(blueprint, revision string) string {
 	return cmp.Or(clusterrequires.VersionOf(blueprint, revision), revision)
 }
 
-func ago(t *metav1.Time) string {
+func timeSince(t *metav1.Time) string {
 	if t == nil || t.IsZero() {
 		return ""
 	}
