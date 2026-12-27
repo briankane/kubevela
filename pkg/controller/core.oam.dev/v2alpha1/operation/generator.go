@@ -134,7 +134,7 @@ func (r *Reconciler) getAndParseApplication(ctx context.Context, namespace, name
 		af, err := appParser.GenerateAppFileFromRevisionAs(ctx, rev, app)
 		return app, appParser, af, errors.Wrapf(err, "parse ApplicationRevision %q", revision)
 	}
-	af, err := appParser.GenerateAppFile(ctx, app)
+	af, err := appParser.GenerateAppFileAsDeployed(ctx, app)
 	if err != nil {
 		return nil, nil, nil, errors.Wrapf(err, "parse application %q", name)
 	}
