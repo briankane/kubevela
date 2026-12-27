@@ -247,7 +247,7 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 				Cluster                           *struct{ ClusterName, Namespace string }
 				Variable                          map[string]interface{}
 			}
-			if err = json.Unmarshal(data, &r); err == nil && r.Cluster != nil {
+			if err = json.Unmarshal(data, &r); err == nil && r.Cluster != nil { //nolint:musttag // VelaUX's records, whose keys json matches whatever their case
 				d.Targets = append(d.Targets, tenancy.VelaUXTarget{Name: r.Name, Alias: r.Alias, Description: r.Description, Project: r.Project,
 					Cluster: r.Cluster.ClusterName, Namespace: r.Cluster.Namespace, Variable: r.Variable})
 			}
@@ -264,7 +264,7 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 				Name      string
 				UserRoles []string
 			}
-			if err = json.Unmarshal(data, &r); err == nil && len(r.UserRoles) > 0 {
+			if err = json.Unmarshal(data, &r); err == nil && len(r.UserRoles) > 0 { //nolint:musttag // VelaUX's records, whose keys json matches whatever their case
 				d.PlatformRoles[r.Name] = r.UserRoles
 			}
 		case "vela_role":
@@ -272,7 +272,7 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 				Name, Project string
 				Permissions   []string
 			}
-			if err = json.Unmarshal(data, &r); err == nil && r.Project != "" {
+			if err = json.Unmarshal(data, &r); err == nil && r.Project != "" { //nolint:musttag // VelaUX's records, whose keys json matches whatever their case
 				if d.Roles[r.Project] == nil {
 					d.Roles[r.Project] = map[string][]string{}
 				}
