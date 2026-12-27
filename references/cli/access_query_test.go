@@ -25,6 +25,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -157,4 +158,17 @@ func TestRolesOfAPackageNameItsFunctions(t *testing.T) {
 		require.Contains(t, out.String(), want)
 	}
 	require.NotContains(t, out.String(), "#Other")
+}
+
+func TestEveryCommandCanBeReached(t *testing.T) {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		seen := map[string]bool{}
+		for _, sub := range c.Commands() {
+			require.False(t, seen[sub.Name()], "%s has two commands called %s, and only the first is ever run", c.CommandPath(), sub.Name())
+			seen[sub.Name()] = true
+			walk(sub)
+		}
+	}
+	walk(NewCommand())
 }
