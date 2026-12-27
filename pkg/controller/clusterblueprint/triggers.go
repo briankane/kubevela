@@ -47,13 +47,14 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 // The labels on an Operation that a trigger started: what it is for, by kind, and the plane and name of the trigger.
 const (
 	LabelTriggerCluster        = "cluster.oam.dev/cluster"
-	LabelTriggerInfrastructure = "cluster.oam.dev/infrastructure"
+	LabelTriggerInfrastructure = fleet.LabelOperationInfrastructure
 	LabelTrigger               = "cluster.oam.dev/trigger"
 )
 

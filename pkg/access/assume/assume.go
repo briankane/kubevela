@@ -106,6 +106,16 @@ func (e *NotPermitted) Error() string {
 	return s
 }
 
+// RoleNotEnough is a refusal of what a person does in a role that may not do Needs.
+type RoleNotEnough struct {
+	Role  string
+	Needs []Need
+}
+
+func (e *RoleNotEnough) Error() string {
+	return e.Role + " does not let you " + What(e.Needs)
+}
+
 // Pending is a session waiting for approval.
 type Pending struct {
 	Role
@@ -217,7 +227,7 @@ func (l *Layer) Ensure(ctx context.Context, needs ...Need) (*Identity, error) {
 		if s.Token == "" || time.Until(s.ExpiresAt) < time.Minute {
 			continue
 		}
-		id, err := l.in(ctx, s, needs)
+		id, _, err := l.in(ctx, s, needs)
 		if apierrors.IsUnauthorized(err) {
 			// It was ended somewhere else.
 			_ = h.Kept.Drop(s.Namespace, s.Role)
@@ -264,28 +274,28 @@ func (l *Layer) As(ctx context.Context, role Role, ask Ask, needs ...Need) (*Ide
 	if err != nil {
 		return nil, err
 	}
-	id, err := l.in(ctx, s, needs)
+	id, refused, err := l.in(ctx, s, needs)
 	if err != nil {
 		return nil, err
 	}
 	if id == nil {
-		return nil, fmt.Errorf("%s does not let you %s", role, What(needs))
+		return nil, &RoleNotEnough{Role: role.String(), Needs: refused}
 	}
 	return id, nil
 }
 
-// in is the identity of a session that may do all of needs, or nil.
-func (l *Layer) in(ctx context.Context, s *Saved, needs []Need) (*Identity, error) {
+// in is the identity of a session that may do all of needs, or those it may not.
+func (l *Layer) in(ctx context.Context, s *Saved, needs []Need) (*Identity, []Need, error) {
 	cfg := AsToken(l.base, s.Token)
 	c, err := l.connect(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	refused, err := review(ctx, c, needs)
 	if err != nil || len(refused) > 0 {
-		return nil, err
+		return nil, refused, err
 	}
-	return &Identity{Config: cfg, Role: &Role{s.Namespace, s.Role}, Until: s.ExpiresAt}, nil
+	return &Identity{Config: cfg, Role: &Role{s.Namespace, s.Role}, Until: s.ExpiresAt}, nil, nil
 }
 
 // review is which of needs c's user may not do.

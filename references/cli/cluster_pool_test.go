@@ -329,7 +329,9 @@ func TestShrinkingAPoolTakesLeaveToDeleteClusters(t *testing.T) {
 
 	h = poolHub(nil)
 	lends(t, h, allWrites, clusterAdmin)
-	h.mayNot = func(a *authorizationv1.ResourceAttributes) bool { return a.Verb == "delete" && a.Resource == "spokeclusters" }
+	h.mayNot = func(a *authorizationv1.ResourceAttributes) bool {
+		return a.Verb == "delete" && a.Resource == "spokeclusters"
+	}
 	h.fail = func(verb string, _ any) error {
 		if verb == "update" {
 			return apierrors.NewForbidden(schema.GroupResource{Group: "core.oam.dev", Resource: "clusterpools"}, "gpus", nil)

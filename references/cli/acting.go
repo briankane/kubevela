@@ -277,7 +277,10 @@ func short(d time.Duration) string {
 func (a *acting) explain(cmd *cobra.Command, args []string, err error) error {
 	var refused *assume.NotPermitted
 	var pending *assume.Pending
+	var short *assume.RoleNotEnough
 	switch {
+	case errors.As(err, &short):
+		return ui.Exit(ui.CodeNotPermitted, "%w", err)
 	case errors.As(err, &refused):
 		if len(refused.Candidates) == 0 {
 			return ui.Exit(ui.CodeNotPermitted, "%w", err)
@@ -348,7 +351,7 @@ func given(cmd *cobra.Command, args []string) []ui.Arg {
 		}
 		for _, v := range values {
 			switch {
-			case slices.Contains([]string{"set", "param", "parameter", "properties"}, f.Name):
+			case slices.Contains([]string{"set", "param", "params", "parameter", "properties"}, f.Name):
 				name, _, _ := strings.Cut(v, "=")
 				out = append(out, ui.Arg{Flag: flag, Value: name + "=..."})
 			case secretFlag.MatchString(f.Name):
