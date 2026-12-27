@@ -25,11 +25,11 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	v2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// checkApproval is why request cannot approve op, or nil. Nobody approves a run they asked for, or a migration that
-// their change of the component led to.
+// checkApproval is why request cannot approve op as it stands, or nil; CheckApprover is whether they may.
 func checkApproval(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
 	if !op.AwaitsApproval() {
 		return fmt.Errorf("operation %s does not wait for approval", op.Name)
@@ -40,23 +40,64 @@ func checkApproval(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) e
 		return fmt.Errorf("an approval is for the whole run, so it names no step")
 	case a.ExpiresAt != nil && !time.Now().Before(a.ExpiresAt.Time):
 		return fmt.Errorf("operation %s waited for approval until %s, and is over", op.Name, a.ExpiresAt.Format(time.RFC3339))
-	case op.Spec.Invoker == nil || request.By == op.Spec.Invoker.User:
-		return fmt.Errorf("operation %s was created by %s, so somebody else must approve it", op.Name, request.By)
-	case op.Spec.Migration != nil && request.By == op.Spec.Migration.ChangedBy:
-		return fmt.Errorf("operation %s migrates the component because %s changed its type, so somebody else must approve it", op.Name, request.By)
-	case request.By == a.RestartedBy:
-		return fmt.Errorf("operation %s was restarted by %s, so somebody else must approve it", op.Name, request.By)
-	case slices.ContainsFunc(a.Approvals, func(g v2alpha1.OperationApprovalGiven) bool { return g.By == request.By }):
-		return fmt.Errorf("%s has approved operation %s already, and it needs %d people", request.By, op.Name, a.Needed)
 	}
 	return nil
+}
+
+// CheckApprover is why whoever made request may not approve op, or nil: nobody approves a run they asked for or
+// restarted, one their change of the component led to, or the same one twice, whichever of their names they use and in
+// or out of a role. Where nobody can be named for a role, the approval does not count.
+func CheckApprover(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, links people.Links) error {
+	a, who := op.Status.Approval, people.Recorded(request.By, request.Person)
+	if a == nil {
+		return nil
+	}
+	if op.Spec.Invoker == nil {
+		return fmt.Errorf("operation %s does not say who created it, so nobody may approve it", op.Name)
+	}
+	if who == "" {
+		return fmt.Errorf("nobody can be named for %s, so its approval does not count: assume the role again", request.By)
+	}
+	changedBy := ""
+	if op.Spec.Migration != nil {
+		changedBy = op.Spec.Migration.ChangedBy
+	}
+	same := func(name string) bool { return name != "" && links.Person(name) == links.Person(who) }
+	for _, did := range []struct{ what, user, person string }{
+		{"was created by", op.Spec.Invoker.User, op.Spec.Invoker.Person},
+		{"migrates the component whose type was changed by", changedBy, ""},
+		{"was restarted by", a.RestartedBy, ""},
+	} {
+		if did.user == "" {
+			continue
+		}
+		person := people.Recorded(did.user, did.person)
+		if person == "" {
+			return fmt.Errorf("operation %s %s %s, and nobody can be named for that, so nobody may approve it: create it again", op.Name, did.what, did.user)
+		}
+		if same(person) {
+			return fmt.Errorf("operation %s %s %s, so somebody else must approve it", op.Name, did.what, who)
+		}
+	}
+	if slices.ContainsFunc(a.Approvals, func(g v2alpha1.OperationApprovalGiven) bool { return same(g.By) }) {
+		return fmt.Errorf("%s has approved operation %s already, and it needs %d people", who, op.Name, a.Needed)
+	}
+	return nil
+}
+
+// whoAsked is the username to keep for whoever made request: whoever is behind a role, or else as it was made.
+func whoAsked(request *v2alpha1.OperationRequest) string {
+	if request.Person != "" {
+		return request.Person
+	}
+	return request.By
 }
 
 // approve records request's approval, and lets the run go on once it is the last one needed. The steps it held start their
 // clocks then: a step's timeout is for its work, not for the wait.
 func approve(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
 	a := op.Status.Approval
-	given := v2alpha1.OperationApprovalGiven{By: request.By, Time: metav1.Now()}
+	given := v2alpha1.OperationApprovalGiven{By: whoAsked(request), Time: metav1.Now()}
 	if request.Time != nil {
 		given.Time = *request.Time
 	}

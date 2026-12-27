@@ -38,6 +38,7 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -69,6 +70,7 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 	s := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(s))
 	require.NoError(t, v2alpha1.AddToScheme(s))
+	require.NoError(t, configv1alpha1.AddToScheme(s))
 	// The template asks more now than when the Operation started, which is what counts.
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(template("vela-system", "s3-backup", "Irreversible")).Build()
 	may := map[string]bool{"invoke operationtemplates/vela-system.s3-backup in payments-prod": true, "operate applications/payments in payments-prod": true,
@@ -145,7 +147,7 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		"nor cleared": {who: "bob", was: asks(suspended, "terminate", "bob"), is: suspended, may: may, refused: "KubeVela clears it"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			resp := (&Validator{Client: c, Decider: &grants{allow: tc.may}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite(tc.who, tc.was, tc.is))
+			resp := (&Validator{Client: c, Live: c, Decider: &grants{allow: tc.may}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite(tc.who, tc.was, tc.is))
 			if tc.refused == "" {
 				require.True(t, resp.Allowed, resp.Result)
 				return
@@ -160,7 +162,7 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 	done := with(ran, func(st *v2alpha1.OperationStatus) {
 		st.Phase, st.Workflows[1].Phase = v2alpha1.OperationPhaseFailed, workflowv1alpha1.WorkflowStateSucceeded
 	})
-	resp := (&Validator{Client: c, Decider: &grants{allow: may}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite("ann", done, asks(done, "restart", "ann")))
+	resp := (&Validator{Client: c, Live: c, Decider: &grants{allow: may}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite("ann", done, asks(done, "restart", "ann")))
 	require.Contains(t, resp.Result.Message, "needs force")
 	require.Equal(t, []metav1.StatusCause{{Type: oamoperation.CauseSucceeded, Field: "status.workflows[prod-eu]", Message: "it has Succeeded"}}, resp.Result.Details.Causes)
 }
@@ -262,7 +264,9 @@ func TestAuditOnlyWarnsOfAMissingApproveGrant(t *testing.T) {
 	s := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(s))
 	require.NoError(t, v2alpha1.AddToScheme(s))
-	v := &Validator{Client: fake.NewClientBuilder().WithScheme(s).Build(), Decider: &grants{allow: map[string]bool{}}, Self: &Self{name: vela}}
+	require.NoError(t, configv1alpha1.AddToScheme(s))
+	hub := fake.NewClientBuilder().WithScheme(s).Build()
+	v := &Validator{Client: hub, Live: hub, Decider: &grants{allow: map[string]bool{}}, Self: &Self{name: vela}}
 	now := metav1.Now().Rfc3339Copy()
 	held := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseSuspended, Workflows: []v2alpha1.OperationWorkflowStatus{{Cluster: "local"}},
 		Template: &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: "s3-backup"},

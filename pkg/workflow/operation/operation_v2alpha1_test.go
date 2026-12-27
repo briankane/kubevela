@@ -36,6 +36,7 @@ import (
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
@@ -864,9 +865,9 @@ func TestWhoeverChangedTheTypeDoesNotApproveItsMigration(t *testing.T) {
 	op.Status.Approval = &v2alpha1.OperationApprovalStatus{Needed: 1, WaitingFor: []v2alpha1.OperationStepRef{{Step: "drop"}}}
 	require.True(t, op.AwaitsApproval())
 	asks := func(who string) error {
-		return Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove, By: who}, nil)
+		return CheckApprover(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionApprove, By: who}, people.Links{})
 	}
-	require.ErrorContains(t, asks("ann"), "ann changed its type, so somebody else must approve it")
+	require.ErrorContains(t, asks("ann"), "type was changed by ann, so somebody else must approve it")
 	require.NoError(t, asks("bob"))
 }
 

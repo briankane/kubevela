@@ -35,13 +35,13 @@ func TestAskSendsAllOfARequestAndNothingOfTheLast(t *testing.T) {
 	require.NoError(t, v2alpha1.AddToScheme(scheme))
 	now := metav1.Now().Rfc3339Copy()
 	full := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Cluster: "eu", Step: "save", Force: true, FailedOnly: true,
-		Only: true, RefreshInputs: true, StepSession: "abc", By: "somebody", Time: &now}
+		Only: true, RefreshInputs: true, StepSession: "abc", By: "somebody", Person: "ann", Time: &now}
 	for v, i := reflect.ValueOf(full), 0; i < v.NumField(); i++ {
 		require.False(t, v.Field(i).IsZero(), "%s is not covered here", v.Type().Field(i).Name)
 	}
 	// What the webhook writes is not the asker's to send.
 	sent := full
-	sent.StepSession, sent.By, sent.Time = "", "", nil
+	sent.StepSession, sent.By, sent.Person, sent.Time = "", "", "", nil
 	bare := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume}
 	for name, tc := range map[string]struct {
 		last         *v2alpha1.OperationRequest

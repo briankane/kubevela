@@ -40,6 +40,7 @@ import (
 	wfUtils "github.com/kubevela/workflow/pkg/utils"
 
 	v2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/sources"
@@ -48,7 +49,7 @@ import (
 // Ask requests asked of op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
 func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, asked v2alpha1.OperationRequest, opts ...client.SubResourcePatchOption) error {
 	// KubeVela writes these.
-	asked.StepSession, asked.By, asked.Time = "", "", nil
+	asked.StepSession, asked.By, asked.Person, asked.Time = "", "", "", nil
 	given, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&asked)
 	if err != nil {
 		return err
@@ -184,9 +185,9 @@ func checkSkip(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error
 // skip ends op, if it is not over, and lets the change that waits for it go on.
 func skip(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
 	if !op.IsTerminal() {
-		Cancel(op, "skipped by "+request.By)
+		Cancel(op, "skipped by "+whoAsked(request))
 	}
-	op.Status.Skipped = &v2alpha1.OperationSkipped{By: request.By, Time: metav1.Now()}
+	op.Status.Skipped = &v2alpha1.OperationSkipped{By: whoAsked(request), Time: metav1.Now()}
 	if request.Time != nil {
 		op.Status.Skipped.Time = *request.Time
 	}
@@ -460,6 +461,15 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 	if err := Check(op, request, steps); err != nil {
 		return err
 	}
+	if request.Action == v2alpha1.OperationActionApprove {
+		links, err := people.LoadLinks(ctx, live)
+		if err != nil {
+			return err
+		}
+		if err := CheckApprover(op, request, links); err != nil {
+			return err
+		}
+	}
 	o := operator{live: live, cli: cli, operation: op}
 	switch request.Action {
 	case v2alpha1.OperationActionSuspend:
@@ -484,7 +494,7 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 			op.Status.Resolved.Approval = nil
 		}
 		if request.StepSession == "" || op.Status.Template != nil && oamoperation.NeedsDirectGrant(&op.Status.Template.Spec) {
-			op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: request.By}
+			op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: whoAsked(request)}
 		}
 		return nil
 	}

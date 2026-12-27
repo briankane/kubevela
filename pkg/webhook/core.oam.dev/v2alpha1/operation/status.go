@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
@@ -68,7 +69,7 @@ func (s *Self) Is(ctx context.Context, who authnv1.UserInfo) (bool, error) {
 }
 
 // stampRequest records who made a new status.request, and when.
-func stampRequest(req admission.Request) admission.Response {
+func (h Stamper) stampRequest(ctx context.Context, req admission.Request) admission.Response {
 	op, old, err := versions(req)
 	if err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
@@ -80,7 +81,17 @@ func stampRequest(req admission.Request) admission.Response {
 	if asked.By != "" && asked.By != req.UserInfo.Username {
 		return admission.Denied(fmt.Sprintf("status.request.by: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", req.UserInfo.Username))
 	}
+	person, err := people.Behind(ctx, h.Live, req.UserInfo)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if asked.Person != "" && asked.Person != person {
+		return admission.Denied("status.request.person: Forbidden: KubeVela writes who is behind a role; leave it out")
+	}
 	stamped := map[string]interface{}{"action": string(asked.Action), "by": req.UserInfo.Username, "time": time.Now().UTC().Format(time.RFC3339)}
+	if person != "" {
+		stamped["person"] = person
+	}
 	if asked.Cluster != "" {
 		stamped["cluster"] = asked.Cluster
 	}
@@ -136,6 +147,13 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	case asked.By != req.UserInfo.Username || asked.Time == nil:
 		return admission.Denied(field.Forbidden(at, "KubeVela's mutating webhook did not record who asked").Error())
 	}
+	person, err := people.Behind(ctx, v.Live, req.UserInfo)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if asked.Person != person {
+		return admission.Denied(field.Forbidden(at, "KubeVela's mutating webhook did not record who is behind the role").Error())
+	}
 	if asked.StepSession != "" {
 		return admission.Denied(field.Forbidden(at.Child("stepSession"), "KubeVela writes it, when an Operation restarts one it dispatched").Error())
 	}
@@ -184,7 +202,15 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 			why := ""
 			switch asked.Action { //nolint:exhaustive // the rest depend on op alone
 			case v2alpha1.OperationActionApprove:
-				why, err = v.ledToBy(ctx, req.Namespace, op, asked.By)
+				links, lerr := people.LoadLinks(ctx, v.Live)
+				if lerr != nil {
+					return admission.Errored(http.StatusInternalServerError, lerr)
+				}
+				if cerr := workflowoperation.CheckApprover(op, asked, links); cerr != nil {
+					why = cerr.Error()
+				} else {
+					why, err = v.ledToBy(ctx, req.Namespace, op, asked, links)
+				}
 			case v2alpha1.OperationActionRestart:
 				why, err = v.abandoned(ctx, req.Namespace, op)
 			}
@@ -217,7 +243,8 @@ func (v *Validator) abandoned(ctx context.Context, ns string, op *v2alpha1.Opera
 
 // ledToBy is why who may not approve op, which a migration above it dispatched, or "". The migration's invoker is KubeVela,
 // so that alone does not name whoever changed the component's type.
-func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operation, who string) (string, error) {
+func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operation, asked *v2alpha1.OperationRequest, links people.Links) (string, error) {
+	who := people.Recorded(asked.By, asked.Person)
 	for at := op; oamoperation.IsChild(at); {
 		parent, err := v.parentOf(ctx, ns, at)
 		if apierrors.IsNotFound(err) {
@@ -226,7 +253,7 @@ func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operati
 		if err != nil {
 			return "", err
 		}
-		if m := parent.Spec.Migration; m != nil && m.ChangedBy == who {
+		if m := parent.Spec.Migration; m != nil && links.Person(m.ChangedBy) == links.Person(who) {
 			return fmt.Sprintf("operation %s is part of %s, which migrates the component because %s changed its type, so somebody else must approve it", op.Name, parent.Name, who), nil
 		}
 		at = parent

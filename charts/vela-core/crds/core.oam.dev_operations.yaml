@@ -87,6 +87,11 @@ spec:
                     items:
                       type: string
                     type: array
+                  person:
+                    description: Person is who opened the session, where User is a
+                      role they assumed, whose holders share it. The webhook writes
+                      it.
+                    type: string
                   user:
                     type: string
                 required:
@@ -1334,6 +1339,10 @@ spec:
                     description: Only restarts Step and leaves the steps after it
                       as they are. All of them must be over already.
                     type: boolean
+                  person:
+                    description: Person is who opened the session, where By is a role
+                      they assumed. The webhook writes it.
+                    type: string
                   refreshInputs:
                     description: |-
                       RefreshInputs has the steps a restart runs read the template's sources anew, past what the run or the shared cache

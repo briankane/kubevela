@@ -115,7 +115,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if oamoperation.IsChild(op) {
 		return v.child(ctx, req, op)
 	}
-	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+	if resp := checkInvoker(ctx, v.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	tmpl, err := oamoperation.FindTemplate(ctx, v.Client, req.Namespace, op.Spec.Template)

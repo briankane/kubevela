@@ -42,7 +42,7 @@ func (v *Validator) migration(ctx context.Context, req admission.Request, op *v2
 	} else if !self {
 		return admission.Denied(field.Forbidden(at, "only KubeVela migrates a component, when its type changes").Error())
 	}
-	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+	if resp := checkInvoker(ctx, v.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	if op.Spec.Target == nil || oamoperation.IsChild(op) {
