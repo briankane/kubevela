@@ -26,6 +26,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -310,7 +312,7 @@ func TestPoolsAndSharedInfrastructureNameTheRoleTheyNeed(t *testing.T) {
 	}
 }
 
-// The hub lets whoever may change a pool shrink it, so what may delete clusters is asked of it here.
+// It is said before the hub refuses the change, and where the hub refuses to try it.
 func TestShrinkingAPoolTakesLeaveToDeleteClusters(t *testing.T) {
 	setGlobal(t, &assumeYes, true)
 	inRole := []string{"--as-role", "vela-system/cluster-admin", "--reason", "INC-1"}
@@ -324,6 +326,18 @@ func TestShrinkingAPoolTakesLeaveToDeleteClusters(t *testing.T) {
 	require.Equal(t, int32(2), *h.pool(t, "gpus").Spec.Replicas)
 	_, _, err = asScript(t, h, newPoolCommand, "", append([]string{"scale", "gpus", "--replicas", "3"}, inRole...)...)
 	require.NoError(t, err, "more takes no such leave")
+
+	h = poolHub(nil)
+	lends(t, h, allWrites, clusterAdmin)
+	h.mayNot = func(a *authorizationv1.ResourceAttributes) bool { return a.Verb == "delete" && a.Resource == "spokeclusters" }
+	h.fail = func(verb string, _ any) error {
+		if verb == "update" {
+			return apierrors.NewForbidden(schema.GroupResource{Group: "core.oam.dev", Resource: "clusterpools"}, "gpus", nil)
+		}
+		return nil
+	}
+	_, _, err = asScript(t, h, newPoolCommand, "", append([]string{"scale", "gpus", "--replicas", "1"}, inRole...)...)
+	exits(t, ui.CodeNotPermitted, err, "this deletes clusters")
 }
 
 func TestSharedInfrastructureIsListedAndShown(t *testing.T) {

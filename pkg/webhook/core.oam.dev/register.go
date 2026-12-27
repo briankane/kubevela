@@ -25,6 +25,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/applicationrevision"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/componentdefinition"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/planerequest"
@@ -53,6 +54,7 @@ func Register(mgr manager.Manager, args controller.Args) {
 	clusterrollout.Register(mgr)
 	planerequest.Register(mgr)
 	sharedinfrastructure.Register(mgr)
+	clusterpool.Register(mgr)
 	server := mgr.GetWebhookServer()
 	server.Register("/convert", conversion.NewWebhookHandler(mgr.GetScheme(), conversion.NewRegistry()))
 }

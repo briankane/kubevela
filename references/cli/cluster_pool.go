@@ -27,6 +27,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -403,6 +404,13 @@ func (r *fleetRun) poolToChange(ctx context.Context, args []string, verb string)
 func (r *fleetRun) changePool(ctx context.Context, c *poolChange, question string) (bool, error) {
 	name := c.pool.Name
 	got, err := fleet.SetSpec(ctx, r.hub, fleet.KindPool, r.ns, name, c.is.State, c.spec, client.DryRunAll)
+	if apierrors.IsForbidden(err) {
+		// The hub refuses what deletes clusters to whoever may not. A role that may is offered, and it is tried again in that.
+		if err := r.mayDeleteClusters(ctx); err != nil {
+			return false, err
+		}
+		got, err = fleet.SetSpec(ctx, r.hub, fleet.KindPool, r.ns, name, c.is.State, c.spec, client.DryRunAll)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -450,7 +458,7 @@ func (r *fleetRun) changePool(ctx context.Context, c *poolChange, question strin
 	return true, nil
 }
 
-// mayDeleteClusters is an error where whoever changes a pool may not delete clusters, which the hub does not ask of a pool.
+// mayDeleteClusters is an error where whoever changes a pool may not delete clusters, or a role that may is taken.
 func (r *fleetRun) mayDeleteClusters(ctx context.Context) error {
 	if r.who.in == "" {
 		return r.may(fleetNeed("patch", "clusterpools", r.ns, ""), fleetNeed("update", "clusterpools", r.ns, ""), fleetNeed("delete", "spokeclusters", r.ns, ""))
