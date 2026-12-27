@@ -33,6 +33,12 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
+func planeRevision(name, component string) *v1beta1.ApplicationRevision {
+	rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "infra", Annotations: map[string]string{oam.AnnotationPublishVersion: "p1"}}}
+	rev.Spec.Application.Spec.Components = []common.ApplicationComponent{{Name: "web", Type: component}}
+	return rev
+}
+
 func TestCleanUpDefinitionRevisionKeepsPinnedRevisions(t *testing.T) {
 	for _, indexed := range []bool{true, false} {
 		t.Run(fmt.Sprintf("indexed=%v", indexed), func(t *testing.T) {
@@ -55,8 +61,12 @@ func TestCleanUpDefinitionRevisionKeepsPinnedRevisions(t *testing.T) {
 						Name: "web", Type: "worker", Traits: []common.ApplicationTrait{{Type: "webservice@v2"}},
 					}}},
 				},
+				// A plane pins v2.
+				&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Name: "eu", Namespace: "infra"}, Status: v1beta1.SpokeClusterStatus{Planes: []v1beta1.SpokeClusterPlane{
+					{Name: "net", Run: &v1beta1.SpokeClusterPlaneRun{Name: "eu-net", Version: "p1", Status: common.AppStatus{LatestRevision: &common.Revision{Name: "eu-net-v1"}}}}}}},
+				planeRevision("eu-net-v1", "webservice@v2"),
 			}
-			for i := 1; i <= 5; i++ {
+			for i := 1; i <= 6; i++ {
 				objs = append(objs, &v1beta1.DefinitionRevision{
 					ObjectMeta: metav1.ObjectMeta{
 						Name: fmt.Sprintf("webservice-v%d", i), Namespace: oam.SystemDefinitionNamespace,
@@ -74,10 +84,10 @@ func TestCleanUpDefinitionRevisionKeepsPinnedRevisions(t *testing.T) {
 			cli := builder.Build()
 			def := &v1beta1.ComponentDefinition{
 				ObjectMeta: metav1.ObjectMeta{Name: "webservice", Namespace: oam.SystemDefinitionNamespace},
-				Status:     v1beta1.ComponentDefinitionStatus{LatestRevision: &common.Revision{Name: "webservice-v5", Revision: 5}},
+				Status:     v1beta1.ComponentDefinitionStatus{LatestRevision: &common.Revision{Name: "webservice-v6", Revision: 6}},
 			}
 
-			// A limit of 2 keeps v5 (in use) and the two newest besides it, v3 and v4. v1 is pinned.
+			// A limit of 2 keeps v6 (in use) and the two newest besides it, v4 and v5. v1 and v2 are pinned.
 			require.NoError(t, CleanUpDefinitionRevision(context.Background(), cli, def, 2))
 
 			list := &v1beta1.DefinitionRevisionList{}
@@ -86,7 +96,7 @@ func TestCleanUpDefinitionRevisionKeepsPinnedRevisions(t *testing.T) {
 			for _, r := range list.Items {
 				names = append(names, r.Name)
 			}
-			require.ElementsMatch(t, []string{"webservice-v1", "webservice-v3", "webservice-v4", "webservice-v5"}, names)
+			require.ElementsMatch(t, []string{"webservice-v1", "webservice-v2", "webservice-v4", "webservice-v5", "webservice-v6"}, names)
 		})
 	}
 }

@@ -1054,6 +1054,12 @@ spec:
                         Type is the SourceDefinition that resolved it, carrying the pinned revision
                         where one was requested, e.g. "configmap@v2".
                       type: string
+                    updateAvailable:
+                      description: |-
+                        UpdateAvailable says that a component read another value than the one it
+                        runs with, and keeps, since AutoUpdate is false. The next run of the
+                        workflow takes it. It is worked out once the workflow has succeeded.
+                      type: boolean
                   required:
                   - name
                   type: object

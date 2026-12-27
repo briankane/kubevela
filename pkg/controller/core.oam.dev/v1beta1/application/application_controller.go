@@ -481,7 +481,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			_, err = r.gcResourceTrackers(logCtx, handler, common.ApplicationRunningWorkflow, false, workflowUpdated)
 			return r.result(err).requeue(migrationRequeue).ret()
 		}
-		if workflowInstance.Status.EndTime.IsZero() {
+		handler.ranBefore = !workflowInstance.Status.EndTime.IsZero()
+		if !handler.ranBefore {
 			r.doWorkflowFinish(logCtx, app, handler, workflowState)
 		}
 		if err := releasePendingDefinitions(logCtx, r.Client, app); err != nil {
@@ -607,6 +608,8 @@ func (r *Reconciler) refreshSourceDrivenComponents(logCtx monitorContext.Context
 // re-applied and judged in full.
 func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application, compByName map[string]common.ApplicationComponent) bool {
 	complete := true
+	handler.outsideWorkflow = true
+	defer func() { handler.outsideWorkflow = false }()
 	apply := handler.applyComponentFunc(appParser, af)
 	rendered, incomplete := renderedForPrune(logCtx, app, compByName, apply,
 		func(comp string, cluster string, err error) {
@@ -1693,15 +1696,21 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		return err
 	}
 
-	reconciler := Reconciler{
-		Client:    mgr.GetClient(),
-		Scheme:    mgr.GetScheme(),
-		Recorder:  event.NewAPIRecorder(mgr.GetEventRecorderFor("Application")),
-		APIReader: mgr.GetAPIReader(),
-		options:   parseOptions(args),
-		ownWrites: &sync.Map{},
-	}
+	reconciler := NewReconciler(mgr.GetClient(), mgr.GetAPIReader(), mgr.GetScheme(), event.NewAPIRecorder(mgr.GetEventRecorderFor("Application")), args)
+	reconciler.ownWrites = &sync.Map{}
 	return reconciler.SetupWithManager(mgr)
+}
+
+// NewReconciler returns the engine that runs an Application: it renders, dispatches, follows the workflow, judges health and
+// collects. It reads the Application from cli and reader, and writes it back through cli.
+func NewReconciler(cli client.Client, reader client.Reader, scheme *runtime.Scheme, recorder event.Recorder, args core.Args) *Reconciler {
+	return &Reconciler{Client: cli, APIReader: reader, Scheme: scheme, Recorder: recorder, options: parseOptions(args)}
+}
+
+// Through returns r for an Application that cli keeps, which may be somewhere other than the API server, with its events
+// going to recorder. cli reads it as it was last written, so nothing is read again past a cache.
+func (r *Reconciler) Through(cli client.Client, recorder event.Recorder) *Reconciler {
+	return &Reconciler{Client: cli, APIReader: cli, Scheme: r.Scheme, Recorder: recorder, options: r.options}
 }
 
 type cacheInitializer struct{}

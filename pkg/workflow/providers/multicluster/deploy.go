@@ -29,6 +29,7 @@ import (
 	"github.com/kubevela/workflow/pkg/cue/model/value"
 	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -39,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
@@ -107,6 +109,15 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 	components, err = overrideConfiguration(policies, components)
 	if err != nil {
 		return false, "", err
+	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		needs, err := executor.renderer.PlaneNeeds(ctx, components)
+		if err != nil {
+			return false, "", err
+		}
+		if placements, err = pkgpolicy.WithPlanes(ctx, executor.cli, executor.af.Namespace, policies, placements, needs); err != nil {
+			return false, "", err
+		}
 	}
 	components, err = pkgpolicy.ReplicateComponents(policies, components)
 	if err != nil {

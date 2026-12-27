@@ -261,8 +261,8 @@ func eachType(spec *v1alpha1.TenantPlaneSpec, f func(typ *string, kind velatypes
 // kept is whether typ names a version, or as a crate's type does, an API line. Any other is the latest.
 func kept(typ string) bool { return strings.ContainsAny(typ, "@/") }
 
-// PinnedType is typ at the version its definition has now, looked up from the namespace in ctx. A type that names a version
-// or an API line stays as written, and so does one whose definition has no version: it is always the latest.
+// PinnedType is typ at the version its definition has now, looked up from the namespace in ctx. A crate's type names its
+// API line, and a definition with no version is always the latest: both stay as written, as does a type with a version.
 func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatypes.CapType) (string, error) {
 	tmpl, err := appfile.LoadTemplate(ctx, cli, typ, kind, nil)
 	if err != nil {
@@ -276,20 +276,31 @@ func PinnedType(ctx context.Context, cli client.Client, typ string, kind velatyp
 	case tmpl.TraitDefinition != nil:
 		def, version = tmpl.TraitDefinition, tmpl.TraitDefinition.Spec.Version
 	}
+	at, err := AtVersion(typ, version)
+	if err != nil || at == typ {
+		return at, err
+	}
+	// Not the definition's latestRevision, which stays at the newer one when a definition goes back to an older version.
+	name := def.GetName() + strings.Replace(at[strings.LastIndex(at, "@"):], "@", "-", 1)
+	err = cli.Get(ctx, client.ObjectKey{Namespace: def.GetNamespace(), Name: name}, &v1beta1.DefinitionRevision{})
+	if apierrors.IsNotFound(err) {
+		return "", fmt.Errorf("%w: definition %s has no revision for its version %s yet", errWaiting, typ, strings.TrimPrefix(name, def.GetName()+"-v"))
+	}
+	if err != nil {
+		return "", err
+	}
+	return at, nil
+}
+
+// AtVersion is typ at version, which its definition sets, where typ names neither a version nor an API line. A pin to it needs
+// the definition's revision for that version to exist.
+func AtVersion(typ, version string) (string, error) {
 	if version == "" || kept(typ) {
 		return typ, nil
 	}
 	v, err := semver.NewVersion(version)
 	if err != nil {
 		return "", fmt.Errorf("%w: definition %s has version %q, which is not one", errWaiting, typ, version)
-	}
-	// Not the definition's latestRevision, which stays at the newer one when a definition goes back to an older version.
-	err = cli.Get(ctx, client.ObjectKey{Namespace: def.GetNamespace(), Name: def.GetName() + "-v" + v.String()}, &v1beta1.DefinitionRevision{})
-	if apierrors.IsNotFound(err) {
-		return "", fmt.Errorf("%w: definition %s has no revision for its version %s yet", errWaiting, typ, v)
-	}
-	if err != nil {
-		return "", err
 	}
 	return typ + "@v" + v.String(), nil
 }

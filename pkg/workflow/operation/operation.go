@@ -31,7 +31,6 @@ import (
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
-	wfTypes "github.com/kubevela/workflow/pkg/types"
 	wfUtils "github.com/kubevela/workflow/pkg/utils"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -46,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/sources"
 	kubevelaapp "github.com/oam-dev/kubevela/pkg/utils/app"
 	errors3 "github.com/oam-dev/kubevela/pkg/utils/errors"
+	wfsteps "github.com/oam-dev/kubevela/pkg/workflow/operation/steps"
 )
 
 // NewApplicationWorkflowOperator get an workflow operator with k8sClient, ioWriter(optional, useful for cli) and application
@@ -491,31 +491,7 @@ func TerminateWorkflow(ctx context.Context, kubecli client.Client, app *v1beta1.
 	app.Status.Workflow.Terminated = true
 	// set the workflow suspend to false
 	app.Status.Workflow.Suspend = false
-	steps := app.Status.Workflow.Steps
-	for i, step := range steps {
-		switch step.Phase {
-		case workflowv1alpha1.WorkflowStepPhaseFailed:
-			if step.Reason != wfTypes.StatusReasonFailedAfterRetries && step.Reason != wfTypes.StatusReasonTimeout {
-				steps[i].Reason = wfTypes.StatusReasonTerminate
-			}
-		case workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseSuspending:
-			steps[i].Phase = workflowv1alpha1.WorkflowStepPhaseFailed
-			steps[i].Reason = wfTypes.StatusReasonTerminate
-		default:
-		}
-		for j, sub := range step.SubStepsStatus {
-			switch sub.Phase {
-			case workflowv1alpha1.WorkflowStepPhaseFailed:
-				if sub.Reason != wfTypes.StatusReasonFailedAfterRetries && sub.Reason != wfTypes.StatusReasonTimeout {
-					steps[i].SubStepsStatus[j].Reason = wfTypes.StatusReasonTerminate
-				}
-			case workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseSuspending:
-				steps[i].SubStepsStatus[j].Phase = workflowv1alpha1.WorkflowStepPhaseFailed
-				steps[i].SubStepsStatus[j].Reason = wfTypes.StatusReasonTerminate
-			default:
-			}
-		}
-	}
+	wfsteps.Terminate(app.Status.Workflow.Steps)
 
 	return kubecli.Status().Patch(ctx, app, client.Merge)
 }

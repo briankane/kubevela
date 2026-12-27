@@ -24,6 +24,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
@@ -43,7 +44,7 @@ func (r *Reconciler) workflowControl(own context.Context, op *v2alpha1.Operation
 		}
 		message, err := workflowoperation.ControlWorkflow(ctx, kubevela, r.StepClient,
 			client.ObjectKey{Namespace: op.Namespace, Name: target.ApplicationName()}, workflowoperation.WorkflowAction(action), step)
-		if err != nil && passing(err) {
+		if err != nil && opoperation.Passing(err) {
 			return oamprovidertypes.Outcome{}, err
 		}
 		if err != nil {

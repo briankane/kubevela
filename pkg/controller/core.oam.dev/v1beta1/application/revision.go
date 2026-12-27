@@ -608,13 +608,13 @@ func (h *AppHandler) FinalizeAndApplyAppRevision(ctx context.Context) error {
 		util.AddAnnotations(appRev, map[string]string{oam.AnnotationAppGeneration: generation})
 	}
 	// ApplicationRevision must use Application as ctrl-owner
-	appRev.SetOwnerReferences([]metav1.OwnerReference{{
+	appRev.SetOwnerReferences([]metav1.OwnerReference{oam.RecordOwner(ctx, metav1.OwnerReference{
 		APIVersion: v1beta1.SchemeGroupVersion.String(),
 		Kind:       v1beta1.ApplicationKind,
 		Name:       h.app.Name,
 		UID:        h.app.UID,
 		Controller: ptr.To(true),
-	}})
+	})})
 	sharding.PropagateScheduledShardIDLabel(h.app, appRev)
 
 	gotAppRev := &v1beta1.ApplicationRevision{}
