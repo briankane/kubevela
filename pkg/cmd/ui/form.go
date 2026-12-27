@@ -221,7 +221,7 @@ func (f Field) prompt(answer *string) huh.Field {
 			of = append([]Option{{Label: "Not set"}}, of...)
 		}
 		return huh.NewSelect[string]().Title(f.title()).Description(desc).Options(options(of)...).
-			Filtering(len(of) >= filterFrom).Height(min(len(of)+2, listHeight)).Value(answer)
+			Height(min(len(of)+2, listHeight)).Value(answer)
 	case f.Kind == KindList:
 		return huh.NewText().Title(f.title()).Description(strings.TrimSpace(desc + "\nOne a line.")).Validate(f.check).Value(answer)
 	case f.Kind == KindObject:

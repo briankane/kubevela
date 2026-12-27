@@ -131,12 +131,21 @@ func (u *UI) Pick(ctx context.Context, what, usage string, of []Option) (string,
 		return "", fmt.Errorf("there is no %s to pick", what)
 	}
 	var picked string
-	if err := u.run(ctx, huh.NewSelect[string]().Title(titled(what)).Options(options(of)...).
-		Height(min(len(of)+1, listHeight)).Filtering(len(of) >= filterFrom).Value(&picked)); err != nil {
+	if err := u.runGroups(ctx, list(what, of, &picked)); err != nil {
 		return "", err
 	}
 	u.answered(what, picked)
 	return picked, nil
+}
+
+// list asks for one of the options. A long one opens ready to type into, and since what is typed takes the place of the
+// list's own title, the title goes on the group.
+func list(title string, of []Option, picked *string) *huh.Group {
+	l := huh.NewSelect[string]().Options(options(of)...).Height(min(len(of)+1, listHeight)).Value(picked)
+	if len(of) < filterFrom {
+		return huh.NewGroup(l.Title(titled(title)))
+	}
+	return huh.NewGroup(l.Filtering(true)).Title(titled(title))
 }
 
 // Menu asks which of the options to go on with, leaving nothing on screen. Without anybody to ask it picks none.
@@ -145,8 +154,7 @@ func (u *UI) Menu(ctx context.Context, title string, of []Option) (string, error
 		return "", nil
 	}
 	picked := of[0].Value
-	err := u.run(ctx, huh.NewSelect[string]().Title(titled(title)).Options(options(of)...).
-		Height(min(len(of)+1, listHeight)).Filtering(len(of) >= filterFrom).Value(&picked))
+	err := u.runGroups(ctx, list(title, of, &picked))
 	return picked, err
 }
 
