@@ -51,7 +51,7 @@ func TenantCommandGroup(f velacmd.Factory, order string, streams util.IOStreams)
 	cmd := &cobra.Command{Use: "tenant", Short: "Make and change Tenants, their people and what is set up for them.",
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
 	cmd.AddCommand(newTenantListCommand(f, streams), newTenantShowCommand(f, streams), newTenantCreateCommand(f, streams), newTenantEditCommand(f, streams),
-		newTenantDeleteCommand(f, streams), newTenantMembersCommand(f, streams), newTenantLimitCommand(f, streams))
+		newTenantDeleteCommand(f, streams), newTenantMembersCommand(f, streams), newTenantLimitCommand(f, streams), newTenantOperatorsCommand(f, streams))
 	var tenant, as string
 	adopt := &cobra.Command{
 		Use:   "adopt <namespace> --tenant <tenant>",
@@ -84,7 +84,7 @@ func ProjectCommandGroup(f velacmd.Factory, c common.Args, order string, streams
 	cmd := &cobra.Command{Use: "project", Short: "Make and change projects and their people, and choose the current one.",
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
 	cmd.AddCommand(newProjectListCommand(f, streams), newProjectShowCommand(f, streams), newProjectCreateCommand(f, streams), newProjectEditCommand(f, streams),
-		newProjectDeleteCommand(f, streams), newProjectMembersCommand(f, streams), &cobra.Command{
+		newProjectDeleteCommand(f, streams), newProjectMembersCommand(f, streams), newProjectOperatorsCommand(f, streams), &cobra.Command{
 			Use:   "use <tenant>/<project>",
 			Short: "Make a project current: vela commands that follow the current env follow it.",
 			Args:  cobra.ExactArgs(1),

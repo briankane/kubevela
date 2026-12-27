@@ -16,6 +16,7 @@ limitations under the License.
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -139,8 +140,9 @@ func (g *grantee) write(ctx context.Context, c client.Client, spec views.GrantOp
 			if err := c.Get(ctx, client.ObjectKey{Namespace: tenancy.TenantNamespace(g.tenant), Name: g.name}, p); err != nil {
 				return false, err
 			}
-			now = views.GrantLists{Grants: p.Spec.Grants, Operations: p.Spec.Operations}
+			now = views.GrantLists{Grants: p.Spec.Grants, Operations: p.Spec.Operations, ClusterScopedRules: p.Spec.ClusterScopedRules, PlatformNamespaceRules: p.Spec.PlatformNamespaceRules}
 			p.Spec.Grants, p.Spec.Operations = st.Next.Grants, st.Next.Operations
+			p.Spec.ClusterScopedRules, p.Spec.PlatformNamespaceRules = st.Next.ClusterScopedRules, st.Next.PlatformNamespaceRules
 			obj = p
 		} else {
 			t, err := readTenant(ctx, c, g.tenant)
@@ -150,8 +152,9 @@ func (g *grantee) write(ctx context.Context, c client.Client, spec views.GrantOp
 			if spec.Limit {
 				now, t.Spec.Ceiling = views.GrantLists{Ceiling: t.Spec.Ceiling}, st.Next.Ceiling
 			} else {
-				now = views.GrantLists{Grants: t.Spec.Grants, Operations: t.Spec.Operations}
+				now = views.GrantLists{Grants: t.Spec.Grants, Operations: t.Spec.Operations, ClusterScopedRules: t.Spec.ClusterScopedRules, PlatformNamespaceRules: t.Spec.PlatformNamespaceRules}
 				t.Spec.Grants, t.Spec.Operations = st.Next.Grants, st.Next.Operations
+				t.Spec.ClusterScopedRules, t.Spec.PlatformNamespaceRules = st.Next.ClusterScopedRules, st.Next.PlatformNamespaceRules
 			}
 			obj = t
 		}
@@ -175,14 +178,16 @@ func (g *grantee) write(ctx context.Context, c client.Client, spec views.GrantOp
 }
 
 func sameLists(a, b views.GrantLists) bool {
-	return slices.Equal(a.Grants, b.Grants) && slices.Equal(a.Operations, b.Operations) && slices.Equal(a.Ceiling, b.Ceiling)
+	return slices.Equal(a.Grants, b.Grants) && slices.Equal(a.Operations, b.Operations) && slices.Equal(a.Ceiling, b.Ceiling) &&
+		slices.Equal(a.ClusterScopedRules, b.ClusterScopedRules) && slices.Equal(a.PlatformNamespaceRules, b.PlatformNamespaceRules)
 }
 
 func newAccessGrantCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	return grantCommand(f, streams, "grant", "Let every project in a Tenant, or one project, use something.",
 		"  vela access grant component/aws-rds --project payments/api\n"+
 			"  vela access grant module/aws trait/scaler --tenant payments\n"+
-			"  vela access grant package/vela/http:read operation/restart --tenant payments",
+			"  vela access grant package/vela/http:read operation/restart --tenant payments\n"+
+			"  vela access grant cluster-rule/team-crds --tenant payments    # a rule the Platform offers it",
 		func(things []string) views.GrantOptionsSpec { return views.GrantOptionsSpec{Add: things} }, "granted to", "is granted already")
 }
 
@@ -293,10 +298,10 @@ func newAccessGrantableCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 				for _, x := range o.From {
 					from = append(from, "from "+x)
 				}
-				note := o.Deprecated
+				note := cmp.Or(o.Deprecated, o.Title)
 				if note == "true" {
 					note = "deprecated"
-				} else if note != "" {
+				} else if o.Deprecated != "" {
 					note = "deprecated: " + note
 				}
 				table.Rows = append(table.Rows, []string{o.Name, strings.Join(from, ", "), note})
