@@ -35,7 +35,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/schema/form"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	uischema "github.com/oam-dev/kubevela/pkg/utils/schema"
 )
 
 // installableTemplates are the templates the project in ns, or the one the person is working in for no ns, may install,
@@ -94,12 +96,20 @@ func installableTemplate(ctx context.Context, f velacmd.Factory, ns, name, versi
 	out := &shownTemplate{name: name, version: version, from: "the hub", versions: t.Spec.Versions, spec: v1alpha1.ApplicationTemplateSpec{
 		Title: t.Spec.Title, Description: t.Spec.Description, Category: t.Spec.Category, Tags: t.Spec.Tags, Icon: t.Spec.Icon,
 		Files: map[string]string{"README.md": t.Spec.Readme}}}
-	out.parameters = func(context.Context) (*openapi3.Schema, error) {
+	out.parameters = func(context.Context) (*openapi3.Schema, uischema.UISchema, error) {
 		if t.Spec.Schema == nil {
-			return nil, fmt.Errorf("the hub could not work them out")
+			return nil, nil, fmt.Errorf("the hub could not work them out")
 		}
 		s := &openapi3.Schema{}
-		return s, json.Unmarshal(t.Spec.Schema.Raw, s)
+		if err := json.Unmarshal(t.Spec.Schema.Raw, s); err != nil {
+			return nil, nil, err
+		}
+		if t.Spec.UISchema == nil {
+			return s, form.FromOpenAPI(s), nil
+		}
+		var asks uischema.UISchema
+		err := json.Unmarshal(t.Spec.UISchema.Raw, &asks)
+		return s, asks, err
 	}
 	return out, nil
 }

@@ -23,11 +23,13 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	clienttesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -53,6 +55,10 @@ func destinations(t *testing.T, of ...[3]string) {
 	}
 	dc := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		viewsGroupVersion.WithResource("destinations"): "DestinationList", viewsGroupVersion.WithResource("templates"): "TemplateList"}, all...)
+	// It says nothing of templates, as a hub from before they were a view.
+	dc.PrependReactor("list", "templates", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewNotFound(a.GetResource().GroupResource(), "")
+	})
 	was := openViews
 	openViews = func(utilcommon.Args) (dynamic.Interface, error) { return dc, nil }
 	t.Cleanup(func() { openViews = was })
@@ -79,7 +85,7 @@ func TestInstallTemplateTo(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			hub := installHub()
-			args := []string{"install", "redis", "--project", "demo", "--name", "cache"}
+			args := []string{"install", "redis", "--project", "demo", "--name", "cache", "--set", "owner=a"}
 			for _, to := range c.to {
 				args = append(args, "--to", to)
 			}

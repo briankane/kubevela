@@ -112,12 +112,12 @@ func TestADeveloperFindsAndInstallsATemplate(t *testing.T) {
 	require.ErrorContains(t, run("show", "mysql"), "no template mysql")
 	require.ErrorContains(t, run("show", "redis", "--version", "3.0.0"), "2.0.0-rc.1, 1.10.0, 1.9.0")
 
-	require.NoError(t, run("install", "redis", "--project", "demo", "--name", "cache"))
+	require.NoError(t, run("install", "redis", "--project", "demo", "--name", "cache", "--set", "size=big"))
 	require.Equal(t, "1.10.0", appIn(t, hub, "cache").Spec.Template.Version, "the newest release")
 }
 
 func TestADeveloperSeesWhatAnUpgradeMakes(t *testing.T) {
-	f, hub := developer(t, madeFrom("1.9.0", `{"owner":"a"}`))
+	f, hub := developer(t, madeFrom("1.9.0", `{"size":"a"}`))
 	var out bytes.Buffer
 	o := templateInstall{namespace: "demo", dryRun: true}
 	require.NoError(t, o.upgrade(context.Background(), f, "cache", NewUI(util.IOStreams{Out: &out, ErrOut: io.Discard})))

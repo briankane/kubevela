@@ -31,6 +31,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
@@ -38,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/schema"
+	uischema "github.com/oam-dev/kubevela/pkg/utils/schema"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -180,46 +182,9 @@ func listRegistryTemplates(ctx context.Context, cli client.Client, from string, 
 }
 
 func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, only templateFilter, u *ui.UI, format string) error {
-	revs, templates := &v1alpha1.ApplicationTemplateRevisionList{}, &v1alpha1.ApplicationTemplateList{}
-	if err := listTemplateObjects(ctx, cli, revs); err != nil {
+	all, refused, err := publishedTemplates(ctx, cli, may)
+	if err != nil {
 		return err
-	}
-	if err := listTemplateObjects(ctx, cli, templates); err != nil {
-		return err
-	}
-	allowed := map[string]bool{}
-	if may != nil {
-		for _, rev := range revs.Items {
-			allowed[rev.Labels[oam.LabelTemplateName]] = false
-		}
-		for _, t := range templates.Items {
-			allowed[t.Name] = false
-		}
-		for name := range allowed {
-			ok, err := may(ctx, name)
-			if err != nil {
-				return err
-			}
-			allowed[name] = ok
-		}
-	}
-	published := map[string]map[string]*v1alpha1.ApplicationTemplateRevision{}
-	for i := range revs.Items {
-		rev := &revs.Items[i]
-		name := rev.Labels[oam.LabelTemplateName]
-		if may != nil && !allowed[name] {
-			continue
-		}
-		if published[name] == nil {
-			published[name] = map[string]*v1alpha1.ApplicationTemplateRevision{}
-		}
-		published[name][rev.Spec.Version] = rev
-	}
-	all := make([]listedTemplate, 0, len(published))
-	for _, name := range slices.Sorted(maps.Keys(published)) {
-		versions := registry.NewestFirst(slices.Collect(maps.Keys(published[name])))
-		newest, _ := registry.Newest(versions)
-		all = append(all, listed(name, versions, published[name][newest].Spec.Template))
 	}
 	none := "No templates are published to this hub"
 	if may != nil {
@@ -228,12 +193,63 @@ func listHubTemplates(ctx context.Context, cli client.Client, may mayInstall, on
 	if err := only.print(u, format, all, none); err != nil {
 		return err
 	}
-	for _, t := range templates.Items {
-		if why := notPublished(&t); why != "" && (may == nil || allowed[t.Name]) && only.has(listed(t.Name, nil, t.Spec)) {
-			u.Notef("\n%s %s is not published: %s", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], why)
+	for _, t := range refused {
+		if only.has(listed(t.Name, nil, t.Spec)) {
+			u.Notef("\n%s %s is not published: %s", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], notPublished(&t))
 		}
 	}
 	return nil
+}
+
+// publishedTemplates are the hub's templates, and those the hub would not publish as they are now, of the ones that may allows.
+func publishedTemplates(ctx context.Context, cli client.Client, may mayInstall) (all []listedTemplate, refused []v1alpha1.ApplicationTemplate, err error) {
+	revs, templates := &v1alpha1.ApplicationTemplateRevisionList{}, &v1alpha1.ApplicationTemplateList{}
+	if err := listTemplateObjects(ctx, cli, revs); err != nil {
+		return nil, nil, err
+	}
+	if err := listTemplateObjects(ctx, cli, templates); err != nil {
+		return nil, nil, err
+	}
+	allowed := map[string]bool{}
+	for _, rev := range revs.Items {
+		allowed[rev.Labels[oam.LabelTemplateName]] = true
+	}
+	for _, t := range templates.Items {
+		allowed[t.Name] = true
+	}
+	if may != nil {
+		for name := range allowed {
+			if allowed[name], err = may(ctx, name); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	published := map[string]map[string]*v1alpha1.ApplicationTemplateRevision{}
+	for i := range revs.Items {
+		rev := &revs.Items[i]
+		name := rev.Labels[oam.LabelTemplateName]
+		if !allowed[name] {
+			continue
+		}
+		if published[name] == nil {
+			published[name] = map[string]*v1alpha1.ApplicationTemplateRevision{}
+		}
+		published[name][rev.Spec.Version] = rev
+	}
+	all = make([]listedTemplate, 0, len(published))
+	for _, name := range slices.Sorted(maps.Keys(published)) {
+		versions := registry.NewestFirst(slices.Collect(maps.Keys(published[name])))
+		newest, _ := registry.Newest(versions)
+		all = append(all, listed(name, versions, published[name][newest].Spec.Template))
+	}
+	refused = slices.DeleteFunc(templates.Items, func(t v1alpha1.ApplicationTemplate) bool { return notPublished(&t) == "" || !allowed[t.Name] })
+	return all, refused, nil
+}
+
+// listedView is a template as the hub tells a project of it.
+func listedView(t views.Template) listedTemplate {
+	return listed(t.Spec.Name, t.Spec.Versions, v1alpha1.ApplicationTemplateSpec{Title: t.Spec.Title, Category: t.Spec.Category,
+		Tags: t.Spec.Tags, Description: t.Spec.Description})
 }
 
 const noneToInstall = "The project may install no template on this hub"
@@ -246,8 +262,7 @@ func listInstallableTemplates(ctx context.Context, f velacmd.Factory, ns string,
 	}
 	all := make([]listedTemplate, len(found))
 	for i, t := range found {
-		all[i] = listed(t.Spec.Name, t.Spec.Versions, v1alpha1.ApplicationTemplateSpec{Title: t.Spec.Title, Category: t.Spec.Category,
-			Tags: t.Spec.Tags, Description: t.Spec.Description})
+		all[i] = listedView(t)
 	}
 	if len(all) > 0 {
 		u.Notef("What can be installed in namespace %s\n", ns)
@@ -323,8 +338,10 @@ type shownTemplate struct {
 	versions            []string
 	spec                v1alpha1.ApplicationTemplateSpec
 	pinned              []v1alpha1.PinnedDefinition
-	// parameters is the schema the hub gives where the code is not to be read, or nil to read it from spec.
-	parameters func(context.Context) (*openapi3.Schema, error)
+	// parameters are the schema and the form the hub gives where the code is not to be read, or nil to read them from spec.
+	parameters func(context.Context) (*openapi3.Schema, uischema.UISchema, error)
+	// unread is that the hub says nothing of it to whoever asks.
+	unread bool
 }
 
 // findTemplate reads a template from the hub by its bare name, and otherwise from a registry or a folder. Someone the hub's
@@ -389,7 +406,7 @@ func (s *shownTemplate) data(ctx context.Context, u *ui.UI) templateData {
 	if len(about.Versions) == 0 {
 		about.Versions = []string{s.version}
 	}
-	of, err := s.schema(ctx)
+	of, _, err := s.schemas(ctx)
 	if err != nil {
 		u.Notef("the parameters could not be read: %s", err)
 	}
@@ -457,24 +474,24 @@ func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 
 type templateParameter struct{ name, typ, byDefault, description string }
 
-// schema is of its parameters.
-func (s *shownTemplate) schema(ctx context.Context) (*openapi3.Schema, error) {
+// schemas are of its parameters: what they may be, and how a form asks for them.
+func (s *shownTemplate) schemas(ctx context.Context) (*openapi3.Schema, uischema.UISchema, error) {
 	if s.parameters != nil {
 		return s.parameters(ctx)
 	}
 	src, err := apptemplate.Source(s.spec.Files)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	schemas, err := schema.GenerateParameterSchemas(ctx, src)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return schemas.OpenAPI, nil
+	return schemas.OpenAPI, schemas.UI, nil
 }
 
 func (s *shownTemplate) listParameters(ctx context.Context) ([]templateParameter, error) {
-	of, err := s.schema(ctx)
+	of, _, err := s.schemas(ctx)
 	if err != nil {
 		return nil, err
 	}

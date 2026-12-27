@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui/params"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -68,7 +69,7 @@ func TestInstallTemplate(t *testing.T) {
 	u := NewUI(util.IOStreams{Out: &out, ErrOut: io.Discard})
 	file := filepath.Join(t.TempDir(), "values.yaml")
 	require.NoError(t, os.WriteFile(file, []byte("size: small\nowner: a\nratio: 0.5\nbackup: {days: 3, at: noon}\n"), 0o600))
-	o := templateInstall{namespace: "demo", files: []string{file}, set: []string{"backup.days=30", "size=null"}, setString: []string{"owner=7"}}
+	o := templateInstall{namespace: "demo", Flags: params.Flags{Files: []string{file}, Sets: []string{"backup.days=30", "size=null"}}, setString: []string{"owner=7"}}
 
 	o.dryRun = true
 	require.NoError(t, o.install(ctx, as(c), "redis", "cache", u))
@@ -87,10 +88,12 @@ func TestInstallTemplate(t *testing.T) {
 	o.version = "3.0.0"
 	require.ErrorContains(t, o.install(ctx, as(c), "redis", "other", u), "2.0.0-rc.1, 1.10.0, 1.9.0")
 	plain := templateInstall{namespace: "demo", version: "v1.9.0"}
+	require.ErrorContains(t, plain.install(ctx, as(c), "redis", "plain", u), "missing owner")
+	plain.Sets = []string{"owner=07", "ratio=1.10"}
 	require.NoError(t, plain.install(ctx, as(c), "redis", "plain", u))
 	app = appIn(t, c, "plain")
 	require.Equal(t, "1.9.0", app.Spec.Template.Version)
-	require.Nil(t, app.Spec.Parameters)
+	require.JSONEq(t, `{"owner":"07","ratio":"1.10"}`, string(app.Spec.Parameters.Raw), "a string stays as it is typed")
 }
 
 func TestInstallTemplateUnread(t *testing.T) {
@@ -113,7 +116,7 @@ func TestUpgradeTemplate(t *testing.T) {
 	var out bytes.Buffer
 	u := NewUI(util.IOStreams{Out: &out, ErrOut: io.Discard})
 
-	o := templateInstall{namespace: "demo", dryRun: true, set: []string{"backup.days=30", "size=null"}}
+	o := templateInstall{namespace: "demo", dryRun: true, Flags: params.Flags{Sets: []string{"backup.days=30", "size=null"}}}
 	require.NoError(t, o.upgrade(ctx, as(c), "cache", u))
 	require.Contains(t, out.String(), "redis 1.9.0 to redis 1.10.0")
 	require.Regexp(t, `-\s+days: 3\n`, out.String())
@@ -146,7 +149,7 @@ func TestUpgradeTemplateBesideTheController(t *testing.T) {
 		}
 		return c.Update(ctx, o, opts...)
 	}})
-	o := templateInstall{namespace: "demo", set: []string{"size=large"}}
+	o := templateInstall{namespace: "demo", Flags: params.Flags{Sets: []string{"size=large"}}}
 	require.NoError(t, o.upgrade(context.Background(), as(c), "cache", NewUI(util.IOStreams{Out: io.Discard, ErrOut: io.Discard})))
 	app := appIn(t, hub, "cache")
 	require.Equal(t, "1.10.0", app.Spec.Template.Version)
@@ -164,15 +167,16 @@ func TestUpgradeTemplateDryRun(t *testing.T) {
 		require.NoError(t, o.upgrade(context.Background(), as(c), "cache", u))
 		return out.String()
 	}
-	require.Contains(t, run(templateInstall{set: []string{"size=large"}}), "cache would stay at redis 1.10.0\n\nParameters\n    owner: a\n  + size: large\n")
+	require.Contains(t, run(templateInstall{Flags: params.Flags{Sets: []string{"size=large"}}}), "cache would stay at redis 1.10.0\n\nParameters\n    owner: a\n  + size: large\n")
 	require.Contains(t, run(templateInstall{version: "1.9.0"}), "Parameters\n  no change\n\nWhat it makes\n  no change\n")
-	require.Contains(t, run(templateInstall{set: []string{"owner=null"}}), "Parameters\n  - owner: a\n\nWhat it makes\n  cannot be compared: redis 1.10.0: the parameters do not fit")
+	o := templateInstall{namespace: "demo", dryRun: true, Flags: params.Flags{Sets: []string{"owner=null"}}}
+	require.ErrorContains(t, o.upgrade(context.Background(), as(c), "cache", u), "missing owner")
 }
 
 func TestUpgradeTemplateLimits(t *testing.T) {
 	ctx, u := context.Background(), NewUI(util.IOStreams{Out: io.Discard, ErrOut: io.Discard})
 	c := installHub(madeFrom("2.0.0-rc.1", `{"owner":"a"}`))
-	require.NoError(t, (&templateInstall{namespace: "demo", set: []string{"owner=b"}}).upgrade(ctx, as(c), "cache", u))
+	require.NoError(t, (&templateInstall{namespace: "demo", Flags: params.Flags{Sets: []string{"owner=b"}}}).upgrade(ctx, as(c), "cache", u))
 	require.Equal(t, "2.0.0-rc.1", appIn(t, c, "cache").Spec.Template.Version, "never down without being told")
 
 	versioned := madeFrom("1.9.0", `{"owner":"a"}`)

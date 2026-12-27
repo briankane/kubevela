@@ -21,9 +21,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
-	"os"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -43,8 +42,11 @@ import (
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui/params"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	formrules "github.com/oam-dev/kubevela/pkg/schema/form"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/utils/schema"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -52,23 +54,32 @@ import (
 type templateInstall struct {
 	namespace, project      string
 	version, publishVersion string
-	files, set, setString   []string
+	params.Flags
+	setString []string
 	// to is where it goes, as --to names it. None is where the Application is.
 	to     []string
 	dryRun bool
 	wait   templateWait
+
+	// chosen are the parameters somebody settled on in the form, made from base.
+	chosen, base map[string]any
 }
 
 func (o *templateInstall) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&o.project, "project", "", "The project it is in: <tenant>/<project>, or its namespace.")
-	cmd.Flags().StringArrayVar(&o.files, "values", nil, "A YAML file of parameters. Can be given more than once: a later one wins.")
-	cmd.Flags().StringArrayVar(&o.set, "set", nil, "Set a parameter, such as memory=2Gi or backup.days=7. null removes one. Wins over --values.")
+	o.AddTo(cmd.Flags())
+	cmd.Flags().Lookup("set").Usage += "; name=null removes one"
 	cmd.Flags().StringArrayVar(&o.setString, "set-string", nil, "Set a parameter to a string, whatever it looks like.")
 	o.wait.addFlags(cmd)
 }
 
-// in settles the namespace.
-func (o *templateInstall) in(cmd *cobra.Command, f velacmd.Factory) (err error) {
+// in settles the namespace. With nothing to say which, somebody at a terminal picks a project.
+func (o *templateInstall) in(cmd *cobra.Command, f velacmd.Factory, u *ui.UI) (err error) {
+	if o.project == "" && u.Interactive() && velacmd.GetNamespace(f, cmd) == "" {
+		if o.project, err = pickProject(cmd.Context(), f.Client(), u); err != nil {
+			return err
+		}
+	}
 	o.namespace, err = commandNamespace(cmd, f, o.project)
 	return err
 }
@@ -87,25 +98,32 @@ func commandNamespace(cmd *cobra.Command, f velacmd.Factory, project string) (st
 func newTemplateInstallCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	o, name := templateInstall{}, ""
 	cmd := &cobra.Command{
-		Use:   "install <template>",
+		Use:   "install [template]",
 		Short: "Install a template published to the hub, as an Application.",
 		Long: "Write an Application made from a template on the hub. It is an ordinary Application: vela status, vela delete and " +
-			"the rest work on it. Its version stays as it is until vela template upgrade changes it.",
-		Example: `  vela template install redis --project payments/api --name cache --to prod-eu --set memory=2Gi
+			"the rest work on it. Its version stays as it is until vela template upgrade changes it.\n\n" +
+			"At a terminal, a template that is not named is picked, and one that takes parameters opens as a form unless some are given. " +
+			"--no-input asks nothing and takes the defaults.",
+		Example: `  vela template install
+  vela template install redis --project payments/api --name cache --to prod-eu --set memory=2Gi
   vela template install redis -n demo --version 1.2.0 --values cache.yaml --wait --timeout 10m
   vela template install redis -n demo --dry-run > cache.yaml`,
-		Args: templateArgs(cobra.ExactArgs(1)),
+		Args: templateArgs(cobra.MaximumNArgs(1)),
 		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
 			if err := o.wait.check(cmd, o.dryRun); err != nil {
 				return err
 			}
-			if err := o.in(cmd, f); err != nil {
+			template := ""
+			if len(args) > 0 {
+				template = args[0]
+			}
+			if template == "" && !u.Interactive() {
+				return ui.Usagef("a template is required: vela template install <template>")
+			}
+			if err := o.in(cmd, f, u); err != nil {
 				return err
 			}
-			if name == "" {
-				name = args[0]
-			}
-			return o.install(cmd.Context(), f, args[0], name, u)
+			return o.install(cmd.Context(), f, template, name, u)
 		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "The Application's name. Empty means the template's.")
@@ -120,21 +138,29 @@ func newTemplateInstallCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 func newTemplateUpgradeCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	o := templateInstall{}
 	cmd := &cobra.Command{
-		Use:   "upgrade <application>",
+		Use:   "upgrade [application]",
 		Short: "Change the version or the parameters of an Application made from a template.",
 		Long: "Change the version of the template an Application is made from, its parameters, or both. Parameters that are not named " +
-			"stay as they are. An older version can be named too.",
+			"stay as they are. An older version can be named too.\n\n" +
+			"At a terminal it opens with the parameters as they are, unless some are given, and shows what changes before it asks to go on.",
 		Example: `  vela template upgrade cache --project payments/api --dry-run
   vela template upgrade cache -n demo --version 1.3.0 --set memory=4Gi`,
-		Args: templateArgs(cobra.ExactArgs(1)),
+		Args: templateArgs(cobra.MaximumNArgs(1)),
 		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
 			if err := o.wait.check(cmd, o.dryRun); err != nil {
 				return err
 			}
-			if err := o.in(cmd, f); err != nil {
+			name := ""
+			if len(args) > 0 {
+				name = args[0]
+			}
+			if name == "" && !u.Interactive() {
+				return ui.Usagef("an Application is required: vela template upgrade <application>")
+			}
+			if err := o.in(cmd, f, u); err != nil {
 				return err
 			}
-			return o.upgrade(cmd.Context(), f, args[0], u)
+			return o.upgrade(cmd.Context(), f, name, u)
 		}),
 	}
 	cmd.Flags().StringVar(&o.version, "version", "", "The version to move to. Empty means the newest release.")
@@ -144,56 +170,163 @@ func newTemplateUpgradeCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 	return velacmd.NewCommandBuilder(f, cmd).WithNamespaceFlag().Build()
 }
 
-func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, template, name string, u *ui.UI) error {
+func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, template, name string, u *ui.UI) (err error) {
 	if strings.Contains(template, "/") {
-		return fmt.Errorf("only a template on the hub can be installed: vela template publish %s first, then install it by its name", template)
+		return ui.Usagef("only a template on the hub can be installed: vela template publish %s first, then install it by its name", template)
 	}
-	version, err := hubVersion(ctx, f, o.namespace, template, o.version)
+	if u.Interactive() {
+		if err := mayWriteApplications(ctx, f.Client(), "create", o.namespace, ""); err != nil {
+			return err
+		}
+	}
+	picked := template == ""
+	if picked {
+		if template, err = pickTemplate(ctx, f, o.namespace, u); err != nil {
+			return err
+		}
+	}
+	t, err := hubTemplate(ctx, f, o.namespace, template, o.version)
+	if err != nil {
+		return err
+	}
+	asks := t.form(ctx, u)
+	given, some, err := o.values(asks, nil, u.In)
+	if err != nil {
+		return err
+	}
+	opened := u.Interactive() && !some && (picked || len(asks) > 0)
+	if opened {
+		if name == "" {
+			if name, err = askName(ctx, u, template); err != nil {
+				return err
+			}
+		}
+		if len(o.to) == 0 {
+			if o.to, err = askDestinations(ctx, f, o.namespace, u); err != nil {
+				return err
+			}
+		}
+	}
+	name = cmp.Or(name, template)
+	policies, err := goTo(ctx, f, o.namespace, o.to)
+	if err != nil {
+		return err
+	}
+	values, err := params.Form{Schema: asks}.Fill(ctx, u, given)
 	if err != nil {
 		return err
 	}
 	app := &v1beta1.Application{
 		TypeMeta:   metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: v1beta1.ApplicationKind},
 		ObjectMeta: metav1.ObjectMeta{Namespace: o.namespace, Name: name},
-		Spec:       v1beta1.ApplicationSpec{Template: &v1beta1.ApplicationTemplateRef{Name: template, Version: version}},
+		Spec:       v1beta1.ApplicationSpec{Template: &v1beta1.ApplicationTemplateRef{Name: template, Version: t.version}, Policies: policies},
 	}
-	if app.Spec.Parameters, err = o.parameters(nil); err != nil {
+	create := func(opts ...client.CreateOption) error {
+		if app.Spec.Parameters, err = encodeParameters(values); err != nil {
+			return err
+		}
+		err := f.Client().Create(ctx, app.DeepCopy(), opts...)
+		if kerrors.IsAlreadyExists(err) {
+			return fmt.Errorf("namespace %s has an Application %s already: give this one a --name, or change that one with vela template upgrade %s", o.namespace, name, name)
+		}
 		return err
 	}
-	if app.Spec.Policies, err = goTo(ctx, f, o.namespace, o.to); err != nil {
-		return err
+	asked := opened || u.Interactive() && !sameValues(given, values)
+	if asked || o.dryRun {
+		err := create(client.DryRunAll)
+		for asked && refusedParameters(err) {
+			if values, err = correct(ctx, u, asks, values, err); err != nil {
+				return err
+			}
+			err = create(client.DryRunAll)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	written := map[string]any{"apiVersion": app.APIVersion, "kind": app.Kind, "metadata": map[string]any{"name": name, "namespace": o.namespace}, "spec": app.Spec}
-	var opts []client.CreateOption
 	if o.dryRun {
-		opts = append(opts, client.DryRunAll)
-	}
-	switch err := f.Client().Create(ctx, app, opts...); {
-	case kerrors.IsAlreadyExists(err):
-		return fmt.Errorf("namespace %s has an Application %s already: give this one a --name, or change that one with vela template upgrade %s", o.namespace, name, name)
-	case err != nil:
-		return err
-	}
-	if o.dryRun {
-		out, err := yaml.Marshal(written)
+		out, err := yaml.Marshal(map[string]any{"apiVersion": app.APIVersion, "kind": app.Kind, "metadata": map[string]any{"name": name, "namespace": o.namespace}, "spec": app.Spec})
 		if err != nil {
 			return err
 		}
 		_, err = u.Out.Write(out)
 		return err
 	}
-	u.Notef("Installed %s %s as %s in namespace %s", template, version, name, o.namespace)
-	return o.wait.after(ctx, u, f.Client(), o.namespace, name)
+	if asked {
+		to := ""
+		if len(o.to) > 0 {
+			to = ", to " + strings.Join(o.to, " and ")
+		}
+		detail := fmt.Sprintf("Installs %s %s as %s in %s%s.", template, t.version, name, cmp.Or(o.project, o.namespace), to)
+		if makes := installMakes(ctx, f, app); makes != "" {
+			detail += "\nMakes " + makes + "."
+		}
+		if err := u.Confirm(ctx, "Install?", detail); err != nil {
+			return err
+		}
+	}
+	if err := create(); err != nil {
+		return err
+	}
+	u.Notef("Installed %s %s as %s in namespace %s", template, t.version, name, o.namespace)
+	err = o.wait.after(ctx, u, f.Client(), o.namespace, name)
+	if asked {
+		args := append([]ui.Arg{{Value: template}}, o.where()...)
+		args = append(args, ui.Arg{Flag: "--name", Value: name}, ui.Arg{Flag: "--version", Value: t.version})
+		for _, to := range o.to {
+			args = append(args, ui.Arg{Flag: "--to", Value: to})
+		}
+		u.Repeat("vela template install", append(args, repeatParameters(asks, nil, values)...)...)
+	}
+	return err
 }
 
-func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name string, u *ui.UI) error {
+// where is the flag that says which namespace.
+func (o *templateInstall) where() []ui.Arg {
+	if o.project != "" {
+		return []ui.Arg{{Flag: "--project", Value: o.project}}
+	}
+	return []ui.Arg{{Flag: "-n", Value: o.namespace}}
+}
+
+func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name string, u *ui.UI) (err error) {
+	if u.Interactive() {
+		if err := mayWriteApplications(ctx, f.Client(), "update", o.namespace, name); err != nil {
+			return err
+		}
+	}
+	if name == "" {
+		if name, err = pickInstall(ctx, f, o.namespace, u); err != nil {
+			return err
+		}
+	}
+	var asks schema.UISchema
+	if u.Interactive() {
+		if asks, err = o.askUpgrade(ctx, f, name, u); err != nil {
+			return err
+		}
+	}
 	var before, after *v1beta1.Application
 	var changed bool
-	// The controller writes to the Application too, most of all just after it is installed.
-	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() (err error) {
-		before, after, changed, err = o.change(ctx, f, name)
-		return err
-	}); err != nil {
+	send := func(dryRun bool) error {
+		// The controller writes to the Application too, most of all just after it is installed.
+		return retry.RetryOnConflict(retry.DefaultBackoff, func() (err error) {
+			before, after, changed, err = o.change(ctx, f, name, dryRun, u)
+			return err
+		})
+	}
+	if u.Interactive() || o.dryRun {
+		err := send(true)
+		for u.Interactive() && refusedParameters(err) {
+			if o.chosen, err = correct(ctx, u, asks, o.chosen, err); err != nil {
+				return err
+			}
+			err = send(true)
+		}
+		if err != nil {
+			return err
+		}
+	} else if err := send(false); err != nil {
 		return err
 	}
 	ref, version := before.Spec.Template, after.Spec.Template.Version
@@ -204,21 +337,95 @@ func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name s
 		}
 		return nil
 	}
-	from, to := ref.Name+" "+ref.Version, ref.Name+" "+version
-	if !o.dryRun {
-		if from == to {
-			u.Notef("Changed the parameters of %s, which stays at %s", name, to)
-		} else {
-			u.Notef("Moved %s from %s to %s", name, from, to)
+	if o.dryRun {
+		return o.showChange(ctx, f, u, u.Out, before, after)
+	}
+	if u.Interactive() {
+		if err := o.showChange(ctx, f, u, u.ErrOut, before, after); err != nil {
+			return err
 		}
-		return o.wait.after(ctx, u, f.Client(), o.namespace, name)
+		if err := u.Confirm(ctx, "Upgrade "+name+"?", ""); err != nil {
+			return err
+		}
+		if err := send(false); err != nil {
+			return err
+		}
 	}
-	if from == to {
-		u.Infof("%s would stay at %s\n", name, to)
+	if from, to := ref.Name+" "+ref.Version, ref.Name+" "+version; from == to {
+		u.Notef("Changed the parameters of %s, which stays at %s", name, to)
 	} else {
-		u.Infof("%s would go from %s to %s\n", name, from, to)
+		u.Notef("Moved %s from %s to %s", name, from, to)
 	}
-	u.Info("\nParameters")
+	err = o.wait.after(ctx, u, f.Client(), o.namespace, name)
+	if u.Interactive() {
+		args := append([]ui.Arg{{Value: name}}, o.where()...)
+		args = append(args, ui.Arg{Flag: "--version", Value: version})
+		if o.publishVersion != "" {
+			args = append(args, ui.Arg{Flag: "--publish-version", Value: o.publishVersion})
+		}
+		u.Repeat("vela template upgrade", append(args, repeatParameters(asks, o.base, o.chosen)...)...)
+	}
+	return err
+}
+
+// askUpgrade settles what an upgrade changes with whoever is at the terminal, and gives the form it asked with.
+func (o *templateInstall) askUpgrade(ctx context.Context, f velacmd.Factory, name string, u *ui.UI) (schema.UISchema, error) {
+	app, t, err := o.target(ctx, f, name)
+	if err != nil {
+		return nil, err
+	}
+	o.version = t.version
+	asks := t.form(ctx, u)
+	if o.base, err = decodeParameters(app.Spec.Parameters); err != nil {
+		return nil, err
+	}
+	given, some, err := o.values(asks, o.base, u.In)
+	if err != nil {
+		return nil, err
+	}
+	form := params.Form{Schema: asks, Mode: formrules.ModeEdit, Stored: o.base}
+	switch {
+	case some || len(asks) == 0:
+		o.chosen, err = form.Fill(ctx, u, given)
+	case len(o.base) == 0:
+		o.chosen, err = params.Form{Schema: asks}.Fill(ctx, u, nil)
+	default:
+		if added := addedParameters(ctx, f, app, asks); app.Spec.Template.Version != t.version && len(added) > 0 {
+			u.Notef("New in %s %s: %s", t.name, t.version, strings.Join(added, ", "))
+		}
+		if err := leaveOut(ctx, u, t, asks, given); err != nil {
+			return nil, err
+		}
+		form.Stored = given
+		// What a new version needs first, then whatever they want to change.
+		if form.Stored, err = form.Fill(ctx, u, given); err != nil {
+			return nil, err
+		}
+		dropNulls(form.Stored)
+		o.chosen, err = form.Fill(ctx, u, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	dropNulls(o.chosen)
+	current := oam.GetPublishVersion(app)
+	if current == "" || o.publishVersion != "" || t.version == app.Spec.Template.Version && sameValues(o.base, o.chosen) {
+		return asks, nil
+	}
+	o.publishVersion, err = askPublishVersion(ctx, u, current)
+	return asks, err
+}
+
+// showChange writes what an upgrade changes to w, with no secret in it.
+func (o *templateInstall) showChange(ctx context.Context, f velacmd.Factory, u *ui.UI, w io.Writer, before, after *v1beta1.Application) error {
+	streams := util.IOStreams{In: u.In, Out: w, ErrOut: u.ErrOut}
+	from, to := before.Spec.Template.Name+" "+before.Spec.Template.Version, after.Spec.Template.Name+" "+after.Spec.Template.Version
+	if from == to {
+		streams.Infof("%s would stay at %s\n", before.Name, to)
+	} else {
+		streams.Infof("%s would go from %s to %s\n", before.Name, from, to)
+	}
+	streams.Info("\nParameters")
 	had, err := decodeParameters(before.Spec.Parameters)
 	if err != nil {
 		return err
@@ -227,118 +434,169 @@ func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name s
 	if err != nil {
 		return err
 	}
-	if err := printChange(u.IOStreams, had, has); err != nil {
+	hide := secretsOf(ctx, f, u, before, after, had, has)
+	if err := printChange(streams, hide(had), hide(has)); err != nil {
 		return err
 	}
-	u.Info("\nWhat it makes")
+	streams.Info("\nWhat it makes")
 	was, is, at, err := rendered(ctx, f, before, after)
 	if err != nil {
-		u.Infof("  cannot be compared: %s: %s\n", at, tb(err.Error()))
+		streams.Infof("  cannot be compared: %s: %s\n", at, tb(err.Error()))
 		return nil
 	}
-	return printChange(u.IOStreams, was, is)
+	return printChange(streams, hide(was), hide(is))
+}
+
+// target is the Application, and its template at the version to move it to.
+func (o *templateInstall) target(ctx context.Context, f velacmd.Factory, name string) (*v1beta1.Application, *shownTemplate, error) {
+	app := &v1beta1.Application{}
+	if err := f.Client().Get(ctx, client.ObjectKey{Namespace: o.namespace, Name: name}, app); err != nil {
+		return nil, nil, err
+	}
+	ref := app.Spec.Template
+	if ref == nil {
+		return nil, nil, fmt.Errorf("the Application %s is not made from a template", name)
+	}
+	t, err := hubTemplate(ctx, f, o.namespace, ref.Name, o.version)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The newest release can be older than a prerelease somebody chose.
+	if o.version == "" && tenancy.Newest([]string{t.version, ref.Version}) != t.version {
+		t, err = hubTemplate(ctx, f, o.namespace, ref.Name, ref.Version)
+	}
+	return app, t, err
 }
 
 // change makes the change to the Application as it is now, and returns it before and after.
-func (o *templateInstall) change(ctx context.Context, f velacmd.Factory, name string) (before, after *v1beta1.Application, changed bool, err error) {
-	app := &v1beta1.Application{}
-	if err := f.Client().Get(ctx, client.ObjectKey{Namespace: o.namespace, Name: name}, app); err != nil {
+func (o *templateInstall) change(ctx context.Context, f velacmd.Factory, name string, dryRun bool, u *ui.UI) (before, after *v1beta1.Application, changed bool, err error) {
+	app, t, err := o.target(ctx, f, name)
+	if err != nil {
 		return nil, nil, false, err
-	}
-	if app.Spec.Template == nil {
-		return nil, nil, false, fmt.Errorf("the Application %s is not made from a template", name)
 	}
 	before = app.DeepCopy()
-	ref := app.Spec.Template
-	version, err := hubVersion(ctx, f, o.namespace, ref.Name, o.version)
+	app.Spec.Template.Version = t.version
+	stored, err := decodeParameters(app.Spec.Parameters)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	// The newest release can be older than a prerelease somebody chose.
-	if o.version == "" && tenancy.Newest([]string{version, ref.Version}) != version {
-		version = ref.Version
+	values := o.chosen
+	if values == nil {
+		asks := t.form(ctx, u)
+		given, _, err := o.values(asks, stored, u.In)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if values, err = (params.Form{Schema: asks, Mode: formrules.ModeEdit, Stored: stored}).Fill(ctx, u, given); err != nil {
+			return nil, nil, false, err
+		}
+		dropNulls(values)
+	} else if !sameValues(o.base, stored) {
+		return nil, nil, false, fmt.Errorf("the parameters of %s were changed while you were changing them: run it again", name)
 	}
-	ref.Version = version
-	if app.Spec.Parameters, err = o.parameters(app.Spec.Parameters); err != nil {
-		return nil, nil, false, err
+	same := sameValues(stored, values)
+	if !same {
+		if app.Spec.Parameters, err = encodeParameters(values); err != nil {
+			return nil, nil, false, err
+		}
 	}
-	same, err := sameParameters(before.Spec.Parameters, app.Spec.Parameters)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	if same {
-		app.Spec.Parameters = before.Spec.Parameters
-	}
-	if same && version == before.Spec.Template.Version {
+	if same && t.version == strings.TrimPrefix(before.Spec.Template.Version, "v") {
+		app.Spec.Template.Version = before.Spec.Template.Version
 		return before, app, false, nil
 	}
 	current := oam.GetPublishVersion(app)
 	switch {
 	case current != "" && (o.publishVersion == "" || o.publishVersion == current):
-		return nil, nil, false, fmt.Errorf("%s is deployed only when its %s annotation changes, which is %s now: give a new one with --publish-version", name, oam.AnnotationPublishVersion, current)
+		return nil, nil, false, ui.Usagef("%s is deployed only when its %s annotation changes, which is %s now: give a new one with --publish-version", name, oam.AnnotationPublishVersion, current)
 	case o.publishVersion != "":
 		oam.SetPublishVersion(app, o.publishVersion)
 	}
 	after = app.DeepCopy()
 	var opts []client.UpdateOption
-	if o.dryRun {
+	if dryRun {
 		opts = append(opts, client.DryRunAll)
 	}
 	return before, after, true, f.Client().Update(ctx, app, opts...)
 }
 
-// hubVersion is the version of a template to use: the one asked for, if the hub has it, or its newest release. Somebody the
-// hub does not say it to can still name a version, which admission checks.
-func hubVersion(ctx context.Context, f velacmd.Factory, ns, name, version string) (string, error) {
+// hubTemplate is a template at the version asked for, if the hub has it, or at its newest release. Somebody the hub does not
+// say it to can still name a version, which admission checks; what is known of it then is only that.
+func hubTemplate(ctx context.Context, f velacmd.Factory, ns, name, version string) (*shownTemplate, error) {
 	version = strings.TrimPrefix(version, "v")
 	t, err := findTemplate(ctx, f, ns, name, version)
 	switch {
 	case kerrors.IsForbidden(err) && version != "":
-		return version, nil
+		return &shownTemplate{name: name, version: version, unread: true}, nil
 	case kerrors.IsForbidden(err):
-		return "", fmt.Errorf("you may not read the hub's templates, so say which version with --version: %w", err)
-	case err != nil:
-		return "", err
+		return nil, fmt.Errorf("you may not read the hub's templates, so say which version with --version: %w", err)
 	}
-	return t.version, nil
+	return t, err
 }
 
-// parameters are current with what the flags change.
-func (o *templateInstall) parameters(current *runtime.RawExtension) (*runtime.RawExtension, error) {
-	values, err := decodeParameters(current)
+// form is what asks for the template's parameters, or nil where it is not known.
+func (s *shownTemplate) form(ctx context.Context, u *ui.UI) schema.UISchema {
+	if s.unread {
+		return nil
+	}
+	_, asks, err := s.schemas(ctx)
 	if err != nil {
-		return nil, err
+		u.Notef("what parameters %s %s takes could not be read: %s", s.name, s.version, err)
+		return nil
 	}
-	for _, file := range o.files {
-		raw, err := os.ReadFile(file) // #nosec G304 -- the user's own file
-		if err != nil {
-			return nil, err
+	return asks
+}
+
+// values are the parameters the flags give on top of stored, null for one they remove, and whether they give any.
+func (o *templateInstall) values(asks schema.UISchema, stored map[string]any, stdin io.Reader) (map[string]any, bool, error) {
+	// Helm's own reading is kept for what the form does not take: null, and one item of a list.
+	typed, plain := params.Flags{Files: o.Files}, []string(nil)
+	for _, set := range o.Sets {
+		path, value, _ := strings.Cut(set, "=")
+		if value == "null" || strings.Contains(path, "[") {
+			plain = append(plain, set)
+			continue
 		}
-		if raw, err = yaml.YAMLToJSON(raw); err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
-		}
-		more := map[string]any{}
-		if err := json.Unmarshal(raw, &more); err != nil {
-			return nil, fmt.Errorf("%s is not a set of parameters: %w", file, err)
-		}
-		mergeParameters(values, more)
+		typed.Sets = append(typed.Sets, set)
 	}
-	for _, s := range o.set {
+	given, err := typed.Read(asks, stdin)
+	if err != nil {
+		return nil, false, err
+	}
+	values := runtime.DeepCopyJSON(stored)
+	if values == nil {
+		values = map[string]any{}
+	}
+	mergeParameters(values, given)
+	for _, s := range plain {
 		if err := strvals.ParseInto(s, values); err != nil {
-			return nil, fmt.Errorf("--set %s: %w", s, err)
+			return nil, false, ui.Usagef("--set %s: %w", s, err)
 		}
 	}
 	for _, s := range o.setString {
 		if err := strvals.ParseIntoString(s, values); err != nil {
-			return nil, fmt.Errorf("--set-string %s: %w", s, err)
+			return nil, false, ui.Usagef("--set-string %s: %w", s, err)
 		}
 	}
+	return values, len(o.Files)+len(o.Sets)+len(o.setString) > 0, nil
+}
+
+func encodeParameters(values map[string]any) (*runtime.RawExtension, error) {
 	dropNulls(values)
 	if len(values) == 0 {
 		return nil, nil
 	}
 	raw, err := json.Marshal(values)
 	return &runtime.RawExtension{Raw: raw}, err
+}
+
+// sameValues compares what two sets of parameters are written as.
+func sameValues(a, b map[string]any) bool {
+	x, err := encodeParameters(maps.Clone(a))
+	if err != nil {
+		return false
+	}
+	y, err := encodeParameters(maps.Clone(b))
+	return err == nil && (x == nil) == (y == nil) && (x == nil || string(x.Raw) == string(y.Raw))
 }
 
 func decodeParameters(p *runtime.RawExtension) (map[string]any, error) {
@@ -351,15 +609,6 @@ func decodeParameters(p *runtime.RawExtension) (map[string]any, error) {
 		values = map[string]any{}
 	}
 	return values, err
-}
-
-func sameParameters(a, b *runtime.RawExtension) (bool, error) {
-	x, err := decodeParameters(a)
-	if err != nil {
-		return false, err
-	}
-	y, err := decodeParameters(b)
-	return reflect.DeepEqual(x, y), err
 }
 
 // mergeParameters puts from into to, object by object. Anything else, a list included, is replaced.
