@@ -70,8 +70,8 @@ type SensitivePins interface {
 }
 
 // StepExpressions are the roots KubeVela answers for a workflow step's
-// expressions, which the workflow resolves when the step runs: context and
-// source, read as the step's own render would. stepContext is the render
+// expressions, which the workflow resolves when the step runs: context, source
+// and triggers, read as the step's own render would. stepContext is the render
 // context of the step named, to which its name and type are added, and record
 // is given what each step's sources resolved to. surface is what the steps run
 // on, which decides the context fields there are to read.
@@ -99,7 +99,7 @@ func StepExpressions(surface string, stepContext func(step, stepType string) pro
 		return newSourceResolver(ctx, contextValuesFor(pCtx), surface, sourceInputsFromContext(pCtx)), scope, nil
 	}
 	return wftypes.ExpressionOptions{
-		Roots: []celengine.Root{rootNamed(propexpr.ContextIdent), rootNamed(propexpr.SourceIdent)},
+		Roots: []celengine.Root{rootNamed(propexpr.ContextIdent), rootNamed(propexpr.SourceIdent), rootNamed(propexpr.TriggersIdent)},
 		Resolvers: map[string]celengine.Resolver{
 			propexpr.ContextIdent: celengine.ResolverFunc(func(ctx context.Context, _ []celengine.Read) (interface{}, error) {
 				r, _, err := resolverFor(ctx)
@@ -107,6 +107,11 @@ func StepExpressions(surface string, stepContext func(step, stepType string) pro
 					return nil, err
 				}
 				return r.expressionContext(), nil
+			}),
+			// What the triggers last found as of this reconcile: a step that runs on a
+			// later reconcile reads the values of that one.
+			propexpr.TriggersIdent: celengine.ResolverFunc(func(ctx context.Context, reads []celengine.Read) (interface{}, error) {
+				return AnswerTriggerReads(TriggerScopeFrom(ctx), reads)
 			}),
 			propexpr.SourceIdent: celengine.ResolverFunc(func(ctx context.Context, reads []celengine.Read) (interface{}, error) {
 				r, scope, err := resolverFor(ctx)

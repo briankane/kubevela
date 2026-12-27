@@ -78,7 +78,9 @@ func NewDefinitionTestCommand() *cobra.Command {
 			"#ComponentStatus and #TraitStatus check its health, message and details given the state the cluster " +
 			"reports for the rendered objects; #PolicyRender and #ApplicationPolicyRender render a policy; " +
 			"#AddonRender renders an addon as enabling it would, and #CrateRender a crate as installing it would; " +
-			"#WorkflowStepExec runs a workflow step and #SourceExec resolves a source. A case's definition is the path of its .cue file, relative to the " +
+			"#WorkflowStepExec runs a workflow step and #SourceExec resolves a source; #Trigger runs one of an " +
+			"Application's triggers over one given event, as the controller would, and reports whether it fires " +
+			"and what its action would do, writing nothing. A case's definition is the path of its .cue file, relative to the " +
 			"test file, with \".cue\" optional; a test file in a crate, or in an addon with inline crates, can " +
 			"name one of their definitions as an Application does, <crate>/<line>/<name>, tested as the crate " +
 			"install stamps it, under its installed name <crate>-<line>-<name>.\n\n" +

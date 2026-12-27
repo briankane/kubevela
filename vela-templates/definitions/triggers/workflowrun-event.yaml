@@ -1,0 +1,56 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires when a WorkflowRun in the Application's namespace succeeds, fails, is suspended or is terminated. Its kind must be allowed in the vela-core-trigger-kinds ConfigTemplate.
+  name: workflowrun-event
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "list"
+
+      parameter: close({
+        // +usage=The WorkflowRun's name; unset, every WorkflowRun matching the labels
+        name?: string
+        // +usage=Labels the WorkflowRun carries
+        matchingLabels?: [string]: string
+        // +usage=What to fire on: succeeded, failed, suspended, terminated
+        events: [_, ...] & [...("succeeded" | "failed" | "suspended" | "terminated")]
+      })
+
+      watch: {
+        apiVersion: "core.oam.dev/v1alpha1"
+        kind:       "WorkflowRun"
+        if parameter.name != _|_ {
+          name: parameter.name
+        }
+        if parameter.matchingLabels != _|_ {
+          matchingLabels: parameter.matchingLabels
+        }
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.status"]
+        events: ["update"]
+      }
+
+      schema: {
+        name:     string
+        event:    string
+        message?: string
+      }
+
+      _phases: {succeeded: "succeeded", failed: "failed", suspended: "suspending", terminated: "terminated"}
+      _phase: [if context.data.status.status != _|_ {context.data.status.status}, ""][0]
+      _was: [if context.old.status.status != _|_ {context.old.status.status}, ""][0]
+      _event: [for e, p in _phases if p == _phase {e}, ""][0]
+
+      // Once, on the change into a phase it names.
+      fire: _phase != _was && _event != "" && list.Contains(parameter.events, _event)
+
+      output: {
+        name:  context.data.metadata.name
+        event: _event
+        if context.data.status.message != _|_ if context.data.status.message != "" {
+          message: context.data.status.message
+        }
+      }

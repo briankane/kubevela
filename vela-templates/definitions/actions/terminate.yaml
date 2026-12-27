@@ -1,0 +1,15 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: ActionDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Stops the Application's running workflow until the next revision.
+  name: terminate
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "vela/application"
+
+      parameter: close({})
+
+      terminate: application.#Terminate & {$params: parameter}

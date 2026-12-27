@@ -1,0 +1,43 @@
+apiVersion: core.oam.dev/v1beta1
+kind: Application
+metadata:
+  name: shop
+  namespace: shop
+  annotations:
+    app.oam.dev/publishVersion: "7"
+spec:
+  components:
+    - name: api
+      type: webservice
+      properties: {image: shop/api:1.0.0}
+  triggers:
+    - name: on-rotate
+      source: {type: resource-watcher, properties: {apiVersion: v1, kind: Secret, name: db-creds, events: [update]}}
+      filter: context.changed.data != _|_
+      action: {type: restart-workflow}
+    - name: on-release
+      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: release, events: [update]}}
+      action: {type: update-revision, properties: {version: "$(context.data.data.release)"}}
+    - name: bump
+      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: bump}}
+      action: {type: update-revision}
+    - name: approved
+      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: approval, events: [update]}}
+      filter: context.data.data.approved == "yes"
+      action: {type: resume, properties: {step: approve}}
+    - name: undo-on-hold
+      source: {type: app-event, properties: {events: [workflow-suspended]}}
+      action: {type: rollback}
+    - name: nightly
+      source: {type: cronjob, properties: {schedule: "0 2 * * *"}}
+      suspend: true
+      action: {type: restart-workflow}
+    - name: new-chart
+      source: {type: helm-repository, properties: {registry: charts, chart: redis, version: "1.x"}}
+      action: {type: restart-workflow}
+    - name: on-deploy
+      source: {type: resource-watcher, properties: {apiVersion: apps/v1, kind: Deployment}}
+      action: {type: restart-workflow}
+    - name: tell-team
+      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: release, events: [update]}}
+      action: {type: notify, properties: {text: "released $(context.data.data.release)"}}

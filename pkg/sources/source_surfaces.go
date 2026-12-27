@@ -61,6 +61,9 @@ const (
 	SurfaceOperationComponent   = "operationComponent"
 	SurfaceOperationApplication = "operationApplication"
 	SurfaceOperationCluster     = "operationCluster"
+	// SurfaceTrigger is an expression in a trigger's source properties. It
+	// resolves on the hub before the trigger runs, and may not read `triggers`.
+	SurfaceTrigger = "trigger"
 )
 
 // sourceReadingSurfaces is the one list of surfaces where an expression may read
@@ -79,6 +82,7 @@ var sourceReadingSurfaces = []string{
 	SurfaceOperationComponent,
 	SurfaceOperationApplication,
 	SurfaceOperationCluster,
+	SurfaceTrigger,
 }
 
 // IsOperationStep reports whether surface is a step of an OperationTemplate.
@@ -132,8 +136,9 @@ func SurfaceReadsComponents(surface string) bool {
 }
 
 // RootsFor is every root an expression on this surface may read. Every surface
-// offers `context`, only a step offers `steps` and `each`, and the rest
-// follow from the surface lists above.
+// offers `context`, every one but a trigger's own properties offers `triggers`,
+// a workflow step alone offers `steps` and `each`, and the rest follow from the
+// surface lists above.
 func RootsFor(surface string) []string {
 	roots := []string{propexpr.ContextIdent}
 	if SurfaceReadsSource(surface) {
@@ -144,6 +149,9 @@ func RootsFor(surface string) []string {
 	}
 	if surface == SurfaceWorkflowStep || IsOperationStep(surface) {
 		roots = append(roots, propexpr.StepsIdent, propexpr.EachIdent)
+	}
+	if SurfaceReadsTriggers(surface) {
+		roots = append(roots, propexpr.TriggersIdent)
 	}
 	return roots
 }

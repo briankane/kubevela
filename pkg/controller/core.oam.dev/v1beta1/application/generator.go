@@ -404,7 +404,8 @@ func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile
 // deployHealthCheck is the health check a deploy step makes before it
 // applies. A healthy component is not applied, so for a composition this check
 // does what its apply would: it stamps the placement with the current revision
-// and dispatches its traits' objects into that revision's tracker.
+// and dispatches its traits' objects into that revision's tracker. A component
+// that reads a trigger is always applied, so it renders what was read.
 func (h *AppHandler) deployHealthCheck(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
 	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, true)
 }
@@ -447,6 +448,9 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 			return false, nil, nil, nil, err
 		}
 		h.renderAsRequester(ctx, wl)
+		if deploying && sources.ReadsTriggers(wl.Ctx.GetCtx()) {
+			return false, nil, nil, nil, nil
+		}
 
 		readyWorkload, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, clusterName, h.forcedNamespace(overrideNamespace))
 		if err != nil {
@@ -745,6 +749,7 @@ func (h *AppHandler) prepareWorkloadAndManifests(ctx context.Context,
 		}
 		ctxData.Ctx = h.withRenderScope(base, af)
 		withComponentScope(ctxData, scope)
+		h.withTriggerScope(ctxData, comp)
 		if ns := componentNamespaceFromContext(ctx); ns != "" {
 			ctxData.Namespace = ns
 		}

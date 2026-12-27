@@ -23,6 +23,7 @@ import (
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/cue/cuex/providers/base64"
 	cueext "github.com/kubevela/pkg/cue/cuex/providers/cue"
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
 	cuexutil "github.com/kubevela/pkg/cue/cuex/providers/util"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/singleton"
@@ -123,7 +124,7 @@ var ConditionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Comp
 //
 // A render can run many times per reconcile, in admission, in dry-run and in
 // vela mcp, so these templates get only what was built for them (helm, addon,
-// crate) and pure computation (base64, cue, util). vela/kube and
+// crate) and pure computation (base64, cue, util, semver). vela/kube and
 // vela/velaconfig keep their read schemas so existing templates compile, and
 // refuse every call unless vela-core runs with
 // --legacy-workload-read-providers (workload_providers.go); vela/kube has no
@@ -140,6 +141,7 @@ func WorkloadPackages() []cuexruntime.Package {
 		base64.Package,
 		cueext.Package,
 		cuexutil.Package,
+		semver.Package,
 		workloadKubePackage,
 		workloadVelaConfigPackage,
 	}
@@ -166,7 +168,7 @@ func CompositionPackages() []cuexruntime.Package {
 // compiles a composition with calls disabled.
 var CompositionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
 	compiler := cuex.NewCompilerWithInternalPackages(CompositionPackages()...)
-	loadExternalPackages(compiler, "composition compiler", nil)
+	LoadExternalPackages(compiler, "composition compiler", nil)
 	return compiler
 })
 
@@ -176,16 +178,16 @@ var WorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compi
 	// does (vela def, admission); its calls resolve only under the composition
 	// engine.
 	compiler := checked(cuex.NewCompilerWithInternalPackages(append(WorkloadPackages(), composition.Package)...))
-	loadExternalPackages(compiler, "workload compiler", nil)
+	LoadExternalPackages(compiler, "workload compiler", nil)
 	return compiler
 })
 
-// loadExternalPackages loads the Packages in the system definition namespace,
+// LoadExternalPackages loads the Packages in the system definition namespace,
 // or in every namespace under --legacy-namespaced-packages, into compiler,
 // and keeps them current when the watch is enabled, as the
 // upstream default compiler does. what names the compiler in logs. dyn is
 // the client the Packages are listed with; nil is the process's.
-func loadExternalPackages(compiler *cuex.Compiler, what string, dyn dynamic.Interface) {
+func LoadExternalPackages(compiler *cuex.Compiler, what string, dyn dynamic.Interface) {
 	externalpackages.GuardProviderClient()
 	// See the note in pkg/workflow/providers/compiler.go: LoadExternalPackages
 	// and ListenExternalPackages reach config.GetConfigOrDie, which exits the
