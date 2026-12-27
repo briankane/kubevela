@@ -1,10 +1,12 @@
 import (
+	"list"
 	"vela/definition"
 	"vela/kube"
 	"vela/builtin"
 )
 
 "apply-deployment": definition.#WorkflowStep & {
+	idempotent:  true
 	description: "Apply deployment with specified image and cmd."
 	alias:       ""
 	category:    "Resource Management"
@@ -12,18 +14,40 @@ import (
 		image: {type: string, required: true}
 		replicas: {type: int, default: 1}
 		cluster: {type: string, default: ""}
+		environment: {type: string, description: "The project's environment to use, in place of a namespace"}
 		cmd: {type: [...string]}
 	}
 	run: {
+		// The environment's namespace and cluster, or those given.
+		_place: {
+			if params.environment.value == _|_ {
+				namespace: context.namespace
+				cluster:   params.cluster.value
+			}
+			if params.environment.value != _|_ {
+				let at = [
+					if context.project.environments[params.environment.value] != _|_ {context.project.environments[params.environment.value]},
+					error("the project has no environment \(params.environment.value)"),
+				][0]
+				namespace: at.namespace
+				cluster: [
+					if params.cluster.value == "" && len(at.clusters) == 1 {at.clusters[0]},
+					if params.cluster.value == "" {error("environment \(params.environment.value) is on several clusters: set cluster")},
+					if list.Contains(at.clusters, params.cluster.value) {params.cluster.value},
+					error("environment \(params.environment.value) is not on cluster \(params.cluster.value)"),
+				][0]
+			}
+		}
+
 		output: kube.#Apply & {
 			$params: {
-				cluster: params.cluster.value
+				cluster: _place.cluster
 				value: {
 					apiVersion: "apps/v1"
 					kind:       "Deployment"
 					metadata: {
 						name:      context.stepName
-						namespace: context.namespace
+						namespace: _place.namespace
 					}
 					spec: {
 						selector: matchLabels: "workflow.oam.dev/step-name": "\(context.name)-\(context.stepName)"

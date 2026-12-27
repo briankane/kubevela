@@ -41,6 +41,7 @@ fun deployCloudResource(): String = defineWorkflowStep(
 	description = "Deploy cloud resource and deliver secret to multi clusters.",
 	// Declared here so run can read it: a reference resolves lexically.
 	params = envBindingParams,
+	idempotent = true,
 	run = obj(
 		"app" to OpDeployCloudResource.with(thisApp, obj(
 			"env" to p("env"),

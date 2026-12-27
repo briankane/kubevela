@@ -46,6 +46,7 @@ print(define_workflow_step(
 	optional("cluster"): string_type,
 })).describe("Declare the location to bind"),
 	}),
+	idempotent=True,
 	run={
 		"app": OpShareCloudResource.with_(thisApp, {
 			"env": p.env,

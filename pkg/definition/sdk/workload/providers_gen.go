@@ -1063,6 +1063,93 @@ func KubeListReturnsAt(r sdk.Ref[KubeListReturns]) KubeListReturnsRef { return K
 // KubeList is the action kube.#List of vela/kube.
 var KubeList = sdk.NewAction[KubeListParams, KubeListReturns, KubeListReturnsRef]("vela/kube", "kube.#List", KubeListReturnsAt)
 
+// SemverHighestParams is what SemverHighest takes.
+type SemverHighestParams struct {
+	sdk.ValOf[SemverHighestParams] `json:"-"`
+	// The versions to choose from, such as a registry's tags
+	Versions sdk.Val[[]string] `json:"versions,omitzero"`
+	// A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease
+	Range sdk.Val[string] `json:"range,omitzero"`
+}
+
+// SemverHighestParamsRef reads a SemverHighestParams through its fields.
+type SemverHighestParamsRef struct{ sdk.Ref[SemverHighestParams] }
+
+// SemverHighestParamsAt reads r through its fields.
+func SemverHighestParamsAt(r sdk.Ref[SemverHighestParams]) SemverHighestParamsRef {
+	return SemverHighestParamsRef{r}
+}
+
+func (r SemverHighestParamsRef) Versions() sdk.Ref[[]string] {
+	return sdk.Child[[]string](r.Ref, "versions")
+}
+
+func (r SemverHighestParamsRef) Range() sdk.Ref[string] { return sdk.Child[string](r.Ref, "range") }
+
+// SemverHighestReturns is what SemverHighest returns.
+type SemverHighestReturns struct {
+	sdk.ValOf[SemverHighestReturns] `json:"-"`
+	// The version chosen, as written in versions
+	Version sdk.Val[string] `json:"version,omitzero"`
+}
+
+// SemverHighestReturnsRef reads a SemverHighestReturns through its fields.
+type SemverHighestReturnsRef struct{ sdk.Ref[SemverHighestReturns] }
+
+// SemverHighestReturnsAt reads r through its fields.
+func SemverHighestReturnsAt(r sdk.Ref[SemverHighestReturns]) SemverHighestReturnsRef {
+	return SemverHighestReturnsRef{r}
+}
+
+func (r SemverHighestReturnsRef) Version() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "version")
+}
+
+// SemverHighest is the action semver.#Highest of vela/semver.
+var SemverHighest = sdk.NewAction[SemverHighestParams, SemverHighestReturns, SemverHighestReturnsRef]("vela/semver", "semver.#Highest", SemverHighestReturnsAt)
+
+// SemverSatisfiesParams is what SemverSatisfies takes.
+type SemverSatisfiesParams struct {
+	sdk.ValOf[SemverSatisfiesParams] `json:"-"`
+	Version                          sdk.Val[string] `json:"version,omitzero"`
+	Range                            sdk.Val[string] `json:"range,omitzero"`
+}
+
+// SemverSatisfiesParamsRef reads a SemverSatisfiesParams through its fields.
+type SemverSatisfiesParamsRef struct{ sdk.Ref[SemverSatisfiesParams] }
+
+// SemverSatisfiesParamsAt reads r through its fields.
+func SemverSatisfiesParamsAt(r sdk.Ref[SemverSatisfiesParams]) SemverSatisfiesParamsRef {
+	return SemverSatisfiesParamsRef{r}
+}
+
+func (r SemverSatisfiesParamsRef) Version() sdk.Ref[string] {
+	return sdk.Child[string](r.Ref, "version")
+}
+
+func (r SemverSatisfiesParamsRef) Range() sdk.Ref[string] { return sdk.Child[string](r.Ref, "range") }
+
+// SemverSatisfiesReturns is what SemverSatisfies returns.
+type SemverSatisfiesReturns struct {
+	sdk.ValOf[SemverSatisfiesReturns] `json:"-"`
+	Ok                                sdk.Val[bool] `json:"ok,omitzero"`
+}
+
+// SemverSatisfiesReturnsRef reads a SemverSatisfiesReturns through its fields.
+type SemverSatisfiesReturnsRef struct {
+	sdk.Ref[SemverSatisfiesReturns]
+}
+
+// SemverSatisfiesReturnsAt reads r through its fields.
+func SemverSatisfiesReturnsAt(r sdk.Ref[SemverSatisfiesReturns]) SemverSatisfiesReturnsRef {
+	return SemverSatisfiesReturnsRef{r}
+}
+
+func (r SemverSatisfiesReturnsRef) Ok() sdk.Ref[bool] { return sdk.Child[bool](r.Ref, "ok") }
+
+// SemverSatisfies is the action semver.#Satisfies of vela/semver.
+var SemverSatisfies = sdk.NewAction[SemverSatisfiesParams, SemverSatisfiesReturns, SemverSatisfiesReturnsRef]("vela/semver", "semver.#Satisfies", SemverSatisfiesReturnsAt)
+
 // UtilTruncateParams is what UtilTruncate takes.
 type UtilTruncateParams struct {
 	sdk.ValOf[UtilTruncateParams] `json:"-"`

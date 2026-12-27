@@ -6,6 +6,7 @@ import (
 )
 
 "depends-on-app": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Wait for the specified Application to complete."
 	category:    "Application Delivery"
 	params: {

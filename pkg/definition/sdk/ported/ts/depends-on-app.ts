@@ -22,6 +22,7 @@ console.log(defineWorkflowStep({
 		"namespace": t.string().describe("Specify the namespace of the dependent Application"),
 	}),
 	category: "Application Delivery",
+	idempotent: true,
 	run: {
 		dependsOn: call(kube.Read, {
 			value: application({

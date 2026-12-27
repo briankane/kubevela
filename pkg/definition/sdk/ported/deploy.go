@@ -43,6 +43,7 @@ func Deploy() ([]byte, error) {
 			{"parallelism", sdk.Int().Describe("Maximum number of concurrent delivered components.").Default(5)},
 			{"ignoreTerraformComponent", sdk.Bool().Describe("If set false, this step will apply the components with the terraform workload.").Default(true)},
 		}),
+		Idempotent: true,
 		Run: sdk.Obj{
 			{sdk.If(sdk.Eq(sdk.P("auto"), false)), sdk.Obj{
 				{"suspend", sdk.Call(sdk.BuiltinSuspend, sdk.BuiltinSuspendParams{

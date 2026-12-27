@@ -64,6 +64,7 @@ func BuildPushImage() ([]byte, error) {
 		}),
 		Attributes: sdk.Obj{},
 		Category:   "CI Integration",
+		Idempotent: false,
 		Run: sdk.Obj{
 			{sdk.Let("build"), sdk.P("context")},
 			{sdk.Let("creds"), sdk.P("credentials")},

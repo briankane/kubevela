@@ -11,6 +11,7 @@ import (
 }
 
 "apply-terraform-config": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Apply terraform configuration in the step"
 	alias:       ""
 	attributes: {}

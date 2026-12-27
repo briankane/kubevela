@@ -231,22 +231,38 @@ func definitionAbsent(err error) bool {
 	return kerrors.IsNotFound(err) || runtime.IsNotRegisteredError(err) || meta.IsNoMatchError(err)
 }
 
+// v2Header is what the runtime reads of a Definitions 2.0 Definition's
+// header, the legacy definition's header it synthesizes.
+type v2Header struct {
+	Type       string `json:"type"`
+	Attributes struct {
+		Workload     common.WorkloadTypeDescriptor   `json:"workload"`
+		Stage        v1beta1.StageType               `json:"stage"`
+		Requirements *v1beta1.DefinitionRequirements `json:"requirements"`
+		Idempotent   *bool                           `json:"idempotent"`
+	} `json:"attributes"`
+}
+
+// headerOf is d's header as the runtime reads it.
+func headerOf(d *v2alpha1.Definition) (v2Header, error) {
+	var h v2Header
+	if d.Spec.Header != nil {
+		if err := json.Unmarshal(d.Spec.Header.Raw, &h); err != nil {
+			return h, errors.Wrapf(err, "definition %s header", d.Name)
+		}
+	}
+	return h, nil
+}
+
 // loadDefinition loads a Definitions 2.0 Definition of the given kind.
 func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (*Template, error) {
 	d := new(v2alpha1.Definition)
 	if err := oamutil.GetDefinition(ctx, cli, d, name); err != nil {
 		return nil, err
 	}
-	var header struct {
-		Type       string `json:"type"`
-		Attributes struct {
-			Workload common.WorkloadTypeDescriptor `json:"workload"`
-		} `json:"attributes"`
-	}
-	if d.Spec.Header != nil {
-		if err := json.Unmarshal(d.Spec.Header.Raw, &header); err != nil {
-			return nil, errors.Wrapf(err, "definition %s header", name)
-		}
+	header, err := headerOf(d)
+	if err != nil {
+		return nil, err
 	}
 	if header.Type != kind {
 		return nil, errors.Errorf("definition %s is a %s, not a %s", name, header.Type, kind)
@@ -255,17 +271,23 @@ func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (
 }
 
 // v2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an
-// ApplicationRevision records: its prepared program as the template.
+// ApplicationRevision records: its prepared program as the template, and
+// whether it is safe to run again.
 func v2StepDefinition(d *v2alpha1.Definition) (*v1beta1.WorkflowStepDefinition, error) {
 	program, err := v2engine.Program(&d.Spec)
 	if err != nil {
 		return nil, errors.WithMessagef(err, "prepare definition %s", d.Name)
 	}
+	header, err := headerOf(d)
+	if err != nil {
+		return nil, err
+	}
 	return &v1beta1.WorkflowStepDefinition{
 		TypeMeta:   metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: v1beta1.WorkflowStepDefinitionKind},
 		ObjectMeta: metav1.ObjectMeta{Name: d.Name, Namespace: d.Namespace},
 		Spec: v1beta1.WorkflowStepDefinitionSpec{
-			Schematic: &common.Schematic{CUE: &common.CUE{Template: program}},
+			Schematic:  &common.Schematic{CUE: &common.CUE{Template: program}},
+			Idempotent: header.Attributes.Idempotent,
 		},
 	}, nil
 }

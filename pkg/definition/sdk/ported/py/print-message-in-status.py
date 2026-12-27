@@ -15,6 +15,7 @@ print(define_workflow_step(
 		"message": string(),
 	}),
 	category="Process Control",
+	idempotent=True,
 	run={
 		"msg": call(BuiltinMessage, BuiltinMessageParams(
 			message=p.message,

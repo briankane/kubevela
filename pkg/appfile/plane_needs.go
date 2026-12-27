@@ -16,7 +16,10 @@ limitations under the License.
 
 package appfile
 
-import "github.com/oam-dev/kubevela/pkg/oam/planeneeds"
+import (
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
+)
 
 // PlaneNeeds are the planes a cluster has to have for the component and its traits, those of the definitions that theirs
 // extend included.
@@ -26,6 +29,7 @@ func (comp *Component) PlaneNeeds() []planeneeds.Need {
 		if t.ComponentDefinition != nil {
 			all = planeneeds.Add(all, comp.Type, t.ComponentDefinition.Spec.Requirements)
 		}
+		all = planeneeds.Add(all, comp.Type, v2Requirements(t))
 		for _, d := range t.AncestorComponentDefinitions {
 			all = planeneeds.Add(all, comp.Type, d.Spec.Requirements)
 		}
@@ -38,9 +42,21 @@ func (comp *Component) PlaneNeeds() []planeneeds.Need {
 		if t.TraitDefinition != nil {
 			all = planeneeds.Add(all, trait.Name, t.TraitDefinition.Spec.Requirements)
 		}
+		all = planeneeds.Add(all, trait.Name, v2Requirements(t))
 		for _, d := range t.AncestorTraitDefinitions {
 			all = planeneeds.Add(all, trait.Name, d.Spec.Requirements)
 		}
 	}
 	return all
+}
+
+// v2Requirements are the requirements in the header of a Definitions 2.0
+// Definition, nil for a legacy definition. Loading refuses a header that does
+// not decode.
+func v2Requirements(t *Template) *v1beta1.DefinitionRequirements {
+	if t.Definition == nil {
+		return nil
+	}
+	h, _ := headerOf(t.Definition)
+	return h.Attributes.Requirements
 }

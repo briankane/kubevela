@@ -25,6 +25,8 @@ func Export2config() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	exportCluster := sdk.Definition("ExportCluster")
+	place := sdk.Hidden("place")
+	at := sdk.Local("at")
 	return sdk.WorkflowStepDefinition{
 		Name:    "export2config",
 		Imports: []string{"vela/kube"},
@@ -37,23 +39,34 @@ func Export2config() ([]byte, error) {
 		Description: "Export data to specified Kubernetes ConfigMap in your workflow.",
 		Params: sdk.Decl(sdk.Obj{
 			{"configName", sdk.String().Describe("Specify the name of the config map")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 			{"namespace", sdk.String().Describe("Specify the namespace of the config map").Optional()},
 			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data of config map")},
 			{"cluster", exportCluster.With(sdk.Obj{
 				{"description", "Specify the cluster of the config map"},
 			})},
 		}),
-		Category: "Resource Management",
+		Category:   "Resource Management",
+		Idempotent: true,
 		Run: sdk.Obj{
+			// The environment's namespace and cluster, or those given.
+			{place, sdk.Obj{
+				{sdk.If(sdk.P("environment").IsUnset()), sdk.Obj{
+					{"namespace", sdk.OrElse(sdk.P("namespace"), ctx.Get("namespace"))},
+					{"cluster", sdk.P("cluster")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{sdk.Let("at"), sdk.OrElse(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
+					{"namespace", at.Get("namespace")},
+					{"cluster", sdk.FirstOf(sdk.OnlyIf(sdk.And(sdk.Eq(sdk.P("cluster"), ""), sdk.Eq(sdk.Len(at.Get("clusters")), 1)), sdk.At(at.Get("clusters"), 0)), sdk.OnlyIf(sdk.Eq(sdk.P("cluster"), ""), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", sdk.P("environment")))), sdk.OnlyIf(sdk.Lists.Contains(at.Get("clusters"), sdk.P("cluster")), sdk.P("cluster")), sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", sdk.P("environment"), sdk.P("cluster"))))},
+				}},
+			}},
 			{"apply", sdk.Call(sdk.KubeApplyOf(sdk.ConfigMapAt), sdk.KubeApplyParamsOf[sdk.ConfigMap]{
-				Cluster: sdk.As[string](sdk.P("cluster")),
+				Cluster: sdk.As[string](place.Get("cluster")),
 				Value: sdk.As[sdk.ConfigMap](sdk.NewConfigMap(sdk.Obj{
 					{"metadata", sdk.Obj{
-						{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 						{"name", sdk.P("configName")},
-						{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-							{"namespace", sdk.P("namespace")},
-						}},
+						{"namespace", place.Get("namespace")},
 					}},
 					{"data", sdk.P("data")},
 				})),

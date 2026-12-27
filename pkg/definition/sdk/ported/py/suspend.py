@@ -16,6 +16,7 @@ print(define_workflow_step(
 		"message": string().describe("The suspend message to show").optional(),
 	}),
 	category="Process Control",
+	idempotent=True,
 	run={
 		"suspend": BuiltinSuspend.call_with({
 			If(p.duration.is_set()): {

@@ -58,7 +58,8 @@ func DeployCloudResource() ([]byte, error) {
 		With:        []any{cloudResourceStep},
 		Description: "Deploy cloud resource and deliver secret to multi clusters.",
 		// Declared here so run can read it: a reference resolves lexically.
-		Params: envBindingParams,
+		Params:     envBindingParams,
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"app", sdk.OpDeployCloudResource.With(thisApp, sdk.Obj{
 				{"env", sdk.P("env")},

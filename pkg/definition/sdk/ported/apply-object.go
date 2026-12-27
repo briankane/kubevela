@@ -24,19 +24,41 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyObject() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	place := sdk.Hidden("place")
+	at := sdk.Local("at")
 	return sdk.WorkflowStepDefinition{
 		Name:        "apply-object",
 		Imports:     []string{"vela/kube"},
 		Description: "Apply raw kubernetes objects for your workflow steps",
 		Params: sdk.Decl(sdk.Obj{
 			{"value", sdk.ParamOf(sdk.ObjectType).Describe("Specify Kubernetes native resource object to be applied")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 		}),
-		Category: "Resource Management",
+		Category:   "Resource Management",
+		Idempotent: true,
 		Run: sdk.Obj{
-			{"apply", sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-				Cluster: sdk.As[string](sdk.P("cluster")),
-				Value:   sdk.As[map[string]any](sdk.P("value")),
+			// The environment's namespace and cluster, or those given.
+			{place, sdk.Obj{
+				{sdk.If(sdk.P("environment").IsUnset()), sdk.Obj{
+					{"cluster", sdk.P("cluster")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{sdk.Let("at"), sdk.OrElse(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
+					{"namespace", at.Get("namespace")},
+					{"cluster", sdk.FirstOf(sdk.OnlyIf(sdk.And(sdk.Eq(sdk.P("cluster"), ""), sdk.Eq(sdk.Len(at.Get("clusters")), 1)), sdk.At(at.Get("clusters"), 0)), sdk.OnlyIf(sdk.Eq(sdk.P("cluster"), ""), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", sdk.P("environment")))), sdk.OnlyIf(sdk.Lists.Contains(at.Get("clusters"), sdk.P("cluster")), sdk.P("cluster")), sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", sdk.P("environment"), sdk.P("cluster"))))},
+				}},
+			}},
+			{"apply", sdk.KubeApply.CallWith(sdk.Obj{
+				{"value", sdk.P("value")},
+				{"cluster", place.Get("cluster")},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{"value", sdk.Obj{
+						{"metadata", sdk.Obj{
+							{"namespace", place.Get("namespace")},
+						}},
+					}},
+				}},
 			})},
 		},
 	}.Publish()

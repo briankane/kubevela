@@ -112,7 +112,8 @@ func Webhook() ([]byte, error) {
 			{"data", sdk.ParamOf(sdk.ObjectType).Describe("Specify the data you want to send").Optional()},
 			{"timeout", requestTimeout},
 		}),
-		Category: "External Intergration",
+		Category:   "External Integration",
+		Idempotent: false,
 		Run: sdk.Obj{
 			{sdk.If(sdk.And(sdk.P("url").Get("value").IsUnset(), sdk.P("url").Get("secretRef").IsUnset())), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

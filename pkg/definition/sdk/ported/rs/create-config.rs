@@ -56,6 +56,7 @@ pub fn create_config() -> String {
 				"description" => "Specify the content of the config.",
 			},
 		}).into(),
+		idempotent: true.into(),
 		run: obj! {
 			"deploy" => CONFIG_CREATE_CONFIG.call_with(configRef.clone().with(obj! {
 				params => params_.clone(),

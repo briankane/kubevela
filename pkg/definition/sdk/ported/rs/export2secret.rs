@@ -6,6 +6,8 @@ use vela_definitions::k8s::{Secret, SecretRef};
 /// export2secret publishes export2secret.
 pub fn export2secret() -> String {
 	let exportCluster = def("ExportCluster");
+	let place = hidden("place");
+	let at_ = local("at");
 	let data = local("data");
 	let registry = local("registry");
 	let registryData = local("registryData");
@@ -21,6 +23,7 @@ pub fn export2secret() -> String {
 		description: "Export data to Kubernetes Secret in your workflow.".into(),
 		params: decl(obj! {
 			"secretName" => t::string().describe("Specify the name of the secret"),
+			"environment" => t::string().describe("The project's environment to use, in place of a namespace").optional(),
 			"namespace" => t::string().describe("Specify the namespace of the secret").optional(),
 			"type" => t::string().describe("Specify the type of the secret").optional(),
 			"data" => param_of(obj! {}).describe("Specify the data of secret"),
@@ -35,7 +38,20 @@ pub fn export2secret() -> String {
 		}).describe("Specify the docker data").optional(),
 		}).into(),
 		category: "Resource Management".into(),
+		idempotent: true.into(),
 		run: obj! {
+			// The environment's namespace and cluster, or those given.
+			place => obj! {
+				If(p("environment").is_unset()) => obj! {
+					"namespace" => or_else(p("namespace"), ctx().get("namespace")),
+					"cluster" => p("cluster"),
+				},
+				If(p("environment").is_set()) => obj! {
+					Let("at") => or_else(at(ctx().get(["project", "environments"]), p("environment")), fail(fmt!("the project has no environment {}", p("environment")))),
+					"namespace" => at_.get("namespace"),
+					"cluster" => first_of!(only_if(and(eq(p("cluster"), ""), eq(len(at_.get("clusters")), 1)), at(at_.get("clusters"), 0)), only_if(eq(p("cluster"), ""), fail(fmt!("environment {} is on several clusters: set cluster", p("environment")))), only_if(list::contains(at_.get("clusters"), p("cluster")), p("cluster")), fail(fmt!("environment {} is not on cluster {}", p("environment"), p("cluster")))),
+				},
+			},
 			"secret" => obj! {
 				"data" => one_of!(obj! {}).default(p("data")),
 				If(and(eq(p("kind"), "docker-registry"), p("dockerRegistry").is_set())) => obj! {
@@ -54,7 +70,7 @@ pub fn export2secret() -> String {
 					},
 				},
 				"apply" => call(KUBE_APPLY.of(SecretRef), KubeApplyParamsOf::<Secret> {
-					cluster: p("cluster").into(),
+					cluster: place.get("cluster").into(),
 					value: as_val(secret(obj! {
 						If(and(p("type").is_unset(), eq(p("kind"), "docker-registry"))) => obj! {
 							"type" => "kubernetes.io/dockerconfigjson",
@@ -63,11 +79,8 @@ pub fn export2secret() -> String {
 							"type" => p("type"),
 						},
 						"metadata" => obj! {
-							"namespace" => string_type().default(ctx().get("namespace")),
 							"name" => p("secretName"),
-							If(p("namespace").is_set()) => obj! {
-								"namespace" => p("namespace"),
-							},
+							"namespace" => place.get("namespace"),
 						},
 						"stringData" => data.clone(),
 					})),

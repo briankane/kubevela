@@ -15,6 +15,7 @@ console.log(defineWorkflowStep({
 		"message": t.string().describe("The suspend message to show").optional(),
 	}),
 	category: "Process Control",
+	idempotent: true,
 	run: {
 		suspend: builtin.Suspend.callWith({
 			[If(p.duration.isSet())]: {

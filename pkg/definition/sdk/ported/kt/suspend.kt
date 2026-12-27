@@ -14,6 +14,7 @@ fun suspend(): String = defineWorkflowStep(
 		"message" to t.string().describe("The suspend message to show").optional(),
 	)),
 	category = "Process Control",
+	idempotent = true,
 	run = obj(
 		"suspend" to BuiltinSuspend.callWith(obj(
 			If(p("duration").isSet()) to obj(

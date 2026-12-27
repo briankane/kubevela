@@ -25,6 +25,7 @@ fun deploy(): String = defineWorkflowStep(
 		"parallelism" to t.int().describe("Maximum number of concurrent delivered components.").default(5),
 		"ignoreTerraformComponent" to t.bool().describe("If set false, this step will apply the components with the terraform workload.").default(true),
 	)),
+	idempotent = true,
 	run = obj(
 		If(eq(p("auto"), false)) to obj(
 			"suspend" to call(BuiltinSuspend, BuiltinSuspendParams(

@@ -185,6 +185,10 @@ func Neg(a any) Dyn { return Dyn{path: "-" + cueOf(a)} }
 // Len is the length of a string, list or object.
 func Len(x any) Dyn { return Dyn{path: "len(" + cueOf(x) + ")"} }
 
+// Fail is a value that fails with message, CUE's error(message): an
+// element of a list read where no other applies, to refuse with a reason.
+func Fail(message any) Dyn { return Dyn{path: "error(" + cueOf(message) + ")"} }
+
 // At is the element i of a list, or the field i of an object.
 func At(x, i any) Dyn { return Dyn{path: cueOf(x) + "[" + cueOf(i) + "]"} }
 
@@ -657,9 +661,11 @@ func Task[P, R, RR any](run *Run, name string, action Action[P, R, RR], params P
 	return Ref[R]{path: name + ".$returns"}
 }
 
-// StepDef is a workflow step of params P.
+// StepDef is a workflow step of params P. Idempotent says it is safe to
+// run again, which an Operation reads.
 type StepDef[P any] struct {
 	Name, Description, Category, Scope string
+	Idempotent                         bool
 	Params                             *P
 	Run                                func(p *P, ctx WorkflowstepTemplateContextRef, run *Run)
 }
@@ -680,6 +686,9 @@ func PublishStep[P any](d StepDef[P]) ([]byte, error) {
 	}
 	if d.Scope != "" {
 		spec["scope"] = d.Scope
+	}
+	if d.Idempotent {
+		spec["idempotent"] = true
 	}
 	return document("workflow-step", d.Name, imports, spec)
 }

@@ -31,7 +31,8 @@ func PrintMessageInStatus() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"message", sdk.String()},
 		}),
-		Category: "Process Control",
+		Category:   "Process Control",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"msg", sdk.Call(sdk.BuiltinMessage, sdk.BuiltinMessageParams{
 				Message: sdk.As[string](sdk.P("message")),

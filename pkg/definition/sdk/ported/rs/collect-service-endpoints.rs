@@ -26,6 +26,7 @@ pub fn collect_service_endpoints() -> String {
 			"protocal" => t::one_of(&["http", "https"]).describe("The protocal of endpoint url").default("http"),
 		}).into(),
 		category: "Application Delivery".into(),
+		idempotent: true.into(),
 		run: obj! {
 			"collect" => QUERY_COLLECT_SERVICE_ENDPOINTS.call_with(obj! {
 				"app" => obj! {

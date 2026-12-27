@@ -99,7 +99,8 @@ print(define_workflow_step(
 		"data": param_of(object_type).describe("Specify the data you want to send").optional(),
 		"timeout": requestTimeout,
 	}),
-	category="External Intergration",
+	category="External Integration",
+	idempotent=False,
 	run={
 		If(and_(p.url.value.is_unset(), p.url.secretRef.is_unset())): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(

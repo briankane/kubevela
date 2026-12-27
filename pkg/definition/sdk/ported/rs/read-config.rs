@@ -46,6 +46,7 @@ pub fn read_config() -> String {
 		with: vec![configStep.clone().into_value()],
 		description: "Read a config, whichever holds it: a Config's Secret or a legacy one".into(),
 		params: configParams.clone().into(),
+		idempotent: true.into(),
 		run: obj! {
 			"output" => CONFIG_READ_CONFIG.call_with(configRef.clone().with(obj! {
 				params => params_.clone(),

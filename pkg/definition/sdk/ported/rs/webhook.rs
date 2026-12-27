@@ -97,7 +97,8 @@ pub fn webhook() -> String {
 			"data" => param_of(object_type()).describe("Specify the data you want to send").optional(),
 			"timeout" => requestTimeout.clone(),
 		}).into(),
-		category: "External Intergration".into(),
+		category: "External Integration".into(),
+		idempotent: false.into(),
 		run: obj! {
 			If(and(p("url").get("value").is_unset(), p("url").get("secretRef").is_unset())) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {

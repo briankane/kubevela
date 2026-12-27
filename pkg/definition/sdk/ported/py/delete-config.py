@@ -49,6 +49,7 @@ print(define_workflow_step(
 	with_=[configStep],
 	description="Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params=configParams,
+	idempotent=True,
 	run={
 		"deploy": ConfigDeleteConfig.call_with(configRef.with_({
 			params: params_,

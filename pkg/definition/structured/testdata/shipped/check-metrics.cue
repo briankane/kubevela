@@ -5,6 +5,7 @@ import (
 )
 
 "check-metrics": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Verify application's metrics"
 	category:    "Application Delivery"
 	labels: catalog: "Delivery"

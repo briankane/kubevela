@@ -23,6 +23,7 @@ print(define_workflow_step(
 		"failDuration": string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 	}),
 	category="Application Delivery",
+	idempotent=True,
 	run={
 		"check": call(MetricsPromCheck, MetricsPromCheckParams(
 			query=p.query,

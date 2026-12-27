@@ -45,6 +45,7 @@ console.log(defineWorkflowStep({
 	[optional("cluster")]: stringType,
 })).describe("Declare the location to bind"),
 	}),
+	idempotent: true,
 	run: {
 		app: op.ShareCloudResource.with(thisApp, {
 			env: p.env,

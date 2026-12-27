@@ -110,10 +110,34 @@ func TestTypedWorkflowStep(t *testing.T) {
 
 // deployParams are apply-deployment's parameters, typed.
 type deployParams struct {
-	Image    sdk.Param[string]
-	Replicas sdk.Param[int]
-	Cluster  sdk.Param[string]
-	Cmd      sdk.Param[[]string]
+	Image       sdk.Param[string]
+	Replicas    sdk.Param[int]
+	Cluster     sdk.Param[string]
+	Environment sdk.Param[string]
+	Cmd         sdk.Param[[]string]
+}
+
+// placement is where apply-deployment applies: the namespace and cluster of
+// the project's environment p names, or the step's namespace and the
+// cluster given. What reads the environment sits in a branch taken only once
+// it is set, as in the shipped step's _place: CUE's && evaluates both sides.
+func placement(p *deployParams, ctx sdk.WorkflowstepTemplateContextRef) (namespace, cluster sdk.Dyn) {
+	env, given := p.Environment.Ref(), p.Cluster.Ref()
+	environments := ctx.Project().Environments()
+	at := sdk.FirstOf(
+		sdk.OnlyIf(sdk.At(environments, env).IsSet(), sdk.At(environments, env)),
+		sdk.Fail(sdk.Fmt("the project has no environment %v", env)),
+	)
+	clusters := at.Get("clusters")
+	inEnv := sdk.FirstOf(
+		sdk.OnlyIf(sdk.And(given.Eq(sdk.V("")), sdk.Eq(sdk.Len(clusters), 1)), sdk.At(clusters, 0)),
+		sdk.OnlyIf(given.Eq(sdk.V("")), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", env))),
+		sdk.OnlyIf(sdk.Lists.Contains(clusters, given), given),
+		sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", env, given)),
+	)
+	namespace = sdk.FirstOf(sdk.OnlyIf(env.IsUnset(), ctx.Namespace()), sdk.OnlyIf(env.IsSet(), at.Get("namespace")))
+	cluster = sdk.FirstOf(sdk.OnlyIf(env.IsUnset(), given), sdk.OnlyIf(env.IsSet(), inEnv))
+	return namespace, cluster
 }
 
 // goApplyDeployment is the shipped apply-deployment step in typed Go: no
@@ -121,25 +145,28 @@ type deployParams struct {
 // apply's result as a typed Deployment.
 func goApplyDeployment(name string) ([]byte, error) {
 	p := &deployParams{
-		Image:    sdk.String(),
-		Replicas: sdk.Int().Default(1),
-		Cluster:  sdk.String().Default(""),
-		Cmd:      sdk.ListOf(sdk.String()).Optional(),
+		Image:       sdk.String(),
+		Replicas:    sdk.Int().Default(1),
+		Cluster:     sdk.String().Default(""),
+		Environment: sdk.String().Describe("The project's environment to use, in place of a namespace").Optional(),
+		Cmd:         sdk.ListOf(sdk.String()).Optional(),
 	}
 	return sdk.PublishStep(sdk.StepDef[deployParams]{
 		Name:        name,
 		Description: "Apply deployment with specified image and cmd.",
 		Category:    "Resource Management",
+		Idempotent:  true,
 		Params:      p,
 		Run: func(p *deployParams, ctx sdk.WorkflowstepTemplateContextRef, run *sdk.Run) {
 			labels := sdk.Map[string]{"workflow.oam.dev/step-name": sdk.Fmt("%v-%v", ctx.Name(), ctx.StepName())}
+			namespace, cluster := placement(p, ctx)
 			out := sdk.KubeApplyReturnsAt(sdk.Task(run, "output", sdk.KubeApply, sdk.KubeApplyParams{
-				Cluster: p.Cluster.Ref(),
+				Cluster: sdk.As[string](cluster),
 				// The typed Deployment placed where the action takes any resource.
 				Value: sdk.As[map[string]any](sdk.Deployment{
 					ApiVersion: sdk.V("apps/v1"),
 					Kind:       sdk.V("Deployment"),
-					Metadata:   sdk.ObjectMeta{Name: ctx.StepName(), Namespace: ctx.Namespace()},
+					Metadata:   sdk.ObjectMeta{Name: ctx.StepName(), Namespace: sdk.As[string](namespace)},
 					Spec: sdk.DeploymentSpec{
 						Selector: sdk.LabelSelector{MatchLabels: labels},
 						Replicas: p.Replicas.Ref(),

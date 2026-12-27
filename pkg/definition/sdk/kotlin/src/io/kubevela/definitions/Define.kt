@@ -320,6 +320,9 @@ fun neg(a: Any?): Ref<Nothing> = Ref("-" + cueOf(a))
 /** len is the length of a string, list or object. */
 fun len(x: Any?): Ref<Nothing> = Ref("len(" + cueOf(x) + ")")
 
+/** fail is a value that fails with message, CUE's error(message). */
+fun fail(message: Any?): Ref<Nothing> = Ref("error(" + cueOf(message) + ")")
+
 /** at is the element i of a list, or the field i of an object. */
 fun at(x: Any?, i: Any?): Ref<Nothing> = Ref(cueOf(x) + "[" + cueOf(i) + "]")
 

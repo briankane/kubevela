@@ -13,6 +13,7 @@ pub fn suspend() -> String {
 			"message" => t::string().describe("The suspend message to show").optional(),
 		}).into(),
 		category: "Process Control".into(),
+		idempotent: true.into(),
 		run: obj! {
 			"suspend" => BUILTIN_SUSPEND.call_with(obj! {
 				If(p("duration").is_set()) => obj! {

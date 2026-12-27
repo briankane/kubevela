@@ -26,6 +26,7 @@ def define_component(
     outputs: Any = None,
     status: Any = None,
     podDisruptive: Any = None,
+    requirements: Any = None,
     workload: Any = None,
     errors: Any = None,
     legacyErrors: Any = None,
@@ -46,6 +47,7 @@ def define_component(
         ("outputs", outputs),
         ("status", status),
         ("podDisruptive", podDisruptive),
+        ("requirements", requirements),
         ("workload", workload),
         ("errors", errors),
         ("legacyErrors", legacyErrors),
@@ -72,6 +74,7 @@ def define_trait(
     outputs: Any = None,
     status: Any = None,
     podDisruptive: Any = None,
+    requirements: Any = None,
     stage: Any = None,
     appliesTo: Any = None,
     appliesToComponents: Any = None,
@@ -98,6 +101,7 @@ def define_trait(
         ("outputs", outputs),
         ("status", status),
         ("podDisruptive", podDisruptive),
+        ("requirements", requirements),
         ("stage", stage),
         ("appliesTo", appliesTo),
         ("appliesToComponents", appliesToComponents),
@@ -175,6 +179,7 @@ def define_workflow_step(
     attributes: Any = None,
     category: Any = None,
     scope: Any = None,
+    idempotent: Any = None,
     run: Any = None,
 ) -> str:
     """A workflow-step definition: with are the values its spec is unified with, and more
@@ -190,6 +195,7 @@ def define_workflow_step(
         ("attributes", attributes),
         ("category", category),
         ("scope", scope),
+        ("idempotent", idempotent),
         ("run", run),
     ])
 

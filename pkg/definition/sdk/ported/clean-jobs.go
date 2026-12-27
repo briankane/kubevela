@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func CleanJobs() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	place := sdk.Hidden("place")
+	at := sdk.Local("at")
 	filter := sdk.Local("filter")
 	targetNamespace := sdk.Local("targetNamespace")
 	return sdk.WorkflowStepDefinition{
@@ -33,11 +35,26 @@ func CleanJobs() ([]byte, error) {
 		Params: sdk.Decl(sdk.Obj{
 			{"labelselector", sdk.ParamOf(sdk.ObjectType).Optional()},
 			{"namespace", sdk.String().DefaultFrom(ctx.Get("namespace"))},
+			{"cluster", sdk.String().Describe("The cluster to clean, default is the current control plane cluster").Default("")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 		}),
-		Category: "Resource Management",
+		Category:   "Resource Management",
+		Idempotent: true,
 		Run: sdk.Obj{
+			// The environment's namespace and cluster, or those given.
+			{place, sdk.Obj{
+				{sdk.If(sdk.P("environment").IsUnset()), sdk.Obj{
+					{"namespace", sdk.P("namespace")},
+					{"cluster", sdk.P("cluster")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{sdk.Let("at"), sdk.OrElse(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
+					{"namespace", at.Get("namespace")},
+					{"cluster", sdk.FirstOf(sdk.OnlyIf(sdk.And(sdk.Eq(sdk.P("cluster"), ""), sdk.Eq(sdk.Len(at.Get("clusters")), 1)), sdk.At(at.Get("clusters"), 0)), sdk.OnlyIf(sdk.Eq(sdk.P("cluster"), ""), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", sdk.P("environment")))), sdk.OnlyIf(sdk.Lists.Contains(at.Get("clusters"), sdk.P("cluster")), sdk.P("cluster")), sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", sdk.P("environment"), sdk.P("cluster"))))},
+				}},
+			}},
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-			{sdk.Let("targetNamespace"), sdk.Fmt("%v", sdk.P("namespace"))},
+			{sdk.Let("targetNamespace"), sdk.Fmt("%v", place.Get("namespace"))},
 			{sdk.Let("filter"), sdk.Obj{
 				{"namespace", targetNamespace},
 				{sdk.If(sdk.P("labelselector").IsSet()), sdk.Obj{
@@ -50,6 +67,7 @@ func CleanJobs() ([]byte, error) {
 				}},
 			}},
 			{"cleanJobs", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
+				Cluster: sdk.As[string](place.Get("cluster")),
 				Value: sdk.As[sdk.KubeDeleteParamsValue](sdk.NewJob(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("name")},
@@ -59,6 +77,7 @@ func CleanJobs() ([]byte, error) {
 				Filter: sdk.As[sdk.KubeDeleteParamsFilter](filter),
 			})},
 			{"cleanPods", sdk.Call(sdk.KubeDelete, sdk.KubeDeleteParams{
+				Cluster: sdk.As[string](place.Get("cluster")),
 				Value: sdk.KubeDeleteParamsValue{
 					ApiVersion: sdk.V[string]("v1"),
 					Kind:       sdk.V[string]("pod"),

@@ -32,6 +32,7 @@ print(define_workflow_step(
 		"template": string().describe("Specify the template of the config."),
 		"namespace": configNamespace,
 	}),
+	idempotent=True,
 	run={
 		"output": call(ConfigListConfig, ConfigListConfigParams(
 			template=p.template,

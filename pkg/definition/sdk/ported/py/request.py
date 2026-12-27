@@ -45,6 +45,7 @@ print(define_workflow_step(
 	}),
 	attributes={},
 	category="External Integration",
+	idempotent=False,
 	run={
 		"req": HttpHTTPDo.call_with({
 			"method": p.method,

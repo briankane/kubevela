@@ -37,6 +37,7 @@ pub fn restart_workflow() -> String {
 		}).into(),
 		category: "Workflow Control".into(),
 		scope: "Application".into(),
+		idempotent: false.into(),
 		run: obj! {
 			paramCount => len(list_for(arr![
 				"at",

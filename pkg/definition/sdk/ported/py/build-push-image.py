@@ -51,6 +51,7 @@ print(define_workflow_step(
 	}),
 	attributes={},
 	category="CI Integration",
+	idempotent=False,
 	run={
 		Let("build"): p.context,
 		Let("creds"): p.credentials,

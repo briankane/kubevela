@@ -46,6 +46,7 @@ pub fn delete_config() -> String {
 		with: vec![configStep.clone().into_value()],
 		description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs".into(),
 		params: configParams.clone().into(),
+		idempotent: true.into(),
 		run: obj! {
 			"deploy" => CONFIG_DELETE_CONFIG.call_with(configRef.clone().with(obj! {
 				params => params_.clone(),

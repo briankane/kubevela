@@ -223,6 +223,11 @@ func genOf(e ast.Expr) (*genType, error) {
 		if e.Op == token.AND {
 			return genOf(e.X)
 		}
+		if e.Op != token.OR {
+			// An operation, such as a + b or a >= b, is a value of no
+			// declared type.
+			return &genType{kind: "any"}, nil
+		}
 		var alts []ast.Expr
 		var flatten func(x ast.Expr)
 		flatten = func(x ast.Expr) {

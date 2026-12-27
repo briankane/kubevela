@@ -4,6 +4,7 @@ import (
 )
 
 "print-message-in-status": definition.#WorkflowStep & {
+	idempotent: true
 	description: "print message in workflow step status"
 	category:    "Process Control"
 	params: message: {type: string, required: true}

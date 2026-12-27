@@ -26,8 +26,10 @@ type Common struct {
 
 type Component struct {
 	Common
-	PodDisruptive *bool    `json:"podDisruptive,omitzero"`
-	Workload      Workload `json:"workload"`
+	PodDisruptive *bool `json:"podDisruptive,omitzero"`
+	// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
+	Requirements Requirements `json:"requirements,omitzero"`
+	Workload     Workload     `json:"workload"`
 	// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
 	Errors Val[[]string] `json:"errors,omitzero"`
 	// legacyErrors are refusals a --legacy-* flag may let through, by the flag's name less its prefix: service-account-role-verbs.
@@ -85,6 +87,11 @@ type Policy struct {
 
 type Program map[string]any
 
+type Requirements struct {
+	// planes are planes of the cluster's blueprint, by the name each has there.
+	Planes []string `json:"planes,omitzero"`
+}
+
 // Resource is open: any fields beside its own.
 type Resource map[string]any
 
@@ -112,7 +119,9 @@ type Storage struct {
 
 type Trait struct {
 	Common
-	PodDisruptive       *bool                     `json:"podDisruptive,omitzero"`
+	PodDisruptive *bool `json:"podDisruptive,omitzero"`
+	// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
+	Requirements        Requirements              `json:"requirements,omitzero"`
 	Stage               string                    `json:"stage,omitzero"`
 	AppliesTo           []string                  `json:"appliesTo,omitzero"`
 	AppliesToComponents []string                  `json:"appliesToComponents,omitzero"`
@@ -137,8 +146,10 @@ type WorkflowStep struct {
 	// category groups the step in a catalogue.
 	Category string `json:"category,omitzero"`
 	// scope is where the step may be used, such as Application.
-	Scope string  `json:"scope,omitzero"`
-	Run   Program `json:"run,omitzero"`
+	Scope string `json:"scope,omitzero"`
+	// idempotent says the step is safe to run again: doing it twice leaves what doing it once does. An Operation runs a step that is not again only when somebody forces it.
+	Idempotent *bool   `json:"idempotent,omitzero"`
+	Run        Program `json:"run,omitzero"`
 }
 
 type Workload struct {
@@ -224,6 +235,82 @@ func ClusterIdentityAt(r Ref[ClusterIdentity]) ClusterIdentityRef { return Clust
 
 func (r ClusterIdentityRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
 
+// ComponentContextTenant is generated.
+type ComponentContextTenant struct {
+	ValOf[ComponentContextTenant] `json:"-"`
+	Name                          Val[string] `json:"name,omitzero"`
+	// The Tenants above it, outermost first, and itself
+	Path       Val[[]string]          `json:"path,omitzero"`
+	Attributes Val[map[string]string] `json:"attributes,omitzero"`
+}
+
+// ComponentContextTenantRef reads a ComponentContextTenant through its fields.
+type ComponentContextTenantRef struct{ Ref[ComponentContextTenant] }
+
+// ComponentContextTenantAt reads r through its fields.
+func ComponentContextTenantAt(r Ref[ComponentContextTenant]) ComponentContextTenantRef {
+	return ComponentContextTenantRef{r}
+}
+
+func (r ComponentContextTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ComponentContextTenantRef) Path() Ref[[]string] { return Child[[]string](r.Ref, "path") }
+
+func (r ComponentContextTenantRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+// ComponentContextProjectEnvironments is generated.
+type ComponentContextProjectEnvironments struct {
+	ValOf[ComponentContextProjectEnvironments] `json:"-"`
+	Namespace                                  Val[string]   `json:"namespace,omitzero"`
+	Clusters                                   Val[[]string] `json:"clusters,omitzero"`
+}
+
+// ComponentContextProjectEnvironmentsRef reads a ComponentContextProjectEnvironments through its fields.
+type ComponentContextProjectEnvironmentsRef struct {
+	Ref[ComponentContextProjectEnvironments]
+}
+
+// ComponentContextProjectEnvironmentsAt reads r through its fields.
+func ComponentContextProjectEnvironmentsAt(r Ref[ComponentContextProjectEnvironments]) ComponentContextProjectEnvironmentsRef {
+	return ComponentContextProjectEnvironmentsRef{r}
+}
+
+func (r ComponentContextProjectEnvironmentsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r ComponentContextProjectEnvironmentsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+// ComponentContextProject is generated.
+type ComponentContextProject struct {
+	ValOf[ComponentContextProject] `json:"-"`
+	Name                           Val[string]                                         `json:"name,omitzero"`
+	Attributes                     Val[map[string]string]                              `json:"attributes,omitzero"`
+	Environments                   Val[map[string]ComponentContextProjectEnvironments] `json:"environments,omitzero"`
+}
+
+// ComponentContextProjectRef reads a ComponentContextProject through its fields.
+type ComponentContextProjectRef struct{ Ref[ComponentContextProject] }
+
+// ComponentContextProjectAt reads r through its fields.
+func ComponentContextProjectAt(r Ref[ComponentContextProject]) ComponentContextProjectRef {
+	return ComponentContextProjectRef{r}
+}
+
+func (r ComponentContextProjectRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ComponentContextProjectRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+func (r ComponentContextProjectRef) Environments() Ref[map[string]ComponentContextProjectEnvironments] {
+	return Child[map[string]ComponentContextProjectEnvironments](r.Ref, "environments")
+}
+
 // ComponentContextClusterVersion is generated.
 type ComponentContextClusterVersion struct {
 	ValOf[ComponentContextClusterVersion] `json:"-"`
@@ -272,6 +359,10 @@ type ComponentContext struct {
 	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
 	// Annotations on the Application, read by key
 	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// The Tenant the Application's project belongs to
+	Tenant Val[ComponentContextTenant] `json:"tenant,omitzero"`
+	// The project the Application is in
+	Project Val[ComponentContextProject] `json:"project,omitzero"`
 	// Version of the target cluster. A struct, so never a cache-key segment
 	ClusterVersion Val[ComponentContextClusterVersion] `json:"clusterVersion,omitzero"`
 	// The publish version, when set
@@ -316,6 +407,14 @@ func (r ComponentContextRef) AppLabels() Ref[map[string]string] {
 
 func (r ComponentContextRef) AppAnnotations() Ref[map[string]string] {
 	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r ComponentContextRef) Tenant() ComponentContextTenantRef {
+	return ComponentContextTenantAt(Child[ComponentContextTenant](r.Ref, "tenant"))
+}
+
+func (r ComponentContextRef) Project() ComponentContextProjectRef {
+	return ComponentContextProjectAt(Child[ComponentContextProject](r.Ref, "project"))
 }
 
 func (r ComponentContextRef) ClusterVersion() ComponentContextClusterVersionRef {
@@ -464,6 +563,114 @@ func (r HTTPGetRef) Host() Ref[string] { return Child[string](r.Ref, "host") }
 
 func (r HTTPGetRef) Scheme() Ref[string] { return Child[string](r.Ref, "scheme") }
 
+// OperationIdentity is generated.
+type OperationIdentity struct {
+	ValOf[OperationIdentity] `json:"-"`
+	// The Operation's name
+	OperationName Val[string] `json:"operationName,omitzero"`
+	// What the Operation acts on: Component, Application or None
+	OperationScope Val[string] `json:"operationScope,omitzero"`
+	// The Operation's parameters, with their defaults filled in. Typed at admission by the template's own schema
+	OperationParams Val[map[string]any] `json:"operationParams,omitzero"`
+	// When the Operation started, in RFC 3339
+	StartTime Val[string] `json:"startTime,omitzero"`
+	// The namespace the Operation is in
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// OperationIdentityRef reads a OperationIdentity through its fields.
+type OperationIdentityRef struct{ Ref[OperationIdentity] }
+
+// OperationIdentityAt reads r through its fields.
+func OperationIdentityAt(r Ref[OperationIdentity]) OperationIdentityRef {
+	return OperationIdentityRef{r}
+}
+
+func (r OperationIdentityRef) OperationName() Ref[string] {
+	return Child[string](r.Ref, "operationName")
+}
+
+func (r OperationIdentityRef) OperationScope() Ref[string] {
+	return Child[string](r.Ref, "operationScope")
+}
+
+func (r OperationIdentityRef) OperationParams() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "operationParams")
+}
+
+func (r OperationIdentityRef) StartTime() Ref[string] { return Child[string](r.Ref, "startTime") }
+
+func (r OperationIdentityRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// OperationTargetStatus is generated.
+type OperationTargetStatus struct {
+	ValOf[OperationTargetStatus] `json:"-"`
+	Healthy                      Val[bool]           `json:"healthy,omitzero"`
+	Message                      Val[string]         `json:"message,omitzero"`
+	Details                      Val[map[string]any] `json:"details,omitzero"`
+}
+
+// OperationTargetStatusRef reads a OperationTargetStatus through its fields.
+type OperationTargetStatusRef struct{ Ref[OperationTargetStatus] }
+
+// OperationTargetStatusAt reads r through its fields.
+func OperationTargetStatusAt(r Ref[OperationTargetStatus]) OperationTargetStatusRef {
+	return OperationTargetStatusRef{r}
+}
+
+func (r OperationTargetStatusRef) Healthy() Ref[bool] { return Child[bool](r.Ref, "healthy") }
+
+func (r OperationTargetStatusRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+func (r OperationTargetStatusRef) Details() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "details")
+}
+
+// OperationTarget is generated.
+type OperationTarget struct {
+	ValOf[OperationTarget] `json:"-"`
+	// The component acted on
+	ComponentName Val[string] `json:"componentName,omitzero"`
+	// The component's definition type
+	ComponentType Val[string] `json:"componentType,omitzero"`
+	// The component's properties
+	ComponentParams Val[map[string]any] `json:"componentParams,omitzero"`
+	// The component's health in this cluster
+	Status Val[OperationTargetStatus] `json:"status,omitzero"`
+	// The component's main object as it is now
+	Output Val[any] `json:"output,omitzero"`
+	// The component's other objects as they are now, by the name its template or trait gives them
+	Outputs Val[map[string]any] `json:"outputs,omitzero"`
+	// Replica key, set by the replication policy
+	ReplicaKey Val[string] `json:"replicaKey,omitzero"`
+}
+
+// OperationTargetRef reads a OperationTarget through its fields.
+type OperationTargetRef struct{ Ref[OperationTarget] }
+
+// OperationTargetAt reads r through its fields.
+func OperationTargetAt(r Ref[OperationTarget]) OperationTargetRef { return OperationTargetRef{r} }
+
+func (r OperationTargetRef) ComponentName() Ref[string] { return Child[string](r.Ref, "componentName") }
+
+func (r OperationTargetRef) ComponentType() Ref[string] { return Child[string](r.Ref, "componentType") }
+
+func (r OperationTargetRef) ComponentParams() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "componentParams")
+}
+
+func (r OperationTargetRef) Status() OperationTargetStatusRef {
+	return OperationTargetStatusAt(Child[OperationTargetStatus](r.Ref, "status"))
+}
+
+func (r OperationTargetRef) Output() Ref[any] { return Child[any](r.Ref, "output") }
+
+func (r OperationTargetRef) Outputs() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "outputs")
+}
+
+func (r OperationTargetRef) ReplicaKey() Ref[string] { return Child[string](r.Ref, "replicaKey") }
+
 // PolicyIdentity is generated.
 type PolicyIdentity struct {
 	ValOf[PolicyIdentity] `json:"-"`
@@ -482,6 +689,86 @@ func PolicyIdentityAt(r Ref[PolicyIdentity]) PolicyIdentityRef { return PolicyId
 func (r PolicyIdentityRef) PolicyName() Ref[string] { return Child[string](r.Ref, "policyName") }
 
 func (r PolicyIdentityRef) PolicyType() Ref[string] { return Child[string](r.Ref, "policyType") }
+
+// PolicyRenderedContextTenant is generated.
+type PolicyRenderedContextTenant struct {
+	ValOf[PolicyRenderedContextTenant] `json:"-"`
+	Name                               Val[string] `json:"name,omitzero"`
+	// The Tenants above it, outermost first, and itself
+	Path       Val[[]string]          `json:"path,omitzero"`
+	Attributes Val[map[string]string] `json:"attributes,omitzero"`
+}
+
+// PolicyRenderedContextTenantRef reads a PolicyRenderedContextTenant through its fields.
+type PolicyRenderedContextTenantRef struct {
+	Ref[PolicyRenderedContextTenant]
+}
+
+// PolicyRenderedContextTenantAt reads r through its fields.
+func PolicyRenderedContextTenantAt(r Ref[PolicyRenderedContextTenant]) PolicyRenderedContextTenantRef {
+	return PolicyRenderedContextTenantRef{r}
+}
+
+func (r PolicyRenderedContextTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PolicyRenderedContextTenantRef) Path() Ref[[]string] { return Child[[]string](r.Ref, "path") }
+
+func (r PolicyRenderedContextTenantRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+// PolicyRenderedContextProjectEnvironments is generated.
+type PolicyRenderedContextProjectEnvironments struct {
+	ValOf[PolicyRenderedContextProjectEnvironments] `json:"-"`
+	Namespace                                       Val[string]   `json:"namespace,omitzero"`
+	Clusters                                        Val[[]string] `json:"clusters,omitzero"`
+}
+
+// PolicyRenderedContextProjectEnvironmentsRef reads a PolicyRenderedContextProjectEnvironments through its fields.
+type PolicyRenderedContextProjectEnvironmentsRef struct {
+	Ref[PolicyRenderedContextProjectEnvironments]
+}
+
+// PolicyRenderedContextProjectEnvironmentsAt reads r through its fields.
+func PolicyRenderedContextProjectEnvironmentsAt(r Ref[PolicyRenderedContextProjectEnvironments]) PolicyRenderedContextProjectEnvironmentsRef {
+	return PolicyRenderedContextProjectEnvironmentsRef{r}
+}
+
+func (r PolicyRenderedContextProjectEnvironmentsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r PolicyRenderedContextProjectEnvironmentsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+// PolicyRenderedContextProject is generated.
+type PolicyRenderedContextProject struct {
+	ValOf[PolicyRenderedContextProject] `json:"-"`
+	Name                                Val[string]                                              `json:"name,omitzero"`
+	Attributes                          Val[map[string]string]                                   `json:"attributes,omitzero"`
+	Environments                        Val[map[string]PolicyRenderedContextProjectEnvironments] `json:"environments,omitzero"`
+}
+
+// PolicyRenderedContextProjectRef reads a PolicyRenderedContextProject through its fields.
+type PolicyRenderedContextProjectRef struct {
+	Ref[PolicyRenderedContextProject]
+}
+
+// PolicyRenderedContextProjectAt reads r through its fields.
+func PolicyRenderedContextProjectAt(r Ref[PolicyRenderedContextProject]) PolicyRenderedContextProjectRef {
+	return PolicyRenderedContextProjectRef{r}
+}
+
+func (r PolicyRenderedContextProjectRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PolicyRenderedContextProjectRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+func (r PolicyRenderedContextProjectRef) Environments() Ref[map[string]PolicyRenderedContextProjectEnvironments] {
+	return Child[map[string]PolicyRenderedContextProjectEnvironments](r.Ref, "environments")
+}
 
 // PolicyRenderedContextClusterVersion is generated.
 type PolicyRenderedContextClusterVersion struct {
@@ -533,6 +820,10 @@ type PolicyRenderedContext struct {
 	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
 	// Annotations on the Application, read by key
 	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// The Tenant the Application's project belongs to
+	Tenant Val[PolicyRenderedContextTenant] `json:"tenant,omitzero"`
+	// The project the Application is in
+	Project Val[PolicyRenderedContextProject] `json:"project,omitzero"`
 	// Version of the target cluster. A struct, so never a cache-key segment
 	ClusterVersion Val[PolicyRenderedContextClusterVersion] `json:"clusterVersion,omitzero"`
 	// The publish version, when set
@@ -581,6 +872,14 @@ func (r PolicyRenderedContextRef) AppLabels() Ref[map[string]string] {
 
 func (r PolicyRenderedContextRef) AppAnnotations() Ref[map[string]string] {
 	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r PolicyRenderedContextRef) Tenant() PolicyRenderedContextTenantRef {
+	return PolicyRenderedContextTenantAt(Child[PolicyRenderedContextTenant](r.Ref, "tenant"))
+}
+
+func (r PolicyRenderedContextRef) Project() PolicyRenderedContextProjectRef {
+	return PolicyRenderedContextProjectAt(Child[PolicyRenderedContextProject](r.Ref, "project"))
 }
 
 func (r PolicyRenderedContextRef) ClusterVersion() PolicyRenderedContextClusterVersionRef {
@@ -686,6 +985,181 @@ func (r StepRunRef) StepName() Ref[string] { return Child[string](r.Ref, "stepNa
 
 func (r StepRunRef) StepSessionID() Ref[string] { return Child[string](r.Ref, "stepSessionID") }
 
+// TenancyIdentityTenant is generated.
+type TenancyIdentityTenant struct {
+	ValOf[TenancyIdentityTenant] `json:"-"`
+	Name                         Val[string] `json:"name,omitzero"`
+	// The Tenants above it, outermost first, and itself
+	Path       Val[[]string]          `json:"path,omitzero"`
+	Attributes Val[map[string]string] `json:"attributes,omitzero"`
+}
+
+// TenancyIdentityTenantRef reads a TenancyIdentityTenant through its fields.
+type TenancyIdentityTenantRef struct{ Ref[TenancyIdentityTenant] }
+
+// TenancyIdentityTenantAt reads r through its fields.
+func TenancyIdentityTenantAt(r Ref[TenancyIdentityTenant]) TenancyIdentityTenantRef {
+	return TenancyIdentityTenantRef{r}
+}
+
+func (r TenancyIdentityTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r TenancyIdentityTenantRef) Path() Ref[[]string] { return Child[[]string](r.Ref, "path") }
+
+func (r TenancyIdentityTenantRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+// TenancyIdentityProjectEnvironments is generated.
+type TenancyIdentityProjectEnvironments struct {
+	ValOf[TenancyIdentityProjectEnvironments] `json:"-"`
+	Namespace                                 Val[string]   `json:"namespace,omitzero"`
+	Clusters                                  Val[[]string] `json:"clusters,omitzero"`
+}
+
+// TenancyIdentityProjectEnvironmentsRef reads a TenancyIdentityProjectEnvironments through its fields.
+type TenancyIdentityProjectEnvironmentsRef struct {
+	Ref[TenancyIdentityProjectEnvironments]
+}
+
+// TenancyIdentityProjectEnvironmentsAt reads r through its fields.
+func TenancyIdentityProjectEnvironmentsAt(r Ref[TenancyIdentityProjectEnvironments]) TenancyIdentityProjectEnvironmentsRef {
+	return TenancyIdentityProjectEnvironmentsRef{r}
+}
+
+func (r TenancyIdentityProjectEnvironmentsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r TenancyIdentityProjectEnvironmentsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+// TenancyIdentityProject is generated.
+type TenancyIdentityProject struct {
+	ValOf[TenancyIdentityProject] `json:"-"`
+	Name                          Val[string]                                        `json:"name,omitzero"`
+	Attributes                    Val[map[string]string]                             `json:"attributes,omitzero"`
+	Environments                  Val[map[string]TenancyIdentityProjectEnvironments] `json:"environments,omitzero"`
+}
+
+// TenancyIdentityProjectRef reads a TenancyIdentityProject through its fields.
+type TenancyIdentityProjectRef struct{ Ref[TenancyIdentityProject] }
+
+// TenancyIdentityProjectAt reads r through its fields.
+func TenancyIdentityProjectAt(r Ref[TenancyIdentityProject]) TenancyIdentityProjectRef {
+	return TenancyIdentityProjectRef{r}
+}
+
+func (r TenancyIdentityProjectRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r TenancyIdentityProjectRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+func (r TenancyIdentityProjectRef) Environments() Ref[map[string]TenancyIdentityProjectEnvironments] {
+	return Child[map[string]TenancyIdentityProjectEnvironments](r.Ref, "environments")
+}
+
+// TenancyIdentity is generated.
+type TenancyIdentity struct {
+	ValOf[TenancyIdentity] `json:"-"`
+	// The Tenant the Application's project belongs to
+	Tenant Val[TenancyIdentityTenant] `json:"tenant,omitzero"`
+	// The project the Application is in
+	Project Val[TenancyIdentityProject] `json:"project,omitzero"`
+}
+
+// TenancyIdentityRef reads a TenancyIdentity through its fields.
+type TenancyIdentityRef struct{ Ref[TenancyIdentity] }
+
+// TenancyIdentityAt reads r through its fields.
+func TenancyIdentityAt(r Ref[TenancyIdentity]) TenancyIdentityRef { return TenancyIdentityRef{r} }
+
+func (r TenancyIdentityRef) Tenant() TenancyIdentityTenantRef {
+	return TenancyIdentityTenantAt(Child[TenancyIdentityTenant](r.Ref, "tenant"))
+}
+
+func (r TenancyIdentityRef) Project() TenancyIdentityProjectRef {
+	return TenancyIdentityProjectAt(Child[TenancyIdentityProject](r.Ref, "project"))
+}
+
+// TraitContextTenant is generated.
+type TraitContextTenant struct {
+	ValOf[TraitContextTenant] `json:"-"`
+	Name                      Val[string] `json:"name,omitzero"`
+	// The Tenants above it, outermost first, and itself
+	Path       Val[[]string]          `json:"path,omitzero"`
+	Attributes Val[map[string]string] `json:"attributes,omitzero"`
+}
+
+// TraitContextTenantRef reads a TraitContextTenant through its fields.
+type TraitContextTenantRef struct{ Ref[TraitContextTenant] }
+
+// TraitContextTenantAt reads r through its fields.
+func TraitContextTenantAt(r Ref[TraitContextTenant]) TraitContextTenantRef {
+	return TraitContextTenantRef{r}
+}
+
+func (r TraitContextTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r TraitContextTenantRef) Path() Ref[[]string] { return Child[[]string](r.Ref, "path") }
+
+func (r TraitContextTenantRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+// TraitContextProjectEnvironments is generated.
+type TraitContextProjectEnvironments struct {
+	ValOf[TraitContextProjectEnvironments] `json:"-"`
+	Namespace                              Val[string]   `json:"namespace,omitzero"`
+	Clusters                               Val[[]string] `json:"clusters,omitzero"`
+}
+
+// TraitContextProjectEnvironmentsRef reads a TraitContextProjectEnvironments through its fields.
+type TraitContextProjectEnvironmentsRef struct {
+	Ref[TraitContextProjectEnvironments]
+}
+
+// TraitContextProjectEnvironmentsAt reads r through its fields.
+func TraitContextProjectEnvironmentsAt(r Ref[TraitContextProjectEnvironments]) TraitContextProjectEnvironmentsRef {
+	return TraitContextProjectEnvironmentsRef{r}
+}
+
+func (r TraitContextProjectEnvironmentsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r TraitContextProjectEnvironmentsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+// TraitContextProject is generated.
+type TraitContextProject struct {
+	ValOf[TraitContextProject] `json:"-"`
+	Name                       Val[string]                                     `json:"name,omitzero"`
+	Attributes                 Val[map[string]string]                          `json:"attributes,omitzero"`
+	Environments               Val[map[string]TraitContextProjectEnvironments] `json:"environments,omitzero"`
+}
+
+// TraitContextProjectRef reads a TraitContextProject through its fields.
+type TraitContextProjectRef struct{ Ref[TraitContextProject] }
+
+// TraitContextProjectAt reads r through its fields.
+func TraitContextProjectAt(r Ref[TraitContextProject]) TraitContextProjectRef {
+	return TraitContextProjectRef{r}
+}
+
+func (r TraitContextProjectRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r TraitContextProjectRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+func (r TraitContextProjectRef) Environments() Ref[map[string]TraitContextProjectEnvironments] {
+	return Child[map[string]TraitContextProjectEnvironments](r.Ref, "environments")
+}
+
 // TraitContextClusterVersion is generated.
 type TraitContextClusterVersion struct {
 	ValOf[TraitContextClusterVersion] `json:"-"`
@@ -734,6 +1208,10 @@ type TraitContext struct {
 	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
 	// Annotations on the Application, read by key
 	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// The Tenant the Application's project belongs to
+	Tenant Val[TraitContextTenant] `json:"tenant,omitzero"`
+	// The project the Application is in
+	Project Val[TraitContextProject] `json:"project,omitzero"`
 	// Version of the target cluster. A struct, so never a cache-key segment
 	ClusterVersion Val[TraitContextClusterVersion] `json:"clusterVersion,omitzero"`
 	// The publish version, when set
@@ -782,6 +1260,14 @@ func (r TraitContextRef) AppAnnotations() Ref[map[string]string] {
 	return Child[map[string]string](r.Ref, "appAnnotations")
 }
 
+func (r TraitContextRef) Tenant() TraitContextTenantRef {
+	return TraitContextTenantAt(Child[TraitContextTenant](r.Ref, "tenant"))
+}
+
+func (r TraitContextRef) Project() TraitContextProjectRef {
+	return TraitContextProjectAt(Child[TraitContextProject](r.Ref, "project"))
+}
+
 func (r TraitContextRef) ClusterVersion() TraitContextClusterVersionRef {
 	return TraitContextClusterVersionAt(Child[TraitContextClusterVersion](r.Ref, "clusterVersion"))
 }
@@ -820,6 +1306,90 @@ type TraitIdentityRef struct{ Ref[TraitIdentity] }
 func TraitIdentityAt(r Ref[TraitIdentity]) TraitIdentityRef { return TraitIdentityRef{r} }
 
 func (r TraitIdentityRef) TraitType() Ref[string] { return Child[string](r.Ref, "traitType") }
+
+// WorkflowstepTemplateContextTenant is generated.
+type WorkflowstepTemplateContextTenant struct {
+	ValOf[WorkflowstepTemplateContextTenant] `json:"-"`
+	Name                                     Val[string] `json:"name,omitzero"`
+	// The Tenants above it, outermost first, and itself
+	Path       Val[[]string]          `json:"path,omitzero"`
+	Attributes Val[map[string]string] `json:"attributes,omitzero"`
+}
+
+// WorkflowstepTemplateContextTenantRef reads a WorkflowstepTemplateContextTenant through its fields.
+type WorkflowstepTemplateContextTenantRef struct {
+	Ref[WorkflowstepTemplateContextTenant]
+}
+
+// WorkflowstepTemplateContextTenantAt reads r through its fields.
+func WorkflowstepTemplateContextTenantAt(r Ref[WorkflowstepTemplateContextTenant]) WorkflowstepTemplateContextTenantRef {
+	return WorkflowstepTemplateContextTenantRef{r}
+}
+
+func (r WorkflowstepTemplateContextTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r WorkflowstepTemplateContextTenantRef) Path() Ref[[]string] {
+	return Child[[]string](r.Ref, "path")
+}
+
+func (r WorkflowstepTemplateContextTenantRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+// WorkflowstepTemplateContextProjectEnvironments is generated.
+type WorkflowstepTemplateContextProjectEnvironments struct {
+	ValOf[WorkflowstepTemplateContextProjectEnvironments] `json:"-"`
+	Namespace                                             Val[string]   `json:"namespace,omitzero"`
+	Clusters                                              Val[[]string] `json:"clusters,omitzero"`
+}
+
+// WorkflowstepTemplateContextProjectEnvironmentsRef reads a WorkflowstepTemplateContextProjectEnvironments through its fields.
+type WorkflowstepTemplateContextProjectEnvironmentsRef struct {
+	Ref[WorkflowstepTemplateContextProjectEnvironments]
+}
+
+// WorkflowstepTemplateContextProjectEnvironmentsAt reads r through its fields.
+func WorkflowstepTemplateContextProjectEnvironmentsAt(r Ref[WorkflowstepTemplateContextProjectEnvironments]) WorkflowstepTemplateContextProjectEnvironmentsRef {
+	return WorkflowstepTemplateContextProjectEnvironmentsRef{r}
+}
+
+func (r WorkflowstepTemplateContextProjectEnvironmentsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r WorkflowstepTemplateContextProjectEnvironmentsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+// WorkflowstepTemplateContextProject is generated.
+type WorkflowstepTemplateContextProject struct {
+	ValOf[WorkflowstepTemplateContextProject] `json:"-"`
+	Name                                      Val[string]                                                    `json:"name,omitzero"`
+	Attributes                                Val[map[string]string]                                         `json:"attributes,omitzero"`
+	Environments                              Val[map[string]WorkflowstepTemplateContextProjectEnvironments] `json:"environments,omitzero"`
+}
+
+// WorkflowstepTemplateContextProjectRef reads a WorkflowstepTemplateContextProject through its fields.
+type WorkflowstepTemplateContextProjectRef struct {
+	Ref[WorkflowstepTemplateContextProject]
+}
+
+// WorkflowstepTemplateContextProjectAt reads r through its fields.
+func WorkflowstepTemplateContextProjectAt(r Ref[WorkflowstepTemplateContextProject]) WorkflowstepTemplateContextProjectRef {
+	return WorkflowstepTemplateContextProjectRef{r}
+}
+
+func (r WorkflowstepTemplateContextProjectRef) Name() Ref[string] {
+	return Child[string](r.Ref, "name")
+}
+
+func (r WorkflowstepTemplateContextProjectRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+func (r WorkflowstepTemplateContextProjectRef) Environments() Ref[map[string]WorkflowstepTemplateContextProjectEnvironments] {
+	return Child[map[string]WorkflowstepTemplateContextProjectEnvironments](r.Ref, "environments")
+}
 
 // WorkflowstepTemplateContextClusterVersion is generated.
 type WorkflowstepTemplateContextClusterVersion struct {
@@ -898,6 +1468,10 @@ type WorkflowstepTemplateContext struct {
 	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
 	// Annotations on the Application, read by key
 	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// The Tenant the Application's project belongs to
+	Tenant Val[WorkflowstepTemplateContextTenant] `json:"tenant,omitzero"`
+	// The project the Application is in
+	Project Val[WorkflowstepTemplateContextProject] `json:"project,omitzero"`
 	// Version of the target cluster. A struct, so never a cache-key segment
 	ClusterVersion Val[WorkflowstepTemplateContextClusterVersion] `json:"clusterVersion,omitzero"`
 	// The publish version, when set
@@ -950,6 +1524,14 @@ func (r WorkflowstepTemplateContextRef) AppLabels() Ref[map[string]string] {
 
 func (r WorkflowstepTemplateContextRef) AppAnnotations() Ref[map[string]string] {
 	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r WorkflowstepTemplateContextRef) Tenant() WorkflowstepTemplateContextTenantRef {
+	return WorkflowstepTemplateContextTenantAt(Child[WorkflowstepTemplateContextTenant](r.Ref, "tenant"))
+}
+
+func (r WorkflowstepTemplateContextRef) Project() WorkflowstepTemplateContextProjectRef {
+	return WorkflowstepTemplateContextProjectAt(Child[WorkflowstepTemplateContextProject](r.Ref, "project"))
 }
 
 func (r WorkflowstepTemplateContextRef) ClusterVersion() WorkflowstepTemplateContextClusterVersionRef {

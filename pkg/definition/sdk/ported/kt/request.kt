@@ -41,6 +41,7 @@ fun request(): String = defineWorkflowStep(
 	)),
 	attributes = obj(),
 	category = "External Integration",
+	idempotent = false,
 	run = obj(
 		"req" to HttpHTTPDo.callWith(obj(
 			"method" to p("method"),

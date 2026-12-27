@@ -48,6 +48,7 @@ console.log(defineWorkflowStep({
 	with: [configStep],
 	description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params: configParams,
+	idempotent: true,
 	run: {
 		deploy: config.DeleteConfig.callWith(configRef.with({
 			[params]: params_,

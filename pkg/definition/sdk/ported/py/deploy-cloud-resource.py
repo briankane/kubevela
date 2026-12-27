@@ -42,6 +42,7 @@ print(define_workflow_step(
 	description="Deploy cloud resource and deliver secret to multi clusters.",
 	# Declared here so run can read it: a reference resolves lexically.
 	params=envBindingParams,
+	idempotent=True,
 	run={
 		"app": OpDeployCloudResource.with_(thisApp, {
 			"env": p.env,

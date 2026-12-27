@@ -513,13 +513,20 @@ export namespace kube {
   export const List = provider<{ cluster?: Expr<string>; resource: Expr<{ apiVersion: Expr<string>; kind: Expr<string> }>; filter?: Expr<{ namespace?: Expr<string>; matchingLabels?: Expr<Record<string, Expr<unknown>>> }> }, Record<string, Expr<unknown>>>("vela/kube", "kube.#List");
 }
 
+export namespace semver {
+  /** #Highest returns the highest of versions within range. Versions that are not semver are skipped; none left is an error. */
+  export const Highest = provider<{ versions: Expr<Array<Expr<string>>>; range?: Expr<string> }, { version: Expr<string> }>("vela/semver", "semver.#Highest");
+  /** #Satisfies says whether version is within range. */
+  export const Satisfies = provider<{ version: Expr<string>; range: Expr<string> }, { ok: Expr<boolean> }>("vela/semver", "semver.#Satisfies");
+}
+
 export namespace util {
   export const Truncate = provider<{ value: Expr<string>; maxLength: Expr<number>; delimiter?: Expr<string>; hashLength?: Expr<number>; prefix?: Expr<string>; preserveSegments?: Expr<boolean> }, { value?: Expr<string>; [field: string]: unknown }>("vela/util", "util.#Truncate");
 }
 
 export namespace velaconfig {
   export type ObjectRef = { apiVersion: Expr<string>; kind: Expr<string>; name: Expr<string>; namespace?: Expr<string>; [field: string]: unknown };
-  /** #Read reads a KubeVela Config. A Config is what `vela config create` produces and what a ConfigTemplate validates - the platform's own store of parameterised settings. Reading one through this provider rather than through the Secret it happens to live in means the source keeps working when Config graduates to a CRD. The result follows a ConfigTemplate's own shape: `output` is the Secret the template renders for the Config itself, and `outputs` are the extra objects it declares, keyed by the name the template gave each one. Both are references, never contents. A Config's outputs are frequently Secrets, so materialising them is left to the definition - see docs/examples/source-library/vela-config-outputs.cue, which ranges over these references with kube.#Get. */
+  /** #Read reads a KubeVela Config. A Config is what `vela config create` produces and what a ConfigTemplate validates - the platform's own store of parameterised settings. Reading one through this provider rather than through the Secret it happens to live in means the source keeps working when Config graduates to a CRD. The result follows a ConfigTemplate's own shape: `output` is the Secret the template renders for the Config itself, and `outputs` are the extra objects it declares, keyed by the name the template gave each one. Both are references, never contents. A Config's outputs are frequently Secrets, so materialising them is left to the definition - see docs/examples/source-library/vela-config-outputs.cue, which ranges over these references with kube.#Get. It fails when the Config does not exist. vela/config's #Get says so instead, and defaults to the namespace of the Application rather than vela-system. */
   export const Read = provider<{ name: Expr<string>; namespace?: Expr<string> }, { properties: Expr<Record<string, Expr<unknown>>>; template: Expr<{ name: Expr<string>; namespace?: Expr<string> }>; output: Expr<ObjectRef>; outputs: Expr<Record<string, Expr<ObjectRef>>>; [field: string]: unknown }>("vela/velaconfig", "velaconfig.#Read");
   /** The definition velaconfig.#ObjectRef of vela/velaconfig. */
   export const ObjectRef = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef");

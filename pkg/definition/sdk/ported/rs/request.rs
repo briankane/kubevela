@@ -39,6 +39,7 @@ pub fn request() -> String {
 		}).into(),
 		attributes: obj! {}.into(),
 		category: "External Integration".into(),
+		idempotent: false.into(),
 		run: obj! {
 			"req" => HTTP_HTTP_DO.call_with(obj! {
 				"method" => p("method"),

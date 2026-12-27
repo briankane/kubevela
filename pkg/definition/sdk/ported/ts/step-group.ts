@@ -11,6 +11,7 @@ console.log(defineWorkflowStep({
 	params: decl({
 	}),
 	category: "Process Control",
+	idempotent: true,
 	// The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
 	run: {
 		nop: {},

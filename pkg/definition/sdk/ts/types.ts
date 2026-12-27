@@ -57,6 +57,8 @@ export interface Common extends Base {
 
 export interface Component extends Common {
   podDisruptive?: boolean;
+  /** requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name. */
+  requirements?: Requirements;
   workload: Workload;
   /** errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads. */
   errors?: Expr<Array<string>>;
@@ -64,7 +66,7 @@ export interface Component extends Common {
   legacyErrors?: Expr<Record<string, Array<string>>>;
 }
 
-export interface ComponentContext extends AppIdentity, DeliveryIdentity, ClusterIdentity, ComponentIdentity, PublishedContext {
+export interface ComponentContext extends AppIdentity, TenancyIdentity, DeliveryIdentity, ClusterIdentity, ComponentIdentity, PublishedContext {
   /** The component being rendered */
   name: string;
 }
@@ -98,6 +100,36 @@ export interface HTTPGet {
   host?: string;
   /** Scheme to connect with */
   scheme?: "HTTP" | "HTTPS";
+}
+
+export interface OperationIdentity {
+  /** The Operation's name */
+  operationName: string;
+  /** What the Operation acts on: Component, Application or None */
+  operationScope: string;
+  /** The Operation's parameters, with their defaults filled in. Typed at admission by the template's own schema */
+  operationParams: Record<string, unknown>;
+  /** When the Operation started, in RFC 3339 */
+  startTime: string;
+  /** The namespace the Operation is in */
+  namespace: string;
+}
+
+export interface OperationTarget {
+  /** The component acted on */
+  componentName: string;
+  /** The component's definition type */
+  componentType: string;
+  /** The component's properties */
+  componentParams: Record<string, unknown>;
+  /** The component's health in this cluster */
+  status: { healthy: boolean; message: string; details: Record<string, unknown> };
+  /** The component's main object as it is now */
+  output: unknown;
+  /** The component's other objects as they are now, by the name its template or trait gives them */
+  outputs: Record<string, unknown>;
+  /** Replica key, set by the replication policy */
+  replicaKey: string;
 }
 
 export interface Output {
@@ -155,7 +187,7 @@ export interface PolicyIdentity {
   policyType: string;
 }
 
-export interface PolicyRenderedContext extends AppIdentity, DeliveryIdentity, ClusterIdentity, PublishedContext, PolicyIdentity {
+export interface PolicyRenderedContext extends AppIdentity, TenancyIdentity, DeliveryIdentity, ClusterIdentity, PublishedContext, PolicyIdentity {
   /** The policy being rendered */
   name: string;
 }
@@ -171,6 +203,11 @@ export type Program = Record<string, unknown>;
 export interface PublishedContext {
   /** Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default */
   custom: unknown;
+}
+
+export interface Requirements {
+  /** planes are planes of the cluster's blueprint, by the name each has there. */
+  planes?: Array<string>;
 }
 
 export interface Resource {
@@ -214,8 +251,17 @@ export interface Storage {
   onStaleFailure?: string;
 }
 
+export interface TenancyIdentity {
+  /** The Tenant the Application's project belongs to */
+  tenant: { name: string; path: Array<string>; attributes: Record<string, string> };
+  /** The project the Application is in */
+  project: { name: string; attributes: Record<string, string>; environments: Record<string, { namespace: string; clusters: Array<string> }> };
+}
+
 export interface Trait extends Common {
   podDisruptive?: boolean;
+  /** requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name. */
+  requirements?: Requirements;
   stage?: "PreDispatch" | "DefaultDispatch" | "PostDispatch";
   appliesTo?: Array<string>;
   appliesToComponents?: Array<string>;
@@ -248,10 +294,12 @@ export interface WorkflowStep extends Base {
   category?: string;
   /** scope is where the step may be used, such as Application. */
   scope?: string;
+  /** idempotent says the step is safe to run again: doing it twice leaves what doing it once does. An Operation runs a step that is not again only when somebody forces it. */
+  idempotent?: boolean;
   run?: Program;
 }
 
-export interface WorkflowstepTemplateContext extends AppIdentity, DeliveryIdentity, PublishedContext, StepRun {
+export interface WorkflowstepTemplateContext extends AppIdentity, TenancyIdentity, DeliveryIdentity, PublishedContext, StepRun {
   /** The Application; read stepName for the step */
   name: string;
   /** The pass of a forEach running the step: the item and its index. Set only inside a forEach */

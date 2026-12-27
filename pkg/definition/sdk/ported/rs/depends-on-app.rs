@@ -18,6 +18,7 @@ pub fn depends_on_app() -> String {
 			"namespace" => t::string().describe("Specify the namespace of the dependent Application"),
 		}).into(),
 		category: "Application Delivery".into(),
+		idempotent: true.into(),
 		run: obj! {
 			"dependsOn" => call(KUBE_READ, KubeReadParams {
 				value: as_val(application(obj! {

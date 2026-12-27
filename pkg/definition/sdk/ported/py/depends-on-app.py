@@ -23,6 +23,7 @@ print(define_workflow_step(
 		"namespace": string().describe("Specify the namespace of the dependent Application"),
 	}),
 	category="Application Delivery",
+	idempotent=True,
 	run={
 		"dependsOn": call(KubeRead, KubeReadParams(
 			value=application({

@@ -48,6 +48,7 @@ func ListConfig() ([]byte, error) {
 			{"template", sdk.String().Describe("Specify the template of the config.")},
 			{"namespace", configNamespace},
 		}),
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"output", sdk.Call(sdk.ConfigListConfig, sdk.ConfigListConfigParams{
 				Template:  sdk.As[string](sdk.P("template")),

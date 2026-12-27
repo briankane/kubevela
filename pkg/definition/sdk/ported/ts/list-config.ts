@@ -30,6 +30,7 @@ console.log(defineWorkflowStep({
 		"template": t.string().describe("Specify the template of the config."),
 		"namespace": configNamespace,
 	}),
+	idempotent: true,
 	run: {
 		output: call(config.ListConfig, {
 			template: p.template,

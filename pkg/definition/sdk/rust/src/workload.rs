@@ -1506,6 +1506,155 @@ impl From<Ref<KubeListReturns>> for KubeListReturnsRef {
 /// The action kube.#List of vela/kube.
 pub const KUBE_LIST: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action::new("vela/kube", "kube.#List", KubeListReturnsRef);
 
+/// SemverHighestParams is what SemverHighest takes.
+#[derive(Default)]
+pub struct SemverHighestParams {
+    /// The versions to choose from, such as a registry's tags
+    pub versions: Val<Vec<Val<String>>>,
+    /// A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease
+    pub range: Val<String>,
+}
+
+impl IntoValue for SemverHighestParams {
+    fn into_value(self) -> Value {
+        fields(vec![("versions", self.versions.into_value()), ("range", self.range.into_value())])
+    }
+}
+
+impl From<SemverHighestParams> for Val<SemverHighestParams> {
+    fn from(x: SemverHighestParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverHighestParamsRef reads a SemverHighestParams through its fields.
+pub struct SemverHighestParamsRef(pub Ref<SemverHighestParams>);
+
+impl From<Ref<SemverHighestParams>> for SemverHighestParamsRef {
+    fn from(r: Ref<SemverHighestParams>) -> Self {
+        SemverHighestParamsRef(r)
+    }
+}
+
+impl SemverHighestParamsRef {
+    pub fn versions(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("versions")
+    }
+    pub fn range(&self) -> Ref<String> {
+        self.0.child("range")
+    }
+}
+
+/// SemverHighestReturns is what SemverHighest returns.
+#[derive(Default)]
+pub struct SemverHighestReturns {
+    /// The version chosen, as written in versions
+    pub version: Val<String>,
+}
+
+impl IntoValue for SemverHighestReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("version", self.version.into_value())])
+    }
+}
+
+impl From<SemverHighestReturns> for Val<SemverHighestReturns> {
+    fn from(x: SemverHighestReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverHighestReturnsRef reads a SemverHighestReturns through its fields.
+pub struct SemverHighestReturnsRef(pub Ref<SemverHighestReturns>);
+
+impl From<Ref<SemverHighestReturns>> for SemverHighestReturnsRef {
+    fn from(r: Ref<SemverHighestReturns>) -> Self {
+        SemverHighestReturnsRef(r)
+    }
+}
+
+impl SemverHighestReturnsRef {
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+}
+
+/// The action semver.#Highest of vela/semver.
+pub const SEMVER_HIGHEST: Action<SemverHighestParams, SemverHighestReturns, SemverHighestReturnsRef> = Action::new("vela/semver", "semver.#Highest", SemverHighestReturnsRef);
+
+/// SemverSatisfiesParams is what SemverSatisfies takes.
+#[derive(Default)]
+pub struct SemverSatisfiesParams {
+    pub version: Val<String>,
+    pub range: Val<String>,
+}
+
+impl IntoValue for SemverSatisfiesParams {
+    fn into_value(self) -> Value {
+        fields(vec![("version", self.version.into_value()), ("range", self.range.into_value())])
+    }
+}
+
+impl From<SemverSatisfiesParams> for Val<SemverSatisfiesParams> {
+    fn from(x: SemverSatisfiesParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverSatisfiesParamsRef reads a SemverSatisfiesParams through its fields.
+pub struct SemverSatisfiesParamsRef(pub Ref<SemverSatisfiesParams>);
+
+impl From<Ref<SemverSatisfiesParams>> for SemverSatisfiesParamsRef {
+    fn from(r: Ref<SemverSatisfiesParams>) -> Self {
+        SemverSatisfiesParamsRef(r)
+    }
+}
+
+impl SemverSatisfiesParamsRef {
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+    pub fn range(&self) -> Ref<String> {
+        self.0.child("range")
+    }
+}
+
+/// SemverSatisfiesReturns is what SemverSatisfies returns.
+#[derive(Default)]
+pub struct SemverSatisfiesReturns {
+    pub ok: Val<bool>,
+}
+
+impl IntoValue for SemverSatisfiesReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("ok", self.ok.into_value())])
+    }
+}
+
+impl From<SemverSatisfiesReturns> for Val<SemverSatisfiesReturns> {
+    fn from(x: SemverSatisfiesReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverSatisfiesReturnsRef reads a SemverSatisfiesReturns through its fields.
+pub struct SemverSatisfiesReturnsRef(pub Ref<SemverSatisfiesReturns>);
+
+impl From<Ref<SemverSatisfiesReturns>> for SemverSatisfiesReturnsRef {
+    fn from(r: Ref<SemverSatisfiesReturns>) -> Self {
+        SemverSatisfiesReturnsRef(r)
+    }
+}
+
+impl SemverSatisfiesReturnsRef {
+    pub fn ok(&self) -> Ref<bool> {
+        self.0.child("ok")
+    }
+}
+
+/// The action semver.#Satisfies of vela/semver.
+pub const SEMVER_SATISFIES: Action<SemverSatisfiesParams, SemverSatisfiesReturns, SemverSatisfiesReturnsRef> = Action::new("vela/semver", "semver.#Satisfies", SemverSatisfiesReturnsRef);
+
 /// UtilTruncateParams is what UtilTruncate takes.
 #[derive(Default)]
 pub struct UtilTruncateParams {

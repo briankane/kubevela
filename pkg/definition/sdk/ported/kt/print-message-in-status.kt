@@ -13,6 +13,7 @@ fun printMessageInStatus(): String = defineWorkflowStep(
 		"message" to t.string(),
 	)),
 	category = "Process Control",
+	idempotent = true,
 	run = obj(
 		"msg" to call(BuiltinMessage, BuiltinMessageParams(
 			message = p("message"),

@@ -206,6 +206,11 @@ def len_(x: Any) -> Dyn:
     return Dyn(f"len({_cue(x)})")
 
 
+def fail(message: Any) -> Dyn:
+    """A value that fails with message, CUE's error(message)."""
+    return Dyn(f"error({_cue(message)})")
+
+
 def at(x: Any, i: Any) -> Dyn:
     """The element i of a list, or the field i of an object."""
     return Dyn(f"{_cue(x)}[{_cue(i)}]")

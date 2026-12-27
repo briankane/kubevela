@@ -600,8 +600,9 @@ def step(
     category: str = "",
     scope: str = "",
     context: Callable[[str], Any] = Ref,
+    idempotent: bool = False,
 ) -> str:
-    """The document of a workflow step."""
+    """The document of a workflow step; idempotent says it is safe to run again, which an Operation reads."""
     decl = bind(params)
     r = Run()
     run(params, context("context"), r)
@@ -610,4 +611,6 @@ def step(
         spec["category"] = category
     if scope:
         spec["scope"] = scope
+    if idempotent:
+        spec["idempotent"] = True
     return _document("workflow-step", name, spec, sorted(r.imports))

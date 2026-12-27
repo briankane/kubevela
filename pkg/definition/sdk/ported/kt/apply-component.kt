@@ -19,7 +19,9 @@ fun applyComponent(): String = defineWorkflowStep(
 	description = "Apply a specific component and its corresponding traits in application",
 	params = decl(obj(
 		"component" to t.string().describe("Specify the component name to apply"),
+		"environment" to t.string().describe("The project's environment to use, in place of a namespace").optional(),
 		"cluster" to t.string().describe("Specify the cluster").default(""),
 		"namespace" to t.string().describe("Specify the namespace").default(""),
 	)),
+	idempotent = true,
 )

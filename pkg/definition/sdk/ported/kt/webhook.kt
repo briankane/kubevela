@@ -95,7 +95,8 @@ fun webhook(): String = defineWorkflowStep(
 		"data" to paramOf(objectType).describe("Specify the data you want to send").optional(),
 		"timeout" to requestTimeout,
 	)),
-	category = "External Intergration",
+	category = "External Integration",
+	idempotent = false,
 	run = obj(
 		If(and(p("url")["value"].isUnset(), p("url")["secretRef"].isUnset())) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(

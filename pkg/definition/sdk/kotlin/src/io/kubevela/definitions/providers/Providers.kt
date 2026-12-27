@@ -69,6 +69,225 @@ class AddonRenderReturnsRef(val ref: Ref<AddonRenderReturns>) {
 /** The action addon.#Render of vela/addon. */
 val AddonRender: Action<AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef> = Action("vela/addon", "addon.#Render", ::AddonRenderReturnsRef)
 
+/** ApplicationGetParams is what ApplicationGet takes. */
+class ApplicationGetParams(
+    /** Name of the Application */
+    val name: Val<String>? = null,
+    /** Namespace it lives in. Defaults to the namespace of the Application this is called for */
+    val namespace: Val<String>? = null,
+) : Val<ApplicationGetParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** ApplicationGetParamsRef reads a ApplicationGetParams through its fields. */
+class ApplicationGetParamsRef(val ref: Ref<ApplicationGetParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** ApplicationGetReturnsComponents is generated. */
+class ApplicationGetReturnsComponents(
+    val name: Val<String>? = null,
+    val type: Val<String>? = null,
+) : Val<ApplicationGetReturnsComponents>, Published {
+    override fun publish(): Any? = fields("name" to name, "type" to type)
+}
+
+/** ApplicationGetReturnsComponentsRef reads a ApplicationGetReturnsComponents through its fields. */
+class ApplicationGetReturnsComponentsRef(val ref: Ref<ApplicationGetReturnsComponents>) {
+    val name: Ref<String> get() = ref.child("name")
+    val type: Ref<String> get() = ref.child("type")
+}
+
+/** ApplicationGetReturnsServicesTraits is generated. */
+class ApplicationGetReturnsServicesTraits(
+    val type: Val<String>? = null,
+    val healthy: Val<Boolean>? = null,
+    /** The trait is waiting to be applied, so healthy says nothing yet */
+    val pending: Val<Boolean>? = null,
+    val message: Val<String>? = null,
+) : Val<ApplicationGetReturnsServicesTraits>, Published {
+    override fun publish(): Any? = fields("type" to type, "healthy" to healthy, "pending" to pending, "message" to message)
+}
+
+/** ApplicationGetReturnsServicesTraitsRef reads a ApplicationGetReturnsServicesTraits through its fields. */
+class ApplicationGetReturnsServicesTraitsRef(val ref: Ref<ApplicationGetReturnsServicesTraits>) {
+    val type: Ref<String> get() = ref.child("type")
+    val healthy: Ref<Boolean> get() = ref.child("healthy")
+    val pending: Ref<Boolean> get() = ref.child("pending")
+    val message: Ref<String> get() = ref.child("message")
+}
+
+/** ApplicationGetReturnsServices is generated. */
+class ApplicationGetReturnsServices(
+    val name: Val<String>? = null,
+    val cluster: Val<String>? = null,
+    val namespace: Val<String>? = null,
+    val healthy: Val<Boolean>? = null,
+    val message: Val<String>? = null,
+    val traits: Val<List<Val<ApplicationGetReturnsServicesTraits>>>? = null,
+) : Val<ApplicationGetReturnsServices>, Published {
+    override fun publish(): Any? = fields("name" to name, "cluster" to cluster, "namespace" to namespace, "healthy" to healthy, "message" to message, "traits" to traits)
+}
+
+/** ApplicationGetReturnsServicesRef reads a ApplicationGetReturnsServices through its fields. */
+class ApplicationGetReturnsServicesRef(val ref: Ref<ApplicationGetReturnsServices>) {
+    val name: Ref<String> get() = ref.child("name")
+    val cluster: Ref<String> get() = ref.child("cluster")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val healthy: Ref<Boolean> get() = ref.child("healthy")
+    val message: Ref<String> get() = ref.child("message")
+    val traits: Ref<List<Val<ApplicationGetReturnsServicesTraits>>> get() = ref.child("traits")
+}
+
+/** ApplicationGetReturnsWorkflowSteps is generated. */
+class ApplicationGetReturnsWorkflowSteps(
+    val subSteps: Val<List<Val<Any?>>>? = null,
+) : Val<ApplicationGetReturnsWorkflowSteps>, Published {
+    override fun publish(): Any? = fields("subSteps" to subSteps)
+}
+
+/** ApplicationGetReturnsWorkflowStepsRef reads a ApplicationGetReturnsWorkflowSteps through its fields. */
+class ApplicationGetReturnsWorkflowStepsRef(val ref: Ref<ApplicationGetReturnsWorkflowSteps>) {
+    val subSteps: Ref<List<Val<Any?>>> get() = ref.child("subSteps")
+}
+
+/** ApplicationGetReturnsWorkflow is generated. */
+class ApplicationGetReturnsWorkflow(
+    val mode: Val<String>? = null,
+    val phase: Val<String>? = null,
+    val suspended: Val<Boolean>? = null,
+    val terminated: Val<Boolean>? = null,
+    val finished: Val<Boolean>? = null,
+    val message: Val<String>? = null,
+    val steps: Val<List<Val<ApplicationGetReturnsWorkflowSteps>>>? = null,
+) : Val<ApplicationGetReturnsWorkflow>, Published {
+    override fun publish(): Any? = fields("mode" to mode, "phase" to phase, "suspended" to suspended, "terminated" to terminated, "finished" to finished, "message" to message, "steps" to steps)
+}
+
+/** ApplicationGetReturnsWorkflowRef reads a ApplicationGetReturnsWorkflow through its fields. */
+class ApplicationGetReturnsWorkflowRef(val ref: Ref<ApplicationGetReturnsWorkflow>) {
+    val mode: Ref<String> get() = ref.child("mode")
+    val phase: Ref<String> get() = ref.child("phase")
+    val suspended: Ref<Boolean> get() = ref.child("suspended")
+    val terminated: Ref<Boolean> get() = ref.child("terminated")
+    val finished: Ref<Boolean> get() = ref.child("finished")
+    val message: Ref<String> get() = ref.child("message")
+    val steps: Ref<List<Val<ApplicationGetReturnsWorkflowSteps>>> get() = ref.child("steps")
+}
+
+/** ApplicationGetReturns is what ApplicationGet returns. */
+class ApplicationGetReturns(
+    /** Whether the Application exists. Every other field is empty when it does not */
+    val found: Val<Boolean>? = null,
+    /** The components of its spec, in order */
+    val components: Val<List<Val<ApplicationGetReturnsComponents>>>? = null,
+    /** The health of each component in each place it is deployed */
+    val services: Val<List<Val<ApplicationGetReturnsServices>>>? = null,
+    /** The workflow of the last run. Absent before the first */
+    val workflow: Val<ApplicationGetReturnsWorkflow>? = null,
+) : Val<ApplicationGetReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "components" to components, "services" to services, "workflow" to workflow)
+}
+
+/** ApplicationGetReturnsRef reads a ApplicationGetReturns through its fields. */
+class ApplicationGetReturnsRef(val ref: Ref<ApplicationGetReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val components: Ref<List<Val<ApplicationGetReturnsComponents>>> get() = ref.child("components")
+    val services: Ref<List<Val<ApplicationGetReturnsServices>>> get() = ref.child("services")
+    val workflow: ApplicationGetReturnsWorkflowRef get() = ApplicationGetReturnsWorkflowRef(ref.child("workflow"))
+}
+
+/** The action application.#Get of vela/application. */
+val ApplicationGet: Action<ApplicationGetParams, ApplicationGetReturns, ApplicationGetReturnsRef> = Action("vela/application", "application.#Get", ::ApplicationGetReturnsRef)
+
+/** ApplicationListParams is what ApplicationList takes. */
+class ApplicationListParams(
+    /** Namespace to list. Defaults to the namespace of the Application this is called for */
+    val namespace: Val<String>? = null,
+    /** Labels an Application must carry */
+    val labels: Val<Map<String, Val<String>>>? = null,
+) : Val<ApplicationListParams>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "labels" to labels)
+}
+
+/** ApplicationListParamsRef reads a ApplicationListParams through its fields. */
+class ApplicationListParamsRef(val ref: Ref<ApplicationListParams>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val labels: Ref<Map<String, Val<String>>> get() = ref.child("labels")
+}
+
+/** ApplicationListReturns is what ApplicationList returns. */
+class ApplicationListReturns(
+    val applications: Val<List<Val<Any?>>>? = null,
+) : Val<ApplicationListReturns>, Published {
+    override fun publish(): Any? = fields("applications" to applications)
+}
+
+/** ApplicationListReturnsRef reads a ApplicationListReturns through its fields. */
+class ApplicationListReturnsRef(val ref: Ref<ApplicationListReturns>) {
+    val applications: Ref<List<Val<Any?>>> get() = ref.child("applications")
+}
+
+/** The action application.#List of vela/application. */
+val ApplicationList: Action<ApplicationListParams, ApplicationListReturns, ApplicationListReturnsRef> = Action("vela/application", "application.#List", ::ApplicationListReturnsRef)
+
+/** ApplicationRevisionsParams is what ApplicationRevisions takes. */
+class ApplicationRevisionsParams(
+    /** Name of the Application */
+    val name: Val<String>? = null,
+    /** Namespace it lives in. Defaults to the namespace of the Application this is called for */
+    val namespace: Val<String>? = null,
+) : Val<ApplicationRevisionsParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** ApplicationRevisionsParamsRef reads a ApplicationRevisionsParams through its fields. */
+class ApplicationRevisionsParamsRef(val ref: Ref<ApplicationRevisionsParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** ApplicationRevisionsReturnsRevisions is generated. */
+class ApplicationRevisionsReturnsRevisions(
+    /** Name of the ApplicationRevision */
+    val name: Val<String>? = null,
+    /** The number it ends in */
+    val revision: Val<Long>? = null,
+    /** The publishVersion it was made with, empty when none was set */
+    val publishVersion: Val<String>? = null,
+    /** Whether its workflow finished successfully */
+    val succeeded: Val<Boolean>? = null,
+    /** When it was made, RFC 3339 in UTC */
+    val createdAt: Val<String>? = null,
+) : Val<ApplicationRevisionsReturnsRevisions>, Published {
+    override fun publish(): Any? = fields("name" to name, "revision" to revision, "publishVersion" to publishVersion, "succeeded" to succeeded, "createdAt" to createdAt)
+}
+
+/** ApplicationRevisionsReturnsRevisionsRef reads a ApplicationRevisionsReturnsRevisions through its fields. */
+class ApplicationRevisionsReturnsRevisionsRef(val ref: Ref<ApplicationRevisionsReturnsRevisions>) {
+    val name: Ref<String> get() = ref.child("name")
+    val revision: Ref<Long> get() = ref.child("revision")
+    val publishVersion: Ref<String> get() = ref.child("publishVersion")
+    val succeeded: Ref<Boolean> get() = ref.child("succeeded")
+    val createdAt: Ref<String> get() = ref.child("createdAt")
+}
+
+/** ApplicationRevisionsReturns is what ApplicationRevisions returns. */
+class ApplicationRevisionsReturns(
+    val revisions: Val<List<Val<ApplicationRevisionsReturnsRevisions>>>? = null,
+) : Val<ApplicationRevisionsReturns>, Published {
+    override fun publish(): Any? = fields("revisions" to revisions)
+}
+
+/** ApplicationRevisionsReturnsRef reads a ApplicationRevisionsReturns through its fields. */
+class ApplicationRevisionsReturnsRef(val ref: Ref<ApplicationRevisionsReturns>) {
+    val revisions: Ref<List<Val<ApplicationRevisionsReturnsRevisions>>> get() = ref.child("revisions")
+}
+
+/** The action application.#Revisions of vela/application. */
+val ApplicationRevisions: Action<ApplicationRevisionsParams, ApplicationRevisionsReturns, ApplicationRevisionsReturnsRef> = Action("vela/application", "application.#Revisions", ::ApplicationRevisionsReturnsRef)
+
 /** BuiltinDoVarParams is what BuiltinDoVar takes. */
 class BuiltinDoVarParams(
     /** The method to call on the variable */
@@ -229,6 +448,454 @@ class BuiltinMessageReturnsRef(val ref: Ref<BuiltinMessageReturns>)
 
 /** The action builtin.#Message of vela/builtin. */
 val BuiltinMessage: Action<BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef> = Action("vela/builtin", "builtin.#Message", ::BuiltinMessageReturnsRef)
+
+/** ClusterGetParams is what ClusterGet takes. */
+class ClusterGetParams(
+    /** Name of the cluster. The one KubeVela runs on is "local" */
+    val name: Val<String>? = null,
+) : Val<ClusterGetParams>, Published {
+    override fun publish(): Any? = fields("name" to name)
+}
+
+/** ClusterGetParamsRef reads a ClusterGetParams through its fields. */
+class ClusterGetParamsRef(val ref: Ref<ClusterGetParams>) {
+    val name: Ref<String> get() = ref.child("name")
+}
+
+/** ClusterGetReturns is what ClusterGet returns. */
+class ClusterGetReturns(
+    /** Whether the cluster is joined. Every other field is empty when it is not */
+    val found: Val<Boolean>? = null,
+) : Val<ClusterGetReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** ClusterGetReturnsRef reads a ClusterGetReturns through its fields. */
+class ClusterGetReturnsRef(val ref: Ref<ClusterGetReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action cluster.#Get of vela/cluster. */
+val ClusterGet: Action<ClusterGetParams, ClusterGetReturns, ClusterGetReturnsRef> = Action("vela/cluster", "cluster.#Get", ::ClusterGetReturnsRef)
+
+/** ClusterListParams is what ClusterList takes. */
+class ClusterListParams(
+    /** Labels a cluster must carry. "local" carries none, so any label leaves it out */
+    val labels: Val<Map<String, Val<String>>>? = null,
+) : Val<ClusterListParams>, Published {
+    override fun publish(): Any? = fields("labels" to labels)
+}
+
+/** ClusterListParamsRef reads a ClusterListParams through its fields. */
+class ClusterListParamsRef(val ref: Ref<ClusterListParams>) {
+    val labels: Ref<Map<String, Val<String>>> get() = ref.child("labels")
+}
+
+/** ClusterListReturns is what ClusterList returns. */
+class ClusterListReturns(
+    val clusters: Val<List<Val<Any?>>>? = null,
+) : Val<ClusterListReturns>, Published {
+    override fun publish(): Any? = fields("clusters" to clusters)
+}
+
+/** ClusterListReturnsRef reads a ClusterListReturns through its fields. */
+class ClusterListReturnsRef(val ref: Ref<ClusterListReturns>) {
+    val clusters: Ref<List<Val<Any?>>> get() = ref.child("clusters")
+}
+
+/** The action cluster.#List of vela/cluster. */
+val ClusterList: Action<ClusterListParams, ClusterListReturns, ClusterListReturnsRef> = Action("vela/cluster", "cluster.#List", ::ClusterListReturnsRef)
+
+/** CompositionDiffParams is what CompositionDiff takes. */
+class CompositionDiffParams(
+    val desired: Val<Map<String, Val<Any?>>>? = null,
+    val live: Val<Any?>? = null,
+    /** sets are dotted paths of lists whose order means nothing. */
+    val sets: Val<List<Val<String>>>? = null,
+) : Val<CompositionDiffParams>, Published {
+    override fun publish(): Any? = fields("desired" to desired, "live" to live, "sets" to sets)
+}
+
+/** CompositionDiffParamsRef reads a CompositionDiffParams through its fields. */
+class CompositionDiffParamsRef(val ref: Ref<CompositionDiffParams>) {
+    val desired: Ref<Map<String, Val<Any?>>> get() = ref.child("desired")
+    val live: Ref<Any?> get() = ref.child("live")
+    val sets: Ref<List<Val<String>>> get() = ref.child("sets")
+}
+
+/** CompositionDiffReturns is what CompositionDiff returns. */
+class CompositionDiffReturns(
+    val fields: Val<List<Val<String>>>? = null,
+) : Val<CompositionDiffReturns>, Published {
+    override fun publish(): Any? = fields("fields" to fields)
+}
+
+/** CompositionDiffReturnsRef reads a CompositionDiffReturns through its fields. */
+class CompositionDiffReturnsRef(val ref: Ref<CompositionDiffReturns>) {
+    val fields: Ref<List<Val<String>>> get() = ref.child("fields")
+}
+
+/** The action composition.#Diff of vela/composition. */
+val CompositionDiff: Action<CompositionDiffParams, CompositionDiffReturns, CompositionDiffReturnsRef> = Action("vela/composition", "composition.#Diff", ::CompositionDiffReturnsRef)
+
+/** CompositionRecordParamsReplaces is generated. */
+class CompositionRecordParamsReplaces(
+    val kind: Val<String>? = null,
+    val id: Val<Map<String, Val<Any?>>>? = null,
+) : Val<CompositionRecordParamsReplaces>, Published {
+    override fun publish(): Any? = fields("kind" to kind, "id" to id)
+}
+
+/** CompositionRecordParamsReplacesRef reads a CompositionRecordParamsReplaces through its fields. */
+class CompositionRecordParamsReplacesRef(val ref: Ref<CompositionRecordParamsReplaces>) {
+    val kind: Ref<String> get() = ref.child("kind")
+    val id: Ref<Map<String, Val<Any?>>> get() = ref.child("id")
+}
+
+/** CompositionRecordParams is what CompositionRecord takes. */
+class CompositionRecordParams(
+    val kind: Val<String>? = null,
+    val id: Val<Map<String, Val<Any?>>>? = null,
+    val fields: Val<Map<String, Val<Any?>>>? = null,
+    /** at is where the object is read from, and desired what this placement asked it to be: placements recording one object with different desired values conflict. */
+    val at: Val<String>? = null,
+    val desired: Val<Map<String, Val<Any?>>>? = null,
+    /** secret is written before the record is kept, and its values may then appear in no record, output or dispatched object. */
+    val secret: Val<Any?>? = null,
+    /** replaces is a record dropped as this one is kept, such as the operation that made the object. */
+    val replaces: Val<CompositionRecordParamsReplaces>? = null,
+) : Val<CompositionRecordParams>, Published {
+    override fun publish(): Any? = fields("kind" to kind, "id" to id, "fields" to fields, "at" to at, "desired" to desired, "secret" to secret, "replaces" to replaces)
+}
+
+/** CompositionRecordParamsRef reads a CompositionRecordParams through its fields. */
+class CompositionRecordParamsRef(val ref: Ref<CompositionRecordParams>) {
+    val kind: Ref<String> get() = ref.child("kind")
+    val id: Ref<Map<String, Val<Any?>>> get() = ref.child("id")
+    val fields: Ref<Map<String, Val<Any?>>> get() = ref.child("fields")
+    val at: Ref<String> get() = ref.child("at")
+    val desired: Ref<Map<String, Val<Any?>>> get() = ref.child("desired")
+    val secret: Ref<Any?> get() = ref.child("secret")
+    val replaces: CompositionRecordParamsReplacesRef get() = CompositionRecordParamsReplacesRef(ref.child("replaces"))
+}
+
+/** CompositionRecordReturns is what CompositionRecord returns. */
+class CompositionRecordReturns : Val<CompositionRecordReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** CompositionRecordReturnsRef reads a CompositionRecordReturns through its fields. */
+class CompositionRecordReturnsRef(val ref: Ref<CompositionRecordReturns>)
+
+/** The action composition.#Record of vela/composition. */
+val CompositionRecord: Action<CompositionRecordParams, CompositionRecordReturns, CompositionRecordReturnsRef> = Action("vela/composition", "composition.#Record", ::CompositionRecordReturnsRef)
+
+/** CompositionForgetParams is what CompositionForget takes. */
+class CompositionForgetParams(
+    val kind: Val<String>? = null,
+    val id: Val<Map<String, Val<Any?>>>? = null,
+) : Val<CompositionForgetParams>, Published {
+    override fun publish(): Any? = fields("kind" to kind, "id" to id)
+}
+
+/** CompositionForgetParamsRef reads a CompositionForgetParams through its fields. */
+class CompositionForgetParamsRef(val ref: Ref<CompositionForgetParams>) {
+    val kind: Ref<String> get() = ref.child("kind")
+    val id: Ref<Map<String, Val<Any?>>> get() = ref.child("id")
+}
+
+/** CompositionForgetReturns is what CompositionForget returns. */
+class CompositionForgetReturns : Val<CompositionForgetReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** CompositionForgetReturnsRef reads a CompositionForgetReturns through its fields. */
+class CompositionForgetReturnsRef(val ref: Ref<CompositionForgetReturns>)
+
+/** The action composition.#Forget of vela/composition. */
+val CompositionForget: Action<CompositionForgetParams, CompositionForgetReturns, CompositionForgetReturnsRef> = Action("vela/composition", "composition.#Forget", ::CompositionForgetReturnsRef)
+
+/** CompositionWriteSecretParams is what CompositionWriteSecret takes. */
+class CompositionWriteSecretParams : Val<CompositionWriteSecretParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** CompositionWriteSecretParamsRef reads a CompositionWriteSecretParams through its fields. */
+class CompositionWriteSecretParamsRef(val ref: Ref<CompositionWriteSecretParams>)
+
+/** CompositionWriteSecretReturns is what CompositionWriteSecret returns. */
+class CompositionWriteSecretReturns : Val<CompositionWriteSecretReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** CompositionWriteSecretReturnsRef reads a CompositionWriteSecretReturns through its fields. */
+class CompositionWriteSecretReturnsRef(val ref: Ref<CompositionWriteSecretReturns>)
+
+/** The action composition.#WriteSecret of vela/composition. */
+val CompositionWriteSecret: Action<CompositionWriteSecretParams, CompositionWriteSecretReturns, CompositionWriteSecretReturnsRef> = Action("vela/composition", "composition.#WriteSecret", ::CompositionWriteSecretReturnsRef)
+
+/** CompositionClaimParams is what CompositionClaim takes. */
+class CompositionClaimParams(
+    val kind: Val<String>? = null,
+    val at: Val<String>? = null,
+    val desired: Val<Map<String, Val<Any?>>>? = null,
+) : Val<CompositionClaimParams>, Published {
+    override fun publish(): Any? = fields("kind" to kind, "at" to at, "desired" to desired)
+}
+
+/** CompositionClaimParamsRef reads a CompositionClaimParams through its fields. */
+class CompositionClaimParamsRef(val ref: Ref<CompositionClaimParams>) {
+    val kind: Ref<String> get() = ref.child("kind")
+    val at: Ref<String> get() = ref.child("at")
+    val desired: Ref<Map<String, Val<Any?>>> get() = ref.child("desired")
+}
+
+/** CompositionClaimReturns is what CompositionClaim returns. */
+class CompositionClaimReturns(
+    val ok: Val<Boolean>? = null,
+) : Val<CompositionClaimReturns>, Published {
+    override fun publish(): Any? = fields("ok" to ok)
+}
+
+/** CompositionClaimReturnsRef reads a CompositionClaimReturns through its fields. */
+class CompositionClaimReturnsRef(val ref: Ref<CompositionClaimReturns>) {
+    val ok: Ref<Boolean> get() = ref.child("ok")
+}
+
+/** The action composition.#Claim of vela/composition. */
+val CompositionClaim: Action<CompositionClaimParams, CompositionClaimReturns, CompositionClaimReturnsRef> = Action("vela/composition", "composition.#Claim", ::CompositionClaimReturnsRef)
+
+/** CompositionComponentParamsOutputs is generated. */
+class CompositionComponentParamsOutputs(
+    val name: Val<String>? = null,
+    val valueFrom: Val<String>? = null,
+) : Val<CompositionComponentParamsOutputs>, Published {
+    override fun publish(): Any? = fields("name" to name, "valueFrom" to valueFrom)
+}
+
+/** CompositionComponentParamsOutputsRef reads a CompositionComponentParamsOutputs through its fields. */
+class CompositionComponentParamsOutputsRef(val ref: Ref<CompositionComponentParamsOutputs>) {
+    val name: Ref<String> get() = ref.child("name")
+    val valueFrom: Ref<String> get() = ref.child("valueFrom")
+}
+
+/** CompositionComponentParams is what CompositionComponent takes. */
+class CompositionComponentParams(
+    val name: Val<String>? = null,
+    val type: Val<String>? = null,
+    val properties: Val<Map<String, Val<Any?>>>? = null,
+    /** outputs names what a plain component passes on, each read from its live objects as an Application component's outputs are. */
+    val outputs: Val<List<Val<CompositionComponentParamsOutputs>>>? = null,
+) : Val<CompositionComponentParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "type" to type, "properties" to properties, "outputs" to outputs)
+}
+
+/** CompositionComponentParamsRef reads a CompositionComponentParams through its fields. */
+class CompositionComponentParamsRef(val ref: Ref<CompositionComponentParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val type: Ref<String> get() = ref.child("type")
+    val properties: Ref<Map<String, Val<Any?>>> get() = ref.child("properties")
+    val outputs: Ref<List<Val<CompositionComponentParamsOutputs>>> get() = ref.child("outputs")
+}
+
+/** CompositionComponentReturns is what CompositionComponent returns. */
+class CompositionComponentReturns(
+    val settled: Val<Boolean>? = null,
+    val healthy: Val<Boolean>? = null,
+    val failed: Val<Boolean>? = null,
+    val outputs: Val<Map<String, Val<Any?>>>? = null,
+    val errs: Val<List<Val<String>>>? = null,
+) : Val<CompositionComponentReturns>, Published {
+    override fun publish(): Any? = fields("settled" to settled, "healthy" to healthy, "failed" to failed, "outputs" to outputs, "errs" to errs)
+}
+
+/** CompositionComponentReturnsRef reads a CompositionComponentReturns through its fields. */
+class CompositionComponentReturnsRef(val ref: Ref<CompositionComponentReturns>) {
+    val settled: Ref<Boolean> get() = ref.child("settled")
+    val healthy: Ref<Boolean> get() = ref.child("healthy")
+    val failed: Ref<Boolean> get() = ref.child("failed")
+    val outputs: Ref<Map<String, Val<Any?>>> get() = ref.child("outputs")
+    val errs: Ref<List<Val<String>>> get() = ref.child("errs")
+}
+
+/** The action composition.#Component of vela/composition. */
+val CompositionComponent: Action<CompositionComponentParams, CompositionComponentReturns, CompositionComponentReturnsRef> = Action("vela/composition", "composition.#Component", ::CompositionComponentReturnsRef)
+
+/** CompositionWaitParams is what CompositionWait takes. */
+class CompositionWaitParams(
+    val `continue`: Val<Boolean>? = null,
+    val message: Val<String>? = null,
+) : Val<CompositionWaitParams>, Published {
+    override fun publish(): Any? = fields("continue" to `continue`, "message" to message)
+}
+
+/** CompositionWaitParamsRef reads a CompositionWaitParams through its fields. */
+class CompositionWaitParamsRef(val ref: Ref<CompositionWaitParams>) {
+    val `continue`: Ref<Boolean> get() = ref.child("continue")
+    val message: Ref<String> get() = ref.child("message")
+}
+
+/** CompositionWaitReturns is what CompositionWait returns. */
+class CompositionWaitReturns : Val<CompositionWaitReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** CompositionWaitReturnsRef reads a CompositionWaitReturns through its fields. */
+class CompositionWaitReturnsRef(val ref: Ref<CompositionWaitReturns>)
+
+/** The action composition.#Wait of vela/composition. */
+val CompositionWait: Action<CompositionWaitParams, CompositionWaitReturns, CompositionWaitReturnsRef> = Action("vela/composition", "composition.#Wait", ::CompositionWaitReturnsRef)
+
+/** ConfigGetParams is what ConfigGet takes. */
+class ConfigGetParams(
+    /** Name of the Config */
+    val name: Val<String>? = null,
+    /** Namespace it lives in. Defaults to the namespace of the Application this is called for */
+    val namespace: Val<String>? = null,
+) : Val<ConfigGetParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** ConfigGetParamsRef reads a ConfigGetParams through its fields. */
+class ConfigGetParamsRef(val ref: Ref<ConfigGetParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** ConfigGetReturns is what ConfigGet returns. */
+class ConfigGetReturns(
+    /** Whether the Config exists. Every other field is empty when it does not */
+    val found: Val<Boolean>? = null,
+    /** Why the controller could not render it, when the phase is Error */
+    val message: Val<String>? = null,
+    /** Reference to the Secret that holds it. Absent until the phase is Available */
+    val output: Val<Any?>? = null,
+    /** References to the other objects its template rendered, by the names the template gave them */
+    val outputs: Val<Map<String, Val<Any?>>>? = null,
+) : Val<ConfigGetReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "message" to message, "output" to output, "outputs" to outputs)
+}
+
+/** ConfigGetReturnsRef reads a ConfigGetReturns through its fields. */
+class ConfigGetReturnsRef(val ref: Ref<ConfigGetReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val message: Ref<String> get() = ref.child("message")
+    val output: Ref<Any?> get() = ref.child("output")
+    val outputs: Ref<Map<String, Val<Any?>>> get() = ref.child("outputs")
+}
+
+/** The action config.#Get of vela/config. */
+val ConfigGet: Action<ConfigGetParams, ConfigGetReturns, ConfigGetReturnsRef> = Action("vela/config", "config.#Get", ::ConfigGetReturnsRef)
+
+/** ConfigListParams is what ConfigList takes. */
+class ConfigListParams(
+    /** Namespace to list. Defaults to the namespace of the Application this is called for */
+    val namespace: Val<String>? = null,
+    /** Only the Configs of this template, as name or namespace/name. The namespace defaults to vela-system */
+    val template: Val<String>? = null,
+) : Val<ConfigListParams>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "template" to template)
+}
+
+/** ConfigListParamsRef reads a ConfigListParams through its fields. */
+class ConfigListParamsRef(val ref: Ref<ConfigListParams>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val template: Ref<String> get() = ref.child("template")
+}
+
+/** ConfigListReturnsConfigs is generated. */
+class ConfigListReturnsConfigs(
+    /** The Config is sensitive, so its properties are left out */
+    val sensitive: Val<Boolean>? = null,
+) : Val<ConfigListReturnsConfigs>, Published {
+    override fun publish(): Any? = fields("sensitive" to sensitive)
+}
+
+/** ConfigListReturnsConfigsRef reads a ConfigListReturnsConfigs through its fields. */
+class ConfigListReturnsConfigsRef(val ref: Ref<ConfigListReturnsConfigs>) {
+    val sensitive: Ref<Boolean> get() = ref.child("sensitive")
+}
+
+/** ConfigListReturns is what ConfigList returns. */
+class ConfigListReturns(
+    val configs: Val<List<Val<ConfigListReturnsConfigs>>>? = null,
+) : Val<ConfigListReturns>, Published {
+    override fun publish(): Any? = fields("configs" to configs)
+}
+
+/** ConfigListReturnsRef reads a ConfigListReturns through its fields. */
+class ConfigListReturnsRef(val ref: Ref<ConfigListReturns>) {
+    val configs: Ref<List<Val<ConfigListReturnsConfigs>>> get() = ref.child("configs")
+}
+
+/** The action config.#List of vela/config. */
+val ConfigList: Action<ConfigListParams, ConfigListReturns, ConfigListReturnsRef> = Action("vela/config", "config.#List", ::ConfigListReturnsRef)
+
+/** ConfigTemplateParams is what ConfigTemplate takes. */
+class ConfigTemplateParams(
+    /** Name of the ConfigTemplate */
+    val name: Val<String>? = null,
+    /** Namespace it lives in. Defaults to vela-system */
+    val namespace: Val<String>? = null,
+) : Val<ConfigTemplateParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** ConfigTemplateParamsRef reads a ConfigTemplateParams through its fields. */
+class ConfigTemplateParamsRef(val ref: Ref<ConfigTemplateParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** ConfigTemplateReturns is what ConfigTemplate returns. */
+class ConfigTemplateReturns(
+    /** Whether the template exists. Every other field is empty when it does not */
+    val found: Val<Boolean>? = null,
+    /** Why the controller could not read it, when the phase is Error */
+    val message: Val<String>? = null,
+    /** OpenAPI schema of the properties. Absent until the phase is Available */
+    val schema: Val<Map<String, Val<Any?>>>? = null,
+) : Val<ConfigTemplateReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "message" to message, "schema" to schema)
+}
+
+/** ConfigTemplateReturnsRef reads a ConfigTemplateReturns through its fields. */
+class ConfigTemplateReturnsRef(val ref: Ref<ConfigTemplateReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val message: Ref<String> get() = ref.child("message")
+    val schema: Ref<Map<String, Val<Any?>>> get() = ref.child("schema")
+}
+
+/** The action config.#Template of vela/config. */
+val ConfigTemplate: Action<ConfigTemplateParams, ConfigTemplateReturns, ConfigTemplateReturnsRef> = Action("vela/config", "config.#Template", ::ConfigTemplateReturnsRef)
+
+/** ConfigTemplatesParams is what ConfigTemplates takes. */
+class ConfigTemplatesParams(
+    /** Namespace to list. Defaults to vela-system */
+    val namespace: Val<String>? = null,
+) : Val<ConfigTemplatesParams>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace)
+}
+
+/** ConfigTemplatesParamsRef reads a ConfigTemplatesParams through its fields. */
+class ConfigTemplatesParamsRef(val ref: Ref<ConfigTemplatesParams>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** ConfigTemplatesReturns is what ConfigTemplates returns. */
+class ConfigTemplatesReturns(
+    val templates: Val<List<Val<Any?>>>? = null,
+) : Val<ConfigTemplatesReturns>, Published {
+    override fun publish(): Any? = fields("templates" to templates)
+}
+
+/** ConfigTemplatesReturnsRef reads a ConfigTemplatesReturns through its fields. */
+class ConfigTemplatesReturnsRef(val ref: Ref<ConfigTemplatesReturns>) {
+    val templates: Ref<List<Val<Any?>>> get() = ref.child("templates")
+}
+
+/** The action config.#Templates of vela/config. */
+val ConfigTemplates: Action<ConfigTemplatesParams, ConfigTemplatesReturns, ConfigTemplatesReturnsRef> = Action("vela/config", "config.#Templates", ::ConfigTemplatesReturnsRef)
 
 /** ConfigCreateConfigParams is what ConfigCreateConfig takes. */
 class ConfigCreateConfigParams(
@@ -497,6 +1164,691 @@ class EmailSendEmailReturnsRef(val ref: Ref<EmailSendEmailReturns>)
 
 /** The action email.#SendEmail of vela/email. */
 val EmailSendEmail: Action<EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef> = Action("vela/email", "email.#SendEmail", ::EmailSendEmailReturnsRef)
+
+/** FleetGetClusterParams is what FleetGetCluster takes. */
+class FleetGetClusterParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+) : Val<FleetGetClusterParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetGetClusterParamsRef reads a FleetGetClusterParams through its fields. */
+class FleetGetClusterParamsRef(val ref: Ref<FleetGetClusterParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** FleetGetClusterReturns is what FleetGetCluster returns. */
+class FleetGetClusterReturns(
+    /** The rest is empty where this is false. */
+    val found: Val<Boolean>? = null,
+) : Val<FleetGetClusterReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** FleetGetClusterReturnsRef reads a FleetGetClusterReturns through its fields. */
+class FleetGetClusterReturnsRef(val ref: Ref<FleetGetClusterReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action fleet.#GetCluster of vela/fleet. */
+val FleetGetCluster: Action<FleetGetClusterParams, FleetGetClusterReturns, FleetGetClusterReturnsRef> = Action("vela/fleet", "fleet.#GetCluster", ::FleetGetClusterReturnsRef)
+
+/** FleetListClustersParams is what FleetListClusters takes. */
+class FleetListClustersParams(
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    /** All of them, if left out. */
+    val labels: Val<Map<String, Val<String>>>? = null,
+) : Val<FleetListClustersParams>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "labels" to labels)
+}
+
+/** FleetListClustersParamsRef reads a FleetListClustersParams through its fields. */
+class FleetListClustersParamsRef(val ref: Ref<FleetListClustersParams>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val labels: Ref<Map<String, Val<String>>> get() = ref.child("labels")
+}
+
+/** FleetListClustersReturns is what FleetListClusters returns. */
+class FleetListClustersReturns(
+    val clusters: Val<List<Val<Any?>>>? = null,
+) : Val<FleetListClustersReturns>, Published {
+    override fun publish(): Any? = fields("clusters" to clusters)
+}
+
+/** FleetListClustersReturnsRef reads a FleetListClustersReturns through its fields. */
+class FleetListClustersReturnsRef(val ref: Ref<FleetListClustersReturns>) {
+    val clusters: Ref<List<Val<Any?>>> get() = ref.child("clusters")
+}
+
+/** The action fleet.#ListClusters of vela/fleet. */
+val FleetListClusters: Action<FleetListClustersParams, FleetListClustersReturns, FleetListClustersReturnsRef> = Action("vela/fleet", "fleet.#ListClusters", ::FleetListClustersReturnsRef)
+
+/** FleetGetBlueprintParams is what FleetGetBlueprint takes. */
+class FleetGetBlueprintParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+) : Val<FleetGetBlueprintParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetGetBlueprintParamsRef reads a FleetGetBlueprintParams through its fields. */
+class FleetGetBlueprintParamsRef(val ref: Ref<FleetGetBlueprintParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** FleetGetBlueprintReturnsRevisions is generated. */
+class FleetGetBlueprintReturnsRevisions(
+    val name: Val<String>? = null,
+    val version: Val<String>? = null,
+) : Val<FleetGetBlueprintReturnsRevisions>, Published {
+    override fun publish(): Any? = fields("name" to name, "version" to version)
+}
+
+/** FleetGetBlueprintReturnsRevisionsRef reads a FleetGetBlueprintReturnsRevisions through its fields. */
+class FleetGetBlueprintReturnsRevisionsRef(val ref: Ref<FleetGetBlueprintReturnsRevisions>) {
+    val name: Ref<String> get() = ref.child("name")
+    val version: Ref<String> get() = ref.child("version")
+}
+
+/** FleetGetBlueprintReturns is what FleetGetBlueprint returns. */
+class FleetGetBlueprintReturns(
+    /** The rest is empty where this is false. */
+    val found: Val<Boolean>? = null,
+    val name: Val<String>? = null,
+    val namespace: Val<String>? = null,
+    /** The name of the ClusterBlueprintRevision that clusters are given when nothing names another. */
+    val latestRevision: Val<String>? = null,
+    /** The highest version first. */
+    val revisions: Val<List<Val<FleetGetBlueprintReturnsRevisions>>>? = null,
+) : Val<FleetGetBlueprintReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "name" to name, "namespace" to namespace, "latestRevision" to latestRevision, "revisions" to revisions)
+}
+
+/** FleetGetBlueprintReturnsRef reads a FleetGetBlueprintReturns through its fields. */
+class FleetGetBlueprintReturnsRef(val ref: Ref<FleetGetBlueprintReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val latestRevision: Ref<String> get() = ref.child("latestRevision")
+    val revisions: Ref<List<Val<FleetGetBlueprintReturnsRevisions>>> get() = ref.child("revisions")
+}
+
+/** The action fleet.#GetBlueprint of vela/fleet. */
+val FleetGetBlueprint: Action<FleetGetBlueprintParams, FleetGetBlueprintReturns, FleetGetBlueprintReturnsRef> = Action("vela/fleet", "fleet.#GetBlueprint", ::FleetGetBlueprintReturnsRef)
+
+/** FleetCurrentRolloutParams is what FleetCurrentRollout takes. */
+class FleetCurrentRolloutParams : Val<FleetCurrentRolloutParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetCurrentRolloutParamsRef reads a FleetCurrentRolloutParams through its fields. */
+class FleetCurrentRolloutParamsRef(val ref: Ref<FleetCurrentRolloutParams>)
+
+/** FleetCurrentRolloutReturns is what FleetCurrentRollout returns. */
+class FleetCurrentRolloutReturns : Val<FleetCurrentRolloutReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetCurrentRolloutReturnsRef reads a FleetCurrentRolloutReturns through its fields. */
+class FleetCurrentRolloutReturnsRef(val ref: Ref<FleetCurrentRolloutReturns>)
+
+/** The action fleet.#CurrentRollout of vela/fleet. */
+val FleetCurrentRollout: Action<FleetCurrentRolloutParams, FleetCurrentRolloutReturns, FleetCurrentRolloutReturnsRef> = Action("vela/fleet", "fleet.#CurrentRollout", ::FleetCurrentRolloutReturnsRef)
+
+/** FleetSelectClustersParams is what FleetSelectClusters takes. */
+class FleetSelectClustersParams(
+    /** The labels of the clusters to take. Every cluster no step before it has, if left out. */
+    val matchLabels: Val<Map<String, Val<String>>>? = null,
+    /** How many to take at most. */
+    val maxClusters: Val<Long>? = null,
+) : Val<FleetSelectClustersParams>, Published {
+    override fun publish(): Any? = fields("matchLabels" to matchLabels, "maxClusters" to maxClusters)
+}
+
+/** FleetSelectClustersParamsRef reads a FleetSelectClustersParams through its fields. */
+class FleetSelectClustersParamsRef(val ref: Ref<FleetSelectClustersParams>) {
+    val matchLabels: Ref<Map<String, Val<String>>> get() = ref.child("matchLabels")
+    val maxClusters: Ref<Long> get() = ref.child("maxClusters")
+}
+
+/** FleetSelectClustersReturns is what FleetSelectClusters returns. */
+class FleetSelectClustersReturns : Val<FleetSelectClustersReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetSelectClustersReturnsRef reads a FleetSelectClustersReturns through its fields. */
+class FleetSelectClustersReturnsRef(val ref: Ref<FleetSelectClustersReturns>)
+
+/** The action fleet.#SelectClusters of vela/fleet. */
+val FleetSelectClusters: Action<FleetSelectClustersParams, FleetSelectClustersReturns, FleetSelectClustersReturnsRef> = Action("vela/fleet", "fleet.#SelectClusters", ::FleetSelectClustersReturnsRef)
+
+/** FleetMoveClustersParams is what FleetMoveClusters takes. */
+class FleetMoveClustersParams(
+    /** Their names, such as #SelectClusters returns. */
+    val clusters: Val<List<Val<String>>>? = null,
+    /** How long each may wait for the clusters it requires. 10m, if left out. */
+    val timeout: Val<String>? = null,
+) : Val<FleetMoveClustersParams>, Published {
+    override fun publish(): Any? = fields("clusters" to clusters, "timeout" to timeout)
+}
+
+/** FleetMoveClustersParamsRef reads a FleetMoveClustersParams through its fields. */
+class FleetMoveClustersParamsRef(val ref: Ref<FleetMoveClustersParams>) {
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+    val timeout: Ref<String> get() = ref.child("timeout")
+}
+
+/** FleetMoveClustersReturns is what FleetMoveClusters returns. */
+class FleetMoveClustersReturns : Val<FleetMoveClustersReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetMoveClustersReturnsRef reads a FleetMoveClustersReturns through its fields. */
+class FleetMoveClustersReturnsRef(val ref: Ref<FleetMoveClustersReturns>)
+
+/** The action fleet.#MoveClusters of vela/fleet. */
+val FleetMoveClusters: Action<FleetMoveClustersParams, FleetMoveClustersReturns, FleetMoveClustersReturnsRef> = Action("vela/fleet", "fleet.#MoveClusters", ::FleetMoveClustersReturnsRef)
+
+/** FleetWaitClustersParams is what FleetWaitClusters takes. */
+class FleetWaitClustersParams(
+    /** Their names. Every cluster the rollout moved, if left out. */
+    val clusters: Val<List<Val<String>>>? = null,
+    /** How long each has to be healthy, such as 10m, from when it was moved. */
+    val timeout: Val<String>? = null,
+    /** How long each has to stay healthy, such as 5m. */
+    val healthyFor: Val<String>? = null,
+) : Val<FleetWaitClustersParams>, Published {
+    override fun publish(): Any? = fields("clusters" to clusters, "timeout" to timeout, "healthyFor" to healthyFor)
+}
+
+/** FleetWaitClustersParamsRef reads a FleetWaitClustersParams through its fields. */
+class FleetWaitClustersParamsRef(val ref: Ref<FleetWaitClustersParams>) {
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+    val timeout: Ref<String> get() = ref.child("timeout")
+    val healthyFor: Ref<String> get() = ref.child("healthyFor")
+}
+
+/** FleetWaitClustersReturns is what FleetWaitClusters returns. */
+class FleetWaitClustersReturns : Val<FleetWaitClustersReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetWaitClustersReturnsRef reads a FleetWaitClustersReturns through its fields. */
+class FleetWaitClustersReturnsRef(val ref: Ref<FleetWaitClustersReturns>)
+
+/** The action fleet.#WaitClusters of vela/fleet. */
+val FleetWaitClusters: Action<FleetWaitClustersParams, FleetWaitClustersReturns, FleetWaitClustersReturnsRef> = Action("vela/fleet", "fleet.#WaitClusters", ::FleetWaitClustersReturnsRef)
+
+/** FleetRollClustersParams is what FleetRollClusters takes. */
+class FleetRollClustersParams(
+    /** The labels of the clusters to move. Every cluster no step before it has, if left out. */
+    val matchLabels: Val<Map<String, Val<String>>>? = null,
+    /** How many to move at most. */
+    val maxClusters: Val<Long>? = null,
+    /** How many are on their way at a time. All of them, if left out. */
+    val batchSize: Val<Long>? = null,
+    /** How long each has to be healthy, such as 10m, from when it was moved. */
+    val timeout: Val<String>? = null,
+    /** How long each has to stay healthy, such as 5m. */
+    val healthyFor: Val<String>? = null,
+) : Val<FleetRollClustersParams>, Published {
+    override fun publish(): Any? = fields("matchLabels" to matchLabels, "maxClusters" to maxClusters, "batchSize" to batchSize, "timeout" to timeout, "healthyFor" to healthyFor)
+}
+
+/** FleetRollClustersParamsRef reads a FleetRollClustersParams through its fields. */
+class FleetRollClustersParamsRef(val ref: Ref<FleetRollClustersParams>) {
+    val matchLabels: Ref<Map<String, Val<String>>> get() = ref.child("matchLabels")
+    val maxClusters: Ref<Long> get() = ref.child("maxClusters")
+    val batchSize: Ref<Long> get() = ref.child("batchSize")
+    val timeout: Ref<String> get() = ref.child("timeout")
+    val healthyFor: Ref<String> get() = ref.child("healthyFor")
+}
+
+/** FleetRollClustersReturns is what FleetRollClusters returns. */
+class FleetRollClustersReturns : Val<FleetRollClustersReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetRollClustersReturnsRef reads a FleetRollClustersReturns through its fields. */
+class FleetRollClustersReturnsRef(val ref: Ref<FleetRollClustersReturns>)
+
+/** The action fleet.#RollClusters of vela/fleet. */
+val FleetRollClusters: Action<FleetRollClustersParams, FleetRollClustersReturns, FleetRollClustersReturnsRef> = Action("vela/fleet", "fleet.#RollClusters", ::FleetRollClustersReturnsRef)
+
+/** FleetUndoRolloutParams is what FleetUndoRollout takes. */
+class FleetUndoRolloutParams(
+    /** Their names. Every cluster the rollout moved, if left out. */
+    val clusters: Val<List<Val<String>>>? = null,
+    /** How long each has to be healthy again, such as 10m. */
+    val timeout: Val<String>? = null,
+) : Val<FleetUndoRolloutParams>, Published {
+    override fun publish(): Any? = fields("clusters" to clusters, "timeout" to timeout)
+}
+
+/** FleetUndoRolloutParamsRef reads a FleetUndoRolloutParams through its fields. */
+class FleetUndoRolloutParamsRef(val ref: Ref<FleetUndoRolloutParams>) {
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+    val timeout: Ref<String> get() = ref.child("timeout")
+}
+
+/** FleetUndoRolloutReturns is what FleetUndoRollout returns. */
+class FleetUndoRolloutReturns : Val<FleetUndoRolloutReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** FleetUndoRolloutReturnsRef reads a FleetUndoRolloutReturns through its fields. */
+class FleetUndoRolloutReturnsRef(val ref: Ref<FleetUndoRolloutReturns>)
+
+/** The action fleet.#UndoRollout of vela/fleet. */
+val FleetUndoRollout: Action<FleetUndoRolloutParams, FleetUndoRolloutReturns, FleetUndoRolloutReturnsRef> = Action("vela/fleet", "fleet.#UndoRollout", ::FleetUndoRolloutReturnsRef)
+
+/** FleetStartRolloutParams is what FleetStartRollout takes. */
+class FleetStartRolloutParams(
+    /** Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named. */
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    /** The ClusterBlueprint whose clusters move. */
+    val blueprint: Val<String>? = null,
+    /** The ClusterBlueprintRevision they move to. The newest published, if left out. */
+    val revision: Val<String>? = null,
+    /** The ClusterRolloutStrategy it goes by. Every cluster at once, if left out. */
+    val strategy: Val<String>? = null,
+    /** The labels of the clusters to move. All that follow the blueprint, if left out. */
+    val matchLabels: Val<Map<String, Val<String>>>? = null,
+    /** Whether it may take a cluster out of the versions that other clusters require of it. */
+    val breakRequirements: Val<Boolean>? = null,
+) : Val<FleetStartRolloutParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace, "blueprint" to blueprint, "revision" to revision, "strategy" to strategy, "matchLabels" to matchLabels, "breakRequirements" to breakRequirements)
+}
+
+/** FleetStartRolloutParamsRef reads a FleetStartRolloutParams through its fields. */
+class FleetStartRolloutParamsRef(val ref: Ref<FleetStartRolloutParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val blueprint: Ref<String> get() = ref.child("blueprint")
+    val revision: Ref<String> get() = ref.child("revision")
+    val strategy: Ref<String> get() = ref.child("strategy")
+    val matchLabels: Ref<Map<String, Val<String>>> get() = ref.child("matchLabels")
+    val breakRequirements: Ref<Boolean> get() = ref.child("breakRequirements")
+}
+
+/** FleetStartRolloutReturns is what FleetStartRollout returns. */
+class FleetStartRolloutReturns(
+    val name: Val<String>? = null,
+    val namespace: Val<String>? = null,
+) : Val<FleetStartRolloutReturns>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetStartRolloutReturnsRef reads a FleetStartRolloutReturns through its fields. */
+class FleetStartRolloutReturnsRef(val ref: Ref<FleetStartRolloutReturns>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** The action fleet.#StartRollout of vela/fleet. */
+val FleetStartRollout: Action<FleetStartRolloutParams, FleetStartRolloutReturns, FleetStartRolloutReturnsRef> = Action("vela/fleet", "fleet.#StartRollout", ::FleetStartRolloutReturnsRef)
+
+/** FleetGetRolloutParams is what FleetGetRollout takes. */
+class FleetGetRolloutParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+) : Val<FleetGetRolloutParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetGetRolloutParamsRef reads a FleetGetRolloutParams through its fields. */
+class FleetGetRolloutParamsRef(val ref: Ref<FleetGetRolloutParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** FleetGetRolloutReturns is what FleetGetRollout returns. */
+class FleetGetRolloutReturns(
+    /** The rest is empty where this is false. */
+    val found: Val<Boolean>? = null,
+    /** Whether it has ended. */
+    val over: Val<Boolean>? = null,
+) : Val<FleetGetRolloutReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "over" to over)
+}
+
+/** FleetGetRolloutReturnsRef reads a FleetGetRolloutReturns through its fields. */
+class FleetGetRolloutReturnsRef(val ref: Ref<FleetGetRolloutReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val over: Ref<Boolean> get() = ref.child("over")
+}
+
+/** The action fleet.#GetRollout of vela/fleet. */
+val FleetGetRollout: Action<FleetGetRolloutParams, FleetGetRolloutReturns, FleetGetRolloutReturnsRef> = Action("vela/fleet", "fleet.#GetRollout", ::FleetGetRolloutReturnsRef)
+
+/** FleetWaitRolloutParams is what FleetWaitRollout takes. */
+class FleetWaitRolloutParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+) : Val<FleetWaitRolloutParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetWaitRolloutParamsRef reads a FleetWaitRolloutParams through its fields. */
+class FleetWaitRolloutParamsRef(val ref: Ref<FleetWaitRolloutParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** FleetWaitRolloutReturns is what FleetWaitRollout returns. */
+class FleetWaitRolloutReturns(
+    val found: Val<Boolean>? = null,
+    val over: Val<Boolean>? = null,
+) : Val<FleetWaitRolloutReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "over" to over)
+}
+
+/** FleetWaitRolloutReturnsRef reads a FleetWaitRolloutReturns through its fields. */
+class FleetWaitRolloutReturnsRef(val ref: Ref<FleetWaitRolloutReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val over: Ref<Boolean> get() = ref.child("over")
+}
+
+/** The action fleet.#WaitRollout of vela/fleet. */
+val FleetWaitRollout: Action<FleetWaitRolloutParams, FleetWaitRolloutReturns, FleetWaitRolloutReturnsRef> = Action("vela/fleet", "fleet.#WaitRollout", ::FleetWaitRolloutReturnsRef)
+
+/** FleetRunRolloutParams is what FleetRunRollout takes. */
+class FleetRunRolloutParams(
+    /** Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named. */
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    /** The ClusterBlueprint whose clusters move. */
+    val blueprint: Val<String>? = null,
+    /** The ClusterBlueprintRevision they move to. The newest published, if left out. */
+    val revision: Val<String>? = null,
+    /** The ClusterRolloutStrategy it goes by. Every cluster at once, if left out. */
+    val strategy: Val<String>? = null,
+    /** The labels of the clusters to move. All that follow the blueprint, if left out. */
+    val matchLabels: Val<Map<String, Val<String>>>? = null,
+    /** Whether it may take a cluster out of the versions that other clusters require of it. */
+    val breakRequirements: Val<Boolean>? = null,
+) : Val<FleetRunRolloutParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace, "blueprint" to blueprint, "revision" to revision, "strategy" to strategy, "matchLabels" to matchLabels, "breakRequirements" to breakRequirements)
+}
+
+/** FleetRunRolloutParamsRef reads a FleetRunRolloutParams through its fields. */
+class FleetRunRolloutParamsRef(val ref: Ref<FleetRunRolloutParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val blueprint: Ref<String> get() = ref.child("blueprint")
+    val revision: Ref<String> get() = ref.child("revision")
+    val strategy: Ref<String> get() = ref.child("strategy")
+    val matchLabels: Ref<Map<String, Val<String>>> get() = ref.child("matchLabels")
+    val breakRequirements: Ref<Boolean> get() = ref.child("breakRequirements")
+}
+
+/** FleetRunRolloutReturns is what FleetRunRollout returns. */
+class FleetRunRolloutReturns(
+    val found: Val<Boolean>? = null,
+    val over: Val<Boolean>? = null,
+) : Val<FleetRunRolloutReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "over" to over)
+}
+
+/** FleetRunRolloutReturnsRef reads a FleetRunRolloutReturns through its fields. */
+class FleetRunRolloutReturnsRef(val ref: Ref<FleetRunRolloutReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val over: Ref<Boolean> get() = ref.child("over")
+}
+
+/** The action fleet.#RunRollout of vela/fleet. */
+val FleetRunRollout: Action<FleetRunRolloutParams, FleetRunRolloutReturns, FleetRunRolloutReturnsRef> = Action("vela/fleet", "fleet.#RunRollout", ::FleetRunRolloutReturnsRef)
+
+/** FleetGetPoolParams is what FleetGetPool takes. */
+class FleetGetPoolParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+) : Val<FleetGetPoolParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetGetPoolParamsRef reads a FleetGetPoolParams through its fields. */
+class FleetGetPoolParamsRef(val ref: Ref<FleetGetPoolParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** FleetGetPoolReturns is what FleetGetPool returns. */
+class FleetGetPoolReturns(
+    /** The rest is empty where this is false. */
+    val found: Val<Boolean>? = null,
+) : Val<FleetGetPoolReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** FleetGetPoolReturnsRef reads a FleetGetPoolReturns through its fields. */
+class FleetGetPoolReturnsRef(val ref: Ref<FleetGetPoolReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action fleet.#GetPool of vela/fleet. */
+val FleetGetPool: Action<FleetGetPoolParams, FleetGetPoolReturns, FleetGetPoolReturnsRef> = Action("vela/fleet", "fleet.#GetPool", ::FleetGetPoolReturnsRef)
+
+/** FleetListPoolsParams is what FleetListPools takes. */
+class FleetListPoolsParams(
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    /** All of them, if left out. */
+    val labels: Val<Map<String, Val<String>>>? = null,
+) : Val<FleetListPoolsParams>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "labels" to labels)
+}
+
+/** FleetListPoolsParamsRef reads a FleetListPoolsParams through its fields. */
+class FleetListPoolsParamsRef(val ref: Ref<FleetListPoolsParams>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val labels: Ref<Map<String, Val<String>>> get() = ref.child("labels")
+}
+
+/** FleetListPoolsReturns is what FleetListPools returns. */
+class FleetListPoolsReturns(
+    val pools: Val<List<Val<Any?>>>? = null,
+) : Val<FleetListPoolsReturns>, Published {
+    override fun publish(): Any? = fields("pools" to pools)
+}
+
+/** FleetListPoolsReturnsRef reads a FleetListPoolsReturns through its fields. */
+class FleetListPoolsReturnsRef(val ref: Ref<FleetListPoolsReturns>) {
+    val pools: Ref<List<Val<Any?>>> get() = ref.child("pools")
+}
+
+/** The action fleet.#ListPools of vela/fleet. */
+val FleetListPools: Action<FleetListPoolsParams, FleetListPoolsReturns, FleetListPoolsReturnsRef> = Action("vela/fleet", "fleet.#ListPools", ::FleetListPoolsReturnsRef)
+
+/** FleetScalePoolParams is what FleetScalePool takes. */
+class FleetScalePoolParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    val replicas: Val<Long>? = null,
+) : Val<FleetScalePoolParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace, "replicas" to replicas)
+}
+
+/** FleetScalePoolParamsRef reads a FleetScalePoolParams through its fields. */
+class FleetScalePoolParamsRef(val ref: Ref<FleetScalePoolParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val replicas: Ref<Long> get() = ref.child("replicas")
+}
+
+/** FleetScalePoolReturns is what FleetScalePool returns. */
+class FleetScalePoolReturns(
+    val found: Val<Boolean>? = null,
+) : Val<FleetScalePoolReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** FleetScalePoolReturnsRef reads a FleetScalePoolReturns through its fields. */
+class FleetScalePoolReturnsRef(val ref: Ref<FleetScalePoolReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action fleet.#ScalePool of vela/fleet. */
+val FleetScalePool: Action<FleetScalePoolParams, FleetScalePoolReturns, FleetScalePoolReturnsRef> = Action("vela/fleet", "fleet.#ScalePool", ::FleetScalePoolReturnsRef)
+
+/** FleetWaitPoolParams is what FleetWaitPool takes. */
+class FleetWaitPoolParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+) : Val<FleetWaitPoolParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace)
+}
+
+/** FleetWaitPoolParamsRef reads a FleetWaitPoolParams through its fields. */
+class FleetWaitPoolParamsRef(val ref: Ref<FleetWaitPoolParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** FleetWaitPoolReturns is what FleetWaitPool returns. */
+class FleetWaitPoolReturns(
+    val found: Val<Boolean>? = null,
+) : Val<FleetWaitPoolReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** FleetWaitPoolReturnsRef reads a FleetWaitPoolReturns through its fields. */
+class FleetWaitPoolReturnsRef(val ref: Ref<FleetWaitPoolReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action fleet.#WaitPool of vela/fleet. */
+val FleetWaitPool: Action<FleetWaitPoolParams, FleetWaitPoolReturns, FleetWaitPoolReturnsRef> = Action("vela/fleet", "fleet.#WaitPool", ::FleetWaitPoolReturnsRef)
+
+/** FleetScalePoolAndWaitParams is what FleetScalePoolAndWait takes. */
+class FleetScalePoolAndWaitParams(
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    val replicas: Val<Long>? = null,
+) : Val<FleetScalePoolAndWaitParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace, "replicas" to replicas)
+}
+
+/** FleetScalePoolAndWaitParamsRef reads a FleetScalePoolAndWaitParams through its fields. */
+class FleetScalePoolAndWaitParamsRef(val ref: Ref<FleetScalePoolAndWaitParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val replicas: Ref<Long> get() = ref.child("replicas")
+}
+
+/** FleetScalePoolAndWaitReturns is what FleetScalePoolAndWait returns. */
+class FleetScalePoolAndWaitReturns(
+    val found: Val<Boolean>? = null,
+) : Val<FleetScalePoolAndWaitReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** FleetScalePoolAndWaitReturnsRef reads a FleetScalePoolAndWaitReturns through its fields. */
+class FleetScalePoolAndWaitReturnsRef(val ref: Ref<FleetScalePoolAndWaitReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action fleet.#ScalePoolAndWait of vela/fleet. */
+val FleetScalePoolAndWait: Action<FleetScalePoolAndWaitParams, FleetScalePoolAndWaitReturns, FleetScalePoolAndWaitReturnsRef> = Action("vela/fleet", "fleet.#ScalePoolAndWait", ::FleetScalePoolAndWaitReturnsRef)
+
+/** FleetReplaceMemberParams is what FleetReplaceMember takes. */
+class FleetReplaceMemberParams(
+    /** Of the ClusterPool. */
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    /** The member by its name, or else by its number. Give one of the two. */
+    val member: Val<String>? = null,
+    val index: Val<Long>? = null,
+) : Val<FleetReplaceMemberParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace, "member" to member, "index" to index)
+}
+
+/** FleetReplaceMemberParamsRef reads a FleetReplaceMemberParams through its fields. */
+class FleetReplaceMemberParamsRef(val ref: Ref<FleetReplaceMemberParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val member: Ref<String> get() = ref.child("member")
+    val index: Ref<Long> get() = ref.child("index")
+}
+
+/** FleetReplaceMemberReturns is what FleetReplaceMember returns. */
+class FleetReplaceMemberReturns(
+    val found: Val<Boolean>? = null,
+    /** The name of the member that goes. */
+    val member: Val<String>? = null,
+    /** Whether nothing is left of it. */
+    val gone: Val<Boolean>? = null,
+) : Val<FleetReplaceMemberReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "member" to member, "gone" to gone)
+}
+
+/** FleetReplaceMemberReturnsRef reads a FleetReplaceMemberReturns through its fields. */
+class FleetReplaceMemberReturnsRef(val ref: Ref<FleetReplaceMemberReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val member: Ref<String> get() = ref.child("member")
+    val gone: Ref<Boolean> get() = ref.child("gone")
+}
+
+/** The action fleet.#ReplaceMember of vela/fleet. */
+val FleetReplaceMember: Action<FleetReplaceMemberParams, FleetReplaceMemberReturns, FleetReplaceMemberReturnsRef> = Action("vela/fleet", "fleet.#ReplaceMember", ::FleetReplaceMemberReturnsRef)
+
+/** FleetReplaceMemberAndWaitParams is what FleetReplaceMemberAndWait takes. */
+class FleetReplaceMemberAndWaitParams(
+    /** Of the ClusterPool. */
+    val name: Val<String>? = null,
+    /** The running workflow's, if left out. */
+    val namespace: Val<String>? = null,
+    /** The member by its name, or else by its number. Give one of the two. */
+    val member: Val<String>? = null,
+    val index: Val<Long>? = null,
+) : Val<FleetReplaceMemberAndWaitParams>, Published {
+    override fun publish(): Any? = fields("name" to name, "namespace" to namespace, "member" to member, "index" to index)
+}
+
+/** FleetReplaceMemberAndWaitParamsRef reads a FleetReplaceMemberAndWaitParams through its fields. */
+class FleetReplaceMemberAndWaitParamsRef(val ref: Ref<FleetReplaceMemberAndWaitParams>) {
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val member: Ref<String> get() = ref.child("member")
+    val index: Ref<Long> get() = ref.child("index")
+}
+
+/** FleetReplaceMemberAndWaitReturns is what FleetReplaceMemberAndWait returns. */
+class FleetReplaceMemberAndWaitReturns(
+    val found: Val<Boolean>? = null,
+    /** The name of the member that goes. */
+    val member: Val<String>? = null,
+    /** Whether nothing is left of it. */
+    val gone: Val<Boolean>? = null,
+) : Val<FleetReplaceMemberAndWaitReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "member" to member, "gone" to gone)
+}
+
+/** FleetReplaceMemberAndWaitReturnsRef reads a FleetReplaceMemberAndWaitReturns through its fields. */
+class FleetReplaceMemberAndWaitReturnsRef(val ref: Ref<FleetReplaceMemberAndWaitReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val member: Ref<String> get() = ref.child("member")
+    val gone: Ref<Boolean> get() = ref.child("gone")
+}
+
+/** The action fleet.#ReplaceMemberAndWait of vela/fleet. */
+val FleetReplaceMemberAndWait: Action<FleetReplaceMemberAndWaitParams, FleetReplaceMemberAndWaitReturns, FleetReplaceMemberAndWaitReturnsRef> = Action("vela/fleet", "fleet.#ReplaceMemberAndWait", ::FleetReplaceMemberAndWaitReturnsRef)
 
 /** HelmRenderParamsChartAuthSecretRef is generated. */
 class HelmRenderParamsChartAuthSecretRef(
@@ -2250,6 +3602,427 @@ class OpMessageReturnsRef(val ref: Ref<OpMessageReturns>)
 /** The action op.#Message of vela/op. */
 val OpMessage: Action<OpMessageParams, OpMessageReturns, OpMessageReturnsRef> = Action("vela/op", "op.#Message", ::OpMessageReturnsRef)
 
+/** OperationDispatchParamsSelector is generated. */
+class OperationDispatchParamsSelector(
+    val componentType: Val<String>? = null,
+    val matchLabels: Val<Map<String, Val<String>>>? = null,
+) : Val<OperationDispatchParamsSelector>, Published {
+    override fun publish(): Any? = fields("componentType" to componentType, "matchLabels" to matchLabels)
+}
+
+/** OperationDispatchParamsSelectorRef reads a OperationDispatchParamsSelector through its fields. */
+class OperationDispatchParamsSelectorRef(val ref: Ref<OperationDispatchParamsSelector>) {
+    val componentType: Ref<String> get() = ref.child("componentType")
+    val matchLabels: Ref<Map<String, Val<String>>> get() = ref.child("matchLabels")
+}
+
+/** OperationDispatchParams is what OperationDispatch takes. */
+class OperationDispatchParams(
+    /** Which components, by all that is given. */
+    val selector: Val<OperationDispatchParamsSelector>? = null,
+    /** The OperationTemplate each child runs, which the template of this Operation must name in a step. */
+    val template: Val<String>? = null,
+    /** The cluster the children act on. The step's own, if left out. */
+    val cluster: Val<String>? = null,
+    val parameters: Val<Map<String, Val<Any?>>>? = null,
+    val inheritParameters: Val<List<Val<String>>>? = null,
+    val onChildFailure: Val<Any?>? = null,
+    val onMissing: Val<String>? = null,
+    val retention: Val<Map<String, Val<Any?>>>? = null,
+) : Val<OperationDispatchParams>, Published {
+    override fun publish(): Any? = fields("selector" to selector, "template" to template, "cluster" to cluster, "parameters" to parameters, "inheritParameters" to inheritParameters, "onChildFailure" to onChildFailure, "onMissing" to onMissing, "retention" to retention)
+}
+
+/** OperationDispatchParamsRef reads a OperationDispatchParams through its fields. */
+class OperationDispatchParamsRef(val ref: Ref<OperationDispatchParams>) {
+    val selector: OperationDispatchParamsSelectorRef get() = OperationDispatchParamsSelectorRef(ref.child("selector"))
+    val template: Ref<String> get() = ref.child("template")
+    val cluster: Ref<String> get() = ref.child("cluster")
+    val parameters: Ref<Map<String, Val<Any?>>> get() = ref.child("parameters")
+    val inheritParameters: Ref<List<Val<String>>> get() = ref.child("inheritParameters")
+    val onChildFailure: Ref<Any?> get() = ref.child("onChildFailure")
+    val onMissing: Ref<String> get() = ref.child("onMissing")
+    val retention: Ref<Map<String, Val<Any?>>> get() = ref.child("retention")
+}
+
+/** OperationDispatchReturnsChildren is generated. */
+class OperationDispatchReturnsChildren(
+    val name: Val<String>? = null,
+    val step: Val<String>? = null,
+    val template: Val<String>? = null,
+    val component: Val<String>? = null,
+    val cluster: Val<String>? = null,
+    val phase: Val<String>? = null,
+    val message: Val<String>? = null,
+) : Val<OperationDispatchReturnsChildren>, Published {
+    override fun publish(): Any? = fields("name" to name, "step" to step, "template" to template, "component" to component, "cluster" to cluster, "phase" to phase, "message" to message)
+}
+
+/** OperationDispatchReturnsChildrenRef reads a OperationDispatchReturnsChildren through its fields. */
+class OperationDispatchReturnsChildrenRef(val ref: Ref<OperationDispatchReturnsChildren>) {
+    val name: Ref<String> get() = ref.child("name")
+    val step: Ref<String> get() = ref.child("step")
+    val template: Ref<String> get() = ref.child("template")
+    val component: Ref<String> get() = ref.child("component")
+    val cluster: Ref<String> get() = ref.child("cluster")
+    val phase: Ref<String> get() = ref.child("phase")
+    val message: Ref<String> get() = ref.child("message")
+}
+
+/** OperationDispatchReturns is what OperationDispatch returns. */
+class OperationDispatchReturns(
+    val succeeded: Val<Long>? = null,
+    val failed: Val<Long>? = null,
+    val children: Val<List<Val<OperationDispatchReturnsChildren>>>? = null,
+) : Val<OperationDispatchReturns>, Published {
+    override fun publish(): Any? = fields("succeeded" to succeeded, "failed" to failed, "children" to children)
+}
+
+/** OperationDispatchReturnsRef reads a OperationDispatchReturns through its fields. */
+class OperationDispatchReturnsRef(val ref: Ref<OperationDispatchReturns>) {
+    val succeeded: Ref<Long> get() = ref.child("succeeded")
+    val failed: Ref<Long> get() = ref.child("failed")
+    val children: Ref<List<Val<OperationDispatchReturnsChildren>>> get() = ref.child("children")
+}
+
+/** The action operation.#Dispatch of vela/operation. */
+val OperationDispatch: Action<OperationDispatchParams, OperationDispatchReturns, OperationDispatchReturnsRef> = Action("vela/operation", "operation.#Dispatch", ::OperationDispatchReturnsRef)
+
+/** OperationControlWorkflowParams is what OperationControlWorkflow takes. */
+class OperationControlWorkflowParams(
+    val action: Val<String>? = null,
+    /** The step to restart from. From the start, if left out or empty. */
+    val step: Val<String>? = null,
+) : Val<OperationControlWorkflowParams>, Published {
+    override fun publish(): Any? = fields("action" to action, "step" to step)
+}
+
+/** OperationControlWorkflowParamsRef reads a OperationControlWorkflowParams through its fields. */
+class OperationControlWorkflowParamsRef(val ref: Ref<OperationControlWorkflowParams>) {
+    val action: Ref<String> get() = ref.child("action")
+    val step: Ref<String> get() = ref.child("step")
+}
+
+/** OperationControlWorkflowReturns is what OperationControlWorkflow returns. */
+class OperationControlWorkflowReturns : Val<OperationControlWorkflowReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationControlWorkflowReturnsRef reads a OperationControlWorkflowReturns through its fields. */
+class OperationControlWorkflowReturnsRef(val ref: Ref<OperationControlWorkflowReturns>)
+
+/** The action operation.#ControlWorkflow of vela/operation. */
+val OperationControlWorkflow: Action<OperationControlWorkflowParams, OperationControlWorkflowReturns, OperationControlWorkflowReturnsRef> = Action("vela/operation", "operation.#ControlWorkflow", ::OperationControlWorkflowReturnsRef)
+
+/** OperationMigrateComponentParams is what OperationMigrateComponent takes. */
+class OperationMigrateComponentParams : Val<OperationMigrateComponentParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationMigrateComponentParamsRef reads a OperationMigrateComponentParams through its fields. */
+class OperationMigrateComponentParamsRef(val ref: Ref<OperationMigrateComponentParams>)
+
+/** OperationMigrateComponentReturns is what OperationMigrateComponent returns. */
+class OperationMigrateComponentReturns : Val<OperationMigrateComponentReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationMigrateComponentReturnsRef reads a OperationMigrateComponentReturns through its fields. */
+class OperationMigrateComponentReturnsRef(val ref: Ref<OperationMigrateComponentReturns>)
+
+/** The action operation.#MigrateComponent of vela/operation. */
+val OperationMigrateComponent: Action<OperationMigrateComponentParams, OperationMigrateComponentReturns, OperationMigrateComponentReturnsRef> = Action("vela/operation", "operation.#MigrateComponent", ::OperationMigrateComponentReturnsRef)
+
+/** OperationRemoveTargetParams is what OperationRemoveTarget takes. */
+class OperationRemoveTargetParams : Val<OperationRemoveTargetParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationRemoveTargetParamsRef reads a OperationRemoveTargetParams through its fields. */
+class OperationRemoveTargetParamsRef(val ref: Ref<OperationRemoveTargetParams>)
+
+/** OperationRemoveTargetReturns is what OperationRemoveTarget returns. */
+class OperationRemoveTargetReturns : Val<OperationRemoveTargetReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationRemoveTargetReturnsRef reads a OperationRemoveTargetReturns through its fields. */
+class OperationRemoveTargetReturnsRef(val ref: Ref<OperationRemoveTargetReturns>)
+
+/** The action operation.#RemoveTarget of vela/operation. */
+val OperationRemoveTarget: Action<OperationRemoveTargetParams, OperationRemoveTargetReturns, OperationRemoveTargetReturnsRef> = Action("vela/operation", "operation.#RemoveTarget", ::OperationRemoveTargetReturnsRef)
+
+/** OperationUpgradeAddonParams is what OperationUpgradeAddon takes. */
+class OperationUpgradeAddonParams : Val<OperationUpgradeAddonParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationUpgradeAddonParamsRef reads a OperationUpgradeAddonParams through its fields. */
+class OperationUpgradeAddonParamsRef(val ref: Ref<OperationUpgradeAddonParams>)
+
+/** OperationUpgradeAddonReturns is what OperationUpgradeAddon returns. */
+class OperationUpgradeAddonReturns : Val<OperationUpgradeAddonReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationUpgradeAddonReturnsRef reads a OperationUpgradeAddonReturns through its fields. */
+class OperationUpgradeAddonReturnsRef(val ref: Ref<OperationUpgradeAddonReturns>)
+
+/** The action operation.#UpgradeAddon of vela/operation. */
+val OperationUpgradeAddon: Action<OperationUpgradeAddonParams, OperationUpgradeAddonReturns, OperationUpgradeAddonReturnsRef> = Action("vela/operation", "operation.#UpgradeAddon", ::OperationUpgradeAddonReturnsRef)
+
+/** OperationWriteStatusParams is what OperationWriteStatus takes. */
+class OperationWriteStatusParams(
+    /** What to record. Merged into what is there: a field set to null is taken out, and a list replaces the one before it. */
+    val patch: Val<Map<String, Val<Any?>>>? = null,
+) : Val<OperationWriteStatusParams>, Published {
+    override fun publish(): Any? = fields("patch" to patch)
+}
+
+/** OperationWriteStatusParamsRef reads a OperationWriteStatusParams through its fields. */
+class OperationWriteStatusParamsRef(val ref: Ref<OperationWriteStatusParams>) {
+    val patch: Ref<Map<String, Val<Any?>>> get() = ref.child("patch")
+}
+
+/** OperationWriteStatusReturns is what OperationWriteStatus returns. */
+class OperationWriteStatusReturns : Val<OperationWriteStatusReturns>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** OperationWriteStatusReturnsRef reads a OperationWriteStatusReturns through its fields. */
+class OperationWriteStatusReturnsRef(val ref: Ref<OperationWriteStatusReturns>)
+
+/** The action operation.#WriteStatus of vela/operation. */
+val OperationWriteStatus: Action<OperationWriteStatusParams, OperationWriteStatusReturns, OperationWriteStatusReturnsRef> = Action("vela/operation", "operation.#WriteStatus", ::OperationWriteStatusReturnsRef)
+
+/** PlatformInfoParams is what PlatformInfo takes. */
+class PlatformInfoParams : Val<PlatformInfoParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** PlatformInfoParamsRef reads a PlatformInfoParams through its fields. */
+class PlatformInfoParamsRef(val ref: Ref<PlatformInfoParams>)
+
+/** PlatformInfoReturns is what PlatformInfo returns. */
+class PlatformInfoReturns(
+    /** The KubeVela version, such as v1.13.0 */
+    val version: Val<String>? = null,
+    /** The commit it was built from */
+    val revision: Val<String>? = null,
+    /** The namespace KubeVela's own definitions are installed in */
+    val namespace: Val<String>? = null,
+    /** Whether each of KubeVela's feature gates is on */
+    val featureGates: Val<Map<String, Val<Boolean>>>? = null,
+) : Val<PlatformInfoReturns>, Published {
+    override fun publish(): Any? = fields("version" to version, "revision" to revision, "namespace" to namespace, "featureGates" to featureGates)
+}
+
+/** PlatformInfoReturnsRef reads a PlatformInfoReturns through its fields. */
+class PlatformInfoReturnsRef(val ref: Ref<PlatformInfoReturns>) {
+    val version: Ref<String> get() = ref.child("version")
+    val revision: Ref<String> get() = ref.child("revision")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val featureGates: Ref<Map<String, Val<Boolean>>> get() = ref.child("featureGates")
+}
+
+/** The action platform.#Info of vela/platform. */
+val PlatformInfo: Action<PlatformInfoParams, PlatformInfoReturns, PlatformInfoReturnsRef> = Action("vela/platform", "platform.#Info", ::PlatformInfoReturnsRef)
+
+/** PlatformDefinitionsParams is what PlatformDefinitions takes. */
+class PlatformDefinitionsParams(
+    /** Which definitions to read */
+    val type: Val<String>? = null,
+    /** Namespace they are installed in. Defaults to vela-system */
+    val namespace: Val<String>? = null,
+    /** Labels a definition must carry */
+    val labels: Val<Map<String, Val<String>>>? = null,
+) : Val<PlatformDefinitionsParams>, Published {
+    override fun publish(): Any? = fields("type" to type, "namespace" to namespace, "labels" to labels)
+}
+
+/** PlatformDefinitionsParamsRef reads a PlatformDefinitionsParams through its fields. */
+class PlatformDefinitionsParamsRef(val ref: Ref<PlatformDefinitionsParams>) {
+    val type: Ref<String> get() = ref.child("type")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val labels: Ref<Map<String, Val<String>>> get() = ref.child("labels")
+}
+
+/** PlatformDefinitionsReturns is what PlatformDefinitions returns. */
+class PlatformDefinitionsReturns(
+    val definitions: Val<List<Val<Any?>>>? = null,
+) : Val<PlatformDefinitionsReturns>, Published {
+    override fun publish(): Any? = fields("definitions" to definitions)
+}
+
+/** PlatformDefinitionsReturnsRef reads a PlatformDefinitionsReturns through its fields. */
+class PlatformDefinitionsReturnsRef(val ref: Ref<PlatformDefinitionsReturns>) {
+    val definitions: Ref<List<Val<Any?>>> get() = ref.child("definitions")
+}
+
+/** The action platform.#Definitions of vela/platform. */
+val PlatformDefinitions: Action<PlatformDefinitionsParams, PlatformDefinitionsReturns, PlatformDefinitionsReturnsRef> = Action("vela/platform", "platform.#Definitions", ::PlatformDefinitionsReturnsRef)
+
+/** PlatformDefinitionParams is what PlatformDefinition takes. */
+class PlatformDefinitionParams(
+    /** The type of the definition */
+    val type: Val<String>? = null,
+    /** Its name, as an Application writes it and without a version */
+    val name: Val<String>? = null,
+    /** Namespace it is installed in. Defaults to vela-system */
+    val namespace: Val<String>? = null,
+) : Val<PlatformDefinitionParams>, Published {
+    override fun publish(): Any? = fields("type" to type, "name" to name, "namespace" to namespace)
+}
+
+/** PlatformDefinitionParamsRef reads a PlatformDefinitionParams through its fields. */
+class PlatformDefinitionParamsRef(val ref: Ref<PlatformDefinitionParams>) {
+    val type: Ref<String> get() = ref.child("type")
+    val name: Ref<String> get() = ref.child("name")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** PlatformDefinitionReturns is what PlatformDefinition returns. */
+class PlatformDefinitionReturns(
+    /** Whether the definition is installed. Every other field is empty when it is not */
+    val found: Val<Boolean>? = null,
+    /** The JSON Schema of its parameters. Absent when it could not be read, and message says why */
+    val parameters: Val<Map<String, Val<Any?>>>? = null,
+    /** The parameters that must be given, being required and without a default */
+    val required: Val<List<Val<String>>>? = null,
+    /** Why parameters is absent, or what it may lack. Empty otherwise */
+    val message: Val<String>? = null,
+) : Val<PlatformDefinitionReturns>, Published {
+    override fun publish(): Any? = fields("found" to found, "parameters" to parameters, "required" to required, "message" to message)
+}
+
+/** PlatformDefinitionReturnsRef reads a PlatformDefinitionReturns through its fields. */
+class PlatformDefinitionReturnsRef(val ref: Ref<PlatformDefinitionReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+    val parameters: Ref<Map<String, Val<Any?>>> get() = ref.child("parameters")
+    val required: Ref<List<Val<String>>> get() = ref.child("required")
+    val message: Ref<String> get() = ref.child("message")
+}
+
+/** The action platform.#Definition of vela/platform. */
+val PlatformDefinition: Action<PlatformDefinitionParams, PlatformDefinitionReturns, PlatformDefinitionReturnsRef> = Action("vela/platform", "platform.#Definition", ::PlatformDefinitionReturnsRef)
+
+/** PlatformAddonsParams is what PlatformAddons takes. */
+class PlatformAddonsParams : Val<PlatformAddonsParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** PlatformAddonsParamsRef reads a PlatformAddonsParams through its fields. */
+class PlatformAddonsParamsRef(val ref: Ref<PlatformAddonsParams>)
+
+/** PlatformAddonsReturns is what PlatformAddons returns. */
+class PlatformAddonsReturns(
+    val addons: Val<List<Val<Any?>>>? = null,
+) : Val<PlatformAddonsReturns>, Published {
+    override fun publish(): Any? = fields("addons" to addons)
+}
+
+/** PlatformAddonsReturnsRef reads a PlatformAddonsReturns through its fields. */
+class PlatformAddonsReturnsRef(val ref: Ref<PlatformAddonsReturns>) {
+    val addons: Ref<List<Val<Any?>>> get() = ref.child("addons")
+}
+
+/** The action platform.#Addons of vela/platform. */
+val PlatformAddons: Action<PlatformAddonsParams, PlatformAddonsReturns, PlatformAddonsReturnsRef> = Action("vela/platform", "platform.#Addons", ::PlatformAddonsReturnsRef)
+
+/** PlatformAddonParams is what PlatformAddon takes. */
+class PlatformAddonParams(
+    /** Name of the addon */
+    val name: Val<String>? = null,
+) : Val<PlatformAddonParams>, Published {
+    override fun publish(): Any? = fields("name" to name)
+}
+
+/** PlatformAddonParamsRef reads a PlatformAddonParams through its fields. */
+class PlatformAddonParamsRef(val ref: Ref<PlatformAddonParams>) {
+    val name: Ref<String> get() = ref.child("name")
+}
+
+/** PlatformAddonReturns is what PlatformAddon returns. */
+class PlatformAddonReturns(
+    /** Whether the addon is enabled. Every other field is empty when it is not */
+    val found: Val<Boolean>? = null,
+) : Val<PlatformAddonReturns>, Published {
+    override fun publish(): Any? = fields("found" to found)
+}
+
+/** PlatformAddonReturnsRef reads a PlatformAddonReturns through its fields. */
+class PlatformAddonReturnsRef(val ref: Ref<PlatformAddonReturns>) {
+    val found: Ref<Boolean> get() = ref.child("found")
+}
+
+/** The action platform.#Addon of vela/platform. */
+val PlatformAddon: Action<PlatformAddonParams, PlatformAddonReturns, PlatformAddonReturnsRef> = Action("vela/platform", "platform.#Addon", ::PlatformAddonReturnsRef)
+
+/** PlatformCratesParams is what PlatformCrates takes. */
+class PlatformCratesParams : Val<PlatformCratesParams>, Published {
+    override fun publish(): Any? = fields()
+}
+
+/** PlatformCratesParamsRef reads a PlatformCratesParams through its fields. */
+class PlatformCratesParamsRef(val ref: Ref<PlatformCratesParams>)
+
+/** PlatformCratesReturnsCratesLines is generated. */
+class PlatformCratesReturnsCratesLines(
+    /** The line, such as v1alpha1 */
+    val apiVersion: Val<String>? = null,
+    /** installed, pending, deprecated, retired or off */
+    val state: Val<String>? = null,
+    /** The definitions installed, as an Application names them */
+    val definitions: Val<List<Val<String>>>? = null,
+) : Val<PlatformCratesReturnsCratesLines>, Published {
+    override fun publish(): Any? = fields("apiVersion" to apiVersion, "state" to state, "definitions" to definitions)
+}
+
+/** PlatformCratesReturnsCratesLinesRef reads a PlatformCratesReturnsCratesLines through its fields. */
+class PlatformCratesReturnsCratesLinesRef(val ref: Ref<PlatformCratesReturnsCratesLines>) {
+    val apiVersion: Ref<String> get() = ref.child("apiVersion")
+    val state: Ref<String> get() = ref.child("state")
+    val definitions: Ref<List<Val<String>>> get() = ref.child("definitions")
+}
+
+/** PlatformCratesReturnsCrates is generated. */
+class PlatformCratesReturnsCrates(
+    val name: Val<String>? = null,
+    /** The version installed. Empty when its definitions were applied by hand */
+    val version: Val<String>? = null,
+    /** The crate registry it came from */
+    val registry: Val<String>? = null,
+    /** The addon that installed it, empty when none did */
+    val addon: Val<String>? = null,
+    val lines: Val<List<Val<PlatformCratesReturnsCratesLines>>>? = null,
+) : Val<PlatformCratesReturnsCrates>, Published {
+    override fun publish(): Any? = fields("name" to name, "version" to version, "registry" to registry, "addon" to addon, "lines" to lines)
+}
+
+/** PlatformCratesReturnsCratesRef reads a PlatformCratesReturnsCrates through its fields. */
+class PlatformCratesReturnsCratesRef(val ref: Ref<PlatformCratesReturnsCrates>) {
+    val name: Ref<String> get() = ref.child("name")
+    val version: Ref<String> get() = ref.child("version")
+    val registry: Ref<String> get() = ref.child("registry")
+    val addon: Ref<String> get() = ref.child("addon")
+    val lines: Ref<List<Val<PlatformCratesReturnsCratesLines>>> get() = ref.child("lines")
+}
+
+/** PlatformCratesReturns is what PlatformCrates returns. */
+class PlatformCratesReturns(
+    val crates: Val<List<Val<PlatformCratesReturnsCrates>>>? = null,
+) : Val<PlatformCratesReturns>, Published {
+    override fun publish(): Any? = fields("crates" to crates)
+}
+
+/** PlatformCratesReturnsRef reads a PlatformCratesReturns through its fields. */
+class PlatformCratesReturnsRef(val ref: Ref<PlatformCratesReturns>) {
+    val crates: Ref<List<Val<PlatformCratesReturnsCrates>>> get() = ref.child("crates")
+}
+
+/** The action platform.#Crates of vela/platform. */
+val PlatformCrates: Action<PlatformCratesParams, PlatformCratesReturns, PlatformCratesReturnsRef> = Action("vela/platform", "platform.#Crates", ::PlatformCratesReturnsRef)
+
 /** QlListResourcesInAppParams is what QlListResourcesInApp takes. */
 class QlListResourcesInAppParams : Val<QlListResourcesInAppParams>, Published {
     override fun publish(): Any? = fields()
@@ -3345,6 +5118,296 @@ class RegistryMustReadFileReturnsRef(val ref: Ref<RegistryMustReadFileReturns>) 
 /** The action registry.#MustReadFile of vela/registry. */
 val RegistryMustReadFile: Action<RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef> = Action("vela/registry", "registry.#MustReadFile", ::RegistryMustReadFileReturnsRef)
 
+/** RegistryChartVersionsParams is what RegistryChartVersions takes. */
+class RegistryChartVersionsParams(
+    /** Name of a Helm repository registry */
+    val registry: Val<String>? = null,
+    /** The chart */
+    val chart: Val<String>? = null,
+) : Val<RegistryChartVersionsParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "chart" to chart)
+}
+
+/** RegistryChartVersionsParamsRef reads a RegistryChartVersionsParams through its fields. */
+class RegistryChartVersionsParamsRef(val ref: Ref<RegistryChartVersionsParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val chart: Ref<String> get() = ref.child("chart")
+}
+
+/** RegistryChartVersionsReturns is what RegistryChartVersions returns. */
+class RegistryChartVersionsReturns(
+    val versions: Val<List<Val<String>>>? = null,
+) : Val<RegistryChartVersionsReturns>, Published {
+    override fun publish(): Any? = fields("versions" to versions)
+}
+
+/** RegistryChartVersionsReturnsRef reads a RegistryChartVersionsReturns through its fields. */
+class RegistryChartVersionsReturnsRef(val ref: Ref<RegistryChartVersionsReturns>) {
+    val versions: Ref<List<Val<String>>> get() = ref.child("versions")
+}
+
+/** The action registry.#ChartVersions of vela/registry. */
+val RegistryChartVersions: Action<RegistryChartVersionsParams, RegistryChartVersionsReturns, RegistryChartVersionsReturnsRef> = Action("vela/registry", "registry.#ChartVersions", ::RegistryChartVersionsReturnsRef)
+
+/** RegistryTagsParams is what RegistryTags takes. */
+class RegistryTagsParams(
+    /** Name of an OCI registry */
+    val registry: Val<String>? = null,
+    /** The repository within it */
+    val repository: Val<String>? = null,
+) : Val<RegistryTagsParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "repository" to repository)
+}
+
+/** RegistryTagsParamsRef reads a RegistryTagsParams through its fields. */
+class RegistryTagsParamsRef(val ref: Ref<RegistryTagsParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val repository: Ref<String> get() = ref.child("repository")
+}
+
+/** RegistryTagsReturns is what RegistryTags returns. */
+class RegistryTagsReturns(
+    val tags: Val<List<Val<String>>>? = null,
+) : Val<RegistryTagsReturns>, Published {
+    override fun publish(): Any? = fields("tags" to tags)
+}
+
+/** RegistryTagsReturnsRef reads a RegistryTagsReturns through its fields. */
+class RegistryTagsReturnsRef(val ref: Ref<RegistryTagsReturns>) {
+    val tags: Ref<List<Val<String>>> get() = ref.child("tags")
+}
+
+/** The action registry.#Tags of vela/registry. */
+val RegistryTags: Action<RegistryTagsParams, RegistryTagsReturns, RegistryTagsReturnsRef> = Action("vela/registry", "registry.#Tags", ::RegistryTagsReturnsRef)
+
+/** RegistryDigestParams is what RegistryDigest takes. */
+class RegistryDigestParams(
+    /** Name of an OCI registry */
+    val registry: Val<String>? = null,
+    /** The repository within it */
+    val repository: Val<String>? = null,
+    /** The tag */
+    val tag: Val<String>? = null,
+) : Val<RegistryDigestParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "repository" to repository, "tag" to tag)
+}
+
+/** RegistryDigestParamsRef reads a RegistryDigestParams through its fields. */
+class RegistryDigestParamsRef(val ref: Ref<RegistryDigestParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val repository: Ref<String> get() = ref.child("repository")
+    val tag: Ref<String> get() = ref.child("tag")
+}
+
+/** RegistryDigestReturns is what RegistryDigest returns. */
+class RegistryDigestReturns(
+    val digest: Val<String>? = null,
+) : Val<RegistryDigestReturns>, Published {
+    override fun publish(): Any? = fields("digest" to digest)
+}
+
+/** RegistryDigestReturnsRef reads a RegistryDigestReturns through its fields. */
+class RegistryDigestReturnsRef(val ref: Ref<RegistryDigestReturns>) {
+    val digest: Ref<String> get() = ref.child("digest")
+}
+
+/** The action registry.#Digest of vela/registry. */
+val RegistryDigest: Action<RegistryDigestParams, RegistryDigestReturns, RegistryDigestReturnsRef> = Action("vela/registry", "registry.#Digest", ::RegistryDigestReturnsRef)
+
+/** RegistryRefsParams is what RegistryRefs takes. */
+class RegistryRefsParams(
+    /** Name of a git registry */
+    val registry: Val<String>? = null,
+) : Val<RegistryRefsParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry)
+}
+
+/** RegistryRefsParamsRef reads a RegistryRefsParams through its fields. */
+class RegistryRefsParamsRef(val ref: Ref<RegistryRefsParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+}
+
+/** RegistryRefsReturns is what RegistryRefs returns. */
+class RegistryRefsReturns(
+    /** The branch the registry's URL names, or else the remote's default */
+    val branch: Val<String>? = null,
+    val branches: Val<Map<String, Val<String>>>? = null,
+    val tags: Val<Map<String, Val<String>>>? = null,
+) : Val<RegistryRefsReturns>, Published {
+    override fun publish(): Any? = fields("branch" to branch, "branches" to branches, "tags" to tags)
+}
+
+/** RegistryRefsReturnsRef reads a RegistryRefsReturns through its fields. */
+class RegistryRefsReturnsRef(val ref: Ref<RegistryRefsReturns>) {
+    val branch: Ref<String> get() = ref.child("branch")
+    val branches: Ref<Map<String, Val<String>>> get() = ref.child("branches")
+    val tags: Ref<Map<String, Val<String>>> get() = ref.child("tags")
+}
+
+/** The action registry.#Refs of vela/registry. */
+val RegistryRefs: Action<RegistryRefsParams, RegistryRefsReturns, RegistryRefsReturnsRef> = Action("vela/registry", "registry.#Refs", ::RegistryRefsReturnsRef)
+
+/** RegistryCrateVersionsParams is what RegistryCrateVersions takes. */
+class RegistryCrateVersionsParams(
+    /** Name of the registry */
+    val registry: Val<String>? = null,
+    /** The crate */
+    val crate: Val<String>? = null,
+) : Val<RegistryCrateVersionsParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "crate" to crate)
+}
+
+/** RegistryCrateVersionsParamsRef reads a RegistryCrateVersionsParams through its fields. */
+class RegistryCrateVersionsParamsRef(val ref: Ref<RegistryCrateVersionsParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val crate: Ref<String> get() = ref.child("crate")
+}
+
+/** RegistryCrateVersionsReturns is what RegistryCrateVersions returns. */
+class RegistryCrateVersionsReturns(
+    val versions: Val<List<Val<String>>>? = null,
+) : Val<RegistryCrateVersionsReturns>, Published {
+    override fun publish(): Any? = fields("versions" to versions)
+}
+
+/** RegistryCrateVersionsReturnsRef reads a RegistryCrateVersionsReturns through its fields. */
+class RegistryCrateVersionsReturnsRef(val ref: Ref<RegistryCrateVersionsReturns>) {
+    val versions: Ref<List<Val<String>>> get() = ref.child("versions")
+}
+
+/** The action registry.#CrateVersions of vela/registry. */
+val RegistryCrateVersions: Action<RegistryCrateVersionsParams, RegistryCrateVersionsReturns, RegistryCrateVersionsReturnsRef> = Action("vela/registry", "registry.#CrateVersions", ::RegistryCrateVersionsReturnsRef)
+
+/** RegistryAddonVersionsParams is what RegistryAddonVersions takes. */
+class RegistryAddonVersionsParams(
+    /** Name of the addon registry */
+    val registry: Val<String>? = null,
+    /** The addon */
+    val addon: Val<String>? = null,
+) : Val<RegistryAddonVersionsParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "addon" to addon)
+}
+
+/** RegistryAddonVersionsParamsRef reads a RegistryAddonVersionsParams through its fields. */
+class RegistryAddonVersionsParamsRef(val ref: Ref<RegistryAddonVersionsParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val addon: Ref<String> get() = ref.child("addon")
+}
+
+/** RegistryAddonVersionsReturns is what RegistryAddonVersions returns. */
+class RegistryAddonVersionsReturns(
+    val versions: Val<List<Val<String>>>? = null,
+) : Val<RegistryAddonVersionsReturns>, Published {
+    override fun publish(): Any? = fields("versions" to versions)
+}
+
+/** RegistryAddonVersionsReturnsRef reads a RegistryAddonVersionsReturns through its fields. */
+class RegistryAddonVersionsReturnsRef(val ref: Ref<RegistryAddonVersionsReturns>) {
+    val versions: Ref<List<Val<String>>> get() = ref.child("versions")
+}
+
+/** The action registry.#AddonVersions of vela/registry. */
+val RegistryAddonVersions: Action<RegistryAddonVersionsParams, RegistryAddonVersionsReturns, RegistryAddonVersionsReturnsRef> = Action("vela/registry", "registry.#AddonVersions", ::RegistryAddonVersionsReturnsRef)
+
+/** RegistryPathCommitParams is what RegistryPathCommit takes. */
+class RegistryPathCommitParams(
+    /** Name of a git registry */
+    val registry: Val<String>? = null,
+    /** The branch */
+    val ref: Val<String>? = null,
+    /** A file or directory in the repository, such as deploy/prod */
+    val path: Val<String>? = null,
+) : Val<RegistryPathCommitParams>, Published {
+    override fun publish(): Any? = fields("registry" to registry, "ref" to ref, "path" to path)
+}
+
+/** RegistryPathCommitParamsRef reads a RegistryPathCommitParams through its fields. */
+class RegistryPathCommitParamsRef(val ref: Ref<RegistryPathCommitParams>) {
+    val registry: Ref<String> get() = ref.child("registry")
+    val ref_: Ref<String> get() = ref.child("ref")
+    val path: Ref<String> get() = ref.child("path")
+}
+
+/** RegistryPathCommitReturns is what RegistryPathCommit returns. */
+class RegistryPathCommitReturns(
+    /** The newest commit that changed the path; empty if none within the commits read */
+    val commit: Val<String>? = null,
+    /** The path's git object at the branch's tip */
+    val tree: Val<String>? = null,
+) : Val<RegistryPathCommitReturns>, Published {
+    override fun publish(): Any? = fields("commit" to commit, "tree" to tree)
+}
+
+/** RegistryPathCommitReturnsRef reads a RegistryPathCommitReturns through its fields. */
+class RegistryPathCommitReturnsRef(val ref: Ref<RegistryPathCommitReturns>) {
+    val commit: Ref<String> get() = ref.child("commit")
+    val tree: Ref<String> get() = ref.child("tree")
+}
+
+/** The action registry.#PathCommit of vela/registry. */
+val RegistryPathCommit: Action<RegistryPathCommitParams, RegistryPathCommitReturns, RegistryPathCommitReturnsRef> = Action("vela/registry", "registry.#PathCommit", ::RegistryPathCommitReturnsRef)
+
+/** SemverHighestParams is what SemverHighest takes. */
+class SemverHighestParams(
+    /** The versions to choose from, such as a registry's tags */
+    val versions: Val<List<Val<String>>>? = null,
+    /** A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease */
+    val range: Val<String>? = null,
+) : Val<SemverHighestParams>, Published {
+    override fun publish(): Any? = fields("versions" to versions, "range" to range)
+}
+
+/** SemverHighestParamsRef reads a SemverHighestParams through its fields. */
+class SemverHighestParamsRef(val ref: Ref<SemverHighestParams>) {
+    val versions: Ref<List<Val<String>>> get() = ref.child("versions")
+    val range: Ref<String> get() = ref.child("range")
+}
+
+/** SemverHighestReturns is what SemverHighest returns. */
+class SemverHighestReturns(
+    /** The version chosen, as written in versions */
+    val version: Val<String>? = null,
+) : Val<SemverHighestReturns>, Published {
+    override fun publish(): Any? = fields("version" to version)
+}
+
+/** SemverHighestReturnsRef reads a SemverHighestReturns through its fields. */
+class SemverHighestReturnsRef(val ref: Ref<SemverHighestReturns>) {
+    val version: Ref<String> get() = ref.child("version")
+}
+
+/** The action semver.#Highest of vela/semver. */
+val SemverHighest: Action<SemverHighestParams, SemverHighestReturns, SemverHighestReturnsRef> = Action("vela/semver", "semver.#Highest", ::SemverHighestReturnsRef)
+
+/** SemverSatisfiesParams is what SemverSatisfies takes. */
+class SemverSatisfiesParams(
+    val version: Val<String>? = null,
+    val range: Val<String>? = null,
+) : Val<SemverSatisfiesParams>, Published {
+    override fun publish(): Any? = fields("version" to version, "range" to range)
+}
+
+/** SemverSatisfiesParamsRef reads a SemverSatisfiesParams through its fields. */
+class SemverSatisfiesParamsRef(val ref: Ref<SemverSatisfiesParams>) {
+    val version: Ref<String> get() = ref.child("version")
+    val range: Ref<String> get() = ref.child("range")
+}
+
+/** SemverSatisfiesReturns is what SemverSatisfies returns. */
+class SemverSatisfiesReturns(
+    val ok: Val<Boolean>? = null,
+) : Val<SemverSatisfiesReturns>, Published {
+    override fun publish(): Any? = fields("ok" to ok)
+}
+
+/** SemverSatisfiesReturnsRef reads a SemverSatisfiesReturns through its fields. */
+class SemverSatisfiesReturnsRef(val ref: Ref<SemverSatisfiesReturns>) {
+    val ok: Ref<Boolean> get() = ref.child("ok")
+}
+
+/** The action semver.#Satisfies of vela/semver. */
+val SemverSatisfies: Action<SemverSatisfiesParams, SemverSatisfiesReturns, SemverSatisfiesReturnsRef> = Action("vela/semver", "semver.#Satisfies", ::SemverSatisfiesReturnsRef)
+
 /** TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes. */
 class TerraformLoadTerraformComponentsParams : Val<TerraformLoadTerraformComponentsParams>, Published {
     override fun publish(): Any? = fields()
@@ -3630,8 +5693,38 @@ class VelaconfigReadReturnsRef(val ref: Ref<VelaconfigReadReturns>) {
 /** The action velaconfig.#Read of vela/velaconfig. */
 val VelaconfigRead: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action("vela/velaconfig", "velaconfig.#Read", ::VelaconfigReadReturnsRef)
 
+/** The definition application.#Summary of vela/application. */
+val ApplicationSummary: SchemaType = packageSchema("vela/application", "application.#Summary")
+
+/** The definition application.#Step of vela/application. */
+val ApplicationStep: SchemaType = packageSchema("vela/application", "application.#Step")
+
 /** The definition builtin.#Steps of vela/builtin. */
 val BuiltinSteps: SchemaType = packageSchema("vela/builtin", "builtin.#Steps")
+
+/** The definition cluster.#Cluster of vela/cluster. */
+val ClusterCluster: SchemaType = packageSchema("vela/cluster", "cluster.#Cluster")
+
+/** The definition composition.#SecretData of vela/composition. */
+val CompositionSecretData: SchemaType = packageSchema("vela/composition", "composition.#SecretData")
+
+/** The definition composition.#Resource of vela/composition. */
+val CompositionResource: SchemaType = packageSchema("vela/composition", "composition.#Resource")
+
+/** The definition composition.#Observe of vela/composition. */
+val CompositionObserve: SchemaType = packageSchema("vela/composition", "composition.#Observe")
+
+/** The definition composition.#Remove of vela/composition. */
+val CompositionRemove: SchemaType = packageSchema("vela/composition", "composition.#Remove")
+
+/** The definition config.#Summary of vela/config. */
+val ConfigSummary: SchemaType = packageSchema("vela/config", "config.#Summary")
+
+/** The definition config.#TemplateSummary of vela/config. */
+val ConfigTemplateSummary: SchemaType = packageSchema("vela/config", "config.#TemplateSummary")
+
+/** The definition config.#ObjectRef of vela/config. */
+val ConfigObjectRef: SchemaType = packageSchema("vela/config", "config.#ObjectRef")
 
 /** The definition definition.#Parameter of vela/definition. */
 val DefinitionParameter: SchemaType = packageSchema("vela/definition", "definition.#Parameter")
@@ -3656,6 +5749,9 @@ val DefinitionOutputs: SchemaType = packageSchema("vela/definition", "definition
 
 /** The definition definition.#Workload of vela/definition. */
 val DefinitionWorkload: SchemaType = packageSchema("vela/definition", "definition.#Workload")
+
+/** The definition definition.#Requirements of vela/definition. */
+val DefinitionRequirements: SchemaType = packageSchema("vela/definition", "definition.#Requirements")
 
 /** The definition definition.#Status of vela/definition. */
 val DefinitionStatus: SchemaType = packageSchema("vela/definition", "definition.#Status")
@@ -3689,6 +5785,18 @@ val DefinitionStorage: SchemaType = packageSchema("vela/definition", "definition
 
 /** The definition definition.#Source of vela/definition. */
 val DefinitionSource: SchemaType = packageSchema("vela/definition", "definition.#Source")
+
+/** The definition fleet.#Cluster of vela/fleet. */
+val FleetCluster: SchemaType = packageSchema("vela/fleet", "fleet.#Cluster")
+
+/** The definition fleet.#RolloutClusters of vela/fleet. */
+val FleetRolloutClusters: SchemaType = packageSchema("vela/fleet", "fleet.#RolloutClusters")
+
+/** The definition fleet.#Rollout of vela/fleet. */
+val FleetRollout: SchemaType = packageSchema("vela/fleet", "fleet.#Rollout")
+
+/** The definition fleet.#Pool of vela/fleet. */
+val FleetPool: SchemaType = packageSchema("vela/fleet", "fleet.#Pool")
 
 /** The definition http.#HTTPGet of vela/http. */
 val HttpHTTPGet: SchemaType = packageSchema("vela/http", "http.#HTTPGet")
@@ -4496,6 +6604,12 @@ val OpHTTPDelete: SchemaType = packageSchema("vela/op", "op.#HTTPDelete")
 
 /** The definition op.#Steps of vela/op. */
 val OpSteps: SchemaType = packageSchema("vela/op", "op.#Steps")
+
+/** The definition platform.#InstalledDefinition of vela/platform. */
+val PlatformInstalledDefinition: SchemaType = packageSchema("vela/platform", "platform.#InstalledDefinition")
+
+/** The definition platform.#EnabledAddon of vela/platform. */
+val PlatformEnabledAddon: SchemaType = packageSchema("vela/platform", "platform.#EnabledAddon")
 
 /** The definition velaconfig.#ObjectRef of vela/velaconfig. */
 val VelaconfigObjectRef: SchemaType = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

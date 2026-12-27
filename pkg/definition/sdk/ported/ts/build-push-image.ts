@@ -49,6 +49,7 @@ console.log(defineWorkflowStep({
 	}),
 	attributes: {},
 	category: "CI Integration",
+	idempotent: false,
 	run: {
 		[Let("build")]: p.context,
 		[Let("creds")]: p.credentials,

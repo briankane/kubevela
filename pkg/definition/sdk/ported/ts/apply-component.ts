@@ -19,7 +19,9 @@ console.log(defineWorkflowStep({
 	description: "Apply a specific component and its corresponding traits in application",
 	params: decl({
 		"component": t.string().describe("Specify the component name to apply"),
+		"environment": t.string().describe("The project's environment to use, in place of a namespace").optional(),
 		"cluster": t.string().describe("Specify the cluster").default(""),
 		"namespace": t.string().describe("Specify the namespace").default(""),
 	}),
+	idempotent: true,
 }));

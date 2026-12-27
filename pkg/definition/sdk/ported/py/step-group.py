@@ -11,6 +11,7 @@ print(define_workflow_step(
 	params=decl({
 	}),
 	category="Process Control",
+	idempotent=True,
 	# The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
 	run={
 		"nop": {},

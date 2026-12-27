@@ -8,6 +8,7 @@ import (
 )
 
 "collect-service-endpoints": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Collect service endpoints for the application."
 	category:    "Application Delivery"
 	params: {
@@ -84,11 +85,13 @@ import (
 }
 
 "export-service": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Export service to clusters specified by topology."
 	category:    "Application Delivery"
 	scope:       "Application"
 	params: {
 		name: {type: string, description: "Specify the name of the export destination"}
+		environment: {type: string, description: "The project's environment to export to, on all its clusters, in place of a namespace and topology"}
 		namespace: {type: string, description: "Specify the namespace of the export destination"}
 		ip: {type: string, required: true, description: "Specify the ip to be export"}
 		port: {type: int, required: true, description: "Specify the port to be used in service"}
@@ -104,6 +107,9 @@ import (
 			}
 			if params.namespace.value != _|_ {
 				namespace: params.namespace.value
+			}
+			if params.environment.value != _|_ {
+				namespace: _environment.namespace
 			}
 		}
 		objects: [{
@@ -128,6 +134,12 @@ import (
 			}]
 		}]
 
+		_environment: [
+			if params.environment.value == _|_ {namespace: "", clusters: []},
+			if context.project.environments[params.environment.value] != _|_ {context.project.environments[params.environment.value]},
+			error("the project has no environment \(params.environment.value)"),
+		][0]
+
 		getPlacements: op.#GetPlacementsFromTopologyPolicies & {
 			policies: *[] | [...string]
 			if params.topology.value != _|_ {
@@ -135,13 +147,19 @@ import (
 			}
 		}
 
+		// Every cluster of the environment, or those of the topology.
+		_clusters: [
+			if params.environment.value != _|_ {_environment.clusters},
+			[for p in getPlacements.placements {p.cluster}],
+		][0]
+
 		apply: {
-			for p in getPlacements.placements {
+			for c in _clusters {
 				for o in objects {
-					"\(p.cluster)-\(o.kind)": kube.#Apply & {
+					"\(c)-\(o.kind)": kube.#Apply & {
 						$params: {
 							value:   o
-							cluster: p.cluster
+							cluster: c
 						}
 					}
 				}

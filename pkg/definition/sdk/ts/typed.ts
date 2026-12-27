@@ -385,6 +385,8 @@ export interface StepDef<D> {
   description: string;
   category?: string;
   scope?: string;
+  /** idempotent says the step is safe to run again, which an Operation reads. */
+  idempotent?: boolean;
   params: { decl: Params; refs: ParamRefs<D> };
   run: (p: ParamRefs<D>, ctx: Ref<WorkflowstepTemplateContext>, task: Task) => void;
 }
@@ -399,7 +401,7 @@ export function step<D>(def: StepDef<D>): string {
     return ref(selector(name, "$returns"));
   };
   def.run(def.params.refs, ref<WorkflowstepTemplateContext>("context"), task);
-  const spec = { description: def.description, category: def.category, scope: def.scope, params: def.params.decl, run };
+  const spec = { description: def.description, category: def.category, scope: def.scope, idempotent: def.idempotent || undefined, params: def.params.decl, run };
   return nameLoopVars(stringify({ kind: "workflow-step", name: def.name, imports: [...imports].sort(), spec: publishable(spec) }));
 }
 
@@ -471,6 +473,9 @@ export function neg(a: unknown): Ref<Dyn> { return ref(`-${cueOf(a)}`); }
 
 /** len is the length of a string, list or object. */
 export function len(x: unknown): Ref<Dyn> { return ref(`len(${cueOf(x)})`); }
+
+/** fail is a value that fails with message, CUE's error(message). */
+export function fail(message: unknown): Ref<Dyn> { return ref(`error(${cueOf(message)})`); }
 
 /** at is the element i of a list, or the field i of an object. */
 export function at(x: unknown, i: unknown): Ref<Dyn> { return ref(`${cueOf(x)}[${cueOf(i)}]`); }

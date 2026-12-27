@@ -77,6 +77,7 @@ console.log(defineWorkflowStep({
 }).optional(),
 	}),
 	category: "Scripts \u0026 Commands",
+	idempotent: false,
 	run: {
 		[Let("secrets")]: [
 			onlyIf(p.storage.isSet(), onlyIf(p.storage.secret.isSet(), listFor(p.storage.secret, (secret) => secret))),

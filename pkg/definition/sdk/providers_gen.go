@@ -109,6 +109,364 @@ func (r AddonRenderReturnsRef) Application() Ref[map[string]any] {
 // AddonRender is the action addon.#Render of vela/addon.
 var AddonRender = NewAction[AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef]("vela/addon", "addon.#Render", AddonRenderReturnsAt)
 
+// ApplicationGetParams is what ApplicationGet takes.
+type ApplicationGetParams struct {
+	ValOf[ApplicationGetParams] `json:"-"`
+	// Name of the Application
+	Name Val[string] `json:"name,omitzero"`
+	// Namespace it lives in. Defaults to the namespace of the Application this is called for
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// ApplicationGetParamsRef reads a ApplicationGetParams through its fields.
+type ApplicationGetParamsRef struct{ Ref[ApplicationGetParams] }
+
+// ApplicationGetParamsAt reads r through its fields.
+func ApplicationGetParamsAt(r Ref[ApplicationGetParams]) ApplicationGetParamsRef {
+	return ApplicationGetParamsRef{r}
+}
+
+func (r ApplicationGetParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ApplicationGetParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// ApplicationGetReturnsComponents is generated.
+type ApplicationGetReturnsComponents struct {
+	ValOf[ApplicationGetReturnsComponents] `json:"-"`
+	Name                                   Val[string] `json:"name,omitzero"`
+	Type                                   Val[string] `json:"type,omitzero"`
+}
+
+// ApplicationGetReturnsComponentsRef reads a ApplicationGetReturnsComponents through its fields.
+type ApplicationGetReturnsComponentsRef struct {
+	Ref[ApplicationGetReturnsComponents]
+}
+
+// ApplicationGetReturnsComponentsAt reads r through its fields.
+func ApplicationGetReturnsComponentsAt(r Ref[ApplicationGetReturnsComponents]) ApplicationGetReturnsComponentsRef {
+	return ApplicationGetReturnsComponentsRef{r}
+}
+
+func (r ApplicationGetReturnsComponentsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ApplicationGetReturnsComponentsRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
+
+// ApplicationGetReturnsServicesTraits is generated.
+type ApplicationGetReturnsServicesTraits struct {
+	ValOf[ApplicationGetReturnsServicesTraits] `json:"-"`
+	Type                                       Val[string] `json:"type,omitzero"`
+	Healthy                                    Val[bool]   `json:"healthy,omitzero"`
+	// The trait is waiting to be applied, so healthy says nothing yet
+	Pending Val[bool]   `json:"pending,omitzero"`
+	Message Val[string] `json:"message,omitzero"`
+}
+
+// ApplicationGetReturnsServicesTraitsRef reads a ApplicationGetReturnsServicesTraits through its fields.
+type ApplicationGetReturnsServicesTraitsRef struct {
+	Ref[ApplicationGetReturnsServicesTraits]
+}
+
+// ApplicationGetReturnsServicesTraitsAt reads r through its fields.
+func ApplicationGetReturnsServicesTraitsAt(r Ref[ApplicationGetReturnsServicesTraits]) ApplicationGetReturnsServicesTraitsRef {
+	return ApplicationGetReturnsServicesTraitsRef{r}
+}
+
+func (r ApplicationGetReturnsServicesTraitsRef) Type() Ref[string] {
+	return Child[string](r.Ref, "type")
+}
+
+func (r ApplicationGetReturnsServicesTraitsRef) Healthy() Ref[bool] {
+	return Child[bool](r.Ref, "healthy")
+}
+
+func (r ApplicationGetReturnsServicesTraitsRef) Pending() Ref[bool] {
+	return Child[bool](r.Ref, "pending")
+}
+
+func (r ApplicationGetReturnsServicesTraitsRef) Message() Ref[string] {
+	return Child[string](r.Ref, "message")
+}
+
+// ApplicationGetReturnsServices is generated.
+type ApplicationGetReturnsServices struct {
+	ValOf[ApplicationGetReturnsServices] `json:"-"`
+	Name                                 Val[string]                                `json:"name,omitzero"`
+	Cluster                              Val[string]                                `json:"cluster,omitzero"`
+	Namespace                            Val[string]                                `json:"namespace,omitzero"`
+	Healthy                              Val[bool]                                  `json:"healthy,omitzero"`
+	Message                              Val[string]                                `json:"message,omitzero"`
+	Traits                               Val[[]ApplicationGetReturnsServicesTraits] `json:"traits,omitzero"`
+}
+
+// ApplicationGetReturnsServicesRef reads a ApplicationGetReturnsServices through its fields.
+type ApplicationGetReturnsServicesRef struct {
+	Ref[ApplicationGetReturnsServices]
+}
+
+// ApplicationGetReturnsServicesAt reads r through its fields.
+func ApplicationGetReturnsServicesAt(r Ref[ApplicationGetReturnsServices]) ApplicationGetReturnsServicesRef {
+	return ApplicationGetReturnsServicesRef{r}
+}
+
+func (r ApplicationGetReturnsServicesRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ApplicationGetReturnsServicesRef) Cluster() Ref[string] {
+	return Child[string](r.Ref, "cluster")
+}
+
+func (r ApplicationGetReturnsServicesRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r ApplicationGetReturnsServicesRef) Healthy() Ref[bool] { return Child[bool](r.Ref, "healthy") }
+
+func (r ApplicationGetReturnsServicesRef) Message() Ref[string] {
+	return Child[string](r.Ref, "message")
+}
+
+func (r ApplicationGetReturnsServicesRef) Traits() Ref[[]ApplicationGetReturnsServicesTraits] {
+	return Child[[]ApplicationGetReturnsServicesTraits](r.Ref, "traits")
+}
+
+// ApplicationGetReturnsWorkflowSteps is generated.
+type ApplicationGetReturnsWorkflowSteps struct {
+	ValOf[ApplicationGetReturnsWorkflowSteps] `json:"-"`
+	SubSteps                                  Val[[]any] `json:"subSteps,omitzero"`
+}
+
+// ApplicationGetReturnsWorkflowStepsRef reads a ApplicationGetReturnsWorkflowSteps through its fields.
+type ApplicationGetReturnsWorkflowStepsRef struct {
+	Ref[ApplicationGetReturnsWorkflowSteps]
+}
+
+// ApplicationGetReturnsWorkflowStepsAt reads r through its fields.
+func ApplicationGetReturnsWorkflowStepsAt(r Ref[ApplicationGetReturnsWorkflowSteps]) ApplicationGetReturnsWorkflowStepsRef {
+	return ApplicationGetReturnsWorkflowStepsRef{r}
+}
+
+func (r ApplicationGetReturnsWorkflowStepsRef) SubSteps() Ref[[]any] {
+	return Child[[]any](r.Ref, "subSteps")
+}
+
+// ApplicationGetReturnsWorkflow is generated.
+type ApplicationGetReturnsWorkflow struct {
+	ValOf[ApplicationGetReturnsWorkflow] `json:"-"`
+	Mode                                 Val[string]                               `json:"mode,omitzero"`
+	Phase                                Val[string]                               `json:"phase,omitzero"`
+	Suspended                            Val[bool]                                 `json:"suspended,omitzero"`
+	Terminated                           Val[bool]                                 `json:"terminated,omitzero"`
+	Finished                             Val[bool]                                 `json:"finished,omitzero"`
+	Message                              Val[string]                               `json:"message,omitzero"`
+	Steps                                Val[[]ApplicationGetReturnsWorkflowSteps] `json:"steps,omitzero"`
+}
+
+// ApplicationGetReturnsWorkflowRef reads a ApplicationGetReturnsWorkflow through its fields.
+type ApplicationGetReturnsWorkflowRef struct {
+	Ref[ApplicationGetReturnsWorkflow]
+}
+
+// ApplicationGetReturnsWorkflowAt reads r through its fields.
+func ApplicationGetReturnsWorkflowAt(r Ref[ApplicationGetReturnsWorkflow]) ApplicationGetReturnsWorkflowRef {
+	return ApplicationGetReturnsWorkflowRef{r}
+}
+
+func (r ApplicationGetReturnsWorkflowRef) Mode() Ref[string] { return Child[string](r.Ref, "mode") }
+
+func (r ApplicationGetReturnsWorkflowRef) Phase() Ref[string] { return Child[string](r.Ref, "phase") }
+
+func (r ApplicationGetReturnsWorkflowRef) Suspended() Ref[bool] {
+	return Child[bool](r.Ref, "suspended")
+}
+
+func (r ApplicationGetReturnsWorkflowRef) Terminated() Ref[bool] {
+	return Child[bool](r.Ref, "terminated")
+}
+
+func (r ApplicationGetReturnsWorkflowRef) Finished() Ref[bool] { return Child[bool](r.Ref, "finished") }
+
+func (r ApplicationGetReturnsWorkflowRef) Message() Ref[string] {
+	return Child[string](r.Ref, "message")
+}
+
+func (r ApplicationGetReturnsWorkflowRef) Steps() Ref[[]ApplicationGetReturnsWorkflowSteps] {
+	return Child[[]ApplicationGetReturnsWorkflowSteps](r.Ref, "steps")
+}
+
+// ApplicationGetReturns is what ApplicationGet returns.
+type ApplicationGetReturns struct {
+	ValOf[ApplicationGetReturns] `json:"-"`
+	// Whether the Application exists. Every other field is empty when it does not
+	Found Val[bool] `json:"found,omitzero"`
+	// The components of its spec, in order
+	Components Val[[]ApplicationGetReturnsComponents] `json:"components,omitzero"`
+	// The health of each component in each place it is deployed
+	Services Val[[]ApplicationGetReturnsServices] `json:"services,omitzero"`
+	// The workflow of the last run. Absent before the first
+	Workflow Val[ApplicationGetReturnsWorkflow] `json:"workflow,omitzero"`
+}
+
+// ApplicationGetReturnsRef reads a ApplicationGetReturns through its fields.
+type ApplicationGetReturnsRef struct{ Ref[ApplicationGetReturns] }
+
+// ApplicationGetReturnsAt reads r through its fields.
+func ApplicationGetReturnsAt(r Ref[ApplicationGetReturns]) ApplicationGetReturnsRef {
+	return ApplicationGetReturnsRef{r}
+}
+
+func (r ApplicationGetReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r ApplicationGetReturnsRef) Components() Ref[[]ApplicationGetReturnsComponents] {
+	return Child[[]ApplicationGetReturnsComponents](r.Ref, "components")
+}
+
+func (r ApplicationGetReturnsRef) Services() Ref[[]ApplicationGetReturnsServices] {
+	return Child[[]ApplicationGetReturnsServices](r.Ref, "services")
+}
+
+func (r ApplicationGetReturnsRef) Workflow() ApplicationGetReturnsWorkflowRef {
+	return ApplicationGetReturnsWorkflowAt(Child[ApplicationGetReturnsWorkflow](r.Ref, "workflow"))
+}
+
+// ApplicationGet is the action application.#Get of vela/application.
+var ApplicationGet = NewAction[ApplicationGetParams, ApplicationGetReturns, ApplicationGetReturnsRef]("vela/application", "application.#Get", ApplicationGetReturnsAt)
+
+// ApplicationListParams is what ApplicationList takes.
+type ApplicationListParams struct {
+	ValOf[ApplicationListParams] `json:"-"`
+	// Namespace to list. Defaults to the namespace of the Application this is called for
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// Labels an Application must carry
+	Labels Val[map[string]string] `json:"labels,omitzero"`
+}
+
+// ApplicationListParamsRef reads a ApplicationListParams through its fields.
+type ApplicationListParamsRef struct{ Ref[ApplicationListParams] }
+
+// ApplicationListParamsAt reads r through its fields.
+func ApplicationListParamsAt(r Ref[ApplicationListParams]) ApplicationListParamsRef {
+	return ApplicationListParamsRef{r}
+}
+
+func (r ApplicationListParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r ApplicationListParamsRef) Labels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "labels")
+}
+
+// ApplicationListReturns is what ApplicationList returns.
+type ApplicationListReturns struct {
+	ValOf[ApplicationListReturns] `json:"-"`
+	Applications                  Val[[]any] `json:"applications,omitzero"`
+}
+
+// ApplicationListReturnsRef reads a ApplicationListReturns through its fields.
+type ApplicationListReturnsRef struct{ Ref[ApplicationListReturns] }
+
+// ApplicationListReturnsAt reads r through its fields.
+func ApplicationListReturnsAt(r Ref[ApplicationListReturns]) ApplicationListReturnsRef {
+	return ApplicationListReturnsRef{r}
+}
+
+func (r ApplicationListReturnsRef) Applications() Ref[[]any] {
+	return Child[[]any](r.Ref, "applications")
+}
+
+// ApplicationList is the action application.#List of vela/application.
+var ApplicationList = NewAction[ApplicationListParams, ApplicationListReturns, ApplicationListReturnsRef]("vela/application", "application.#List", ApplicationListReturnsAt)
+
+// ApplicationRevisionsParams is what ApplicationRevisions takes.
+type ApplicationRevisionsParams struct {
+	ValOf[ApplicationRevisionsParams] `json:"-"`
+	// Name of the Application
+	Name Val[string] `json:"name,omitzero"`
+	// Namespace it lives in. Defaults to the namespace of the Application this is called for
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// ApplicationRevisionsParamsRef reads a ApplicationRevisionsParams through its fields.
+type ApplicationRevisionsParamsRef struct {
+	Ref[ApplicationRevisionsParams]
+}
+
+// ApplicationRevisionsParamsAt reads r through its fields.
+func ApplicationRevisionsParamsAt(r Ref[ApplicationRevisionsParams]) ApplicationRevisionsParamsRef {
+	return ApplicationRevisionsParamsRef{r}
+}
+
+func (r ApplicationRevisionsParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ApplicationRevisionsParamsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+// ApplicationRevisionsReturnsRevisions is generated.
+type ApplicationRevisionsReturnsRevisions struct {
+	ValOf[ApplicationRevisionsReturnsRevisions] `json:"-"`
+	// Name of the ApplicationRevision
+	Name Val[string] `json:"name,omitzero"`
+	// The number it ends in
+	Revision Val[int] `json:"revision,omitzero"`
+	// The publishVersion it was made with, empty when none was set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// Whether its workflow finished successfully
+	Succeeded Val[bool] `json:"succeeded,omitzero"`
+	// When it was made, RFC 3339 in UTC
+	CreatedAt Val[string] `json:"createdAt,omitzero"`
+}
+
+// ApplicationRevisionsReturnsRevisionsRef reads a ApplicationRevisionsReturnsRevisions through its fields.
+type ApplicationRevisionsReturnsRevisionsRef struct {
+	Ref[ApplicationRevisionsReturnsRevisions]
+}
+
+// ApplicationRevisionsReturnsRevisionsAt reads r through its fields.
+func ApplicationRevisionsReturnsRevisionsAt(r Ref[ApplicationRevisionsReturnsRevisions]) ApplicationRevisionsReturnsRevisionsRef {
+	return ApplicationRevisionsReturnsRevisionsRef{r}
+}
+
+func (r ApplicationRevisionsReturnsRevisionsRef) Name() Ref[string] {
+	return Child[string](r.Ref, "name")
+}
+
+func (r ApplicationRevisionsReturnsRevisionsRef) Revision() Ref[int] {
+	return Child[int](r.Ref, "revision")
+}
+
+func (r ApplicationRevisionsReturnsRevisionsRef) PublishVersion() Ref[string] {
+	return Child[string](r.Ref, "publishVersion")
+}
+
+func (r ApplicationRevisionsReturnsRevisionsRef) Succeeded() Ref[bool] {
+	return Child[bool](r.Ref, "succeeded")
+}
+
+func (r ApplicationRevisionsReturnsRevisionsRef) CreatedAt() Ref[string] {
+	return Child[string](r.Ref, "createdAt")
+}
+
+// ApplicationRevisionsReturns is what ApplicationRevisions returns.
+type ApplicationRevisionsReturns struct {
+	ValOf[ApplicationRevisionsReturns] `json:"-"`
+	Revisions                          Val[[]ApplicationRevisionsReturnsRevisions] `json:"revisions,omitzero"`
+}
+
+// ApplicationRevisionsReturnsRef reads a ApplicationRevisionsReturns through its fields.
+type ApplicationRevisionsReturnsRef struct {
+	Ref[ApplicationRevisionsReturns]
+}
+
+// ApplicationRevisionsReturnsAt reads r through its fields.
+func ApplicationRevisionsReturnsAt(r Ref[ApplicationRevisionsReturns]) ApplicationRevisionsReturnsRef {
+	return ApplicationRevisionsReturnsRef{r}
+}
+
+func (r ApplicationRevisionsReturnsRef) Revisions() Ref[[]ApplicationRevisionsReturnsRevisions] {
+	return Child[[]ApplicationRevisionsReturnsRevisions](r.Ref, "revisions")
+}
+
+// ApplicationRevisions is the action application.#Revisions of vela/application.
+var ApplicationRevisions = NewAction[ApplicationRevisionsParams, ApplicationRevisionsReturns, ApplicationRevisionsReturnsRef]("vela/application", "application.#Revisions", ApplicationRevisionsReturnsAt)
+
 // BuiltinDoVarParams is what BuiltinDoVar takes.
 type BuiltinDoVarParams struct {
 	ValOf[BuiltinDoVarParams] `json:"-"`
@@ -332,6 +690,640 @@ func BuiltinMessageReturnsAt(r Ref[BuiltinMessageReturns]) BuiltinMessageReturns
 
 // BuiltinMessage is the action builtin.#Message of vela/builtin.
 var BuiltinMessage = NewAction[BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef]("vela/builtin", "builtin.#Message", BuiltinMessageReturnsAt)
+
+// ClusterGetParams is what ClusterGet takes.
+type ClusterGetParams struct {
+	ValOf[ClusterGetParams] `json:"-"`
+	// Name of the cluster. The one KubeVela runs on is "local"
+	Name Val[string] `json:"name,omitzero"`
+}
+
+// ClusterGetParamsRef reads a ClusterGetParams through its fields.
+type ClusterGetParamsRef struct{ Ref[ClusterGetParams] }
+
+// ClusterGetParamsAt reads r through its fields.
+func ClusterGetParamsAt(r Ref[ClusterGetParams]) ClusterGetParamsRef { return ClusterGetParamsRef{r} }
+
+func (r ClusterGetParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+// ClusterGetReturns is what ClusterGet returns.
+type ClusterGetReturns struct {
+	ValOf[ClusterGetReturns] `json:"-"`
+	// Whether the cluster is joined. Every other field is empty when it is not
+	Found Val[bool] `json:"found,omitzero"`
+}
+
+// ClusterGetReturnsRef reads a ClusterGetReturns through its fields.
+type ClusterGetReturnsRef struct{ Ref[ClusterGetReturns] }
+
+// ClusterGetReturnsAt reads r through its fields.
+func ClusterGetReturnsAt(r Ref[ClusterGetReturns]) ClusterGetReturnsRef {
+	return ClusterGetReturnsRef{r}
+}
+
+func (r ClusterGetReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// ClusterGet is the action cluster.#Get of vela/cluster.
+var ClusterGet = NewAction[ClusterGetParams, ClusterGetReturns, ClusterGetReturnsRef]("vela/cluster", "cluster.#Get", ClusterGetReturnsAt)
+
+// ClusterListParams is what ClusterList takes.
+type ClusterListParams struct {
+	ValOf[ClusterListParams] `json:"-"`
+	// Labels a cluster must carry. "local" carries none, so any label leaves it out
+	Labels Val[map[string]string] `json:"labels,omitzero"`
+}
+
+// ClusterListParamsRef reads a ClusterListParams through its fields.
+type ClusterListParamsRef struct{ Ref[ClusterListParams] }
+
+// ClusterListParamsAt reads r through its fields.
+func ClusterListParamsAt(r Ref[ClusterListParams]) ClusterListParamsRef {
+	return ClusterListParamsRef{r}
+}
+
+func (r ClusterListParamsRef) Labels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "labels")
+}
+
+// ClusterListReturns is what ClusterList returns.
+type ClusterListReturns struct {
+	ValOf[ClusterListReturns] `json:"-"`
+	Clusters                  Val[[]any] `json:"clusters,omitzero"`
+}
+
+// ClusterListReturnsRef reads a ClusterListReturns through its fields.
+type ClusterListReturnsRef struct{ Ref[ClusterListReturns] }
+
+// ClusterListReturnsAt reads r through its fields.
+func ClusterListReturnsAt(r Ref[ClusterListReturns]) ClusterListReturnsRef {
+	return ClusterListReturnsRef{r}
+}
+
+func (r ClusterListReturnsRef) Clusters() Ref[[]any] { return Child[[]any](r.Ref, "clusters") }
+
+// ClusterList is the action cluster.#List of vela/cluster.
+var ClusterList = NewAction[ClusterListParams, ClusterListReturns, ClusterListReturnsRef]("vela/cluster", "cluster.#List", ClusterListReturnsAt)
+
+// CompositionDiffParams is what CompositionDiff takes.
+type CompositionDiffParams struct {
+	ValOf[CompositionDiffParams] `json:"-"`
+	Desired                      Val[map[string]any] `json:"desired,omitzero"`
+	Live                         Val[any]            `json:"live,omitzero"`
+	// sets are dotted paths of lists whose order means nothing.
+	Sets Val[[]string] `json:"sets,omitzero"`
+}
+
+// CompositionDiffParamsRef reads a CompositionDiffParams through its fields.
+type CompositionDiffParamsRef struct{ Ref[CompositionDiffParams] }
+
+// CompositionDiffParamsAt reads r through its fields.
+func CompositionDiffParamsAt(r Ref[CompositionDiffParams]) CompositionDiffParamsRef {
+	return CompositionDiffParamsRef{r}
+}
+
+func (r CompositionDiffParamsRef) Desired() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "desired")
+}
+
+func (r CompositionDiffParamsRef) Live() Ref[any] { return Child[any](r.Ref, "live") }
+
+func (r CompositionDiffParamsRef) Sets() Ref[[]string] { return Child[[]string](r.Ref, "sets") }
+
+// CompositionDiffReturns is what CompositionDiff returns.
+type CompositionDiffReturns struct {
+	ValOf[CompositionDiffReturns] `json:"-"`
+	Fields                        Val[[]string] `json:"fields,omitzero"`
+}
+
+// CompositionDiffReturnsRef reads a CompositionDiffReturns through its fields.
+type CompositionDiffReturnsRef struct{ Ref[CompositionDiffReturns] }
+
+// CompositionDiffReturnsAt reads r through its fields.
+func CompositionDiffReturnsAt(r Ref[CompositionDiffReturns]) CompositionDiffReturnsRef {
+	return CompositionDiffReturnsRef{r}
+}
+
+func (r CompositionDiffReturnsRef) Fields() Ref[[]string] { return Child[[]string](r.Ref, "fields") }
+
+// CompositionDiff is the action composition.#Diff of vela/composition.
+var CompositionDiff = NewAction[CompositionDiffParams, CompositionDiffReturns, CompositionDiffReturnsRef]("vela/composition", "composition.#Diff", CompositionDiffReturnsAt)
+
+// CompositionRecordParamsReplaces is generated.
+type CompositionRecordParamsReplaces struct {
+	ValOf[CompositionRecordParamsReplaces] `json:"-"`
+	Kind                                   Val[string]         `json:"kind,omitzero"`
+	Id                                     Val[map[string]any] `json:"id,omitzero"`
+}
+
+// CompositionRecordParamsReplacesRef reads a CompositionRecordParamsReplaces through its fields.
+type CompositionRecordParamsReplacesRef struct {
+	Ref[CompositionRecordParamsReplaces]
+}
+
+// CompositionRecordParamsReplacesAt reads r through its fields.
+func CompositionRecordParamsReplacesAt(r Ref[CompositionRecordParamsReplaces]) CompositionRecordParamsReplacesRef {
+	return CompositionRecordParamsReplacesRef{r}
+}
+
+func (r CompositionRecordParamsReplacesRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r CompositionRecordParamsReplacesRef) Id() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "id")
+}
+
+// CompositionRecordParams is what CompositionRecord takes.
+type CompositionRecordParams struct {
+	ValOf[CompositionRecordParams] `json:"-"`
+	Kind                           Val[string]         `json:"kind,omitzero"`
+	Id                             Val[map[string]any] `json:"id,omitzero"`
+	Fields                         Val[map[string]any] `json:"fields,omitzero"`
+	// at is where the object is read from, and desired what this placement asked it to be: placements recording one object with different desired values conflict.
+	At      Val[string]         `json:"at,omitzero"`
+	Desired Val[map[string]any] `json:"desired,omitzero"`
+	// secret is written before the record is kept, and its values may then appear in no record, output or dispatched object.
+	Secret Val[any] `json:"secret,omitzero"`
+	// replaces is a record dropped as this one is kept, such as the operation that made the object.
+	Replaces Val[CompositionRecordParamsReplaces] `json:"replaces,omitzero"`
+}
+
+// CompositionRecordParamsRef reads a CompositionRecordParams through its fields.
+type CompositionRecordParamsRef struct{ Ref[CompositionRecordParams] }
+
+// CompositionRecordParamsAt reads r through its fields.
+func CompositionRecordParamsAt(r Ref[CompositionRecordParams]) CompositionRecordParamsRef {
+	return CompositionRecordParamsRef{r}
+}
+
+func (r CompositionRecordParamsRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r CompositionRecordParamsRef) Id() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "id")
+}
+
+func (r CompositionRecordParamsRef) Fields() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "fields")
+}
+
+func (r CompositionRecordParamsRef) At() Ref[string] { return Child[string](r.Ref, "at") }
+
+func (r CompositionRecordParamsRef) Desired() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "desired")
+}
+
+func (r CompositionRecordParamsRef) Secret() Ref[any] { return Child[any](r.Ref, "secret") }
+
+func (r CompositionRecordParamsRef) Replaces() CompositionRecordParamsReplacesRef {
+	return CompositionRecordParamsReplacesAt(Child[CompositionRecordParamsReplaces](r.Ref, "replaces"))
+}
+
+// CompositionRecordReturns is what CompositionRecord returns.
+type CompositionRecordReturns struct {
+	ValOf[CompositionRecordReturns] `json:"-"`
+}
+
+// CompositionRecordReturnsRef reads a CompositionRecordReturns through its fields.
+type CompositionRecordReturnsRef struct{ Ref[CompositionRecordReturns] }
+
+// CompositionRecordReturnsAt reads r through its fields.
+func CompositionRecordReturnsAt(r Ref[CompositionRecordReturns]) CompositionRecordReturnsRef {
+	return CompositionRecordReturnsRef{r}
+}
+
+// CompositionRecord is the action composition.#Record of vela/composition.
+var CompositionRecord = NewAction[CompositionRecordParams, CompositionRecordReturns, CompositionRecordReturnsRef]("vela/composition", "composition.#Record", CompositionRecordReturnsAt)
+
+// CompositionForgetParams is what CompositionForget takes.
+type CompositionForgetParams struct {
+	ValOf[CompositionForgetParams] `json:"-"`
+	Kind                           Val[string]         `json:"kind,omitzero"`
+	Id                             Val[map[string]any] `json:"id,omitzero"`
+}
+
+// CompositionForgetParamsRef reads a CompositionForgetParams through its fields.
+type CompositionForgetParamsRef struct{ Ref[CompositionForgetParams] }
+
+// CompositionForgetParamsAt reads r through its fields.
+func CompositionForgetParamsAt(r Ref[CompositionForgetParams]) CompositionForgetParamsRef {
+	return CompositionForgetParamsRef{r}
+}
+
+func (r CompositionForgetParamsRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r CompositionForgetParamsRef) Id() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "id")
+}
+
+// CompositionForgetReturns is what CompositionForget returns.
+type CompositionForgetReturns struct {
+	ValOf[CompositionForgetReturns] `json:"-"`
+}
+
+// CompositionForgetReturnsRef reads a CompositionForgetReturns through its fields.
+type CompositionForgetReturnsRef struct{ Ref[CompositionForgetReturns] }
+
+// CompositionForgetReturnsAt reads r through its fields.
+func CompositionForgetReturnsAt(r Ref[CompositionForgetReturns]) CompositionForgetReturnsRef {
+	return CompositionForgetReturnsRef{r}
+}
+
+// CompositionForget is the action composition.#Forget of vela/composition.
+var CompositionForget = NewAction[CompositionForgetParams, CompositionForgetReturns, CompositionForgetReturnsRef]("vela/composition", "composition.#Forget", CompositionForgetReturnsAt)
+
+// CompositionWriteSecretParams is what CompositionWriteSecret takes.
+type CompositionWriteSecretParams struct {
+	ValOf[CompositionWriteSecretParams] `json:"-"`
+}
+
+// CompositionWriteSecretParamsRef reads a CompositionWriteSecretParams through its fields.
+type CompositionWriteSecretParamsRef struct {
+	Ref[CompositionWriteSecretParams]
+}
+
+// CompositionWriteSecretParamsAt reads r through its fields.
+func CompositionWriteSecretParamsAt(r Ref[CompositionWriteSecretParams]) CompositionWriteSecretParamsRef {
+	return CompositionWriteSecretParamsRef{r}
+}
+
+// CompositionWriteSecretReturns is what CompositionWriteSecret returns.
+type CompositionWriteSecretReturns struct {
+	ValOf[CompositionWriteSecretReturns] `json:"-"`
+}
+
+// CompositionWriteSecretReturnsRef reads a CompositionWriteSecretReturns through its fields.
+type CompositionWriteSecretReturnsRef struct {
+	Ref[CompositionWriteSecretReturns]
+}
+
+// CompositionWriteSecretReturnsAt reads r through its fields.
+func CompositionWriteSecretReturnsAt(r Ref[CompositionWriteSecretReturns]) CompositionWriteSecretReturnsRef {
+	return CompositionWriteSecretReturnsRef{r}
+}
+
+// CompositionWriteSecret is the action composition.#WriteSecret of vela/composition.
+var CompositionWriteSecret = NewAction[CompositionWriteSecretParams, CompositionWriteSecretReturns, CompositionWriteSecretReturnsRef]("vela/composition", "composition.#WriteSecret", CompositionWriteSecretReturnsAt)
+
+// CompositionClaimParams is what CompositionClaim takes.
+type CompositionClaimParams struct {
+	ValOf[CompositionClaimParams] `json:"-"`
+	Kind                          Val[string]         `json:"kind,omitzero"`
+	At                            Val[string]         `json:"at,omitzero"`
+	Desired                       Val[map[string]any] `json:"desired,omitzero"`
+}
+
+// CompositionClaimParamsRef reads a CompositionClaimParams through its fields.
+type CompositionClaimParamsRef struct{ Ref[CompositionClaimParams] }
+
+// CompositionClaimParamsAt reads r through its fields.
+func CompositionClaimParamsAt(r Ref[CompositionClaimParams]) CompositionClaimParamsRef {
+	return CompositionClaimParamsRef{r}
+}
+
+func (r CompositionClaimParamsRef) Kind() Ref[string] { return Child[string](r.Ref, "kind") }
+
+func (r CompositionClaimParamsRef) At() Ref[string] { return Child[string](r.Ref, "at") }
+
+func (r CompositionClaimParamsRef) Desired() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "desired")
+}
+
+// CompositionClaimReturns is what CompositionClaim returns.
+type CompositionClaimReturns struct {
+	ValOf[CompositionClaimReturns] `json:"-"`
+	Ok                             Val[bool] `json:"ok,omitzero"`
+}
+
+// CompositionClaimReturnsRef reads a CompositionClaimReturns through its fields.
+type CompositionClaimReturnsRef struct{ Ref[CompositionClaimReturns] }
+
+// CompositionClaimReturnsAt reads r through its fields.
+func CompositionClaimReturnsAt(r Ref[CompositionClaimReturns]) CompositionClaimReturnsRef {
+	return CompositionClaimReturnsRef{r}
+}
+
+func (r CompositionClaimReturnsRef) Ok() Ref[bool] { return Child[bool](r.Ref, "ok") }
+
+// CompositionClaim is the action composition.#Claim of vela/composition.
+var CompositionClaim = NewAction[CompositionClaimParams, CompositionClaimReturns, CompositionClaimReturnsRef]("vela/composition", "composition.#Claim", CompositionClaimReturnsAt)
+
+// CompositionComponentParamsOutputs is generated.
+type CompositionComponentParamsOutputs struct {
+	ValOf[CompositionComponentParamsOutputs] `json:"-"`
+	Name                                     Val[string] `json:"name,omitzero"`
+	ValueFrom                                Val[string] `json:"valueFrom,omitzero"`
+}
+
+// CompositionComponentParamsOutputsRef reads a CompositionComponentParamsOutputs through its fields.
+type CompositionComponentParamsOutputsRef struct {
+	Ref[CompositionComponentParamsOutputs]
+}
+
+// CompositionComponentParamsOutputsAt reads r through its fields.
+func CompositionComponentParamsOutputsAt(r Ref[CompositionComponentParamsOutputs]) CompositionComponentParamsOutputsRef {
+	return CompositionComponentParamsOutputsRef{r}
+}
+
+func (r CompositionComponentParamsOutputsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r CompositionComponentParamsOutputsRef) ValueFrom() Ref[string] {
+	return Child[string](r.Ref, "valueFrom")
+}
+
+// CompositionComponentParams is what CompositionComponent takes.
+type CompositionComponentParams struct {
+	ValOf[CompositionComponentParams] `json:"-"`
+	Name                              Val[string]         `json:"name,omitzero"`
+	Type                              Val[string]         `json:"type,omitzero"`
+	Properties                        Val[map[string]any] `json:"properties,omitzero"`
+	// outputs names what a plain component passes on, each read from its live objects as an Application component's outputs are.
+	Outputs Val[[]CompositionComponentParamsOutputs] `json:"outputs,omitzero"`
+}
+
+// CompositionComponentParamsRef reads a CompositionComponentParams through its fields.
+type CompositionComponentParamsRef struct {
+	Ref[CompositionComponentParams]
+}
+
+// CompositionComponentParamsAt reads r through its fields.
+func CompositionComponentParamsAt(r Ref[CompositionComponentParams]) CompositionComponentParamsRef {
+	return CompositionComponentParamsRef{r}
+}
+
+func (r CompositionComponentParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r CompositionComponentParamsRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
+
+func (r CompositionComponentParamsRef) Properties() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "properties")
+}
+
+func (r CompositionComponentParamsRef) Outputs() Ref[[]CompositionComponentParamsOutputs] {
+	return Child[[]CompositionComponentParamsOutputs](r.Ref, "outputs")
+}
+
+// CompositionComponentReturns is what CompositionComponent returns.
+type CompositionComponentReturns struct {
+	ValOf[CompositionComponentReturns] `json:"-"`
+	Settled                            Val[bool]           `json:"settled,omitzero"`
+	Healthy                            Val[bool]           `json:"healthy,omitzero"`
+	Failed                             Val[bool]           `json:"failed,omitzero"`
+	Outputs                            Val[map[string]any] `json:"outputs,omitzero"`
+	Errs                               Val[[]string]       `json:"errs,omitzero"`
+}
+
+// CompositionComponentReturnsRef reads a CompositionComponentReturns through its fields.
+type CompositionComponentReturnsRef struct {
+	Ref[CompositionComponentReturns]
+}
+
+// CompositionComponentReturnsAt reads r through its fields.
+func CompositionComponentReturnsAt(r Ref[CompositionComponentReturns]) CompositionComponentReturnsRef {
+	return CompositionComponentReturnsRef{r}
+}
+
+func (r CompositionComponentReturnsRef) Settled() Ref[bool] { return Child[bool](r.Ref, "settled") }
+
+func (r CompositionComponentReturnsRef) Healthy() Ref[bool] { return Child[bool](r.Ref, "healthy") }
+
+func (r CompositionComponentReturnsRef) Failed() Ref[bool] { return Child[bool](r.Ref, "failed") }
+
+func (r CompositionComponentReturnsRef) Outputs() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "outputs")
+}
+
+func (r CompositionComponentReturnsRef) Errs() Ref[[]string] { return Child[[]string](r.Ref, "errs") }
+
+// CompositionComponent is the action composition.#Component of vela/composition.
+var CompositionComponent = NewAction[CompositionComponentParams, CompositionComponentReturns, CompositionComponentReturnsRef]("vela/composition", "composition.#Component", CompositionComponentReturnsAt)
+
+// CompositionWaitParams is what CompositionWait takes.
+type CompositionWaitParams struct {
+	ValOf[CompositionWaitParams] `json:"-"`
+	Continue                     Val[bool]   `json:"continue,omitzero"`
+	Message                      Val[string] `json:"message,omitzero"`
+}
+
+// CompositionWaitParamsRef reads a CompositionWaitParams through its fields.
+type CompositionWaitParamsRef struct{ Ref[CompositionWaitParams] }
+
+// CompositionWaitParamsAt reads r through its fields.
+func CompositionWaitParamsAt(r Ref[CompositionWaitParams]) CompositionWaitParamsRef {
+	return CompositionWaitParamsRef{r}
+}
+
+func (r CompositionWaitParamsRef) Continue() Ref[bool] { return Child[bool](r.Ref, "continue") }
+
+func (r CompositionWaitParamsRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+// CompositionWaitReturns is what CompositionWait returns.
+type CompositionWaitReturns struct {
+	ValOf[CompositionWaitReturns] `json:"-"`
+}
+
+// CompositionWaitReturnsRef reads a CompositionWaitReturns through its fields.
+type CompositionWaitReturnsRef struct{ Ref[CompositionWaitReturns] }
+
+// CompositionWaitReturnsAt reads r through its fields.
+func CompositionWaitReturnsAt(r Ref[CompositionWaitReturns]) CompositionWaitReturnsRef {
+	return CompositionWaitReturnsRef{r}
+}
+
+// CompositionWait is the action composition.#Wait of vela/composition.
+var CompositionWait = NewAction[CompositionWaitParams, CompositionWaitReturns, CompositionWaitReturnsRef]("vela/composition", "composition.#Wait", CompositionWaitReturnsAt)
+
+// ConfigGetParams is what ConfigGet takes.
+type ConfigGetParams struct {
+	ValOf[ConfigGetParams] `json:"-"`
+	// Name of the Config
+	Name Val[string] `json:"name,omitzero"`
+	// Namespace it lives in. Defaults to the namespace of the Application this is called for
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// ConfigGetParamsRef reads a ConfigGetParams through its fields.
+type ConfigGetParamsRef struct{ Ref[ConfigGetParams] }
+
+// ConfigGetParamsAt reads r through its fields.
+func ConfigGetParamsAt(r Ref[ConfigGetParams]) ConfigGetParamsRef { return ConfigGetParamsRef{r} }
+
+func (r ConfigGetParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ConfigGetParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// ConfigGetReturns is what ConfigGet returns.
+type ConfigGetReturns struct {
+	ValOf[ConfigGetReturns] `json:"-"`
+	// Whether the Config exists. Every other field is empty when it does not
+	Found Val[bool] `json:"found,omitzero"`
+	// Why the controller could not render it, when the phase is Error
+	Message Val[string] `json:"message,omitzero"`
+	// Reference to the Secret that holds it. Absent until the phase is Available
+	Output Val[any] `json:"output,omitzero"`
+	// References to the other objects its template rendered, by the names the template gave them
+	Outputs Val[map[string]any] `json:"outputs,omitzero"`
+}
+
+// ConfigGetReturnsRef reads a ConfigGetReturns through its fields.
+type ConfigGetReturnsRef struct{ Ref[ConfigGetReturns] }
+
+// ConfigGetReturnsAt reads r through its fields.
+func ConfigGetReturnsAt(r Ref[ConfigGetReturns]) ConfigGetReturnsRef { return ConfigGetReturnsRef{r} }
+
+func (r ConfigGetReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r ConfigGetReturnsRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+func (r ConfigGetReturnsRef) Output() Ref[any] { return Child[any](r.Ref, "output") }
+
+func (r ConfigGetReturnsRef) Outputs() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "outputs")
+}
+
+// ConfigGet is the action config.#Get of vela/config.
+var ConfigGet = NewAction[ConfigGetParams, ConfigGetReturns, ConfigGetReturnsRef]("vela/config", "config.#Get", ConfigGetReturnsAt)
+
+// ConfigListParams is what ConfigList takes.
+type ConfigListParams struct {
+	ValOf[ConfigListParams] `json:"-"`
+	// Namespace to list. Defaults to the namespace of the Application this is called for
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// Only the Configs of this template, as name or namespace/name. The namespace defaults to vela-system
+	Template Val[string] `json:"template,omitzero"`
+}
+
+// ConfigListParamsRef reads a ConfigListParams through its fields.
+type ConfigListParamsRef struct{ Ref[ConfigListParams] }
+
+// ConfigListParamsAt reads r through its fields.
+func ConfigListParamsAt(r Ref[ConfigListParams]) ConfigListParamsRef { return ConfigListParamsRef{r} }
+
+func (r ConfigListParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r ConfigListParamsRef) Template() Ref[string] { return Child[string](r.Ref, "template") }
+
+// ConfigListReturnsConfigs is generated.
+type ConfigListReturnsConfigs struct {
+	ValOf[ConfigListReturnsConfigs] `json:"-"`
+	// The Config is sensitive, so its properties are left out
+	Sensitive Val[bool] `json:"sensitive,omitzero"`
+}
+
+// ConfigListReturnsConfigsRef reads a ConfigListReturnsConfigs through its fields.
+type ConfigListReturnsConfigsRef struct{ Ref[ConfigListReturnsConfigs] }
+
+// ConfigListReturnsConfigsAt reads r through its fields.
+func ConfigListReturnsConfigsAt(r Ref[ConfigListReturnsConfigs]) ConfigListReturnsConfigsRef {
+	return ConfigListReturnsConfigsRef{r}
+}
+
+func (r ConfigListReturnsConfigsRef) Sensitive() Ref[bool] { return Child[bool](r.Ref, "sensitive") }
+
+// ConfigListReturns is what ConfigList returns.
+type ConfigListReturns struct {
+	ValOf[ConfigListReturns] `json:"-"`
+	Configs                  Val[[]ConfigListReturnsConfigs] `json:"configs,omitzero"`
+}
+
+// ConfigListReturnsRef reads a ConfigListReturns through its fields.
+type ConfigListReturnsRef struct{ Ref[ConfigListReturns] }
+
+// ConfigListReturnsAt reads r through its fields.
+func ConfigListReturnsAt(r Ref[ConfigListReturns]) ConfigListReturnsRef {
+	return ConfigListReturnsRef{r}
+}
+
+func (r ConfigListReturnsRef) Configs() Ref[[]ConfigListReturnsConfigs] {
+	return Child[[]ConfigListReturnsConfigs](r.Ref, "configs")
+}
+
+// ConfigList is the action config.#List of vela/config.
+var ConfigList = NewAction[ConfigListParams, ConfigListReturns, ConfigListReturnsRef]("vela/config", "config.#List", ConfigListReturnsAt)
+
+// ConfigTemplateParams is what ConfigTemplate takes.
+type ConfigTemplateParams struct {
+	ValOf[ConfigTemplateParams] `json:"-"`
+	// Name of the ConfigTemplate
+	Name Val[string] `json:"name,omitzero"`
+	// Namespace it lives in. Defaults to vela-system
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// ConfigTemplateParamsRef reads a ConfigTemplateParams through its fields.
+type ConfigTemplateParamsRef struct{ Ref[ConfigTemplateParams] }
+
+// ConfigTemplateParamsAt reads r through its fields.
+func ConfigTemplateParamsAt(r Ref[ConfigTemplateParams]) ConfigTemplateParamsRef {
+	return ConfigTemplateParamsRef{r}
+}
+
+func (r ConfigTemplateParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r ConfigTemplateParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// ConfigTemplateReturns is what ConfigTemplate returns.
+type ConfigTemplateReturns struct {
+	ValOf[ConfigTemplateReturns] `json:"-"`
+	// Whether the template exists. Every other field is empty when it does not
+	Found Val[bool] `json:"found,omitzero"`
+	// Why the controller could not read it, when the phase is Error
+	Message Val[string] `json:"message,omitzero"`
+	// OpenAPI schema of the properties. Absent until the phase is Available
+	Schema Val[map[string]any] `json:"schema,omitzero"`
+}
+
+// ConfigTemplateReturnsRef reads a ConfigTemplateReturns through its fields.
+type ConfigTemplateReturnsRef struct{ Ref[ConfigTemplateReturns] }
+
+// ConfigTemplateReturnsAt reads r through its fields.
+func ConfigTemplateReturnsAt(r Ref[ConfigTemplateReturns]) ConfigTemplateReturnsRef {
+	return ConfigTemplateReturnsRef{r}
+}
+
+func (r ConfigTemplateReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r ConfigTemplateReturnsRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+func (r ConfigTemplateReturnsRef) Schema() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "schema")
+}
+
+// ConfigTemplate is the action config.#Template of vela/config.
+var ConfigTemplate = NewAction[ConfigTemplateParams, ConfigTemplateReturns, ConfigTemplateReturnsRef]("vela/config", "config.#Template", ConfigTemplateReturnsAt)
+
+// ConfigTemplatesParams is what ConfigTemplates takes.
+type ConfigTemplatesParams struct {
+	ValOf[ConfigTemplatesParams] `json:"-"`
+	// Namespace to list. Defaults to vela-system
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// ConfigTemplatesParamsRef reads a ConfigTemplatesParams through its fields.
+type ConfigTemplatesParamsRef struct{ Ref[ConfigTemplatesParams] }
+
+// ConfigTemplatesParamsAt reads r through its fields.
+func ConfigTemplatesParamsAt(r Ref[ConfigTemplatesParams]) ConfigTemplatesParamsRef {
+	return ConfigTemplatesParamsRef{r}
+}
+
+func (r ConfigTemplatesParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// ConfigTemplatesReturns is what ConfigTemplates returns.
+type ConfigTemplatesReturns struct {
+	ValOf[ConfigTemplatesReturns] `json:"-"`
+	Templates                     Val[[]any] `json:"templates,omitzero"`
+}
+
+// ConfigTemplatesReturnsRef reads a ConfigTemplatesReturns through its fields.
+type ConfigTemplatesReturnsRef struct{ Ref[ConfigTemplatesReturns] }
+
+// ConfigTemplatesReturnsAt reads r through its fields.
+func ConfigTemplatesReturnsAt(r Ref[ConfigTemplatesReturns]) ConfigTemplatesReturnsRef {
+	return ConfigTemplatesReturnsRef{r}
+}
+
+func (r ConfigTemplatesReturnsRef) Templates() Ref[[]any] { return Child[[]any](r.Ref, "templates") }
+
+// ConfigTemplates is the action config.#Templates of vela/config.
+var ConfigTemplates = NewAction[ConfigTemplatesParams, ConfigTemplatesReturns, ConfigTemplatesReturnsRef]("vela/config", "config.#Templates", ConfigTemplatesReturnsAt)
 
 // ConfigCreateConfigParams is what ConfigCreateConfig takes.
 type ConfigCreateConfigParams struct {
@@ -742,6 +1734,974 @@ func EmailSendEmailReturnsAt(r Ref[EmailSendEmailReturns]) EmailSendEmailReturns
 
 // EmailSendEmail is the action email.#SendEmail of vela/email.
 var EmailSendEmail = NewAction[EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef]("vela/email", "email.#SendEmail", EmailSendEmailReturnsAt)
+
+// FleetGetClusterParams is what FleetGetCluster takes.
+type FleetGetClusterParams struct {
+	ValOf[FleetGetClusterParams] `json:"-"`
+	Name                         Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetGetClusterParamsRef reads a FleetGetClusterParams through its fields.
+type FleetGetClusterParamsRef struct{ Ref[FleetGetClusterParams] }
+
+// FleetGetClusterParamsAt reads r through its fields.
+func FleetGetClusterParamsAt(r Ref[FleetGetClusterParams]) FleetGetClusterParamsRef {
+	return FleetGetClusterParamsRef{r}
+}
+
+func (r FleetGetClusterParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetGetClusterParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// FleetGetClusterReturns is what FleetGetCluster returns.
+type FleetGetClusterReturns struct {
+	ValOf[FleetGetClusterReturns] `json:"-"`
+	// The rest is empty where this is false.
+	Found Val[bool] `json:"found,omitzero"`
+}
+
+// FleetGetClusterReturnsRef reads a FleetGetClusterReturns through its fields.
+type FleetGetClusterReturnsRef struct{ Ref[FleetGetClusterReturns] }
+
+// FleetGetClusterReturnsAt reads r through its fields.
+func FleetGetClusterReturnsAt(r Ref[FleetGetClusterReturns]) FleetGetClusterReturnsRef {
+	return FleetGetClusterReturnsRef{r}
+}
+
+func (r FleetGetClusterReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// FleetGetCluster is the action fleet.#GetCluster of vela/fleet.
+var FleetGetCluster = NewAction[FleetGetClusterParams, FleetGetClusterReturns, FleetGetClusterReturnsRef]("vela/fleet", "fleet.#GetCluster", FleetGetClusterReturnsAt)
+
+// FleetListClustersParams is what FleetListClusters takes.
+type FleetListClustersParams struct {
+	ValOf[FleetListClustersParams] `json:"-"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// All of them, if left out.
+	Labels Val[map[string]string] `json:"labels,omitzero"`
+}
+
+// FleetListClustersParamsRef reads a FleetListClustersParams through its fields.
+type FleetListClustersParamsRef struct{ Ref[FleetListClustersParams] }
+
+// FleetListClustersParamsAt reads r through its fields.
+func FleetListClustersParamsAt(r Ref[FleetListClustersParams]) FleetListClustersParamsRef {
+	return FleetListClustersParamsRef{r}
+}
+
+func (r FleetListClustersParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r FleetListClustersParamsRef) Labels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "labels")
+}
+
+// FleetListClustersReturns is what FleetListClusters returns.
+type FleetListClustersReturns struct {
+	ValOf[FleetListClustersReturns] `json:"-"`
+	Clusters                        Val[[]any] `json:"clusters,omitzero"`
+}
+
+// FleetListClustersReturnsRef reads a FleetListClustersReturns through its fields.
+type FleetListClustersReturnsRef struct{ Ref[FleetListClustersReturns] }
+
+// FleetListClustersReturnsAt reads r through its fields.
+func FleetListClustersReturnsAt(r Ref[FleetListClustersReturns]) FleetListClustersReturnsRef {
+	return FleetListClustersReturnsRef{r}
+}
+
+func (r FleetListClustersReturnsRef) Clusters() Ref[[]any] { return Child[[]any](r.Ref, "clusters") }
+
+// FleetListClusters is the action fleet.#ListClusters of vela/fleet.
+var FleetListClusters = NewAction[FleetListClustersParams, FleetListClustersReturns, FleetListClustersReturnsRef]("vela/fleet", "fleet.#ListClusters", FleetListClustersReturnsAt)
+
+// FleetGetBlueprintParams is what FleetGetBlueprint takes.
+type FleetGetBlueprintParams struct {
+	ValOf[FleetGetBlueprintParams] `json:"-"`
+	Name                           Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetGetBlueprintParamsRef reads a FleetGetBlueprintParams through its fields.
+type FleetGetBlueprintParamsRef struct{ Ref[FleetGetBlueprintParams] }
+
+// FleetGetBlueprintParamsAt reads r through its fields.
+func FleetGetBlueprintParamsAt(r Ref[FleetGetBlueprintParams]) FleetGetBlueprintParamsRef {
+	return FleetGetBlueprintParamsRef{r}
+}
+
+func (r FleetGetBlueprintParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetGetBlueprintParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// FleetGetBlueprintReturnsRevisions is generated.
+type FleetGetBlueprintReturnsRevisions struct {
+	ValOf[FleetGetBlueprintReturnsRevisions] `json:"-"`
+	Name                                     Val[string] `json:"name,omitzero"`
+	Version                                  Val[string] `json:"version,omitzero"`
+}
+
+// FleetGetBlueprintReturnsRevisionsRef reads a FleetGetBlueprintReturnsRevisions through its fields.
+type FleetGetBlueprintReturnsRevisionsRef struct {
+	Ref[FleetGetBlueprintReturnsRevisions]
+}
+
+// FleetGetBlueprintReturnsRevisionsAt reads r through its fields.
+func FleetGetBlueprintReturnsRevisionsAt(r Ref[FleetGetBlueprintReturnsRevisions]) FleetGetBlueprintReturnsRevisionsRef {
+	return FleetGetBlueprintReturnsRevisionsRef{r}
+}
+
+func (r FleetGetBlueprintReturnsRevisionsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetGetBlueprintReturnsRevisionsRef) Version() Ref[string] {
+	return Child[string](r.Ref, "version")
+}
+
+// FleetGetBlueprintReturns is what FleetGetBlueprint returns.
+type FleetGetBlueprintReturns struct {
+	ValOf[FleetGetBlueprintReturns] `json:"-"`
+	// The rest is empty where this is false.
+	Found     Val[bool]   `json:"found,omitzero"`
+	Name      Val[string] `json:"name,omitzero"`
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The name of the ClusterBlueprintRevision that clusters are given when nothing names another.
+	LatestRevision Val[string] `json:"latestRevision,omitzero"`
+	// The highest version first.
+	Revisions Val[[]FleetGetBlueprintReturnsRevisions] `json:"revisions,omitzero"`
+}
+
+// FleetGetBlueprintReturnsRef reads a FleetGetBlueprintReturns through its fields.
+type FleetGetBlueprintReturnsRef struct{ Ref[FleetGetBlueprintReturns] }
+
+// FleetGetBlueprintReturnsAt reads r through its fields.
+func FleetGetBlueprintReturnsAt(r Ref[FleetGetBlueprintReturns]) FleetGetBlueprintReturnsRef {
+	return FleetGetBlueprintReturnsRef{r}
+}
+
+func (r FleetGetBlueprintReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r FleetGetBlueprintReturnsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetGetBlueprintReturnsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r FleetGetBlueprintReturnsRef) LatestRevision() Ref[string] {
+	return Child[string](r.Ref, "latestRevision")
+}
+
+func (r FleetGetBlueprintReturnsRef) Revisions() Ref[[]FleetGetBlueprintReturnsRevisions] {
+	return Child[[]FleetGetBlueprintReturnsRevisions](r.Ref, "revisions")
+}
+
+// FleetGetBlueprint is the action fleet.#GetBlueprint of vela/fleet.
+var FleetGetBlueprint = NewAction[FleetGetBlueprintParams, FleetGetBlueprintReturns, FleetGetBlueprintReturnsRef]("vela/fleet", "fleet.#GetBlueprint", FleetGetBlueprintReturnsAt)
+
+// FleetCurrentRolloutParams is what FleetCurrentRollout takes.
+type FleetCurrentRolloutParams struct {
+	ValOf[FleetCurrentRolloutParams] `json:"-"`
+}
+
+// FleetCurrentRolloutParamsRef reads a FleetCurrentRolloutParams through its fields.
+type FleetCurrentRolloutParamsRef struct{ Ref[FleetCurrentRolloutParams] }
+
+// FleetCurrentRolloutParamsAt reads r through its fields.
+func FleetCurrentRolloutParamsAt(r Ref[FleetCurrentRolloutParams]) FleetCurrentRolloutParamsRef {
+	return FleetCurrentRolloutParamsRef{r}
+}
+
+// FleetCurrentRolloutReturns is what FleetCurrentRollout returns.
+type FleetCurrentRolloutReturns struct {
+	ValOf[FleetCurrentRolloutReturns] `json:"-"`
+}
+
+// FleetCurrentRolloutReturnsRef reads a FleetCurrentRolloutReturns through its fields.
+type FleetCurrentRolloutReturnsRef struct {
+	Ref[FleetCurrentRolloutReturns]
+}
+
+// FleetCurrentRolloutReturnsAt reads r through its fields.
+func FleetCurrentRolloutReturnsAt(r Ref[FleetCurrentRolloutReturns]) FleetCurrentRolloutReturnsRef {
+	return FleetCurrentRolloutReturnsRef{r}
+}
+
+// FleetCurrentRollout is the action fleet.#CurrentRollout of vela/fleet.
+var FleetCurrentRollout = NewAction[FleetCurrentRolloutParams, FleetCurrentRolloutReturns, FleetCurrentRolloutReturnsRef]("vela/fleet", "fleet.#CurrentRollout", FleetCurrentRolloutReturnsAt)
+
+// FleetSelectClustersParams is what FleetSelectClusters takes.
+type FleetSelectClustersParams struct {
+	ValOf[FleetSelectClustersParams] `json:"-"`
+	// The labels of the clusters to take. Every cluster no step before it has, if left out.
+	MatchLabels Val[map[string]string] `json:"matchLabels,omitzero"`
+	// How many to take at most.
+	MaxClusters Val[int] `json:"maxClusters,omitzero"`
+}
+
+// FleetSelectClustersParamsRef reads a FleetSelectClustersParams through its fields.
+type FleetSelectClustersParamsRef struct{ Ref[FleetSelectClustersParams] }
+
+// FleetSelectClustersParamsAt reads r through its fields.
+func FleetSelectClustersParamsAt(r Ref[FleetSelectClustersParams]) FleetSelectClustersParamsRef {
+	return FleetSelectClustersParamsRef{r}
+}
+
+func (r FleetSelectClustersParamsRef) MatchLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "matchLabels")
+}
+
+func (r FleetSelectClustersParamsRef) MaxClusters() Ref[int] { return Child[int](r.Ref, "maxClusters") }
+
+// FleetSelectClustersReturns is what FleetSelectClusters returns.
+type FleetSelectClustersReturns struct {
+	ValOf[FleetSelectClustersReturns] `json:"-"`
+}
+
+// FleetSelectClustersReturnsRef reads a FleetSelectClustersReturns through its fields.
+type FleetSelectClustersReturnsRef struct {
+	Ref[FleetSelectClustersReturns]
+}
+
+// FleetSelectClustersReturnsAt reads r through its fields.
+func FleetSelectClustersReturnsAt(r Ref[FleetSelectClustersReturns]) FleetSelectClustersReturnsRef {
+	return FleetSelectClustersReturnsRef{r}
+}
+
+// FleetSelectClusters is the action fleet.#SelectClusters of vela/fleet.
+var FleetSelectClusters = NewAction[FleetSelectClustersParams, FleetSelectClustersReturns, FleetSelectClustersReturnsRef]("vela/fleet", "fleet.#SelectClusters", FleetSelectClustersReturnsAt)
+
+// FleetMoveClustersParams is what FleetMoveClusters takes.
+type FleetMoveClustersParams struct {
+	ValOf[FleetMoveClustersParams] `json:"-"`
+	// Their names, such as #SelectClusters returns.
+	Clusters Val[[]string] `json:"clusters,omitzero"`
+	// How long each may wait for the clusters it requires. 10m, if left out.
+	Timeout Val[string] `json:"timeout,omitzero"`
+}
+
+// FleetMoveClustersParamsRef reads a FleetMoveClustersParams through its fields.
+type FleetMoveClustersParamsRef struct{ Ref[FleetMoveClustersParams] }
+
+// FleetMoveClustersParamsAt reads r through its fields.
+func FleetMoveClustersParamsAt(r Ref[FleetMoveClustersParams]) FleetMoveClustersParamsRef {
+	return FleetMoveClustersParamsRef{r}
+}
+
+func (r FleetMoveClustersParamsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+func (r FleetMoveClustersParamsRef) Timeout() Ref[string] { return Child[string](r.Ref, "timeout") }
+
+// FleetMoveClustersReturns is what FleetMoveClusters returns.
+type FleetMoveClustersReturns struct {
+	ValOf[FleetMoveClustersReturns] `json:"-"`
+}
+
+// FleetMoveClustersReturnsRef reads a FleetMoveClustersReturns through its fields.
+type FleetMoveClustersReturnsRef struct{ Ref[FleetMoveClustersReturns] }
+
+// FleetMoveClustersReturnsAt reads r through its fields.
+func FleetMoveClustersReturnsAt(r Ref[FleetMoveClustersReturns]) FleetMoveClustersReturnsRef {
+	return FleetMoveClustersReturnsRef{r}
+}
+
+// FleetMoveClusters is the action fleet.#MoveClusters of vela/fleet.
+var FleetMoveClusters = NewAction[FleetMoveClustersParams, FleetMoveClustersReturns, FleetMoveClustersReturnsRef]("vela/fleet", "fleet.#MoveClusters", FleetMoveClustersReturnsAt)
+
+// FleetWaitClustersParams is what FleetWaitClusters takes.
+type FleetWaitClustersParams struct {
+	ValOf[FleetWaitClustersParams] `json:"-"`
+	// Their names. Every cluster the rollout moved, if left out.
+	Clusters Val[[]string] `json:"clusters,omitzero"`
+	// How long each has to be healthy, such as 10m, from when it was moved.
+	Timeout Val[string] `json:"timeout,omitzero"`
+	// How long each has to stay healthy, such as 5m.
+	HealthyFor Val[string] `json:"healthyFor,omitzero"`
+}
+
+// FleetWaitClustersParamsRef reads a FleetWaitClustersParams through its fields.
+type FleetWaitClustersParamsRef struct{ Ref[FleetWaitClustersParams] }
+
+// FleetWaitClustersParamsAt reads r through its fields.
+func FleetWaitClustersParamsAt(r Ref[FleetWaitClustersParams]) FleetWaitClustersParamsRef {
+	return FleetWaitClustersParamsRef{r}
+}
+
+func (r FleetWaitClustersParamsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+func (r FleetWaitClustersParamsRef) Timeout() Ref[string] { return Child[string](r.Ref, "timeout") }
+
+func (r FleetWaitClustersParamsRef) HealthyFor() Ref[string] {
+	return Child[string](r.Ref, "healthyFor")
+}
+
+// FleetWaitClustersReturns is what FleetWaitClusters returns.
+type FleetWaitClustersReturns struct {
+	ValOf[FleetWaitClustersReturns] `json:"-"`
+}
+
+// FleetWaitClustersReturnsRef reads a FleetWaitClustersReturns through its fields.
+type FleetWaitClustersReturnsRef struct{ Ref[FleetWaitClustersReturns] }
+
+// FleetWaitClustersReturnsAt reads r through its fields.
+func FleetWaitClustersReturnsAt(r Ref[FleetWaitClustersReturns]) FleetWaitClustersReturnsRef {
+	return FleetWaitClustersReturnsRef{r}
+}
+
+// FleetWaitClusters is the action fleet.#WaitClusters of vela/fleet.
+var FleetWaitClusters = NewAction[FleetWaitClustersParams, FleetWaitClustersReturns, FleetWaitClustersReturnsRef]("vela/fleet", "fleet.#WaitClusters", FleetWaitClustersReturnsAt)
+
+// FleetRollClustersParams is what FleetRollClusters takes.
+type FleetRollClustersParams struct {
+	ValOf[FleetRollClustersParams] `json:"-"`
+	// The labels of the clusters to move. Every cluster no step before it has, if left out.
+	MatchLabels Val[map[string]string] `json:"matchLabels,omitzero"`
+	// How many to move at most.
+	MaxClusters Val[int] `json:"maxClusters,omitzero"`
+	// How many are on their way at a time. All of them, if left out.
+	BatchSize Val[int] `json:"batchSize,omitzero"`
+	// How long each has to be healthy, such as 10m, from when it was moved.
+	Timeout Val[string] `json:"timeout,omitzero"`
+	// How long each has to stay healthy, such as 5m.
+	HealthyFor Val[string] `json:"healthyFor,omitzero"`
+}
+
+// FleetRollClustersParamsRef reads a FleetRollClustersParams through its fields.
+type FleetRollClustersParamsRef struct{ Ref[FleetRollClustersParams] }
+
+// FleetRollClustersParamsAt reads r through its fields.
+func FleetRollClustersParamsAt(r Ref[FleetRollClustersParams]) FleetRollClustersParamsRef {
+	return FleetRollClustersParamsRef{r}
+}
+
+func (r FleetRollClustersParamsRef) MatchLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "matchLabels")
+}
+
+func (r FleetRollClustersParamsRef) MaxClusters() Ref[int] { return Child[int](r.Ref, "maxClusters") }
+
+func (r FleetRollClustersParamsRef) BatchSize() Ref[int] { return Child[int](r.Ref, "batchSize") }
+
+func (r FleetRollClustersParamsRef) Timeout() Ref[string] { return Child[string](r.Ref, "timeout") }
+
+func (r FleetRollClustersParamsRef) HealthyFor() Ref[string] {
+	return Child[string](r.Ref, "healthyFor")
+}
+
+// FleetRollClustersReturns is what FleetRollClusters returns.
+type FleetRollClustersReturns struct {
+	ValOf[FleetRollClustersReturns] `json:"-"`
+}
+
+// FleetRollClustersReturnsRef reads a FleetRollClustersReturns through its fields.
+type FleetRollClustersReturnsRef struct{ Ref[FleetRollClustersReturns] }
+
+// FleetRollClustersReturnsAt reads r through its fields.
+func FleetRollClustersReturnsAt(r Ref[FleetRollClustersReturns]) FleetRollClustersReturnsRef {
+	return FleetRollClustersReturnsRef{r}
+}
+
+// FleetRollClusters is the action fleet.#RollClusters of vela/fleet.
+var FleetRollClusters = NewAction[FleetRollClustersParams, FleetRollClustersReturns, FleetRollClustersReturnsRef]("vela/fleet", "fleet.#RollClusters", FleetRollClustersReturnsAt)
+
+// FleetUndoRolloutParams is what FleetUndoRollout takes.
+type FleetUndoRolloutParams struct {
+	ValOf[FleetUndoRolloutParams] `json:"-"`
+	// Their names. Every cluster the rollout moved, if left out.
+	Clusters Val[[]string] `json:"clusters,omitzero"`
+	// How long each has to be healthy again, such as 10m.
+	Timeout Val[string] `json:"timeout,omitzero"`
+}
+
+// FleetUndoRolloutParamsRef reads a FleetUndoRolloutParams through its fields.
+type FleetUndoRolloutParamsRef struct{ Ref[FleetUndoRolloutParams] }
+
+// FleetUndoRolloutParamsAt reads r through its fields.
+func FleetUndoRolloutParamsAt(r Ref[FleetUndoRolloutParams]) FleetUndoRolloutParamsRef {
+	return FleetUndoRolloutParamsRef{r}
+}
+
+func (r FleetUndoRolloutParamsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+func (r FleetUndoRolloutParamsRef) Timeout() Ref[string] { return Child[string](r.Ref, "timeout") }
+
+// FleetUndoRolloutReturns is what FleetUndoRollout returns.
+type FleetUndoRolloutReturns struct {
+	ValOf[FleetUndoRolloutReturns] `json:"-"`
+}
+
+// FleetUndoRolloutReturnsRef reads a FleetUndoRolloutReturns through its fields.
+type FleetUndoRolloutReturnsRef struct{ Ref[FleetUndoRolloutReturns] }
+
+// FleetUndoRolloutReturnsAt reads r through its fields.
+func FleetUndoRolloutReturnsAt(r Ref[FleetUndoRolloutReturns]) FleetUndoRolloutReturnsRef {
+	return FleetUndoRolloutReturnsRef{r}
+}
+
+// FleetUndoRollout is the action fleet.#UndoRollout of vela/fleet.
+var FleetUndoRollout = NewAction[FleetUndoRolloutParams, FleetUndoRolloutReturns, FleetUndoRolloutReturnsRef]("vela/fleet", "fleet.#UndoRollout", FleetUndoRolloutReturnsAt)
+
+// FleetStartRolloutParams is what FleetStartRollout takes.
+type FleetStartRolloutParams struct {
+	ValOf[FleetStartRolloutParams] `json:"-"`
+	// Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named.
+	Name Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The ClusterBlueprint whose clusters move.
+	Blueprint Val[string] `json:"blueprint,omitzero"`
+	// The ClusterBlueprintRevision they move to. The newest published, if left out.
+	Revision Val[string] `json:"revision,omitzero"`
+	// The ClusterRolloutStrategy it goes by. Every cluster at once, if left out.
+	Strategy Val[string] `json:"strategy,omitzero"`
+	// The labels of the clusters to move. All that follow the blueprint, if left out.
+	MatchLabels Val[map[string]string] `json:"matchLabels,omitzero"`
+	// Whether it may take a cluster out of the versions that other clusters require of it.
+	BreakRequirements Val[bool] `json:"breakRequirements,omitzero"`
+}
+
+// FleetStartRolloutParamsRef reads a FleetStartRolloutParams through its fields.
+type FleetStartRolloutParamsRef struct{ Ref[FleetStartRolloutParams] }
+
+// FleetStartRolloutParamsAt reads r through its fields.
+func FleetStartRolloutParamsAt(r Ref[FleetStartRolloutParams]) FleetStartRolloutParamsRef {
+	return FleetStartRolloutParamsRef{r}
+}
+
+func (r FleetStartRolloutParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetStartRolloutParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r FleetStartRolloutParamsRef) Blueprint() Ref[string] { return Child[string](r.Ref, "blueprint") }
+
+func (r FleetStartRolloutParamsRef) Revision() Ref[string] { return Child[string](r.Ref, "revision") }
+
+func (r FleetStartRolloutParamsRef) Strategy() Ref[string] { return Child[string](r.Ref, "strategy") }
+
+func (r FleetStartRolloutParamsRef) MatchLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "matchLabels")
+}
+
+func (r FleetStartRolloutParamsRef) BreakRequirements() Ref[bool] {
+	return Child[bool](r.Ref, "breakRequirements")
+}
+
+// FleetStartRolloutReturns is what FleetStartRollout returns.
+type FleetStartRolloutReturns struct {
+	ValOf[FleetStartRolloutReturns] `json:"-"`
+	Name                            Val[string] `json:"name,omitzero"`
+	Namespace                       Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetStartRolloutReturnsRef reads a FleetStartRolloutReturns through its fields.
+type FleetStartRolloutReturnsRef struct{ Ref[FleetStartRolloutReturns] }
+
+// FleetStartRolloutReturnsAt reads r through its fields.
+func FleetStartRolloutReturnsAt(r Ref[FleetStartRolloutReturns]) FleetStartRolloutReturnsRef {
+	return FleetStartRolloutReturnsRef{r}
+}
+
+func (r FleetStartRolloutReturnsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetStartRolloutReturnsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+// FleetStartRollout is the action fleet.#StartRollout of vela/fleet.
+var FleetStartRollout = NewAction[FleetStartRolloutParams, FleetStartRolloutReturns, FleetStartRolloutReturnsRef]("vela/fleet", "fleet.#StartRollout", FleetStartRolloutReturnsAt)
+
+// FleetGetRolloutParams is what FleetGetRollout takes.
+type FleetGetRolloutParams struct {
+	ValOf[FleetGetRolloutParams] `json:"-"`
+	Name                         Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetGetRolloutParamsRef reads a FleetGetRolloutParams through its fields.
+type FleetGetRolloutParamsRef struct{ Ref[FleetGetRolloutParams] }
+
+// FleetGetRolloutParamsAt reads r through its fields.
+func FleetGetRolloutParamsAt(r Ref[FleetGetRolloutParams]) FleetGetRolloutParamsRef {
+	return FleetGetRolloutParamsRef{r}
+}
+
+func (r FleetGetRolloutParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetGetRolloutParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// FleetGetRolloutReturns is what FleetGetRollout returns.
+type FleetGetRolloutReturns struct {
+	ValOf[FleetGetRolloutReturns] `json:"-"`
+	// The rest is empty where this is false.
+	Found Val[bool] `json:"found,omitzero"`
+	// Whether it has ended.
+	Over Val[bool] `json:"over,omitzero"`
+}
+
+// FleetGetRolloutReturnsRef reads a FleetGetRolloutReturns through its fields.
+type FleetGetRolloutReturnsRef struct{ Ref[FleetGetRolloutReturns] }
+
+// FleetGetRolloutReturnsAt reads r through its fields.
+func FleetGetRolloutReturnsAt(r Ref[FleetGetRolloutReturns]) FleetGetRolloutReturnsRef {
+	return FleetGetRolloutReturnsRef{r}
+}
+
+func (r FleetGetRolloutReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r FleetGetRolloutReturnsRef) Over() Ref[bool] { return Child[bool](r.Ref, "over") }
+
+// FleetGetRollout is the action fleet.#GetRollout of vela/fleet.
+var FleetGetRollout = NewAction[FleetGetRolloutParams, FleetGetRolloutReturns, FleetGetRolloutReturnsRef]("vela/fleet", "fleet.#GetRollout", FleetGetRolloutReturnsAt)
+
+// FleetWaitRolloutParams is what FleetWaitRollout takes.
+type FleetWaitRolloutParams struct {
+	ValOf[FleetWaitRolloutParams] `json:"-"`
+	Name                          Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetWaitRolloutParamsRef reads a FleetWaitRolloutParams through its fields.
+type FleetWaitRolloutParamsRef struct{ Ref[FleetWaitRolloutParams] }
+
+// FleetWaitRolloutParamsAt reads r through its fields.
+func FleetWaitRolloutParamsAt(r Ref[FleetWaitRolloutParams]) FleetWaitRolloutParamsRef {
+	return FleetWaitRolloutParamsRef{r}
+}
+
+func (r FleetWaitRolloutParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetWaitRolloutParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// FleetWaitRolloutReturns is what FleetWaitRollout returns.
+type FleetWaitRolloutReturns struct {
+	ValOf[FleetWaitRolloutReturns] `json:"-"`
+	Found                          Val[bool] `json:"found,omitzero"`
+	Over                           Val[bool] `json:"over,omitzero"`
+}
+
+// FleetWaitRolloutReturnsRef reads a FleetWaitRolloutReturns through its fields.
+type FleetWaitRolloutReturnsRef struct{ Ref[FleetWaitRolloutReturns] }
+
+// FleetWaitRolloutReturnsAt reads r through its fields.
+func FleetWaitRolloutReturnsAt(r Ref[FleetWaitRolloutReturns]) FleetWaitRolloutReturnsRef {
+	return FleetWaitRolloutReturnsRef{r}
+}
+
+func (r FleetWaitRolloutReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r FleetWaitRolloutReturnsRef) Over() Ref[bool] { return Child[bool](r.Ref, "over") }
+
+// FleetWaitRollout is the action fleet.#WaitRollout of vela/fleet.
+var FleetWaitRollout = NewAction[FleetWaitRolloutParams, FleetWaitRolloutReturns, FleetWaitRolloutReturnsRef]("vela/fleet", "fleet.#WaitRollout", FleetWaitRolloutReturnsAt)
+
+// FleetRunRolloutParams is what FleetRunRollout takes.
+type FleetRunRolloutParams struct {
+	ValOf[FleetRunRolloutParams] `json:"-"`
+	// Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named.
+	Name Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The ClusterBlueprint whose clusters move.
+	Blueprint Val[string] `json:"blueprint,omitzero"`
+	// The ClusterBlueprintRevision they move to. The newest published, if left out.
+	Revision Val[string] `json:"revision,omitzero"`
+	// The ClusterRolloutStrategy it goes by. Every cluster at once, if left out.
+	Strategy Val[string] `json:"strategy,omitzero"`
+	// The labels of the clusters to move. All that follow the blueprint, if left out.
+	MatchLabels Val[map[string]string] `json:"matchLabels,omitzero"`
+	// Whether it may take a cluster out of the versions that other clusters require of it.
+	BreakRequirements Val[bool] `json:"breakRequirements,omitzero"`
+}
+
+// FleetRunRolloutParamsRef reads a FleetRunRolloutParams through its fields.
+type FleetRunRolloutParamsRef struct{ Ref[FleetRunRolloutParams] }
+
+// FleetRunRolloutParamsAt reads r through its fields.
+func FleetRunRolloutParamsAt(r Ref[FleetRunRolloutParams]) FleetRunRolloutParamsRef {
+	return FleetRunRolloutParamsRef{r}
+}
+
+func (r FleetRunRolloutParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetRunRolloutParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r FleetRunRolloutParamsRef) Blueprint() Ref[string] { return Child[string](r.Ref, "blueprint") }
+
+func (r FleetRunRolloutParamsRef) Revision() Ref[string] { return Child[string](r.Ref, "revision") }
+
+func (r FleetRunRolloutParamsRef) Strategy() Ref[string] { return Child[string](r.Ref, "strategy") }
+
+func (r FleetRunRolloutParamsRef) MatchLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "matchLabels")
+}
+
+func (r FleetRunRolloutParamsRef) BreakRequirements() Ref[bool] {
+	return Child[bool](r.Ref, "breakRequirements")
+}
+
+// FleetRunRolloutReturns is what FleetRunRollout returns.
+type FleetRunRolloutReturns struct {
+	ValOf[FleetRunRolloutReturns] `json:"-"`
+	Found                         Val[bool] `json:"found,omitzero"`
+	Over                          Val[bool] `json:"over,omitzero"`
+}
+
+// FleetRunRolloutReturnsRef reads a FleetRunRolloutReturns through its fields.
+type FleetRunRolloutReturnsRef struct{ Ref[FleetRunRolloutReturns] }
+
+// FleetRunRolloutReturnsAt reads r through its fields.
+func FleetRunRolloutReturnsAt(r Ref[FleetRunRolloutReturns]) FleetRunRolloutReturnsRef {
+	return FleetRunRolloutReturnsRef{r}
+}
+
+func (r FleetRunRolloutReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r FleetRunRolloutReturnsRef) Over() Ref[bool] { return Child[bool](r.Ref, "over") }
+
+// FleetRunRollout is the action fleet.#RunRollout of vela/fleet.
+var FleetRunRollout = NewAction[FleetRunRolloutParams, FleetRunRolloutReturns, FleetRunRolloutReturnsRef]("vela/fleet", "fleet.#RunRollout", FleetRunRolloutReturnsAt)
+
+// FleetGetPoolParams is what FleetGetPool takes.
+type FleetGetPoolParams struct {
+	ValOf[FleetGetPoolParams] `json:"-"`
+	Name                      Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetGetPoolParamsRef reads a FleetGetPoolParams through its fields.
+type FleetGetPoolParamsRef struct{ Ref[FleetGetPoolParams] }
+
+// FleetGetPoolParamsAt reads r through its fields.
+func FleetGetPoolParamsAt(r Ref[FleetGetPoolParams]) FleetGetPoolParamsRef {
+	return FleetGetPoolParamsRef{r}
+}
+
+func (r FleetGetPoolParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetGetPoolParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// FleetGetPoolReturns is what FleetGetPool returns.
+type FleetGetPoolReturns struct {
+	ValOf[FleetGetPoolReturns] `json:"-"`
+	// The rest is empty where this is false.
+	Found Val[bool] `json:"found,omitzero"`
+}
+
+// FleetGetPoolReturnsRef reads a FleetGetPoolReturns through its fields.
+type FleetGetPoolReturnsRef struct{ Ref[FleetGetPoolReturns] }
+
+// FleetGetPoolReturnsAt reads r through its fields.
+func FleetGetPoolReturnsAt(r Ref[FleetGetPoolReturns]) FleetGetPoolReturnsRef {
+	return FleetGetPoolReturnsRef{r}
+}
+
+func (r FleetGetPoolReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// FleetGetPool is the action fleet.#GetPool of vela/fleet.
+var FleetGetPool = NewAction[FleetGetPoolParams, FleetGetPoolReturns, FleetGetPoolReturnsRef]("vela/fleet", "fleet.#GetPool", FleetGetPoolReturnsAt)
+
+// FleetListPoolsParams is what FleetListPools takes.
+type FleetListPoolsParams struct {
+	ValOf[FleetListPoolsParams] `json:"-"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// All of them, if left out.
+	Labels Val[map[string]string] `json:"labels,omitzero"`
+}
+
+// FleetListPoolsParamsRef reads a FleetListPoolsParams through its fields.
+type FleetListPoolsParamsRef struct{ Ref[FleetListPoolsParams] }
+
+// FleetListPoolsParamsAt reads r through its fields.
+func FleetListPoolsParamsAt(r Ref[FleetListPoolsParams]) FleetListPoolsParamsRef {
+	return FleetListPoolsParamsRef{r}
+}
+
+func (r FleetListPoolsParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r FleetListPoolsParamsRef) Labels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "labels")
+}
+
+// FleetListPoolsReturns is what FleetListPools returns.
+type FleetListPoolsReturns struct {
+	ValOf[FleetListPoolsReturns] `json:"-"`
+	Pools                        Val[[]any] `json:"pools,omitzero"`
+}
+
+// FleetListPoolsReturnsRef reads a FleetListPoolsReturns through its fields.
+type FleetListPoolsReturnsRef struct{ Ref[FleetListPoolsReturns] }
+
+// FleetListPoolsReturnsAt reads r through its fields.
+func FleetListPoolsReturnsAt(r Ref[FleetListPoolsReturns]) FleetListPoolsReturnsRef {
+	return FleetListPoolsReturnsRef{r}
+}
+
+func (r FleetListPoolsReturnsRef) Pools() Ref[[]any] { return Child[[]any](r.Ref, "pools") }
+
+// FleetListPools is the action fleet.#ListPools of vela/fleet.
+var FleetListPools = NewAction[FleetListPoolsParams, FleetListPoolsReturns, FleetListPoolsReturnsRef]("vela/fleet", "fleet.#ListPools", FleetListPoolsReturnsAt)
+
+// FleetScalePoolParams is what FleetScalePool takes.
+type FleetScalePoolParams struct {
+	ValOf[FleetScalePoolParams] `json:"-"`
+	Name                        Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	Replicas  Val[int]    `json:"replicas,omitzero"`
+}
+
+// FleetScalePoolParamsRef reads a FleetScalePoolParams through its fields.
+type FleetScalePoolParamsRef struct{ Ref[FleetScalePoolParams] }
+
+// FleetScalePoolParamsAt reads r through its fields.
+func FleetScalePoolParamsAt(r Ref[FleetScalePoolParams]) FleetScalePoolParamsRef {
+	return FleetScalePoolParamsRef{r}
+}
+
+func (r FleetScalePoolParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetScalePoolParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r FleetScalePoolParamsRef) Replicas() Ref[int] { return Child[int](r.Ref, "replicas") }
+
+// FleetScalePoolReturns is what FleetScalePool returns.
+type FleetScalePoolReturns struct {
+	ValOf[FleetScalePoolReturns] `json:"-"`
+	Found                        Val[bool] `json:"found,omitzero"`
+}
+
+// FleetScalePoolReturnsRef reads a FleetScalePoolReturns through its fields.
+type FleetScalePoolReturnsRef struct{ Ref[FleetScalePoolReturns] }
+
+// FleetScalePoolReturnsAt reads r through its fields.
+func FleetScalePoolReturnsAt(r Ref[FleetScalePoolReturns]) FleetScalePoolReturnsRef {
+	return FleetScalePoolReturnsRef{r}
+}
+
+func (r FleetScalePoolReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// FleetScalePool is the action fleet.#ScalePool of vela/fleet.
+var FleetScalePool = NewAction[FleetScalePoolParams, FleetScalePoolReturns, FleetScalePoolReturnsRef]("vela/fleet", "fleet.#ScalePool", FleetScalePoolReturnsAt)
+
+// FleetWaitPoolParams is what FleetWaitPool takes.
+type FleetWaitPoolParams struct {
+	ValOf[FleetWaitPoolParams] `json:"-"`
+	Name                       Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// FleetWaitPoolParamsRef reads a FleetWaitPoolParams through its fields.
+type FleetWaitPoolParamsRef struct{ Ref[FleetWaitPoolParams] }
+
+// FleetWaitPoolParamsAt reads r through its fields.
+func FleetWaitPoolParamsAt(r Ref[FleetWaitPoolParams]) FleetWaitPoolParamsRef {
+	return FleetWaitPoolParamsRef{r}
+}
+
+func (r FleetWaitPoolParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetWaitPoolParamsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+// FleetWaitPoolReturns is what FleetWaitPool returns.
+type FleetWaitPoolReturns struct {
+	ValOf[FleetWaitPoolReturns] `json:"-"`
+	Found                       Val[bool] `json:"found,omitzero"`
+}
+
+// FleetWaitPoolReturnsRef reads a FleetWaitPoolReturns through its fields.
+type FleetWaitPoolReturnsRef struct{ Ref[FleetWaitPoolReturns] }
+
+// FleetWaitPoolReturnsAt reads r through its fields.
+func FleetWaitPoolReturnsAt(r Ref[FleetWaitPoolReturns]) FleetWaitPoolReturnsRef {
+	return FleetWaitPoolReturnsRef{r}
+}
+
+func (r FleetWaitPoolReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// FleetWaitPool is the action fleet.#WaitPool of vela/fleet.
+var FleetWaitPool = NewAction[FleetWaitPoolParams, FleetWaitPoolReturns, FleetWaitPoolReturnsRef]("vela/fleet", "fleet.#WaitPool", FleetWaitPoolReturnsAt)
+
+// FleetScalePoolAndWaitParams is what FleetScalePoolAndWait takes.
+type FleetScalePoolAndWaitParams struct {
+	ValOf[FleetScalePoolAndWaitParams] `json:"-"`
+	Name                               Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	Replicas  Val[int]    `json:"replicas,omitzero"`
+}
+
+// FleetScalePoolAndWaitParamsRef reads a FleetScalePoolAndWaitParams through its fields.
+type FleetScalePoolAndWaitParamsRef struct {
+	Ref[FleetScalePoolAndWaitParams]
+}
+
+// FleetScalePoolAndWaitParamsAt reads r through its fields.
+func FleetScalePoolAndWaitParamsAt(r Ref[FleetScalePoolAndWaitParams]) FleetScalePoolAndWaitParamsRef {
+	return FleetScalePoolAndWaitParamsRef{r}
+}
+
+func (r FleetScalePoolAndWaitParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetScalePoolAndWaitParamsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r FleetScalePoolAndWaitParamsRef) Replicas() Ref[int] { return Child[int](r.Ref, "replicas") }
+
+// FleetScalePoolAndWaitReturns is what FleetScalePoolAndWait returns.
+type FleetScalePoolAndWaitReturns struct {
+	ValOf[FleetScalePoolAndWaitReturns] `json:"-"`
+	Found                               Val[bool] `json:"found,omitzero"`
+}
+
+// FleetScalePoolAndWaitReturnsRef reads a FleetScalePoolAndWaitReturns through its fields.
+type FleetScalePoolAndWaitReturnsRef struct {
+	Ref[FleetScalePoolAndWaitReturns]
+}
+
+// FleetScalePoolAndWaitReturnsAt reads r through its fields.
+func FleetScalePoolAndWaitReturnsAt(r Ref[FleetScalePoolAndWaitReturns]) FleetScalePoolAndWaitReturnsRef {
+	return FleetScalePoolAndWaitReturnsRef{r}
+}
+
+func (r FleetScalePoolAndWaitReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// FleetScalePoolAndWait is the action fleet.#ScalePoolAndWait of vela/fleet.
+var FleetScalePoolAndWait = NewAction[FleetScalePoolAndWaitParams, FleetScalePoolAndWaitReturns, FleetScalePoolAndWaitReturnsRef]("vela/fleet", "fleet.#ScalePoolAndWait", FleetScalePoolAndWaitReturnsAt)
+
+// FleetReplaceMemberParams is what FleetReplaceMember takes.
+type FleetReplaceMemberParams struct {
+	ValOf[FleetReplaceMemberParams] `json:"-"`
+	// Of the ClusterPool.
+	Name Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The member by its name, or else by its number. Give one of the two.
+	Member Val[string] `json:"member,omitzero"`
+	Index  Val[int]    `json:"index,omitzero"`
+}
+
+// FleetReplaceMemberParamsRef reads a FleetReplaceMemberParams through its fields.
+type FleetReplaceMemberParamsRef struct{ Ref[FleetReplaceMemberParams] }
+
+// FleetReplaceMemberParamsAt reads r through its fields.
+func FleetReplaceMemberParamsAt(r Ref[FleetReplaceMemberParams]) FleetReplaceMemberParamsRef {
+	return FleetReplaceMemberParamsRef{r}
+}
+
+func (r FleetReplaceMemberParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetReplaceMemberParamsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r FleetReplaceMemberParamsRef) Member() Ref[string] { return Child[string](r.Ref, "member") }
+
+func (r FleetReplaceMemberParamsRef) Index() Ref[int] { return Child[int](r.Ref, "index") }
+
+// FleetReplaceMemberReturns is what FleetReplaceMember returns.
+type FleetReplaceMemberReturns struct {
+	ValOf[FleetReplaceMemberReturns] `json:"-"`
+	Found                            Val[bool] `json:"found,omitzero"`
+	// The name of the member that goes.
+	Member Val[string] `json:"member,omitzero"`
+	// Whether nothing is left of it.
+	Gone Val[bool] `json:"gone,omitzero"`
+}
+
+// FleetReplaceMemberReturnsRef reads a FleetReplaceMemberReturns through its fields.
+type FleetReplaceMemberReturnsRef struct{ Ref[FleetReplaceMemberReturns] }
+
+// FleetReplaceMemberReturnsAt reads r through its fields.
+func FleetReplaceMemberReturnsAt(r Ref[FleetReplaceMemberReturns]) FleetReplaceMemberReturnsRef {
+	return FleetReplaceMemberReturnsRef{r}
+}
+
+func (r FleetReplaceMemberReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r FleetReplaceMemberReturnsRef) Member() Ref[string] { return Child[string](r.Ref, "member") }
+
+func (r FleetReplaceMemberReturnsRef) Gone() Ref[bool] { return Child[bool](r.Ref, "gone") }
+
+// FleetReplaceMember is the action fleet.#ReplaceMember of vela/fleet.
+var FleetReplaceMember = NewAction[FleetReplaceMemberParams, FleetReplaceMemberReturns, FleetReplaceMemberReturnsRef]("vela/fleet", "fleet.#ReplaceMember", FleetReplaceMemberReturnsAt)
+
+// FleetReplaceMemberAndWaitParams is what FleetReplaceMemberAndWait takes.
+type FleetReplaceMemberAndWaitParams struct {
+	ValOf[FleetReplaceMemberAndWaitParams] `json:"-"`
+	// Of the ClusterPool.
+	Name Val[string] `json:"name,omitzero"`
+	// The running workflow's, if left out.
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The member by its name, or else by its number. Give one of the two.
+	Member Val[string] `json:"member,omitzero"`
+	Index  Val[int]    `json:"index,omitzero"`
+}
+
+// FleetReplaceMemberAndWaitParamsRef reads a FleetReplaceMemberAndWaitParams through its fields.
+type FleetReplaceMemberAndWaitParamsRef struct {
+	Ref[FleetReplaceMemberAndWaitParams]
+}
+
+// FleetReplaceMemberAndWaitParamsAt reads r through its fields.
+func FleetReplaceMemberAndWaitParamsAt(r Ref[FleetReplaceMemberAndWaitParams]) FleetReplaceMemberAndWaitParamsRef {
+	return FleetReplaceMemberAndWaitParamsRef{r}
+}
+
+func (r FleetReplaceMemberAndWaitParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r FleetReplaceMemberAndWaitParamsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r FleetReplaceMemberAndWaitParamsRef) Member() Ref[string] {
+	return Child[string](r.Ref, "member")
+}
+
+func (r FleetReplaceMemberAndWaitParamsRef) Index() Ref[int] { return Child[int](r.Ref, "index") }
+
+// FleetReplaceMemberAndWaitReturns is what FleetReplaceMemberAndWait returns.
+type FleetReplaceMemberAndWaitReturns struct {
+	ValOf[FleetReplaceMemberAndWaitReturns] `json:"-"`
+	Found                                   Val[bool] `json:"found,omitzero"`
+	// The name of the member that goes.
+	Member Val[string] `json:"member,omitzero"`
+	// Whether nothing is left of it.
+	Gone Val[bool] `json:"gone,omitzero"`
+}
+
+// FleetReplaceMemberAndWaitReturnsRef reads a FleetReplaceMemberAndWaitReturns through its fields.
+type FleetReplaceMemberAndWaitReturnsRef struct {
+	Ref[FleetReplaceMemberAndWaitReturns]
+}
+
+// FleetReplaceMemberAndWaitReturnsAt reads r through its fields.
+func FleetReplaceMemberAndWaitReturnsAt(r Ref[FleetReplaceMemberAndWaitReturns]) FleetReplaceMemberAndWaitReturnsRef {
+	return FleetReplaceMemberAndWaitReturnsRef{r}
+}
+
+func (r FleetReplaceMemberAndWaitReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r FleetReplaceMemberAndWaitReturnsRef) Member() Ref[string] {
+	return Child[string](r.Ref, "member")
+}
+
+func (r FleetReplaceMemberAndWaitReturnsRef) Gone() Ref[bool] { return Child[bool](r.Ref, "gone") }
+
+// FleetReplaceMemberAndWait is the action fleet.#ReplaceMemberAndWait of vela/fleet.
+var FleetReplaceMemberAndWait = NewAction[FleetReplaceMemberAndWaitParams, FleetReplaceMemberAndWaitReturns, FleetReplaceMemberAndWaitReturnsRef]("vela/fleet", "fleet.#ReplaceMemberAndWait", FleetReplaceMemberAndWaitReturnsAt)
 
 // HelmRenderParamsChartAuthSecretRef is generated.
 type HelmRenderParamsChartAuthSecretRef struct {
@@ -3339,6 +5299,669 @@ func OpMessageReturnsAt(r Ref[OpMessageReturns]) OpMessageReturnsRef { return Op
 // OpMessage is the action op.#Message of vela/op.
 var OpMessage = NewAction[OpMessageParams, OpMessageReturns, OpMessageReturnsRef]("vela/op", "op.#Message", OpMessageReturnsAt)
 
+// OperationDispatchParamsSelector is generated.
+type OperationDispatchParamsSelector struct {
+	ValOf[OperationDispatchParamsSelector] `json:"-"`
+	ComponentType                          Val[string]            `json:"componentType,omitzero"`
+	MatchLabels                            Val[map[string]string] `json:"matchLabels,omitzero"`
+}
+
+// OperationDispatchParamsSelectorRef reads a OperationDispatchParamsSelector through its fields.
+type OperationDispatchParamsSelectorRef struct {
+	Ref[OperationDispatchParamsSelector]
+}
+
+// OperationDispatchParamsSelectorAt reads r through its fields.
+func OperationDispatchParamsSelectorAt(r Ref[OperationDispatchParamsSelector]) OperationDispatchParamsSelectorRef {
+	return OperationDispatchParamsSelectorRef{r}
+}
+
+func (r OperationDispatchParamsSelectorRef) ComponentType() Ref[string] {
+	return Child[string](r.Ref, "componentType")
+}
+
+func (r OperationDispatchParamsSelectorRef) MatchLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "matchLabels")
+}
+
+// OperationDispatchParams is what OperationDispatch takes.
+type OperationDispatchParams struct {
+	ValOf[OperationDispatchParams] `json:"-"`
+	// Which components, by all that is given.
+	Selector Val[OperationDispatchParamsSelector] `json:"selector,omitzero"`
+	// The OperationTemplate each child runs, which the template of this Operation must name in a step.
+	Template Val[string] `json:"template,omitzero"`
+	// The cluster the children act on. The step's own, if left out.
+	Cluster           Val[string]         `json:"cluster,omitzero"`
+	Parameters        Val[map[string]any] `json:"parameters,omitzero"`
+	InheritParameters Val[[]string]       `json:"inheritParameters,omitzero"`
+	OnChildFailure    Val[any]            `json:"onChildFailure,omitzero"`
+	OnMissing         Val[string]         `json:"onMissing,omitzero"`
+	Retention         Val[map[string]any] `json:"retention,omitzero"`
+}
+
+// OperationDispatchParamsRef reads a OperationDispatchParams through its fields.
+type OperationDispatchParamsRef struct{ Ref[OperationDispatchParams] }
+
+// OperationDispatchParamsAt reads r through its fields.
+func OperationDispatchParamsAt(r Ref[OperationDispatchParams]) OperationDispatchParamsRef {
+	return OperationDispatchParamsRef{r}
+}
+
+func (r OperationDispatchParamsRef) Selector() OperationDispatchParamsSelectorRef {
+	return OperationDispatchParamsSelectorAt(Child[OperationDispatchParamsSelector](r.Ref, "selector"))
+}
+
+func (r OperationDispatchParamsRef) Template() Ref[string] { return Child[string](r.Ref, "template") }
+
+func (r OperationDispatchParamsRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+func (r OperationDispatchParamsRef) Parameters() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "parameters")
+}
+
+func (r OperationDispatchParamsRef) InheritParameters() Ref[[]string] {
+	return Child[[]string](r.Ref, "inheritParameters")
+}
+
+func (r OperationDispatchParamsRef) OnChildFailure() Ref[any] {
+	return Child[any](r.Ref, "onChildFailure")
+}
+
+func (r OperationDispatchParamsRef) OnMissing() Ref[string] { return Child[string](r.Ref, "onMissing") }
+
+func (r OperationDispatchParamsRef) Retention() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "retention")
+}
+
+// OperationDispatchReturnsChildren is generated.
+type OperationDispatchReturnsChildren struct {
+	ValOf[OperationDispatchReturnsChildren] `json:"-"`
+	Name                                    Val[string] `json:"name,omitzero"`
+	Step                                    Val[string] `json:"step,omitzero"`
+	Template                                Val[string] `json:"template,omitzero"`
+	Component                               Val[string] `json:"component,omitzero"`
+	Cluster                                 Val[string] `json:"cluster,omitzero"`
+	Phase                                   Val[string] `json:"phase,omitzero"`
+	Message                                 Val[string] `json:"message,omitzero"`
+}
+
+// OperationDispatchReturnsChildrenRef reads a OperationDispatchReturnsChildren through its fields.
+type OperationDispatchReturnsChildrenRef struct {
+	Ref[OperationDispatchReturnsChildren]
+}
+
+// OperationDispatchReturnsChildrenAt reads r through its fields.
+func OperationDispatchReturnsChildrenAt(r Ref[OperationDispatchReturnsChildren]) OperationDispatchReturnsChildrenRef {
+	return OperationDispatchReturnsChildrenRef{r}
+}
+
+func (r OperationDispatchReturnsChildrenRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r OperationDispatchReturnsChildrenRef) Step() Ref[string] { return Child[string](r.Ref, "step") }
+
+func (r OperationDispatchReturnsChildrenRef) Template() Ref[string] {
+	return Child[string](r.Ref, "template")
+}
+
+func (r OperationDispatchReturnsChildrenRef) Component() Ref[string] {
+	return Child[string](r.Ref, "component")
+}
+
+func (r OperationDispatchReturnsChildrenRef) Cluster() Ref[string] {
+	return Child[string](r.Ref, "cluster")
+}
+
+func (r OperationDispatchReturnsChildrenRef) Phase() Ref[string] {
+	return Child[string](r.Ref, "phase")
+}
+
+func (r OperationDispatchReturnsChildrenRef) Message() Ref[string] {
+	return Child[string](r.Ref, "message")
+}
+
+// OperationDispatchReturns is what OperationDispatch returns.
+type OperationDispatchReturns struct {
+	ValOf[OperationDispatchReturns] `json:"-"`
+	Succeeded                       Val[int]                                `json:"succeeded,omitzero"`
+	Failed                          Val[int]                                `json:"failed,omitzero"`
+	Children                        Val[[]OperationDispatchReturnsChildren] `json:"children,omitzero"`
+}
+
+// OperationDispatchReturnsRef reads a OperationDispatchReturns through its fields.
+type OperationDispatchReturnsRef struct{ Ref[OperationDispatchReturns] }
+
+// OperationDispatchReturnsAt reads r through its fields.
+func OperationDispatchReturnsAt(r Ref[OperationDispatchReturns]) OperationDispatchReturnsRef {
+	return OperationDispatchReturnsRef{r}
+}
+
+func (r OperationDispatchReturnsRef) Succeeded() Ref[int] { return Child[int](r.Ref, "succeeded") }
+
+func (r OperationDispatchReturnsRef) Failed() Ref[int] { return Child[int](r.Ref, "failed") }
+
+func (r OperationDispatchReturnsRef) Children() Ref[[]OperationDispatchReturnsChildren] {
+	return Child[[]OperationDispatchReturnsChildren](r.Ref, "children")
+}
+
+// OperationDispatch is the action operation.#Dispatch of vela/operation.
+var OperationDispatch = NewAction[OperationDispatchParams, OperationDispatchReturns, OperationDispatchReturnsRef]("vela/operation", "operation.#Dispatch", OperationDispatchReturnsAt)
+
+// OperationControlWorkflowParams is what OperationControlWorkflow takes.
+type OperationControlWorkflowParams struct {
+	ValOf[OperationControlWorkflowParams] `json:"-"`
+	Action                                Val[string] `json:"action,omitzero"`
+	// The step to restart from. From the start, if left out or empty.
+	Step Val[string] `json:"step,omitzero"`
+}
+
+// OperationControlWorkflowParamsRef reads a OperationControlWorkflowParams through its fields.
+type OperationControlWorkflowParamsRef struct {
+	Ref[OperationControlWorkflowParams]
+}
+
+// OperationControlWorkflowParamsAt reads r through its fields.
+func OperationControlWorkflowParamsAt(r Ref[OperationControlWorkflowParams]) OperationControlWorkflowParamsRef {
+	return OperationControlWorkflowParamsRef{r}
+}
+
+func (r OperationControlWorkflowParamsRef) Action() Ref[string] {
+	return Child[string](r.Ref, "action")
+}
+
+func (r OperationControlWorkflowParamsRef) Step() Ref[string] { return Child[string](r.Ref, "step") }
+
+// OperationControlWorkflowReturns is what OperationControlWorkflow returns.
+type OperationControlWorkflowReturns struct {
+	ValOf[OperationControlWorkflowReturns] `json:"-"`
+}
+
+// OperationControlWorkflowReturnsRef reads a OperationControlWorkflowReturns through its fields.
+type OperationControlWorkflowReturnsRef struct {
+	Ref[OperationControlWorkflowReturns]
+}
+
+// OperationControlWorkflowReturnsAt reads r through its fields.
+func OperationControlWorkflowReturnsAt(r Ref[OperationControlWorkflowReturns]) OperationControlWorkflowReturnsRef {
+	return OperationControlWorkflowReturnsRef{r}
+}
+
+// OperationControlWorkflow is the action operation.#ControlWorkflow of vela/operation.
+var OperationControlWorkflow = NewAction[OperationControlWorkflowParams, OperationControlWorkflowReturns, OperationControlWorkflowReturnsRef]("vela/operation", "operation.#ControlWorkflow", OperationControlWorkflowReturnsAt)
+
+// OperationMigrateComponentParams is what OperationMigrateComponent takes.
+type OperationMigrateComponentParams struct {
+	ValOf[OperationMigrateComponentParams] `json:"-"`
+}
+
+// OperationMigrateComponentParamsRef reads a OperationMigrateComponentParams through its fields.
+type OperationMigrateComponentParamsRef struct {
+	Ref[OperationMigrateComponentParams]
+}
+
+// OperationMigrateComponentParamsAt reads r through its fields.
+func OperationMigrateComponentParamsAt(r Ref[OperationMigrateComponentParams]) OperationMigrateComponentParamsRef {
+	return OperationMigrateComponentParamsRef{r}
+}
+
+// OperationMigrateComponentReturns is what OperationMigrateComponent returns.
+type OperationMigrateComponentReturns struct {
+	ValOf[OperationMigrateComponentReturns] `json:"-"`
+}
+
+// OperationMigrateComponentReturnsRef reads a OperationMigrateComponentReturns through its fields.
+type OperationMigrateComponentReturnsRef struct {
+	Ref[OperationMigrateComponentReturns]
+}
+
+// OperationMigrateComponentReturnsAt reads r through its fields.
+func OperationMigrateComponentReturnsAt(r Ref[OperationMigrateComponentReturns]) OperationMigrateComponentReturnsRef {
+	return OperationMigrateComponentReturnsRef{r}
+}
+
+// OperationMigrateComponent is the action operation.#MigrateComponent of vela/operation.
+var OperationMigrateComponent = NewAction[OperationMigrateComponentParams, OperationMigrateComponentReturns, OperationMigrateComponentReturnsRef]("vela/operation", "operation.#MigrateComponent", OperationMigrateComponentReturnsAt)
+
+// OperationRemoveTargetParams is what OperationRemoveTarget takes.
+type OperationRemoveTargetParams struct {
+	ValOf[OperationRemoveTargetParams] `json:"-"`
+}
+
+// OperationRemoveTargetParamsRef reads a OperationRemoveTargetParams through its fields.
+type OperationRemoveTargetParamsRef struct {
+	Ref[OperationRemoveTargetParams]
+}
+
+// OperationRemoveTargetParamsAt reads r through its fields.
+func OperationRemoveTargetParamsAt(r Ref[OperationRemoveTargetParams]) OperationRemoveTargetParamsRef {
+	return OperationRemoveTargetParamsRef{r}
+}
+
+// OperationRemoveTargetReturns is what OperationRemoveTarget returns.
+type OperationRemoveTargetReturns struct {
+	ValOf[OperationRemoveTargetReturns] `json:"-"`
+}
+
+// OperationRemoveTargetReturnsRef reads a OperationRemoveTargetReturns through its fields.
+type OperationRemoveTargetReturnsRef struct {
+	Ref[OperationRemoveTargetReturns]
+}
+
+// OperationRemoveTargetReturnsAt reads r through its fields.
+func OperationRemoveTargetReturnsAt(r Ref[OperationRemoveTargetReturns]) OperationRemoveTargetReturnsRef {
+	return OperationRemoveTargetReturnsRef{r}
+}
+
+// OperationRemoveTarget is the action operation.#RemoveTarget of vela/operation.
+var OperationRemoveTarget = NewAction[OperationRemoveTargetParams, OperationRemoveTargetReturns, OperationRemoveTargetReturnsRef]("vela/operation", "operation.#RemoveTarget", OperationRemoveTargetReturnsAt)
+
+// OperationUpgradeAddonParams is what OperationUpgradeAddon takes.
+type OperationUpgradeAddonParams struct {
+	ValOf[OperationUpgradeAddonParams] `json:"-"`
+}
+
+// OperationUpgradeAddonParamsRef reads a OperationUpgradeAddonParams through its fields.
+type OperationUpgradeAddonParamsRef struct {
+	Ref[OperationUpgradeAddonParams]
+}
+
+// OperationUpgradeAddonParamsAt reads r through its fields.
+func OperationUpgradeAddonParamsAt(r Ref[OperationUpgradeAddonParams]) OperationUpgradeAddonParamsRef {
+	return OperationUpgradeAddonParamsRef{r}
+}
+
+// OperationUpgradeAddonReturns is what OperationUpgradeAddon returns.
+type OperationUpgradeAddonReturns struct {
+	ValOf[OperationUpgradeAddonReturns] `json:"-"`
+}
+
+// OperationUpgradeAddonReturnsRef reads a OperationUpgradeAddonReturns through its fields.
+type OperationUpgradeAddonReturnsRef struct {
+	Ref[OperationUpgradeAddonReturns]
+}
+
+// OperationUpgradeAddonReturnsAt reads r through its fields.
+func OperationUpgradeAddonReturnsAt(r Ref[OperationUpgradeAddonReturns]) OperationUpgradeAddonReturnsRef {
+	return OperationUpgradeAddonReturnsRef{r}
+}
+
+// OperationUpgradeAddon is the action operation.#UpgradeAddon of vela/operation.
+var OperationUpgradeAddon = NewAction[OperationUpgradeAddonParams, OperationUpgradeAddonReturns, OperationUpgradeAddonReturnsRef]("vela/operation", "operation.#UpgradeAddon", OperationUpgradeAddonReturnsAt)
+
+// OperationWriteStatusParams is what OperationWriteStatus takes.
+type OperationWriteStatusParams struct {
+	ValOf[OperationWriteStatusParams] `json:"-"`
+	// What to record. Merged into what is there: a field set to null is taken out, and a list replaces the one before it.
+	Patch Val[map[string]any] `json:"patch,omitzero"`
+}
+
+// OperationWriteStatusParamsRef reads a OperationWriteStatusParams through its fields.
+type OperationWriteStatusParamsRef struct {
+	Ref[OperationWriteStatusParams]
+}
+
+// OperationWriteStatusParamsAt reads r through its fields.
+func OperationWriteStatusParamsAt(r Ref[OperationWriteStatusParams]) OperationWriteStatusParamsRef {
+	return OperationWriteStatusParamsRef{r}
+}
+
+func (r OperationWriteStatusParamsRef) Patch() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "patch")
+}
+
+// OperationWriteStatusReturns is what OperationWriteStatus returns.
+type OperationWriteStatusReturns struct {
+	ValOf[OperationWriteStatusReturns] `json:"-"`
+}
+
+// OperationWriteStatusReturnsRef reads a OperationWriteStatusReturns through its fields.
+type OperationWriteStatusReturnsRef struct {
+	Ref[OperationWriteStatusReturns]
+}
+
+// OperationWriteStatusReturnsAt reads r through its fields.
+func OperationWriteStatusReturnsAt(r Ref[OperationWriteStatusReturns]) OperationWriteStatusReturnsRef {
+	return OperationWriteStatusReturnsRef{r}
+}
+
+// OperationWriteStatus is the action operation.#WriteStatus of vela/operation.
+var OperationWriteStatus = NewAction[OperationWriteStatusParams, OperationWriteStatusReturns, OperationWriteStatusReturnsRef]("vela/operation", "operation.#WriteStatus", OperationWriteStatusReturnsAt)
+
+// PlatformInfoParams is what PlatformInfo takes.
+type PlatformInfoParams struct {
+	ValOf[PlatformInfoParams] `json:"-"`
+}
+
+// PlatformInfoParamsRef reads a PlatformInfoParams through its fields.
+type PlatformInfoParamsRef struct{ Ref[PlatformInfoParams] }
+
+// PlatformInfoParamsAt reads r through its fields.
+func PlatformInfoParamsAt(r Ref[PlatformInfoParams]) PlatformInfoParamsRef {
+	return PlatformInfoParamsRef{r}
+}
+
+// PlatformInfoReturns is what PlatformInfo returns.
+type PlatformInfoReturns struct {
+	ValOf[PlatformInfoReturns] `json:"-"`
+	// The KubeVela version, such as v1.13.0
+	Version Val[string] `json:"version,omitzero"`
+	// The commit it was built from
+	Revision Val[string] `json:"revision,omitzero"`
+	// The namespace KubeVela's own definitions are installed in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// Whether each of KubeVela's feature gates is on
+	FeatureGates Val[map[string]bool] `json:"featureGates,omitzero"`
+}
+
+// PlatformInfoReturnsRef reads a PlatformInfoReturns through its fields.
+type PlatformInfoReturnsRef struct{ Ref[PlatformInfoReturns] }
+
+// PlatformInfoReturnsAt reads r through its fields.
+func PlatformInfoReturnsAt(r Ref[PlatformInfoReturns]) PlatformInfoReturnsRef {
+	return PlatformInfoReturnsRef{r}
+}
+
+func (r PlatformInfoReturnsRef) Version() Ref[string] { return Child[string](r.Ref, "version") }
+
+func (r PlatformInfoReturnsRef) Revision() Ref[string] { return Child[string](r.Ref, "revision") }
+
+func (r PlatformInfoReturnsRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r PlatformInfoReturnsRef) FeatureGates() Ref[map[string]bool] {
+	return Child[map[string]bool](r.Ref, "featureGates")
+}
+
+// PlatformInfo is the action platform.#Info of vela/platform.
+var PlatformInfo = NewAction[PlatformInfoParams, PlatformInfoReturns, PlatformInfoReturnsRef]("vela/platform", "platform.#Info", PlatformInfoReturnsAt)
+
+// PlatformDefinitionsParams is what PlatformDefinitions takes.
+type PlatformDefinitionsParams struct {
+	ValOf[PlatformDefinitionsParams] `json:"-"`
+	// Which definitions to read
+	Type Val[string] `json:"type,omitzero"`
+	// Namespace they are installed in. Defaults to vela-system
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// Labels a definition must carry
+	Labels Val[map[string]string] `json:"labels,omitzero"`
+}
+
+// PlatformDefinitionsParamsRef reads a PlatformDefinitionsParams through its fields.
+type PlatformDefinitionsParamsRef struct{ Ref[PlatformDefinitionsParams] }
+
+// PlatformDefinitionsParamsAt reads r through its fields.
+func PlatformDefinitionsParamsAt(r Ref[PlatformDefinitionsParams]) PlatformDefinitionsParamsRef {
+	return PlatformDefinitionsParamsRef{r}
+}
+
+func (r PlatformDefinitionsParamsRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
+
+func (r PlatformDefinitionsParamsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r PlatformDefinitionsParamsRef) Labels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "labels")
+}
+
+// PlatformDefinitionsReturns is what PlatformDefinitions returns.
+type PlatformDefinitionsReturns struct {
+	ValOf[PlatformDefinitionsReturns] `json:"-"`
+	Definitions                       Val[[]any] `json:"definitions,omitzero"`
+}
+
+// PlatformDefinitionsReturnsRef reads a PlatformDefinitionsReturns through its fields.
+type PlatformDefinitionsReturnsRef struct {
+	Ref[PlatformDefinitionsReturns]
+}
+
+// PlatformDefinitionsReturnsAt reads r through its fields.
+func PlatformDefinitionsReturnsAt(r Ref[PlatformDefinitionsReturns]) PlatformDefinitionsReturnsRef {
+	return PlatformDefinitionsReturnsRef{r}
+}
+
+func (r PlatformDefinitionsReturnsRef) Definitions() Ref[[]any] {
+	return Child[[]any](r.Ref, "definitions")
+}
+
+// PlatformDefinitions is the action platform.#Definitions of vela/platform.
+var PlatformDefinitions = NewAction[PlatformDefinitionsParams, PlatformDefinitionsReturns, PlatformDefinitionsReturnsRef]("vela/platform", "platform.#Definitions", PlatformDefinitionsReturnsAt)
+
+// PlatformDefinitionParams is what PlatformDefinition takes.
+type PlatformDefinitionParams struct {
+	ValOf[PlatformDefinitionParams] `json:"-"`
+	// The type of the definition
+	Type Val[string] `json:"type,omitzero"`
+	// Its name, as an Application writes it and without a version
+	Name Val[string] `json:"name,omitzero"`
+	// Namespace it is installed in. Defaults to vela-system
+	Namespace Val[string] `json:"namespace,omitzero"`
+}
+
+// PlatformDefinitionParamsRef reads a PlatformDefinitionParams through its fields.
+type PlatformDefinitionParamsRef struct{ Ref[PlatformDefinitionParams] }
+
+// PlatformDefinitionParamsAt reads r through its fields.
+func PlatformDefinitionParamsAt(r Ref[PlatformDefinitionParams]) PlatformDefinitionParamsRef {
+	return PlatformDefinitionParamsRef{r}
+}
+
+func (r PlatformDefinitionParamsRef) Type() Ref[string] { return Child[string](r.Ref, "type") }
+
+func (r PlatformDefinitionParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PlatformDefinitionParamsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+// PlatformDefinitionReturns is what PlatformDefinition returns.
+type PlatformDefinitionReturns struct {
+	ValOf[PlatformDefinitionReturns] `json:"-"`
+	// Whether the definition is installed. Every other field is empty when it is not
+	Found Val[bool] `json:"found,omitzero"`
+	// The JSON Schema of its parameters. Absent when it could not be read, and message says why
+	Parameters Val[map[string]any] `json:"parameters,omitzero"`
+	// The parameters that must be given, being required and without a default
+	Required Val[[]string] `json:"required,omitzero"`
+	// Why parameters is absent, or what it may lack. Empty otherwise
+	Message Val[string] `json:"message,omitzero"`
+}
+
+// PlatformDefinitionReturnsRef reads a PlatformDefinitionReturns through its fields.
+type PlatformDefinitionReturnsRef struct{ Ref[PlatformDefinitionReturns] }
+
+// PlatformDefinitionReturnsAt reads r through its fields.
+func PlatformDefinitionReturnsAt(r Ref[PlatformDefinitionReturns]) PlatformDefinitionReturnsRef {
+	return PlatformDefinitionReturnsRef{r}
+}
+
+func (r PlatformDefinitionReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+func (r PlatformDefinitionReturnsRef) Parameters() Ref[map[string]any] {
+	return Child[map[string]any](r.Ref, "parameters")
+}
+
+func (r PlatformDefinitionReturnsRef) Required() Ref[[]string] {
+	return Child[[]string](r.Ref, "required")
+}
+
+func (r PlatformDefinitionReturnsRef) Message() Ref[string] { return Child[string](r.Ref, "message") }
+
+// PlatformDefinition is the action platform.#Definition of vela/platform.
+var PlatformDefinition = NewAction[PlatformDefinitionParams, PlatformDefinitionReturns, PlatformDefinitionReturnsRef]("vela/platform", "platform.#Definition", PlatformDefinitionReturnsAt)
+
+// PlatformAddonsParams is what PlatformAddons takes.
+type PlatformAddonsParams struct {
+	ValOf[PlatformAddonsParams] `json:"-"`
+}
+
+// PlatformAddonsParamsRef reads a PlatformAddonsParams through its fields.
+type PlatformAddonsParamsRef struct{ Ref[PlatformAddonsParams] }
+
+// PlatformAddonsParamsAt reads r through its fields.
+func PlatformAddonsParamsAt(r Ref[PlatformAddonsParams]) PlatformAddonsParamsRef {
+	return PlatformAddonsParamsRef{r}
+}
+
+// PlatformAddonsReturns is what PlatformAddons returns.
+type PlatformAddonsReturns struct {
+	ValOf[PlatformAddonsReturns] `json:"-"`
+	Addons                       Val[[]any] `json:"addons,omitzero"`
+}
+
+// PlatformAddonsReturnsRef reads a PlatformAddonsReturns through its fields.
+type PlatformAddonsReturnsRef struct{ Ref[PlatformAddonsReturns] }
+
+// PlatformAddonsReturnsAt reads r through its fields.
+func PlatformAddonsReturnsAt(r Ref[PlatformAddonsReturns]) PlatformAddonsReturnsRef {
+	return PlatformAddonsReturnsRef{r}
+}
+
+func (r PlatformAddonsReturnsRef) Addons() Ref[[]any] { return Child[[]any](r.Ref, "addons") }
+
+// PlatformAddons is the action platform.#Addons of vela/platform.
+var PlatformAddons = NewAction[PlatformAddonsParams, PlatformAddonsReturns, PlatformAddonsReturnsRef]("vela/platform", "platform.#Addons", PlatformAddonsReturnsAt)
+
+// PlatformAddonParams is what PlatformAddon takes.
+type PlatformAddonParams struct {
+	ValOf[PlatformAddonParams] `json:"-"`
+	// Name of the addon
+	Name Val[string] `json:"name,omitzero"`
+}
+
+// PlatformAddonParamsRef reads a PlatformAddonParams through its fields.
+type PlatformAddonParamsRef struct{ Ref[PlatformAddonParams] }
+
+// PlatformAddonParamsAt reads r through its fields.
+func PlatformAddonParamsAt(r Ref[PlatformAddonParams]) PlatformAddonParamsRef {
+	return PlatformAddonParamsRef{r}
+}
+
+func (r PlatformAddonParamsRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+// PlatformAddonReturns is what PlatformAddon returns.
+type PlatformAddonReturns struct {
+	ValOf[PlatformAddonReturns] `json:"-"`
+	// Whether the addon is enabled. Every other field is empty when it is not
+	Found Val[bool] `json:"found,omitzero"`
+}
+
+// PlatformAddonReturnsRef reads a PlatformAddonReturns through its fields.
+type PlatformAddonReturnsRef struct{ Ref[PlatformAddonReturns] }
+
+// PlatformAddonReturnsAt reads r through its fields.
+func PlatformAddonReturnsAt(r Ref[PlatformAddonReturns]) PlatformAddonReturnsRef {
+	return PlatformAddonReturnsRef{r}
+}
+
+func (r PlatformAddonReturnsRef) Found() Ref[bool] { return Child[bool](r.Ref, "found") }
+
+// PlatformAddon is the action platform.#Addon of vela/platform.
+var PlatformAddon = NewAction[PlatformAddonParams, PlatformAddonReturns, PlatformAddonReturnsRef]("vela/platform", "platform.#Addon", PlatformAddonReturnsAt)
+
+// PlatformCratesParams is what PlatformCrates takes.
+type PlatformCratesParams struct {
+	ValOf[PlatformCratesParams] `json:"-"`
+}
+
+// PlatformCratesParamsRef reads a PlatformCratesParams through its fields.
+type PlatformCratesParamsRef struct{ Ref[PlatformCratesParams] }
+
+// PlatformCratesParamsAt reads r through its fields.
+func PlatformCratesParamsAt(r Ref[PlatformCratesParams]) PlatformCratesParamsRef {
+	return PlatformCratesParamsRef{r}
+}
+
+// PlatformCratesReturnsCratesLines is generated.
+type PlatformCratesReturnsCratesLines struct {
+	ValOf[PlatformCratesReturnsCratesLines] `json:"-"`
+	// The line, such as v1alpha1
+	ApiVersion Val[string] `json:"apiVersion,omitzero"`
+	// installed, pending, deprecated, retired or off
+	State Val[string] `json:"state,omitzero"`
+	// The definitions installed, as an Application names them
+	Definitions Val[[]string] `json:"definitions,omitzero"`
+}
+
+// PlatformCratesReturnsCratesLinesRef reads a PlatformCratesReturnsCratesLines through its fields.
+type PlatformCratesReturnsCratesLinesRef struct {
+	Ref[PlatformCratesReturnsCratesLines]
+}
+
+// PlatformCratesReturnsCratesLinesAt reads r through its fields.
+func PlatformCratesReturnsCratesLinesAt(r Ref[PlatformCratesReturnsCratesLines]) PlatformCratesReturnsCratesLinesRef {
+	return PlatformCratesReturnsCratesLinesRef{r}
+}
+
+func (r PlatformCratesReturnsCratesLinesRef) ApiVersion() Ref[string] {
+	return Child[string](r.Ref, "apiVersion")
+}
+
+func (r PlatformCratesReturnsCratesLinesRef) State() Ref[string] {
+	return Child[string](r.Ref, "state")
+}
+
+func (r PlatformCratesReturnsCratesLinesRef) Definitions() Ref[[]string] {
+	return Child[[]string](r.Ref, "definitions")
+}
+
+// PlatformCratesReturnsCrates is generated.
+type PlatformCratesReturnsCrates struct {
+	ValOf[PlatformCratesReturnsCrates] `json:"-"`
+	Name                               Val[string] `json:"name,omitzero"`
+	// The version installed. Empty when its definitions were applied by hand
+	Version Val[string] `json:"version,omitzero"`
+	// The crate registry it came from
+	Registry Val[string] `json:"registry,omitzero"`
+	// The addon that installed it, empty when none did
+	Addon Val[string]                             `json:"addon,omitzero"`
+	Lines Val[[]PlatformCratesReturnsCratesLines] `json:"lines,omitzero"`
+}
+
+// PlatformCratesReturnsCratesRef reads a PlatformCratesReturnsCrates through its fields.
+type PlatformCratesReturnsCratesRef struct {
+	Ref[PlatformCratesReturnsCrates]
+}
+
+// PlatformCratesReturnsCratesAt reads r through its fields.
+func PlatformCratesReturnsCratesAt(r Ref[PlatformCratesReturnsCrates]) PlatformCratesReturnsCratesRef {
+	return PlatformCratesReturnsCratesRef{r}
+}
+
+func (r PlatformCratesReturnsCratesRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PlatformCratesReturnsCratesRef) Version() Ref[string] { return Child[string](r.Ref, "version") }
+
+func (r PlatformCratesReturnsCratesRef) Registry() Ref[string] {
+	return Child[string](r.Ref, "registry")
+}
+
+func (r PlatformCratesReturnsCratesRef) Addon() Ref[string] { return Child[string](r.Ref, "addon") }
+
+func (r PlatformCratesReturnsCratesRef) Lines() Ref[[]PlatformCratesReturnsCratesLines] {
+	return Child[[]PlatformCratesReturnsCratesLines](r.Ref, "lines")
+}
+
+// PlatformCratesReturns is what PlatformCrates returns.
+type PlatformCratesReturns struct {
+	ValOf[PlatformCratesReturns] `json:"-"`
+	Crates                       Val[[]PlatformCratesReturnsCrates] `json:"crates,omitzero"`
+}
+
+// PlatformCratesReturnsRef reads a PlatformCratesReturns through its fields.
+type PlatformCratesReturnsRef struct{ Ref[PlatformCratesReturns] }
+
+// PlatformCratesReturnsAt reads r through its fields.
+func PlatformCratesReturnsAt(r Ref[PlatformCratesReturns]) PlatformCratesReturnsRef {
+	return PlatformCratesReturnsRef{r}
+}
+
+func (r PlatformCratesReturnsRef) Crates() Ref[[]PlatformCratesReturnsCrates] {
+	return Child[[]PlatformCratesReturnsCrates](r.Ref, "crates")
+}
+
+// PlatformCrates is the action platform.#Crates of vela/platform.
+var PlatformCrates = NewAction[PlatformCratesParams, PlatformCratesReturns, PlatformCratesReturnsRef]("vela/platform", "platform.#Crates", PlatformCratesReturnsAt)
+
 // QlListResourcesInAppParams is what QlListResourcesInApp takes.
 type QlListResourcesInAppParams struct {
 	ValOf[QlListResourcesInAppParams] `json:"-"`
@@ -5174,6 +7797,409 @@ func (r RegistryMustReadFileReturnsRef) Found() Ref[bool] { return Child[bool](r
 // RegistryMustReadFile is the action registry.#MustReadFile of vela/registry.
 var RegistryMustReadFile = NewAction[RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef]("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsAt)
 
+// RegistryChartVersionsParams is what RegistryChartVersions takes.
+type RegistryChartVersionsParams struct {
+	ValOf[RegistryChartVersionsParams] `json:"-"`
+	// Name of a Helm repository registry
+	Registry Val[string] `json:"registry,omitzero"`
+	// The chart
+	Chart Val[string] `json:"chart,omitzero"`
+}
+
+// RegistryChartVersionsParamsRef reads a RegistryChartVersionsParams through its fields.
+type RegistryChartVersionsParamsRef struct {
+	Ref[RegistryChartVersionsParams]
+}
+
+// RegistryChartVersionsParamsAt reads r through its fields.
+func RegistryChartVersionsParamsAt(r Ref[RegistryChartVersionsParams]) RegistryChartVersionsParamsRef {
+	return RegistryChartVersionsParamsRef{r}
+}
+
+func (r RegistryChartVersionsParamsRef) Registry() Ref[string] {
+	return Child[string](r.Ref, "registry")
+}
+
+func (r RegistryChartVersionsParamsRef) Chart() Ref[string] { return Child[string](r.Ref, "chart") }
+
+// RegistryChartVersionsReturns is what RegistryChartVersions returns.
+type RegistryChartVersionsReturns struct {
+	ValOf[RegistryChartVersionsReturns] `json:"-"`
+	Versions                            Val[[]string] `json:"versions,omitzero"`
+}
+
+// RegistryChartVersionsReturnsRef reads a RegistryChartVersionsReturns through its fields.
+type RegistryChartVersionsReturnsRef struct {
+	Ref[RegistryChartVersionsReturns]
+}
+
+// RegistryChartVersionsReturnsAt reads r through its fields.
+func RegistryChartVersionsReturnsAt(r Ref[RegistryChartVersionsReturns]) RegistryChartVersionsReturnsRef {
+	return RegistryChartVersionsReturnsRef{r}
+}
+
+func (r RegistryChartVersionsReturnsRef) Versions() Ref[[]string] {
+	return Child[[]string](r.Ref, "versions")
+}
+
+// RegistryChartVersions is the action registry.#ChartVersions of vela/registry.
+var RegistryChartVersions = NewAction[RegistryChartVersionsParams, RegistryChartVersionsReturns, RegistryChartVersionsReturnsRef]("vela/registry", "registry.#ChartVersions", RegistryChartVersionsReturnsAt)
+
+// RegistryTagsParams is what RegistryTags takes.
+type RegistryTagsParams struct {
+	ValOf[RegistryTagsParams] `json:"-"`
+	// Name of an OCI registry
+	Registry Val[string] `json:"registry,omitzero"`
+	// The repository within it
+	Repository Val[string] `json:"repository,omitzero"`
+}
+
+// RegistryTagsParamsRef reads a RegistryTagsParams through its fields.
+type RegistryTagsParamsRef struct{ Ref[RegistryTagsParams] }
+
+// RegistryTagsParamsAt reads r through its fields.
+func RegistryTagsParamsAt(r Ref[RegistryTagsParams]) RegistryTagsParamsRef {
+	return RegistryTagsParamsRef{r}
+}
+
+func (r RegistryTagsParamsRef) Registry() Ref[string] { return Child[string](r.Ref, "registry") }
+
+func (r RegistryTagsParamsRef) Repository() Ref[string] { return Child[string](r.Ref, "repository") }
+
+// RegistryTagsReturns is what RegistryTags returns.
+type RegistryTagsReturns struct {
+	ValOf[RegistryTagsReturns] `json:"-"`
+	Tags                       Val[[]string] `json:"tags,omitzero"`
+}
+
+// RegistryTagsReturnsRef reads a RegistryTagsReturns through its fields.
+type RegistryTagsReturnsRef struct{ Ref[RegistryTagsReturns] }
+
+// RegistryTagsReturnsAt reads r through its fields.
+func RegistryTagsReturnsAt(r Ref[RegistryTagsReturns]) RegistryTagsReturnsRef {
+	return RegistryTagsReturnsRef{r}
+}
+
+func (r RegistryTagsReturnsRef) Tags() Ref[[]string] { return Child[[]string](r.Ref, "tags") }
+
+// RegistryTags is the action registry.#Tags of vela/registry.
+var RegistryTags = NewAction[RegistryTagsParams, RegistryTagsReturns, RegistryTagsReturnsRef]("vela/registry", "registry.#Tags", RegistryTagsReturnsAt)
+
+// RegistryDigestParams is what RegistryDigest takes.
+type RegistryDigestParams struct {
+	ValOf[RegistryDigestParams] `json:"-"`
+	// Name of an OCI registry
+	Registry Val[string] `json:"registry,omitzero"`
+	// The repository within it
+	Repository Val[string] `json:"repository,omitzero"`
+	// The tag
+	Tag Val[string] `json:"tag,omitzero"`
+}
+
+// RegistryDigestParamsRef reads a RegistryDigestParams through its fields.
+type RegistryDigestParamsRef struct{ Ref[RegistryDigestParams] }
+
+// RegistryDigestParamsAt reads r through its fields.
+func RegistryDigestParamsAt(r Ref[RegistryDigestParams]) RegistryDigestParamsRef {
+	return RegistryDigestParamsRef{r}
+}
+
+func (r RegistryDigestParamsRef) Registry() Ref[string] { return Child[string](r.Ref, "registry") }
+
+func (r RegistryDigestParamsRef) Repository() Ref[string] { return Child[string](r.Ref, "repository") }
+
+func (r RegistryDigestParamsRef) Tag() Ref[string] { return Child[string](r.Ref, "tag") }
+
+// RegistryDigestReturns is what RegistryDigest returns.
+type RegistryDigestReturns struct {
+	ValOf[RegistryDigestReturns] `json:"-"`
+	Digest                       Val[string] `json:"digest,omitzero"`
+}
+
+// RegistryDigestReturnsRef reads a RegistryDigestReturns through its fields.
+type RegistryDigestReturnsRef struct{ Ref[RegistryDigestReturns] }
+
+// RegistryDigestReturnsAt reads r through its fields.
+func RegistryDigestReturnsAt(r Ref[RegistryDigestReturns]) RegistryDigestReturnsRef {
+	return RegistryDigestReturnsRef{r}
+}
+
+func (r RegistryDigestReturnsRef) Digest() Ref[string] { return Child[string](r.Ref, "digest") }
+
+// RegistryDigest is the action registry.#Digest of vela/registry.
+var RegistryDigest = NewAction[RegistryDigestParams, RegistryDigestReturns, RegistryDigestReturnsRef]("vela/registry", "registry.#Digest", RegistryDigestReturnsAt)
+
+// RegistryRefsParams is what RegistryRefs takes.
+type RegistryRefsParams struct {
+	ValOf[RegistryRefsParams] `json:"-"`
+	// Name of a git registry
+	Registry Val[string] `json:"registry,omitzero"`
+}
+
+// RegistryRefsParamsRef reads a RegistryRefsParams through its fields.
+type RegistryRefsParamsRef struct{ Ref[RegistryRefsParams] }
+
+// RegistryRefsParamsAt reads r through its fields.
+func RegistryRefsParamsAt(r Ref[RegistryRefsParams]) RegistryRefsParamsRef {
+	return RegistryRefsParamsRef{r}
+}
+
+func (r RegistryRefsParamsRef) Registry() Ref[string] { return Child[string](r.Ref, "registry") }
+
+// RegistryRefsReturns is what RegistryRefs returns.
+type RegistryRefsReturns struct {
+	ValOf[RegistryRefsReturns] `json:"-"`
+	// The branch the registry's URL names, or else the remote's default
+	Branch   Val[string]            `json:"branch,omitzero"`
+	Branches Val[map[string]string] `json:"branches,omitzero"`
+	Tags     Val[map[string]string] `json:"tags,omitzero"`
+}
+
+// RegistryRefsReturnsRef reads a RegistryRefsReturns through its fields.
+type RegistryRefsReturnsRef struct{ Ref[RegistryRefsReturns] }
+
+// RegistryRefsReturnsAt reads r through its fields.
+func RegistryRefsReturnsAt(r Ref[RegistryRefsReturns]) RegistryRefsReturnsRef {
+	return RegistryRefsReturnsRef{r}
+}
+
+func (r RegistryRefsReturnsRef) Branch() Ref[string] { return Child[string](r.Ref, "branch") }
+
+func (r RegistryRefsReturnsRef) Branches() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "branches")
+}
+
+func (r RegistryRefsReturnsRef) Tags() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "tags")
+}
+
+// RegistryRefs is the action registry.#Refs of vela/registry.
+var RegistryRefs = NewAction[RegistryRefsParams, RegistryRefsReturns, RegistryRefsReturnsRef]("vela/registry", "registry.#Refs", RegistryRefsReturnsAt)
+
+// RegistryCrateVersionsParams is what RegistryCrateVersions takes.
+type RegistryCrateVersionsParams struct {
+	ValOf[RegistryCrateVersionsParams] `json:"-"`
+	// Name of the registry
+	Registry Val[string] `json:"registry,omitzero"`
+	// The crate
+	Crate Val[string] `json:"crate,omitzero"`
+}
+
+// RegistryCrateVersionsParamsRef reads a RegistryCrateVersionsParams through its fields.
+type RegistryCrateVersionsParamsRef struct {
+	Ref[RegistryCrateVersionsParams]
+}
+
+// RegistryCrateVersionsParamsAt reads r through its fields.
+func RegistryCrateVersionsParamsAt(r Ref[RegistryCrateVersionsParams]) RegistryCrateVersionsParamsRef {
+	return RegistryCrateVersionsParamsRef{r}
+}
+
+func (r RegistryCrateVersionsParamsRef) Registry() Ref[string] {
+	return Child[string](r.Ref, "registry")
+}
+
+func (r RegistryCrateVersionsParamsRef) Crate() Ref[string] { return Child[string](r.Ref, "crate") }
+
+// RegistryCrateVersionsReturns is what RegistryCrateVersions returns.
+type RegistryCrateVersionsReturns struct {
+	ValOf[RegistryCrateVersionsReturns] `json:"-"`
+	Versions                            Val[[]string] `json:"versions,omitzero"`
+}
+
+// RegistryCrateVersionsReturnsRef reads a RegistryCrateVersionsReturns through its fields.
+type RegistryCrateVersionsReturnsRef struct {
+	Ref[RegistryCrateVersionsReturns]
+}
+
+// RegistryCrateVersionsReturnsAt reads r through its fields.
+func RegistryCrateVersionsReturnsAt(r Ref[RegistryCrateVersionsReturns]) RegistryCrateVersionsReturnsRef {
+	return RegistryCrateVersionsReturnsRef{r}
+}
+
+func (r RegistryCrateVersionsReturnsRef) Versions() Ref[[]string] {
+	return Child[[]string](r.Ref, "versions")
+}
+
+// RegistryCrateVersions is the action registry.#CrateVersions of vela/registry.
+var RegistryCrateVersions = NewAction[RegistryCrateVersionsParams, RegistryCrateVersionsReturns, RegistryCrateVersionsReturnsRef]("vela/registry", "registry.#CrateVersions", RegistryCrateVersionsReturnsAt)
+
+// RegistryAddonVersionsParams is what RegistryAddonVersions takes.
+type RegistryAddonVersionsParams struct {
+	ValOf[RegistryAddonVersionsParams] `json:"-"`
+	// Name of the addon registry
+	Registry Val[string] `json:"registry,omitzero"`
+	// The addon
+	Addon Val[string] `json:"addon,omitzero"`
+}
+
+// RegistryAddonVersionsParamsRef reads a RegistryAddonVersionsParams through its fields.
+type RegistryAddonVersionsParamsRef struct {
+	Ref[RegistryAddonVersionsParams]
+}
+
+// RegistryAddonVersionsParamsAt reads r through its fields.
+func RegistryAddonVersionsParamsAt(r Ref[RegistryAddonVersionsParams]) RegistryAddonVersionsParamsRef {
+	return RegistryAddonVersionsParamsRef{r}
+}
+
+func (r RegistryAddonVersionsParamsRef) Registry() Ref[string] {
+	return Child[string](r.Ref, "registry")
+}
+
+func (r RegistryAddonVersionsParamsRef) Addon() Ref[string] { return Child[string](r.Ref, "addon") }
+
+// RegistryAddonVersionsReturns is what RegistryAddonVersions returns.
+type RegistryAddonVersionsReturns struct {
+	ValOf[RegistryAddonVersionsReturns] `json:"-"`
+	Versions                            Val[[]string] `json:"versions,omitzero"`
+}
+
+// RegistryAddonVersionsReturnsRef reads a RegistryAddonVersionsReturns through its fields.
+type RegistryAddonVersionsReturnsRef struct {
+	Ref[RegistryAddonVersionsReturns]
+}
+
+// RegistryAddonVersionsReturnsAt reads r through its fields.
+func RegistryAddonVersionsReturnsAt(r Ref[RegistryAddonVersionsReturns]) RegistryAddonVersionsReturnsRef {
+	return RegistryAddonVersionsReturnsRef{r}
+}
+
+func (r RegistryAddonVersionsReturnsRef) Versions() Ref[[]string] {
+	return Child[[]string](r.Ref, "versions")
+}
+
+// RegistryAddonVersions is the action registry.#AddonVersions of vela/registry.
+var RegistryAddonVersions = NewAction[RegistryAddonVersionsParams, RegistryAddonVersionsReturns, RegistryAddonVersionsReturnsRef]("vela/registry", "registry.#AddonVersions", RegistryAddonVersionsReturnsAt)
+
+// RegistryPathCommitParams is what RegistryPathCommit takes.
+type RegistryPathCommitParams struct {
+	ValOf[RegistryPathCommitParams] `json:"-"`
+	// Name of a git registry
+	Registry Val[string] `json:"registry,omitzero"`
+	// The branch
+	Ref Val[string] `json:"ref,omitzero"`
+	// A file or directory in the repository, such as deploy/prod
+	Path Val[string] `json:"path,omitzero"`
+}
+
+// RegistryPathCommitParamsRef reads a RegistryPathCommitParams through its fields.
+type RegistryPathCommitParamsRef struct{ Ref[RegistryPathCommitParams] }
+
+// RegistryPathCommitParamsAt reads r through its fields.
+func RegistryPathCommitParamsAt(r Ref[RegistryPathCommitParams]) RegistryPathCommitParamsRef {
+	return RegistryPathCommitParamsRef{r}
+}
+
+func (r RegistryPathCommitParamsRef) Registry() Ref[string] { return Child[string](r.Ref, "registry") }
+
+func (r RegistryPathCommitParamsRef) Ref_() Ref[string] { return Child[string](r.Ref, "ref") }
+
+func (r RegistryPathCommitParamsRef) Path() Ref[string] { return Child[string](r.Ref, "path") }
+
+// RegistryPathCommitReturns is what RegistryPathCommit returns.
+type RegistryPathCommitReturns struct {
+	ValOf[RegistryPathCommitReturns] `json:"-"`
+	// The newest commit that changed the path; empty if none within the commits read
+	Commit Val[string] `json:"commit,omitzero"`
+	// The path's git object at the branch's tip
+	Tree Val[string] `json:"tree,omitzero"`
+}
+
+// RegistryPathCommitReturnsRef reads a RegistryPathCommitReturns through its fields.
+type RegistryPathCommitReturnsRef struct{ Ref[RegistryPathCommitReturns] }
+
+// RegistryPathCommitReturnsAt reads r through its fields.
+func RegistryPathCommitReturnsAt(r Ref[RegistryPathCommitReturns]) RegistryPathCommitReturnsRef {
+	return RegistryPathCommitReturnsRef{r}
+}
+
+func (r RegistryPathCommitReturnsRef) Commit() Ref[string] { return Child[string](r.Ref, "commit") }
+
+func (r RegistryPathCommitReturnsRef) Tree() Ref[string] { return Child[string](r.Ref, "tree") }
+
+// RegistryPathCommit is the action registry.#PathCommit of vela/registry.
+var RegistryPathCommit = NewAction[RegistryPathCommitParams, RegistryPathCommitReturns, RegistryPathCommitReturnsRef]("vela/registry", "registry.#PathCommit", RegistryPathCommitReturnsAt)
+
+// SemverHighestParams is what SemverHighest takes.
+type SemverHighestParams struct {
+	ValOf[SemverHighestParams] `json:"-"`
+	// The versions to choose from, such as a registry's tags
+	Versions Val[[]string] `json:"versions,omitzero"`
+	// A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease
+	Range Val[string] `json:"range,omitzero"`
+}
+
+// SemverHighestParamsRef reads a SemverHighestParams through its fields.
+type SemverHighestParamsRef struct{ Ref[SemverHighestParams] }
+
+// SemverHighestParamsAt reads r through its fields.
+func SemverHighestParamsAt(r Ref[SemverHighestParams]) SemverHighestParamsRef {
+	return SemverHighestParamsRef{r}
+}
+
+func (r SemverHighestParamsRef) Versions() Ref[[]string] { return Child[[]string](r.Ref, "versions") }
+
+func (r SemverHighestParamsRef) Range() Ref[string] { return Child[string](r.Ref, "range") }
+
+// SemverHighestReturns is what SemverHighest returns.
+type SemverHighestReturns struct {
+	ValOf[SemverHighestReturns] `json:"-"`
+	// The version chosen, as written in versions
+	Version Val[string] `json:"version,omitzero"`
+}
+
+// SemverHighestReturnsRef reads a SemverHighestReturns through its fields.
+type SemverHighestReturnsRef struct{ Ref[SemverHighestReturns] }
+
+// SemverHighestReturnsAt reads r through its fields.
+func SemverHighestReturnsAt(r Ref[SemverHighestReturns]) SemverHighestReturnsRef {
+	return SemverHighestReturnsRef{r}
+}
+
+func (r SemverHighestReturnsRef) Version() Ref[string] { return Child[string](r.Ref, "version") }
+
+// SemverHighest is the action semver.#Highest of vela/semver.
+var SemverHighest = NewAction[SemverHighestParams, SemverHighestReturns, SemverHighestReturnsRef]("vela/semver", "semver.#Highest", SemverHighestReturnsAt)
+
+// SemverSatisfiesParams is what SemverSatisfies takes.
+type SemverSatisfiesParams struct {
+	ValOf[SemverSatisfiesParams] `json:"-"`
+	Version                      Val[string] `json:"version,omitzero"`
+	Range                        Val[string] `json:"range,omitzero"`
+}
+
+// SemverSatisfiesParamsRef reads a SemverSatisfiesParams through its fields.
+type SemverSatisfiesParamsRef struct{ Ref[SemverSatisfiesParams] }
+
+// SemverSatisfiesParamsAt reads r through its fields.
+func SemverSatisfiesParamsAt(r Ref[SemverSatisfiesParams]) SemverSatisfiesParamsRef {
+	return SemverSatisfiesParamsRef{r}
+}
+
+func (r SemverSatisfiesParamsRef) Version() Ref[string] { return Child[string](r.Ref, "version") }
+
+func (r SemverSatisfiesParamsRef) Range() Ref[string] { return Child[string](r.Ref, "range") }
+
+// SemverSatisfiesReturns is what SemverSatisfies returns.
+type SemverSatisfiesReturns struct {
+	ValOf[SemverSatisfiesReturns] `json:"-"`
+	Ok                            Val[bool] `json:"ok,omitzero"`
+}
+
+// SemverSatisfiesReturnsRef reads a SemverSatisfiesReturns through its fields.
+type SemverSatisfiesReturnsRef struct{ Ref[SemverSatisfiesReturns] }
+
+// SemverSatisfiesReturnsAt reads r through its fields.
+func SemverSatisfiesReturnsAt(r Ref[SemverSatisfiesReturns]) SemverSatisfiesReturnsRef {
+	return SemverSatisfiesReturnsRef{r}
+}
+
+func (r SemverSatisfiesReturnsRef) Ok() Ref[bool] { return Child[bool](r.Ref, "ok") }
+
+// SemverSatisfies is the action semver.#Satisfies of vela/semver.
+var SemverSatisfies = NewAction[SemverSatisfiesParams, SemverSatisfiesReturns, SemverSatisfiesReturnsRef]("vela/semver", "semver.#Satisfies", SemverSatisfiesReturnsAt)
+
 // TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes.
 type TerraformLoadTerraformComponentsParams struct {
 	ValOf[TerraformLoadTerraformComponentsParams] `json:"-"`
@@ -5593,8 +8619,38 @@ func (r VelaconfigReadReturnsRef) Outputs() Ref[map[string]any] {
 // VelaconfigRead is the action velaconfig.#Read of vela/velaconfig.
 var VelaconfigRead = NewAction[VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef]("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsAt)
 
+// ApplicationSummary is the definition application.#Summary of vela/application.
+var ApplicationSummary = NewPackageSchema("vela/application", "application.#Summary")
+
+// ApplicationStep is the definition application.#Step of vela/application.
+var ApplicationStep = NewPackageSchema("vela/application", "application.#Step")
+
 // BuiltinSteps is the definition builtin.#Steps of vela/builtin.
 var BuiltinSteps = NewPackageSchema("vela/builtin", "builtin.#Steps")
+
+// ClusterCluster is the definition cluster.#Cluster of vela/cluster.
+var ClusterCluster = NewPackageSchema("vela/cluster", "cluster.#Cluster")
+
+// CompositionSecretData is the definition composition.#SecretData of vela/composition.
+var CompositionSecretData = NewPackageSchema("vela/composition", "composition.#SecretData")
+
+// CompositionResource is the definition composition.#Resource of vela/composition.
+var CompositionResource = NewPackageSchema("vela/composition", "composition.#Resource")
+
+// CompositionObserve is the definition composition.#Observe of vela/composition.
+var CompositionObserve = NewPackageSchema("vela/composition", "composition.#Observe")
+
+// CompositionRemove is the definition composition.#Remove of vela/composition.
+var CompositionRemove = NewPackageSchema("vela/composition", "composition.#Remove")
+
+// ConfigSummary is the definition config.#Summary of vela/config.
+var ConfigSummary = NewPackageSchema("vela/config", "config.#Summary")
+
+// ConfigTemplateSummary is the definition config.#TemplateSummary of vela/config.
+var ConfigTemplateSummary = NewPackageSchema("vela/config", "config.#TemplateSummary")
+
+// ConfigObjectRef is the definition config.#ObjectRef of vela/config.
+var ConfigObjectRef = NewPackageSchema("vela/config", "config.#ObjectRef")
 
 // DefinitionParameter is the definition definition.#Parameter of vela/definition.
 var DefinitionParameter = NewPackageSchema("vela/definition", "definition.#Parameter")
@@ -5619,6 +8675,9 @@ var DefinitionOutputs = NewPackageSchema("vela/definition", "definition.#Outputs
 
 // DefinitionWorkload is the definition definition.#Workload of vela/definition.
 var DefinitionWorkload = NewPackageSchema("vela/definition", "definition.#Workload")
+
+// DefinitionRequirements is the definition definition.#Requirements of vela/definition.
+var DefinitionRequirements = NewPackageSchema("vela/definition", "definition.#Requirements")
 
 // DefinitionStatus is the definition definition.#Status of vela/definition.
 var DefinitionStatus = NewPackageSchema("vela/definition", "definition.#Status")
@@ -5652,6 +8711,18 @@ var DefinitionStorage = NewPackageSchema("vela/definition", "definition.#Storage
 
 // DefinitionSource is the definition definition.#Source of vela/definition.
 var DefinitionSource = NewPackageSchema("vela/definition", "definition.#Source")
+
+// FleetCluster is the definition fleet.#Cluster of vela/fleet.
+var FleetCluster = NewPackageSchema("vela/fleet", "fleet.#Cluster")
+
+// FleetRolloutClusters is the definition fleet.#RolloutClusters of vela/fleet.
+var FleetRolloutClusters = NewPackageSchema("vela/fleet", "fleet.#RolloutClusters")
+
+// FleetRollout is the definition fleet.#Rollout of vela/fleet.
+var FleetRollout = NewPackageSchema("vela/fleet", "fleet.#Rollout")
+
+// FleetPool is the definition fleet.#Pool of vela/fleet.
+var FleetPool = NewPackageSchema("vela/fleet", "fleet.#Pool")
 
 // HttpHTTPGet is the definition http.#HTTPGet of vela/http.
 var HttpHTTPGet = NewPackageSchema("vela/http", "http.#HTTPGet")
@@ -6459,6 +9530,12 @@ var OpHTTPDelete = NewPackageSchema("vela/op", "op.#HTTPDelete")
 
 // OpSteps is the definition op.#Steps of vela/op.
 var OpSteps = NewPackageSchema("vela/op", "op.#Steps")
+
+// PlatformInstalledDefinition is the definition platform.#InstalledDefinition of vela/platform.
+var PlatformInstalledDefinition = NewPackageSchema("vela/platform", "platform.#InstalledDefinition")
+
+// PlatformEnabledAddon is the definition platform.#EnabledAddon of vela/platform.
+var PlatformEnabledAddon = NewPackageSchema("vela/platform", "platform.#EnabledAddon")
 
 // VelaconfigObjectRef is the definition velaconfig.#ObjectRef of vela/velaconfig.
 var VelaconfigObjectRef = NewPackageSchema("vela/velaconfig", "velaconfig.#ObjectRef")

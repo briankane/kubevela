@@ -39,6 +39,7 @@ fun restartWorkflow(): String = defineWorkflowStep(
 	)),
 	category = "Workflow Control",
 	scope = "Application",
+	idempotent = false,
 	run = obj(
 		paramCount to len(listFor(arr(
 			"at",

@@ -29,7 +29,9 @@ type ComponentDefinition struct {
 	Outputs       any
 	Status        any
 	PodDisruptive any
-	Workload      any
+	// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
+	Requirements any
+	Workload     any
 	// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
 	Errors any
 	// legacyErrors are refusals a --legacy-* flag may let through, by the flag's name less its prefix: service-account-role-verbs.
@@ -52,6 +54,7 @@ func (d ComponentDefinition) Publish() ([]byte, error) {
 		{"outputs", d.Outputs},
 		{"status", d.Status},
 		{"podDisruptive", d.PodDisruptive},
+		{"requirements", d.Requirements},
 		{"workload", d.Workload},
 		{"errors", d.Errors},
 		{"legacyErrors", d.LegacyErrors},
@@ -79,12 +82,14 @@ type TraitDefinition struct {
 	// parameter is the definition's parameter as one type, set in place of params where it is not named fields: a choice of shapes, a map of any names, or open.
 	Parameter any
 	// attributes is passed through to the definition's spec as written.
-	Attributes          any
-	Extends             any
-	Abstract            any
-	Outputs             any
-	Status              any
-	PodDisruptive       any
+	Attributes    any
+	Extends       any
+	Abstract      any
+	Outputs       any
+	Status        any
+	PodDisruptive any
+	// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
+	Requirements        any
 	Stage               any
 	AppliesTo           any
 	AppliesToComponents any
@@ -114,6 +119,7 @@ func (d TraitDefinition) Publish() ([]byte, error) {
 		{"outputs", d.Outputs},
 		{"status", d.Status},
 		{"podDisruptive", d.PodDisruptive},
+		{"requirements", d.Requirements},
 		{"stage", d.Stage},
 		{"appliesTo", d.AppliesTo},
 		{"appliesToComponents", d.AppliesToComponents},
@@ -212,7 +218,9 @@ type WorkflowStepDefinition struct {
 	Category any
 	// scope is where the step may be used, such as Application.
 	Scope any
-	Run   any
+	// idempotent says the step is safe to run again: doing it twice leaves what doing it once does. An Operation runs a step that is not again only when somebody forces it.
+	Idempotent any
+	Run        any
 }
 
 // Publish is the document of d.
@@ -228,6 +236,7 @@ func (d WorkflowStepDefinition) Publish() ([]byte, error) {
 		{"attributes", d.Attributes},
 		{"category", d.Category},
 		{"scope", d.Scope},
+		{"idempotent", d.Idempotent},
 		{"run", d.Run},
 	})
 }

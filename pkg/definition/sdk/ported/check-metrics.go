@@ -39,7 +39,8 @@ func CheckMetrics() ([]byte, error) {
 			{"duration", sdk.String().Describe("Duration defines the duration of time required for this step to be considered successful.").Default("5m").Optional()},
 			{"failDuration", sdk.String().Describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").Default("2m").Optional()},
 		}),
-		Category: "Application Delivery",
+		Category:   "Application Delivery",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"check", sdk.Call(sdk.MetricsPromCheck, sdk.MetricsPromCheckParams{
 				Query:          sdk.As[string](sdk.P("query")),

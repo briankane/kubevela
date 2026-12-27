@@ -91,7 +91,8 @@ func VelaCli() ([]byte, error) {
 				})).Usage("Declare host path type storage")},
 			}).Optional()},
 		}),
-		Category: "Scripts & Commands",
+		Category:   "Scripts & Commands",
+		Idempotent: false,
 		Run: sdk.Obj{
 			{sdk.Let("secrets"), sdk.Arr{
 				sdk.OnlyIf(sdk.P("storage").IsSet(), sdk.OnlyIf(sdk.P("storage").Get("secret").IsSet(), sdk.ListFor(sdk.P("storage").Get("secret"), func(secret sdk.Dyn) any {

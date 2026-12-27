@@ -23,6 +23,7 @@ let CloudResourceStep = definition.#WorkflowStep & {
 }
 
 "deploy-cloud-resource": CloudResourceStep & {
+	idempotent: true
 	description: "Deploy cloud resource and deliver secret to multi clusters."
 	// Declared here so run can read it: a reference resolves lexically.
 	params: #EnvBindingParams
@@ -33,6 +34,7 @@ let CloudResourceStep = definition.#WorkflowStep & {
 }
 
 "share-cloud-resource": CloudResourceStep & {
+	idempotent: true
 	description: "Sync secrets created by terraform component to runtime clusters so that runtime clusters can share the created cloud resource."
 	params: placements: {
 		type: [...{

@@ -152,6 +152,527 @@ impl AddonRenderReturnsRef {
 /// The action addon.#Render of vela/addon.
 pub const ADDON_RENDER: Action<AddonRenderParams, AddonRenderReturns, AddonRenderReturnsRef> = Action::new("vela/addon", "addon.#Render", AddonRenderReturnsRef);
 
+/// ApplicationGetParams is what ApplicationGet takes.
+#[derive(Default)]
+pub struct ApplicationGetParams {
+    /// Name of the Application
+    pub name: Val<String>,
+    /// Namespace it lives in. Defaults to the namespace of the Application this is called for
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for ApplicationGetParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<ApplicationGetParams> for Val<ApplicationGetParams> {
+    fn from(x: ApplicationGetParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetParamsRef reads a ApplicationGetParams through its fields.
+pub struct ApplicationGetParamsRef(pub Ref<ApplicationGetParams>);
+
+impl From<Ref<ApplicationGetParams>> for ApplicationGetParamsRef {
+    fn from(r: Ref<ApplicationGetParams>) -> Self {
+        ApplicationGetParamsRef(r)
+    }
+}
+
+impl ApplicationGetParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// ApplicationGetReturnsComponents is generated.
+#[derive(Default)]
+pub struct ApplicationGetReturnsComponents {
+    pub name: Val<String>,
+    pub r#type: Val<String>,
+}
+
+impl IntoValue for ApplicationGetReturnsComponents {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("type", self.r#type.into_value())])
+    }
+}
+
+impl From<ApplicationGetReturnsComponents> for Val<ApplicationGetReturnsComponents> {
+    fn from(x: ApplicationGetReturnsComponents) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetReturnsComponentsRef reads a ApplicationGetReturnsComponents through its fields.
+pub struct ApplicationGetReturnsComponentsRef(pub Ref<ApplicationGetReturnsComponents>);
+
+impl From<Ref<ApplicationGetReturnsComponents>> for ApplicationGetReturnsComponentsRef {
+    fn from(r: Ref<ApplicationGetReturnsComponents>) -> Self {
+        ApplicationGetReturnsComponentsRef(r)
+    }
+}
+
+impl ApplicationGetReturnsComponentsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+}
+
+/// ApplicationGetReturnsServicesTraits is generated.
+#[derive(Default)]
+pub struct ApplicationGetReturnsServicesTraits {
+    pub r#type: Val<String>,
+    pub healthy: Val<bool>,
+    /// The trait is waiting to be applied, so healthy says nothing yet
+    pub pending: Val<bool>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for ApplicationGetReturnsServicesTraits {
+    fn into_value(self) -> Value {
+        fields(vec![("type", self.r#type.into_value()), ("healthy", self.healthy.into_value()), ("pending", self.pending.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<ApplicationGetReturnsServicesTraits> for Val<ApplicationGetReturnsServicesTraits> {
+    fn from(x: ApplicationGetReturnsServicesTraits) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetReturnsServicesTraitsRef reads a ApplicationGetReturnsServicesTraits through its fields.
+pub struct ApplicationGetReturnsServicesTraitsRef(pub Ref<ApplicationGetReturnsServicesTraits>);
+
+impl From<Ref<ApplicationGetReturnsServicesTraits>> for ApplicationGetReturnsServicesTraitsRef {
+    fn from(r: Ref<ApplicationGetReturnsServicesTraits>) -> Self {
+        ApplicationGetReturnsServicesTraitsRef(r)
+    }
+}
+
+impl ApplicationGetReturnsServicesTraitsRef {
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn healthy(&self) -> Ref<bool> {
+        self.0.child("healthy")
+    }
+    pub fn pending(&self) -> Ref<bool> {
+        self.0.child("pending")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
+/// ApplicationGetReturnsServices is generated.
+#[derive(Default)]
+pub struct ApplicationGetReturnsServices {
+    pub name: Val<String>,
+    pub cluster: Val<String>,
+    pub namespace: Val<String>,
+    pub healthy: Val<bool>,
+    pub message: Val<String>,
+    pub traits: Val<Vec<Val<ApplicationGetReturnsServicesTraits>>>,
+}
+
+impl IntoValue for ApplicationGetReturnsServices {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("cluster", self.cluster.into_value()), ("namespace", self.namespace.into_value()), ("healthy", self.healthy.into_value()), ("message", self.message.into_value()), ("traits", self.traits.into_value())])
+    }
+}
+
+impl From<ApplicationGetReturnsServices> for Val<ApplicationGetReturnsServices> {
+    fn from(x: ApplicationGetReturnsServices) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetReturnsServicesRef reads a ApplicationGetReturnsServices through its fields.
+pub struct ApplicationGetReturnsServicesRef(pub Ref<ApplicationGetReturnsServices>);
+
+impl From<Ref<ApplicationGetReturnsServices>> for ApplicationGetReturnsServicesRef {
+    fn from(r: Ref<ApplicationGetReturnsServices>) -> Self {
+        ApplicationGetReturnsServicesRef(r)
+    }
+}
+
+impl ApplicationGetReturnsServicesRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn cluster(&self) -> Ref<String> {
+        self.0.child("cluster")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn healthy(&self) -> Ref<bool> {
+        self.0.child("healthy")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+    pub fn traits(&self) -> Ref<Vec<Val<ApplicationGetReturnsServicesTraits>>> {
+        self.0.child("traits")
+    }
+}
+
+/// ApplicationGetReturnsWorkflowSteps is generated.
+#[derive(Default)]
+pub struct ApplicationGetReturnsWorkflowSteps {
+    pub sub_steps: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for ApplicationGetReturnsWorkflowSteps {
+    fn into_value(self) -> Value {
+        fields(vec![("subSteps", self.sub_steps.into_value())])
+    }
+}
+
+impl From<ApplicationGetReturnsWorkflowSteps> for Val<ApplicationGetReturnsWorkflowSteps> {
+    fn from(x: ApplicationGetReturnsWorkflowSteps) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetReturnsWorkflowStepsRef reads a ApplicationGetReturnsWorkflowSteps through its fields.
+pub struct ApplicationGetReturnsWorkflowStepsRef(pub Ref<ApplicationGetReturnsWorkflowSteps>);
+
+impl From<Ref<ApplicationGetReturnsWorkflowSteps>> for ApplicationGetReturnsWorkflowStepsRef {
+    fn from(r: Ref<ApplicationGetReturnsWorkflowSteps>) -> Self {
+        ApplicationGetReturnsWorkflowStepsRef(r)
+    }
+}
+
+impl ApplicationGetReturnsWorkflowStepsRef {
+    pub fn sub_steps(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("subSteps")
+    }
+}
+
+/// ApplicationGetReturnsWorkflow is generated.
+#[derive(Default)]
+pub struct ApplicationGetReturnsWorkflow {
+    pub mode: Val<String>,
+    pub phase: Val<String>,
+    pub suspended: Val<bool>,
+    pub terminated: Val<bool>,
+    pub finished: Val<bool>,
+    pub message: Val<String>,
+    pub steps: Val<Vec<Val<ApplicationGetReturnsWorkflowSteps>>>,
+}
+
+impl IntoValue for ApplicationGetReturnsWorkflow {
+    fn into_value(self) -> Value {
+        fields(vec![("mode", self.mode.into_value()), ("phase", self.phase.into_value()), ("suspended", self.suspended.into_value()), ("terminated", self.terminated.into_value()), ("finished", self.finished.into_value()), ("message", self.message.into_value()), ("steps", self.steps.into_value())])
+    }
+}
+
+impl From<ApplicationGetReturnsWorkflow> for Val<ApplicationGetReturnsWorkflow> {
+    fn from(x: ApplicationGetReturnsWorkflow) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetReturnsWorkflowRef reads a ApplicationGetReturnsWorkflow through its fields.
+pub struct ApplicationGetReturnsWorkflowRef(pub Ref<ApplicationGetReturnsWorkflow>);
+
+impl From<Ref<ApplicationGetReturnsWorkflow>> for ApplicationGetReturnsWorkflowRef {
+    fn from(r: Ref<ApplicationGetReturnsWorkflow>) -> Self {
+        ApplicationGetReturnsWorkflowRef(r)
+    }
+}
+
+impl ApplicationGetReturnsWorkflowRef {
+    pub fn mode(&self) -> Ref<String> {
+        self.0.child("mode")
+    }
+    pub fn phase(&self) -> Ref<String> {
+        self.0.child("phase")
+    }
+    pub fn suspended(&self) -> Ref<bool> {
+        self.0.child("suspended")
+    }
+    pub fn terminated(&self) -> Ref<bool> {
+        self.0.child("terminated")
+    }
+    pub fn finished(&self) -> Ref<bool> {
+        self.0.child("finished")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+    pub fn steps(&self) -> Ref<Vec<Val<ApplicationGetReturnsWorkflowSteps>>> {
+        self.0.child("steps")
+    }
+}
+
+/// ApplicationGetReturns is what ApplicationGet returns.
+#[derive(Default)]
+pub struct ApplicationGetReturns {
+    /// Whether the Application exists. Every other field is empty when it does not
+    pub found: Val<bool>,
+    /// The components of its spec, in order
+    pub components: Val<Vec<Val<ApplicationGetReturnsComponents>>>,
+    /// The health of each component in each place it is deployed
+    pub services: Val<Vec<Val<ApplicationGetReturnsServices>>>,
+    /// The workflow of the last run. Absent before the first
+    pub workflow: Val<ApplicationGetReturnsWorkflow>,
+}
+
+impl IntoValue for ApplicationGetReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("components", self.components.into_value()), ("services", self.services.into_value()), ("workflow", self.workflow.into_value())])
+    }
+}
+
+impl From<ApplicationGetReturns> for Val<ApplicationGetReturns> {
+    fn from(x: ApplicationGetReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationGetReturnsRef reads a ApplicationGetReturns through its fields.
+pub struct ApplicationGetReturnsRef(pub Ref<ApplicationGetReturns>);
+
+impl From<Ref<ApplicationGetReturns>> for ApplicationGetReturnsRef {
+    fn from(r: Ref<ApplicationGetReturns>) -> Self {
+        ApplicationGetReturnsRef(r)
+    }
+}
+
+impl ApplicationGetReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn components(&self) -> Ref<Vec<Val<ApplicationGetReturnsComponents>>> {
+        self.0.child("components")
+    }
+    pub fn services(&self) -> Ref<Vec<Val<ApplicationGetReturnsServices>>> {
+        self.0.child("services")
+    }
+    pub fn workflow(&self) -> ApplicationGetReturnsWorkflowRef {
+        ApplicationGetReturnsWorkflowRef(self.0.child("workflow"))
+    }
+}
+
+/// The action application.#Get of vela/application.
+pub const APPLICATION_GET: Action<ApplicationGetParams, ApplicationGetReturns, ApplicationGetReturnsRef> = Action::new("vela/application", "application.#Get", ApplicationGetReturnsRef);
+
+/// ApplicationListParams is what ApplicationList takes.
+#[derive(Default)]
+pub struct ApplicationListParams {
+    /// Namespace to list. Defaults to the namespace of the Application this is called for
+    pub namespace: Val<String>,
+    /// Labels an Application must carry
+    pub labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for ApplicationListParams {
+    fn into_value(self) -> Value {
+        fields(vec![("namespace", self.namespace.into_value()), ("labels", self.labels.into_value())])
+    }
+}
+
+impl From<ApplicationListParams> for Val<ApplicationListParams> {
+    fn from(x: ApplicationListParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationListParamsRef reads a ApplicationListParams through its fields.
+pub struct ApplicationListParamsRef(pub Ref<ApplicationListParams>);
+
+impl From<Ref<ApplicationListParams>> for ApplicationListParamsRef {
+    fn from(r: Ref<ApplicationListParams>) -> Self {
+        ApplicationListParamsRef(r)
+    }
+}
+
+impl ApplicationListParamsRef {
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("labels")
+    }
+}
+
+/// ApplicationListReturns is what ApplicationList returns.
+#[derive(Default)]
+pub struct ApplicationListReturns {
+    pub applications: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for ApplicationListReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("applications", self.applications.into_value())])
+    }
+}
+
+impl From<ApplicationListReturns> for Val<ApplicationListReturns> {
+    fn from(x: ApplicationListReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationListReturnsRef reads a ApplicationListReturns through its fields.
+pub struct ApplicationListReturnsRef(pub Ref<ApplicationListReturns>);
+
+impl From<Ref<ApplicationListReturns>> for ApplicationListReturnsRef {
+    fn from(r: Ref<ApplicationListReturns>) -> Self {
+        ApplicationListReturnsRef(r)
+    }
+}
+
+impl ApplicationListReturnsRef {
+    pub fn applications(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("applications")
+    }
+}
+
+/// The action application.#List of vela/application.
+pub const APPLICATION_LIST: Action<ApplicationListParams, ApplicationListReturns, ApplicationListReturnsRef> = Action::new("vela/application", "application.#List", ApplicationListReturnsRef);
+
+/// ApplicationRevisionsParams is what ApplicationRevisions takes.
+#[derive(Default)]
+pub struct ApplicationRevisionsParams {
+    /// Name of the Application
+    pub name: Val<String>,
+    /// Namespace it lives in. Defaults to the namespace of the Application this is called for
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for ApplicationRevisionsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<ApplicationRevisionsParams> for Val<ApplicationRevisionsParams> {
+    fn from(x: ApplicationRevisionsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationRevisionsParamsRef reads a ApplicationRevisionsParams through its fields.
+pub struct ApplicationRevisionsParamsRef(pub Ref<ApplicationRevisionsParams>);
+
+impl From<Ref<ApplicationRevisionsParams>> for ApplicationRevisionsParamsRef {
+    fn from(r: Ref<ApplicationRevisionsParams>) -> Self {
+        ApplicationRevisionsParamsRef(r)
+    }
+}
+
+impl ApplicationRevisionsParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// ApplicationRevisionsReturnsRevisions is generated.
+#[derive(Default)]
+pub struct ApplicationRevisionsReturnsRevisions {
+    /// Name of the ApplicationRevision
+    pub name: Val<String>,
+    /// The number it ends in
+    pub revision: Val<i64>,
+    /// The publishVersion it was made with, empty when none was set
+    pub publish_version: Val<String>,
+    /// Whether its workflow finished successfully
+    pub succeeded: Val<bool>,
+    /// When it was made, RFC 3339 in UTC
+    pub created_at: Val<String>,
+}
+
+impl IntoValue for ApplicationRevisionsReturnsRevisions {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("revision", self.revision.into_value()), ("publishVersion", self.publish_version.into_value()), ("succeeded", self.succeeded.into_value()), ("createdAt", self.created_at.into_value())])
+    }
+}
+
+impl From<ApplicationRevisionsReturnsRevisions> for Val<ApplicationRevisionsReturnsRevisions> {
+    fn from(x: ApplicationRevisionsReturnsRevisions) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationRevisionsReturnsRevisionsRef reads a ApplicationRevisionsReturnsRevisions through its fields.
+pub struct ApplicationRevisionsReturnsRevisionsRef(pub Ref<ApplicationRevisionsReturnsRevisions>);
+
+impl From<Ref<ApplicationRevisionsReturnsRevisions>> for ApplicationRevisionsReturnsRevisionsRef {
+    fn from(r: Ref<ApplicationRevisionsReturnsRevisions>) -> Self {
+        ApplicationRevisionsReturnsRevisionsRef(r)
+    }
+}
+
+impl ApplicationRevisionsReturnsRevisionsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn revision(&self) -> Ref<i64> {
+        self.0.child("revision")
+    }
+    pub fn publish_version(&self) -> Ref<String> {
+        self.0.child("publishVersion")
+    }
+    pub fn succeeded(&self) -> Ref<bool> {
+        self.0.child("succeeded")
+    }
+    pub fn created_at(&self) -> Ref<String> {
+        self.0.child("createdAt")
+    }
+}
+
+/// ApplicationRevisionsReturns is what ApplicationRevisions returns.
+#[derive(Default)]
+pub struct ApplicationRevisionsReturns {
+    pub revisions: Val<Vec<Val<ApplicationRevisionsReturnsRevisions>>>,
+}
+
+impl IntoValue for ApplicationRevisionsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("revisions", self.revisions.into_value())])
+    }
+}
+
+impl From<ApplicationRevisionsReturns> for Val<ApplicationRevisionsReturns> {
+    fn from(x: ApplicationRevisionsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ApplicationRevisionsReturnsRef reads a ApplicationRevisionsReturns through its fields.
+pub struct ApplicationRevisionsReturnsRef(pub Ref<ApplicationRevisionsReturns>);
+
+impl From<Ref<ApplicationRevisionsReturns>> for ApplicationRevisionsReturnsRef {
+    fn from(r: Ref<ApplicationRevisionsReturns>) -> Self {
+        ApplicationRevisionsReturnsRef(r)
+    }
+}
+
+impl ApplicationRevisionsReturnsRef {
+    pub fn revisions(&self) -> Ref<Vec<Val<ApplicationRevisionsReturnsRevisions>>> {
+        self.0.child("revisions")
+    }
+}
+
+/// The action application.#Revisions of vela/application.
+pub const APPLICATION_REVISIONS: Action<ApplicationRevisionsParams, ApplicationRevisionsReturns, ApplicationRevisionsReturnsRef> = Action::new("vela/application", "application.#Revisions", ApplicationRevisionsReturnsRef);
+
 /// BuiltinDoVarParams is what BuiltinDoVar takes.
 #[derive(Default)]
 pub struct BuiltinDoVarParams {
@@ -557,6 +1078,1106 @@ impl From<Ref<BuiltinMessageReturns>> for BuiltinMessageReturnsRef {
 
 /// The action builtin.#Message of vela/builtin.
 pub const BUILTIN_MESSAGE: Action<BuiltinMessageParams, BuiltinMessageReturns, BuiltinMessageReturnsRef> = Action::new("vela/builtin", "builtin.#Message", BuiltinMessageReturnsRef);
+
+/// ClusterGetParams is what ClusterGet takes.
+#[derive(Default)]
+pub struct ClusterGetParams {
+    /// Name of the cluster. The one KubeVela runs on is "local"
+    pub name: Val<String>,
+}
+
+impl IntoValue for ClusterGetParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value())])
+    }
+}
+
+impl From<ClusterGetParams> for Val<ClusterGetParams> {
+    fn from(x: ClusterGetParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ClusterGetParamsRef reads a ClusterGetParams through its fields.
+pub struct ClusterGetParamsRef(pub Ref<ClusterGetParams>);
+
+impl From<Ref<ClusterGetParams>> for ClusterGetParamsRef {
+    fn from(r: Ref<ClusterGetParams>) -> Self {
+        ClusterGetParamsRef(r)
+    }
+}
+
+impl ClusterGetParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+}
+
+/// ClusterGetReturns is what ClusterGet returns.
+#[derive(Default)]
+pub struct ClusterGetReturns {
+    /// Whether the cluster is joined. Every other field is empty when it is not
+    pub found: Val<bool>,
+}
+
+impl IntoValue for ClusterGetReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<ClusterGetReturns> for Val<ClusterGetReturns> {
+    fn from(x: ClusterGetReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ClusterGetReturnsRef reads a ClusterGetReturns through its fields.
+pub struct ClusterGetReturnsRef(pub Ref<ClusterGetReturns>);
+
+impl From<Ref<ClusterGetReturns>> for ClusterGetReturnsRef {
+    fn from(r: Ref<ClusterGetReturns>) -> Self {
+        ClusterGetReturnsRef(r)
+    }
+}
+
+impl ClusterGetReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action cluster.#Get of vela/cluster.
+pub const CLUSTER_GET: Action<ClusterGetParams, ClusterGetReturns, ClusterGetReturnsRef> = Action::new("vela/cluster", "cluster.#Get", ClusterGetReturnsRef);
+
+/// ClusterListParams is what ClusterList takes.
+#[derive(Default)]
+pub struct ClusterListParams {
+    /// Labels a cluster must carry. "local" carries none, so any label leaves it out
+    pub labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for ClusterListParams {
+    fn into_value(self) -> Value {
+        fields(vec![("labels", self.labels.into_value())])
+    }
+}
+
+impl From<ClusterListParams> for Val<ClusterListParams> {
+    fn from(x: ClusterListParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ClusterListParamsRef reads a ClusterListParams through its fields.
+pub struct ClusterListParamsRef(pub Ref<ClusterListParams>);
+
+impl From<Ref<ClusterListParams>> for ClusterListParamsRef {
+    fn from(r: Ref<ClusterListParams>) -> Self {
+        ClusterListParamsRef(r)
+    }
+}
+
+impl ClusterListParamsRef {
+    pub fn labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("labels")
+    }
+}
+
+/// ClusterListReturns is what ClusterList returns.
+#[derive(Default)]
+pub struct ClusterListReturns {
+    pub clusters: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for ClusterListReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("clusters", self.clusters.into_value())])
+    }
+}
+
+impl From<ClusterListReturns> for Val<ClusterListReturns> {
+    fn from(x: ClusterListReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ClusterListReturnsRef reads a ClusterListReturns through its fields.
+pub struct ClusterListReturnsRef(pub Ref<ClusterListReturns>);
+
+impl From<Ref<ClusterListReturns>> for ClusterListReturnsRef {
+    fn from(r: Ref<ClusterListReturns>) -> Self {
+        ClusterListReturnsRef(r)
+    }
+}
+
+impl ClusterListReturnsRef {
+    pub fn clusters(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("clusters")
+    }
+}
+
+/// The action cluster.#List of vela/cluster.
+pub const CLUSTER_LIST: Action<ClusterListParams, ClusterListReturns, ClusterListReturnsRef> = Action::new("vela/cluster", "cluster.#List", ClusterListReturnsRef);
+
+/// CompositionDiffParams is what CompositionDiff takes.
+#[derive(Default)]
+pub struct CompositionDiffParams {
+    pub desired: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    pub live: Val<Value>,
+    /// sets are dotted paths of lists whose order means nothing.
+    pub sets: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for CompositionDiffParams {
+    fn into_value(self) -> Value {
+        fields(vec![("desired", self.desired.into_value()), ("live", self.live.into_value()), ("sets", self.sets.into_value())])
+    }
+}
+
+impl From<CompositionDiffParams> for Val<CompositionDiffParams> {
+    fn from(x: CompositionDiffParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionDiffParamsRef reads a CompositionDiffParams through its fields.
+pub struct CompositionDiffParamsRef(pub Ref<CompositionDiffParams>);
+
+impl From<Ref<CompositionDiffParams>> for CompositionDiffParamsRef {
+    fn from(r: Ref<CompositionDiffParams>) -> Self {
+        CompositionDiffParamsRef(r)
+    }
+}
+
+impl CompositionDiffParamsRef {
+    pub fn desired(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("desired")
+    }
+    pub fn live(&self) -> Ref<Value> {
+        self.0.child("live")
+    }
+    pub fn sets(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("sets")
+    }
+}
+
+/// CompositionDiffReturns is what CompositionDiff returns.
+#[derive(Default)]
+pub struct CompositionDiffReturns {
+    pub fields: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for CompositionDiffReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("fields", self.fields.into_value())])
+    }
+}
+
+impl From<CompositionDiffReturns> for Val<CompositionDiffReturns> {
+    fn from(x: CompositionDiffReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionDiffReturnsRef reads a CompositionDiffReturns through its fields.
+pub struct CompositionDiffReturnsRef(pub Ref<CompositionDiffReturns>);
+
+impl From<Ref<CompositionDiffReturns>> for CompositionDiffReturnsRef {
+    fn from(r: Ref<CompositionDiffReturns>) -> Self {
+        CompositionDiffReturnsRef(r)
+    }
+}
+
+impl CompositionDiffReturnsRef {
+    pub fn fields(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("fields")
+    }
+}
+
+/// The action composition.#Diff of vela/composition.
+pub const COMPOSITION_DIFF: Action<CompositionDiffParams, CompositionDiffReturns, CompositionDiffReturnsRef> = Action::new("vela/composition", "composition.#Diff", CompositionDiffReturnsRef);
+
+/// CompositionRecordParamsReplaces is generated.
+#[derive(Default)]
+pub struct CompositionRecordParamsReplaces {
+    pub kind: Val<String>,
+    pub id: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for CompositionRecordParamsReplaces {
+    fn into_value(self) -> Value {
+        fields(vec![("kind", self.kind.into_value()), ("id", self.id.into_value())])
+    }
+}
+
+impl From<CompositionRecordParamsReplaces> for Val<CompositionRecordParamsReplaces> {
+    fn from(x: CompositionRecordParamsReplaces) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionRecordParamsReplacesRef reads a CompositionRecordParamsReplaces through its fields.
+pub struct CompositionRecordParamsReplacesRef(pub Ref<CompositionRecordParamsReplaces>);
+
+impl From<Ref<CompositionRecordParamsReplaces>> for CompositionRecordParamsReplacesRef {
+    fn from(r: Ref<CompositionRecordParamsReplaces>) -> Self {
+        CompositionRecordParamsReplacesRef(r)
+    }
+}
+
+impl CompositionRecordParamsReplacesRef {
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn id(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("id")
+    }
+}
+
+/// CompositionRecordParams is what CompositionRecord takes.
+#[derive(Default)]
+pub struct CompositionRecordParams {
+    pub kind: Val<String>,
+    pub id: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    pub fields: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// at is where the object is read from, and desired what this placement asked it to be: placements recording one object with different desired values conflict.
+    pub at: Val<String>,
+    pub desired: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// secret is written before the record is kept, and its values may then appear in no record, output or dispatched object.
+    pub secret: Val<Value>,
+    /// replaces is a record dropped as this one is kept, such as the operation that made the object.
+    pub replaces: Val<CompositionRecordParamsReplaces>,
+}
+
+impl IntoValue for CompositionRecordParams {
+    fn into_value(self) -> Value {
+        fields(vec![("kind", self.kind.into_value()), ("id", self.id.into_value()), ("fields", self.fields.into_value()), ("at", self.at.into_value()), ("desired", self.desired.into_value()), ("secret", self.secret.into_value()), ("replaces", self.replaces.into_value())])
+    }
+}
+
+impl From<CompositionRecordParams> for Val<CompositionRecordParams> {
+    fn from(x: CompositionRecordParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionRecordParamsRef reads a CompositionRecordParams through its fields.
+pub struct CompositionRecordParamsRef(pub Ref<CompositionRecordParams>);
+
+impl From<Ref<CompositionRecordParams>> for CompositionRecordParamsRef {
+    fn from(r: Ref<CompositionRecordParams>) -> Self {
+        CompositionRecordParamsRef(r)
+    }
+}
+
+impl CompositionRecordParamsRef {
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn id(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("id")
+    }
+    pub fn fields(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("fields")
+    }
+    pub fn at(&self) -> Ref<String> {
+        self.0.child("at")
+    }
+    pub fn desired(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("desired")
+    }
+    pub fn secret(&self) -> Ref<Value> {
+        self.0.child("secret")
+    }
+    pub fn replaces(&self) -> CompositionRecordParamsReplacesRef {
+        CompositionRecordParamsReplacesRef(self.0.child("replaces"))
+    }
+}
+
+/// CompositionRecordReturns is what CompositionRecord returns.
+#[derive(Default)]
+pub struct CompositionRecordReturns {
+}
+
+impl IntoValue for CompositionRecordReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<CompositionRecordReturns> for Val<CompositionRecordReturns> {
+    fn from(x: CompositionRecordReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionRecordReturnsRef reads a CompositionRecordReturns through its fields.
+pub struct CompositionRecordReturnsRef(pub Ref<CompositionRecordReturns>);
+
+impl From<Ref<CompositionRecordReturns>> for CompositionRecordReturnsRef {
+    fn from(r: Ref<CompositionRecordReturns>) -> Self {
+        CompositionRecordReturnsRef(r)
+    }
+}
+
+/// The action composition.#Record of vela/composition.
+pub const COMPOSITION_RECORD: Action<CompositionRecordParams, CompositionRecordReturns, CompositionRecordReturnsRef> = Action::new("vela/composition", "composition.#Record", CompositionRecordReturnsRef);
+
+/// CompositionForgetParams is what CompositionForget takes.
+#[derive(Default)]
+pub struct CompositionForgetParams {
+    pub kind: Val<String>,
+    pub id: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for CompositionForgetParams {
+    fn into_value(self) -> Value {
+        fields(vec![("kind", self.kind.into_value()), ("id", self.id.into_value())])
+    }
+}
+
+impl From<CompositionForgetParams> for Val<CompositionForgetParams> {
+    fn from(x: CompositionForgetParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionForgetParamsRef reads a CompositionForgetParams through its fields.
+pub struct CompositionForgetParamsRef(pub Ref<CompositionForgetParams>);
+
+impl From<Ref<CompositionForgetParams>> for CompositionForgetParamsRef {
+    fn from(r: Ref<CompositionForgetParams>) -> Self {
+        CompositionForgetParamsRef(r)
+    }
+}
+
+impl CompositionForgetParamsRef {
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn id(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("id")
+    }
+}
+
+/// CompositionForgetReturns is what CompositionForget returns.
+#[derive(Default)]
+pub struct CompositionForgetReturns {
+}
+
+impl IntoValue for CompositionForgetReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<CompositionForgetReturns> for Val<CompositionForgetReturns> {
+    fn from(x: CompositionForgetReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionForgetReturnsRef reads a CompositionForgetReturns through its fields.
+pub struct CompositionForgetReturnsRef(pub Ref<CompositionForgetReturns>);
+
+impl From<Ref<CompositionForgetReturns>> for CompositionForgetReturnsRef {
+    fn from(r: Ref<CompositionForgetReturns>) -> Self {
+        CompositionForgetReturnsRef(r)
+    }
+}
+
+/// The action composition.#Forget of vela/composition.
+pub const COMPOSITION_FORGET: Action<CompositionForgetParams, CompositionForgetReturns, CompositionForgetReturnsRef> = Action::new("vela/composition", "composition.#Forget", CompositionForgetReturnsRef);
+
+/// CompositionWriteSecretParams is what CompositionWriteSecret takes.
+#[derive(Default)]
+pub struct CompositionWriteSecretParams {
+}
+
+impl IntoValue for CompositionWriteSecretParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<CompositionWriteSecretParams> for Val<CompositionWriteSecretParams> {
+    fn from(x: CompositionWriteSecretParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionWriteSecretParamsRef reads a CompositionWriteSecretParams through its fields.
+pub struct CompositionWriteSecretParamsRef(pub Ref<CompositionWriteSecretParams>);
+
+impl From<Ref<CompositionWriteSecretParams>> for CompositionWriteSecretParamsRef {
+    fn from(r: Ref<CompositionWriteSecretParams>) -> Self {
+        CompositionWriteSecretParamsRef(r)
+    }
+}
+
+/// CompositionWriteSecretReturns is what CompositionWriteSecret returns.
+#[derive(Default)]
+pub struct CompositionWriteSecretReturns {
+}
+
+impl IntoValue for CompositionWriteSecretReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<CompositionWriteSecretReturns> for Val<CompositionWriteSecretReturns> {
+    fn from(x: CompositionWriteSecretReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionWriteSecretReturnsRef reads a CompositionWriteSecretReturns through its fields.
+pub struct CompositionWriteSecretReturnsRef(pub Ref<CompositionWriteSecretReturns>);
+
+impl From<Ref<CompositionWriteSecretReturns>> for CompositionWriteSecretReturnsRef {
+    fn from(r: Ref<CompositionWriteSecretReturns>) -> Self {
+        CompositionWriteSecretReturnsRef(r)
+    }
+}
+
+/// The action composition.#WriteSecret of vela/composition.
+pub const COMPOSITION_WRITE_SECRET: Action<CompositionWriteSecretParams, CompositionWriteSecretReturns, CompositionWriteSecretReturnsRef> = Action::new("vela/composition", "composition.#WriteSecret", CompositionWriteSecretReturnsRef);
+
+/// CompositionClaimParams is what CompositionClaim takes.
+#[derive(Default)]
+pub struct CompositionClaimParams {
+    pub kind: Val<String>,
+    pub at: Val<String>,
+    pub desired: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for CompositionClaimParams {
+    fn into_value(self) -> Value {
+        fields(vec![("kind", self.kind.into_value()), ("at", self.at.into_value()), ("desired", self.desired.into_value())])
+    }
+}
+
+impl From<CompositionClaimParams> for Val<CompositionClaimParams> {
+    fn from(x: CompositionClaimParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionClaimParamsRef reads a CompositionClaimParams through its fields.
+pub struct CompositionClaimParamsRef(pub Ref<CompositionClaimParams>);
+
+impl From<Ref<CompositionClaimParams>> for CompositionClaimParamsRef {
+    fn from(r: Ref<CompositionClaimParams>) -> Self {
+        CompositionClaimParamsRef(r)
+    }
+}
+
+impl CompositionClaimParamsRef {
+    pub fn kind(&self) -> Ref<String> {
+        self.0.child("kind")
+    }
+    pub fn at(&self) -> Ref<String> {
+        self.0.child("at")
+    }
+    pub fn desired(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("desired")
+    }
+}
+
+/// CompositionClaimReturns is what CompositionClaim returns.
+#[derive(Default)]
+pub struct CompositionClaimReturns {
+    pub ok: Val<bool>,
+}
+
+impl IntoValue for CompositionClaimReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("ok", self.ok.into_value())])
+    }
+}
+
+impl From<CompositionClaimReturns> for Val<CompositionClaimReturns> {
+    fn from(x: CompositionClaimReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionClaimReturnsRef reads a CompositionClaimReturns through its fields.
+pub struct CompositionClaimReturnsRef(pub Ref<CompositionClaimReturns>);
+
+impl From<Ref<CompositionClaimReturns>> for CompositionClaimReturnsRef {
+    fn from(r: Ref<CompositionClaimReturns>) -> Self {
+        CompositionClaimReturnsRef(r)
+    }
+}
+
+impl CompositionClaimReturnsRef {
+    pub fn ok(&self) -> Ref<bool> {
+        self.0.child("ok")
+    }
+}
+
+/// The action composition.#Claim of vela/composition.
+pub const COMPOSITION_CLAIM: Action<CompositionClaimParams, CompositionClaimReturns, CompositionClaimReturnsRef> = Action::new("vela/composition", "composition.#Claim", CompositionClaimReturnsRef);
+
+/// CompositionComponentParamsOutputs is generated.
+#[derive(Default)]
+pub struct CompositionComponentParamsOutputs {
+    pub name: Val<String>,
+    pub value_from: Val<String>,
+}
+
+impl IntoValue for CompositionComponentParamsOutputs {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("valueFrom", self.value_from.into_value())])
+    }
+}
+
+impl From<CompositionComponentParamsOutputs> for Val<CompositionComponentParamsOutputs> {
+    fn from(x: CompositionComponentParamsOutputs) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionComponentParamsOutputsRef reads a CompositionComponentParamsOutputs through its fields.
+pub struct CompositionComponentParamsOutputsRef(pub Ref<CompositionComponentParamsOutputs>);
+
+impl From<Ref<CompositionComponentParamsOutputs>> for CompositionComponentParamsOutputsRef {
+    fn from(r: Ref<CompositionComponentParamsOutputs>) -> Self {
+        CompositionComponentParamsOutputsRef(r)
+    }
+}
+
+impl CompositionComponentParamsOutputsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn value_from(&self) -> Ref<String> {
+        self.0.child("valueFrom")
+    }
+}
+
+/// CompositionComponentParams is what CompositionComponent takes.
+#[derive(Default)]
+pub struct CompositionComponentParams {
+    pub name: Val<String>,
+    pub r#type: Val<String>,
+    pub properties: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// outputs names what a plain component passes on, each read from its live objects as an Application component's outputs are.
+    pub outputs: Val<Vec<Val<CompositionComponentParamsOutputs>>>,
+}
+
+impl IntoValue for CompositionComponentParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("type", self.r#type.into_value()), ("properties", self.properties.into_value()), ("outputs", self.outputs.into_value())])
+    }
+}
+
+impl From<CompositionComponentParams> for Val<CompositionComponentParams> {
+    fn from(x: CompositionComponentParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionComponentParamsRef reads a CompositionComponentParams through its fields.
+pub struct CompositionComponentParamsRef(pub Ref<CompositionComponentParams>);
+
+impl From<Ref<CompositionComponentParams>> for CompositionComponentParamsRef {
+    fn from(r: Ref<CompositionComponentParams>) -> Self {
+        CompositionComponentParamsRef(r)
+    }
+}
+
+impl CompositionComponentParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn properties(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("properties")
+    }
+    pub fn outputs(&self) -> Ref<Vec<Val<CompositionComponentParamsOutputs>>> {
+        self.0.child("outputs")
+    }
+}
+
+/// CompositionComponentReturns is what CompositionComponent returns.
+#[derive(Default)]
+pub struct CompositionComponentReturns {
+    pub settled: Val<bool>,
+    pub healthy: Val<bool>,
+    pub failed: Val<bool>,
+    pub outputs: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    pub errs: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for CompositionComponentReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("settled", self.settled.into_value()), ("healthy", self.healthy.into_value()), ("failed", self.failed.into_value()), ("outputs", self.outputs.into_value()), ("errs", self.errs.into_value())])
+    }
+}
+
+impl From<CompositionComponentReturns> for Val<CompositionComponentReturns> {
+    fn from(x: CompositionComponentReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionComponentReturnsRef reads a CompositionComponentReturns through its fields.
+pub struct CompositionComponentReturnsRef(pub Ref<CompositionComponentReturns>);
+
+impl From<Ref<CompositionComponentReturns>> for CompositionComponentReturnsRef {
+    fn from(r: Ref<CompositionComponentReturns>) -> Self {
+        CompositionComponentReturnsRef(r)
+    }
+}
+
+impl CompositionComponentReturnsRef {
+    pub fn settled(&self) -> Ref<bool> {
+        self.0.child("settled")
+    }
+    pub fn healthy(&self) -> Ref<bool> {
+        self.0.child("healthy")
+    }
+    pub fn failed(&self) -> Ref<bool> {
+        self.0.child("failed")
+    }
+    pub fn outputs(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("outputs")
+    }
+    pub fn errs(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("errs")
+    }
+}
+
+/// The action composition.#Component of vela/composition.
+pub const COMPOSITION_COMPONENT: Action<CompositionComponentParams, CompositionComponentReturns, CompositionComponentReturnsRef> = Action::new("vela/composition", "composition.#Component", CompositionComponentReturnsRef);
+
+/// CompositionWaitParams is what CompositionWait takes.
+#[derive(Default)]
+pub struct CompositionWaitParams {
+    pub r#continue: Val<bool>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for CompositionWaitParams {
+    fn into_value(self) -> Value {
+        fields(vec![("continue", self.r#continue.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<CompositionWaitParams> for Val<CompositionWaitParams> {
+    fn from(x: CompositionWaitParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionWaitParamsRef reads a CompositionWaitParams through its fields.
+pub struct CompositionWaitParamsRef(pub Ref<CompositionWaitParams>);
+
+impl From<Ref<CompositionWaitParams>> for CompositionWaitParamsRef {
+    fn from(r: Ref<CompositionWaitParams>) -> Self {
+        CompositionWaitParamsRef(r)
+    }
+}
+
+impl CompositionWaitParamsRef {
+    pub fn r#continue(&self) -> Ref<bool> {
+        self.0.child("continue")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
+/// CompositionWaitReturns is what CompositionWait returns.
+#[derive(Default)]
+pub struct CompositionWaitReturns {
+}
+
+impl IntoValue for CompositionWaitReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<CompositionWaitReturns> for Val<CompositionWaitReturns> {
+    fn from(x: CompositionWaitReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// CompositionWaitReturnsRef reads a CompositionWaitReturns through its fields.
+pub struct CompositionWaitReturnsRef(pub Ref<CompositionWaitReturns>);
+
+impl From<Ref<CompositionWaitReturns>> for CompositionWaitReturnsRef {
+    fn from(r: Ref<CompositionWaitReturns>) -> Self {
+        CompositionWaitReturnsRef(r)
+    }
+}
+
+/// The action composition.#Wait of vela/composition.
+pub const COMPOSITION_WAIT: Action<CompositionWaitParams, CompositionWaitReturns, CompositionWaitReturnsRef> = Action::new("vela/composition", "composition.#Wait", CompositionWaitReturnsRef);
+
+/// ConfigGetParams is what ConfigGet takes.
+#[derive(Default)]
+pub struct ConfigGetParams {
+    /// Name of the Config
+    pub name: Val<String>,
+    /// Namespace it lives in. Defaults to the namespace of the Application this is called for
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for ConfigGetParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<ConfigGetParams> for Val<ConfigGetParams> {
+    fn from(x: ConfigGetParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigGetParamsRef reads a ConfigGetParams through its fields.
+pub struct ConfigGetParamsRef(pub Ref<ConfigGetParams>);
+
+impl From<Ref<ConfigGetParams>> for ConfigGetParamsRef {
+    fn from(r: Ref<ConfigGetParams>) -> Self {
+        ConfigGetParamsRef(r)
+    }
+}
+
+impl ConfigGetParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// ConfigGetReturns is what ConfigGet returns.
+#[derive(Default)]
+pub struct ConfigGetReturns {
+    /// Whether the Config exists. Every other field is empty when it does not
+    pub found: Val<bool>,
+    /// Why the controller could not render it, when the phase is Error
+    pub message: Val<String>,
+    /// Reference to the Secret that holds it. Absent until the phase is Available
+    pub output: Val<Value>,
+    /// References to the other objects its template rendered, by the names the template gave them
+    pub outputs: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for ConfigGetReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("message", self.message.into_value()), ("output", self.output.into_value()), ("outputs", self.outputs.into_value())])
+    }
+}
+
+impl From<ConfigGetReturns> for Val<ConfigGetReturns> {
+    fn from(x: ConfigGetReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigGetReturnsRef reads a ConfigGetReturns through its fields.
+pub struct ConfigGetReturnsRef(pub Ref<ConfigGetReturns>);
+
+impl From<Ref<ConfigGetReturns>> for ConfigGetReturnsRef {
+    fn from(r: Ref<ConfigGetReturns>) -> Self {
+        ConfigGetReturnsRef(r)
+    }
+}
+
+impl ConfigGetReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+    pub fn output(&self) -> Ref<Value> {
+        self.0.child("output")
+    }
+    pub fn outputs(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("outputs")
+    }
+}
+
+/// The action config.#Get of vela/config.
+pub const CONFIG_GET: Action<ConfigGetParams, ConfigGetReturns, ConfigGetReturnsRef> = Action::new("vela/config", "config.#Get", ConfigGetReturnsRef);
+
+/// ConfigListParams is what ConfigList takes.
+#[derive(Default)]
+pub struct ConfigListParams {
+    /// Namespace to list. Defaults to the namespace of the Application this is called for
+    pub namespace: Val<String>,
+    /// Only the Configs of this template, as name or namespace/name. The namespace defaults to vela-system
+    pub template: Val<String>,
+}
+
+impl IntoValue for ConfigListParams {
+    fn into_value(self) -> Value {
+        fields(vec![("namespace", self.namespace.into_value()), ("template", self.template.into_value())])
+    }
+}
+
+impl From<ConfigListParams> for Val<ConfigListParams> {
+    fn from(x: ConfigListParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigListParamsRef reads a ConfigListParams through its fields.
+pub struct ConfigListParamsRef(pub Ref<ConfigListParams>);
+
+impl From<Ref<ConfigListParams>> for ConfigListParamsRef {
+    fn from(r: Ref<ConfigListParams>) -> Self {
+        ConfigListParamsRef(r)
+    }
+}
+
+impl ConfigListParamsRef {
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn template(&self) -> Ref<String> {
+        self.0.child("template")
+    }
+}
+
+/// ConfigListReturnsConfigs is generated.
+#[derive(Default)]
+pub struct ConfigListReturnsConfigs {
+    /// The Config is sensitive, so its properties are left out
+    pub sensitive: Val<bool>,
+}
+
+impl IntoValue for ConfigListReturnsConfigs {
+    fn into_value(self) -> Value {
+        fields(vec![("sensitive", self.sensitive.into_value())])
+    }
+}
+
+impl From<ConfigListReturnsConfigs> for Val<ConfigListReturnsConfigs> {
+    fn from(x: ConfigListReturnsConfigs) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigListReturnsConfigsRef reads a ConfigListReturnsConfigs through its fields.
+pub struct ConfigListReturnsConfigsRef(pub Ref<ConfigListReturnsConfigs>);
+
+impl From<Ref<ConfigListReturnsConfigs>> for ConfigListReturnsConfigsRef {
+    fn from(r: Ref<ConfigListReturnsConfigs>) -> Self {
+        ConfigListReturnsConfigsRef(r)
+    }
+}
+
+impl ConfigListReturnsConfigsRef {
+    pub fn sensitive(&self) -> Ref<bool> {
+        self.0.child("sensitive")
+    }
+}
+
+/// ConfigListReturns is what ConfigList returns.
+#[derive(Default)]
+pub struct ConfigListReturns {
+    pub configs: Val<Vec<Val<ConfigListReturnsConfigs>>>,
+}
+
+impl IntoValue for ConfigListReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("configs", self.configs.into_value())])
+    }
+}
+
+impl From<ConfigListReturns> for Val<ConfigListReturns> {
+    fn from(x: ConfigListReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigListReturnsRef reads a ConfigListReturns through its fields.
+pub struct ConfigListReturnsRef(pub Ref<ConfigListReturns>);
+
+impl From<Ref<ConfigListReturns>> for ConfigListReturnsRef {
+    fn from(r: Ref<ConfigListReturns>) -> Self {
+        ConfigListReturnsRef(r)
+    }
+}
+
+impl ConfigListReturnsRef {
+    pub fn configs(&self) -> Ref<Vec<Val<ConfigListReturnsConfigs>>> {
+        self.0.child("configs")
+    }
+}
+
+/// The action config.#List of vela/config.
+pub const CONFIG_LIST: Action<ConfigListParams, ConfigListReturns, ConfigListReturnsRef> = Action::new("vela/config", "config.#List", ConfigListReturnsRef);
+
+/// ConfigTemplateParams is what ConfigTemplate takes.
+#[derive(Default)]
+pub struct ConfigTemplateParams {
+    /// Name of the ConfigTemplate
+    pub name: Val<String>,
+    /// Namespace it lives in. Defaults to vela-system
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for ConfigTemplateParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<ConfigTemplateParams> for Val<ConfigTemplateParams> {
+    fn from(x: ConfigTemplateParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigTemplateParamsRef reads a ConfigTemplateParams through its fields.
+pub struct ConfigTemplateParamsRef(pub Ref<ConfigTemplateParams>);
+
+impl From<Ref<ConfigTemplateParams>> for ConfigTemplateParamsRef {
+    fn from(r: Ref<ConfigTemplateParams>) -> Self {
+        ConfigTemplateParamsRef(r)
+    }
+}
+
+impl ConfigTemplateParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// ConfigTemplateReturns is what ConfigTemplate returns.
+#[derive(Default)]
+pub struct ConfigTemplateReturns {
+    /// Whether the template exists. Every other field is empty when it does not
+    pub found: Val<bool>,
+    /// Why the controller could not read it, when the phase is Error
+    pub message: Val<String>,
+    /// OpenAPI schema of the properties. Absent until the phase is Available
+    pub schema: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for ConfigTemplateReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("message", self.message.into_value()), ("schema", self.schema.into_value())])
+    }
+}
+
+impl From<ConfigTemplateReturns> for Val<ConfigTemplateReturns> {
+    fn from(x: ConfigTemplateReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigTemplateReturnsRef reads a ConfigTemplateReturns through its fields.
+pub struct ConfigTemplateReturnsRef(pub Ref<ConfigTemplateReturns>);
+
+impl From<Ref<ConfigTemplateReturns>> for ConfigTemplateReturnsRef {
+    fn from(r: Ref<ConfigTemplateReturns>) -> Self {
+        ConfigTemplateReturnsRef(r)
+    }
+}
+
+impl ConfigTemplateReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+    pub fn schema(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("schema")
+    }
+}
+
+/// The action config.#Template of vela/config.
+pub const CONFIG_TEMPLATE: Action<ConfigTemplateParams, ConfigTemplateReturns, ConfigTemplateReturnsRef> = Action::new("vela/config", "config.#Template", ConfigTemplateReturnsRef);
+
+/// ConfigTemplatesParams is what ConfigTemplates takes.
+#[derive(Default)]
+pub struct ConfigTemplatesParams {
+    /// Namespace to list. Defaults to vela-system
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for ConfigTemplatesParams {
+    fn into_value(self) -> Value {
+        fields(vec![("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<ConfigTemplatesParams> for Val<ConfigTemplatesParams> {
+    fn from(x: ConfigTemplatesParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigTemplatesParamsRef reads a ConfigTemplatesParams through its fields.
+pub struct ConfigTemplatesParamsRef(pub Ref<ConfigTemplatesParams>);
+
+impl From<Ref<ConfigTemplatesParams>> for ConfigTemplatesParamsRef {
+    fn from(r: Ref<ConfigTemplatesParams>) -> Self {
+        ConfigTemplatesParamsRef(r)
+    }
+}
+
+impl ConfigTemplatesParamsRef {
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// ConfigTemplatesReturns is what ConfigTemplates returns.
+#[derive(Default)]
+pub struct ConfigTemplatesReturns {
+    pub templates: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for ConfigTemplatesReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("templates", self.templates.into_value())])
+    }
+}
+
+impl From<ConfigTemplatesReturns> for Val<ConfigTemplatesReturns> {
+    fn from(x: ConfigTemplatesReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// ConfigTemplatesReturnsRef reads a ConfigTemplatesReturns through its fields.
+pub struct ConfigTemplatesReturnsRef(pub Ref<ConfigTemplatesReturns>);
+
+impl From<Ref<ConfigTemplatesReturns>> for ConfigTemplatesReturnsRef {
+    fn from(r: Ref<ConfigTemplatesReturns>) -> Self {
+        ConfigTemplatesReturnsRef(r)
+    }
+}
+
+impl ConfigTemplatesReturnsRef {
+    pub fn templates(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("templates")
+    }
+}
+
+/// The action config.#Templates of vela/config.
+pub const CONFIG_TEMPLATES: Action<ConfigTemplatesParams, ConfigTemplatesReturns, ConfigTemplatesReturnsRef> = Action::new("vela/config", "config.#Templates", ConfigTemplatesReturnsRef);
 
 /// ConfigCreateConfigParams is what ConfigCreateConfig takes.
 #[derive(Default)]
@@ -1210,6 +2831,1635 @@ impl From<Ref<EmailSendEmailReturns>> for EmailSendEmailReturnsRef {
 
 /// The action email.#SendEmail of vela/email.
 pub const EMAIL_SEND_EMAIL: Action<EmailSendEmailParams, EmailSendEmailReturns, EmailSendEmailReturnsRef> = Action::new("vela/email", "email.#SendEmail", EmailSendEmailReturnsRef);
+
+/// FleetGetClusterParams is what FleetGetCluster takes.
+#[derive(Default)]
+pub struct FleetGetClusterParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetGetClusterParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetGetClusterParams> for Val<FleetGetClusterParams> {
+    fn from(x: FleetGetClusterParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetClusterParamsRef reads a FleetGetClusterParams through its fields.
+pub struct FleetGetClusterParamsRef(pub Ref<FleetGetClusterParams>);
+
+impl From<Ref<FleetGetClusterParams>> for FleetGetClusterParamsRef {
+    fn from(r: Ref<FleetGetClusterParams>) -> Self {
+        FleetGetClusterParamsRef(r)
+    }
+}
+
+impl FleetGetClusterParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// FleetGetClusterReturns is what FleetGetCluster returns.
+#[derive(Default)]
+pub struct FleetGetClusterReturns {
+    /// The rest is empty where this is false.
+    pub found: Val<bool>,
+}
+
+impl IntoValue for FleetGetClusterReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<FleetGetClusterReturns> for Val<FleetGetClusterReturns> {
+    fn from(x: FleetGetClusterReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetClusterReturnsRef reads a FleetGetClusterReturns through its fields.
+pub struct FleetGetClusterReturnsRef(pub Ref<FleetGetClusterReturns>);
+
+impl From<Ref<FleetGetClusterReturns>> for FleetGetClusterReturnsRef {
+    fn from(r: Ref<FleetGetClusterReturns>) -> Self {
+        FleetGetClusterReturnsRef(r)
+    }
+}
+
+impl FleetGetClusterReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action fleet.#GetCluster of vela/fleet.
+pub const FLEET_GET_CLUSTER: Action<FleetGetClusterParams, FleetGetClusterReturns, FleetGetClusterReturnsRef> = Action::new("vela/fleet", "fleet.#GetCluster", FleetGetClusterReturnsRef);
+
+/// FleetListClustersParams is what FleetListClusters takes.
+#[derive(Default)]
+pub struct FleetListClustersParams {
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    /// All of them, if left out.
+    pub labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for FleetListClustersParams {
+    fn into_value(self) -> Value {
+        fields(vec![("namespace", self.namespace.into_value()), ("labels", self.labels.into_value())])
+    }
+}
+
+impl From<FleetListClustersParams> for Val<FleetListClustersParams> {
+    fn from(x: FleetListClustersParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetListClustersParamsRef reads a FleetListClustersParams through its fields.
+pub struct FleetListClustersParamsRef(pub Ref<FleetListClustersParams>);
+
+impl From<Ref<FleetListClustersParams>> for FleetListClustersParamsRef {
+    fn from(r: Ref<FleetListClustersParams>) -> Self {
+        FleetListClustersParamsRef(r)
+    }
+}
+
+impl FleetListClustersParamsRef {
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("labels")
+    }
+}
+
+/// FleetListClustersReturns is what FleetListClusters returns.
+#[derive(Default)]
+pub struct FleetListClustersReturns {
+    pub clusters: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for FleetListClustersReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("clusters", self.clusters.into_value())])
+    }
+}
+
+impl From<FleetListClustersReturns> for Val<FleetListClustersReturns> {
+    fn from(x: FleetListClustersReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetListClustersReturnsRef reads a FleetListClustersReturns through its fields.
+pub struct FleetListClustersReturnsRef(pub Ref<FleetListClustersReturns>);
+
+impl From<Ref<FleetListClustersReturns>> for FleetListClustersReturnsRef {
+    fn from(r: Ref<FleetListClustersReturns>) -> Self {
+        FleetListClustersReturnsRef(r)
+    }
+}
+
+impl FleetListClustersReturnsRef {
+    pub fn clusters(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("clusters")
+    }
+}
+
+/// The action fleet.#ListClusters of vela/fleet.
+pub const FLEET_LIST_CLUSTERS: Action<FleetListClustersParams, FleetListClustersReturns, FleetListClustersReturnsRef> = Action::new("vela/fleet", "fleet.#ListClusters", FleetListClustersReturnsRef);
+
+/// FleetGetBlueprintParams is what FleetGetBlueprint takes.
+#[derive(Default)]
+pub struct FleetGetBlueprintParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetGetBlueprintParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetGetBlueprintParams> for Val<FleetGetBlueprintParams> {
+    fn from(x: FleetGetBlueprintParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetBlueprintParamsRef reads a FleetGetBlueprintParams through its fields.
+pub struct FleetGetBlueprintParamsRef(pub Ref<FleetGetBlueprintParams>);
+
+impl From<Ref<FleetGetBlueprintParams>> for FleetGetBlueprintParamsRef {
+    fn from(r: Ref<FleetGetBlueprintParams>) -> Self {
+        FleetGetBlueprintParamsRef(r)
+    }
+}
+
+impl FleetGetBlueprintParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// FleetGetBlueprintReturnsRevisions is generated.
+#[derive(Default)]
+pub struct FleetGetBlueprintReturnsRevisions {
+    pub name: Val<String>,
+    pub version: Val<String>,
+}
+
+impl IntoValue for FleetGetBlueprintReturnsRevisions {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("version", self.version.into_value())])
+    }
+}
+
+impl From<FleetGetBlueprintReturnsRevisions> for Val<FleetGetBlueprintReturnsRevisions> {
+    fn from(x: FleetGetBlueprintReturnsRevisions) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetBlueprintReturnsRevisionsRef reads a FleetGetBlueprintReturnsRevisions through its fields.
+pub struct FleetGetBlueprintReturnsRevisionsRef(pub Ref<FleetGetBlueprintReturnsRevisions>);
+
+impl From<Ref<FleetGetBlueprintReturnsRevisions>> for FleetGetBlueprintReturnsRevisionsRef {
+    fn from(r: Ref<FleetGetBlueprintReturnsRevisions>) -> Self {
+        FleetGetBlueprintReturnsRevisionsRef(r)
+    }
+}
+
+impl FleetGetBlueprintReturnsRevisionsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+}
+
+/// FleetGetBlueprintReturns is what FleetGetBlueprint returns.
+#[derive(Default)]
+pub struct FleetGetBlueprintReturns {
+    /// The rest is empty where this is false.
+    pub found: Val<bool>,
+    pub name: Val<String>,
+    pub namespace: Val<String>,
+    /// The name of the ClusterBlueprintRevision that clusters are given when nothing names another.
+    pub latest_revision: Val<String>,
+    /// The highest version first.
+    pub revisions: Val<Vec<Val<FleetGetBlueprintReturnsRevisions>>>,
+}
+
+impl IntoValue for FleetGetBlueprintReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("latestRevision", self.latest_revision.into_value()), ("revisions", self.revisions.into_value())])
+    }
+}
+
+impl From<FleetGetBlueprintReturns> for Val<FleetGetBlueprintReturns> {
+    fn from(x: FleetGetBlueprintReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetBlueprintReturnsRef reads a FleetGetBlueprintReturns through its fields.
+pub struct FleetGetBlueprintReturnsRef(pub Ref<FleetGetBlueprintReturns>);
+
+impl From<Ref<FleetGetBlueprintReturns>> for FleetGetBlueprintReturnsRef {
+    fn from(r: Ref<FleetGetBlueprintReturns>) -> Self {
+        FleetGetBlueprintReturnsRef(r)
+    }
+}
+
+impl FleetGetBlueprintReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn latest_revision(&self) -> Ref<String> {
+        self.0.child("latestRevision")
+    }
+    pub fn revisions(&self) -> Ref<Vec<Val<FleetGetBlueprintReturnsRevisions>>> {
+        self.0.child("revisions")
+    }
+}
+
+/// The action fleet.#GetBlueprint of vela/fleet.
+pub const FLEET_GET_BLUEPRINT: Action<FleetGetBlueprintParams, FleetGetBlueprintReturns, FleetGetBlueprintReturnsRef> = Action::new("vela/fleet", "fleet.#GetBlueprint", FleetGetBlueprintReturnsRef);
+
+/// FleetCurrentRolloutParams is what FleetCurrentRollout takes.
+#[derive(Default)]
+pub struct FleetCurrentRolloutParams {
+}
+
+impl IntoValue for FleetCurrentRolloutParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetCurrentRolloutParams> for Val<FleetCurrentRolloutParams> {
+    fn from(x: FleetCurrentRolloutParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetCurrentRolloutParamsRef reads a FleetCurrentRolloutParams through its fields.
+pub struct FleetCurrentRolloutParamsRef(pub Ref<FleetCurrentRolloutParams>);
+
+impl From<Ref<FleetCurrentRolloutParams>> for FleetCurrentRolloutParamsRef {
+    fn from(r: Ref<FleetCurrentRolloutParams>) -> Self {
+        FleetCurrentRolloutParamsRef(r)
+    }
+}
+
+/// FleetCurrentRolloutReturns is what FleetCurrentRollout returns.
+#[derive(Default)]
+pub struct FleetCurrentRolloutReturns {
+}
+
+impl IntoValue for FleetCurrentRolloutReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetCurrentRolloutReturns> for Val<FleetCurrentRolloutReturns> {
+    fn from(x: FleetCurrentRolloutReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetCurrentRolloutReturnsRef reads a FleetCurrentRolloutReturns through its fields.
+pub struct FleetCurrentRolloutReturnsRef(pub Ref<FleetCurrentRolloutReturns>);
+
+impl From<Ref<FleetCurrentRolloutReturns>> for FleetCurrentRolloutReturnsRef {
+    fn from(r: Ref<FleetCurrentRolloutReturns>) -> Self {
+        FleetCurrentRolloutReturnsRef(r)
+    }
+}
+
+/// The action fleet.#CurrentRollout of vela/fleet.
+pub const FLEET_CURRENT_ROLLOUT: Action<FleetCurrentRolloutParams, FleetCurrentRolloutReturns, FleetCurrentRolloutReturnsRef> = Action::new("vela/fleet", "fleet.#CurrentRollout", FleetCurrentRolloutReturnsRef);
+
+/// FleetSelectClustersParams is what FleetSelectClusters takes.
+#[derive(Default)]
+pub struct FleetSelectClustersParams {
+    /// The labels of the clusters to take. Every cluster no step before it has, if left out.
+    pub match_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// How many to take at most.
+    pub max_clusters: Val<i64>,
+}
+
+impl IntoValue for FleetSelectClustersParams {
+    fn into_value(self) -> Value {
+        fields(vec![("matchLabels", self.match_labels.into_value()), ("maxClusters", self.max_clusters.into_value())])
+    }
+}
+
+impl From<FleetSelectClustersParams> for Val<FleetSelectClustersParams> {
+    fn from(x: FleetSelectClustersParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetSelectClustersParamsRef reads a FleetSelectClustersParams through its fields.
+pub struct FleetSelectClustersParamsRef(pub Ref<FleetSelectClustersParams>);
+
+impl From<Ref<FleetSelectClustersParams>> for FleetSelectClustersParamsRef {
+    fn from(r: Ref<FleetSelectClustersParams>) -> Self {
+        FleetSelectClustersParamsRef(r)
+    }
+}
+
+impl FleetSelectClustersParamsRef {
+    pub fn match_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("matchLabels")
+    }
+    pub fn max_clusters(&self) -> Ref<i64> {
+        self.0.child("maxClusters")
+    }
+}
+
+/// FleetSelectClustersReturns is what FleetSelectClusters returns.
+#[derive(Default)]
+pub struct FleetSelectClustersReturns {
+}
+
+impl IntoValue for FleetSelectClustersReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetSelectClustersReturns> for Val<FleetSelectClustersReturns> {
+    fn from(x: FleetSelectClustersReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetSelectClustersReturnsRef reads a FleetSelectClustersReturns through its fields.
+pub struct FleetSelectClustersReturnsRef(pub Ref<FleetSelectClustersReturns>);
+
+impl From<Ref<FleetSelectClustersReturns>> for FleetSelectClustersReturnsRef {
+    fn from(r: Ref<FleetSelectClustersReturns>) -> Self {
+        FleetSelectClustersReturnsRef(r)
+    }
+}
+
+/// The action fleet.#SelectClusters of vela/fleet.
+pub const FLEET_SELECT_CLUSTERS: Action<FleetSelectClustersParams, FleetSelectClustersReturns, FleetSelectClustersReturnsRef> = Action::new("vela/fleet", "fleet.#SelectClusters", FleetSelectClustersReturnsRef);
+
+/// FleetMoveClustersParams is what FleetMoveClusters takes.
+#[derive(Default)]
+pub struct FleetMoveClustersParams {
+    /// Their names, such as #SelectClusters returns.
+    pub clusters: Val<Vec<Val<String>>>,
+    /// How long each may wait for the clusters it requires. 10m, if left out.
+    pub timeout: Val<String>,
+}
+
+impl IntoValue for FleetMoveClustersParams {
+    fn into_value(self) -> Value {
+        fields(vec![("clusters", self.clusters.into_value()), ("timeout", self.timeout.into_value())])
+    }
+}
+
+impl From<FleetMoveClustersParams> for Val<FleetMoveClustersParams> {
+    fn from(x: FleetMoveClustersParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetMoveClustersParamsRef reads a FleetMoveClustersParams through its fields.
+pub struct FleetMoveClustersParamsRef(pub Ref<FleetMoveClustersParams>);
+
+impl From<Ref<FleetMoveClustersParams>> for FleetMoveClustersParamsRef {
+    fn from(r: Ref<FleetMoveClustersParams>) -> Self {
+        FleetMoveClustersParamsRef(r)
+    }
+}
+
+impl FleetMoveClustersParamsRef {
+    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("clusters")
+    }
+    pub fn timeout(&self) -> Ref<String> {
+        self.0.child("timeout")
+    }
+}
+
+/// FleetMoveClustersReturns is what FleetMoveClusters returns.
+#[derive(Default)]
+pub struct FleetMoveClustersReturns {
+}
+
+impl IntoValue for FleetMoveClustersReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetMoveClustersReturns> for Val<FleetMoveClustersReturns> {
+    fn from(x: FleetMoveClustersReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetMoveClustersReturnsRef reads a FleetMoveClustersReturns through its fields.
+pub struct FleetMoveClustersReturnsRef(pub Ref<FleetMoveClustersReturns>);
+
+impl From<Ref<FleetMoveClustersReturns>> for FleetMoveClustersReturnsRef {
+    fn from(r: Ref<FleetMoveClustersReturns>) -> Self {
+        FleetMoveClustersReturnsRef(r)
+    }
+}
+
+/// The action fleet.#MoveClusters of vela/fleet.
+pub const FLEET_MOVE_CLUSTERS: Action<FleetMoveClustersParams, FleetMoveClustersReturns, FleetMoveClustersReturnsRef> = Action::new("vela/fleet", "fleet.#MoveClusters", FleetMoveClustersReturnsRef);
+
+/// FleetWaitClustersParams is what FleetWaitClusters takes.
+#[derive(Default)]
+pub struct FleetWaitClustersParams {
+    /// Their names. Every cluster the rollout moved, if left out.
+    pub clusters: Val<Vec<Val<String>>>,
+    /// How long each has to be healthy, such as 10m, from when it was moved.
+    pub timeout: Val<String>,
+    /// How long each has to stay healthy, such as 5m.
+    pub healthy_for: Val<String>,
+}
+
+impl IntoValue for FleetWaitClustersParams {
+    fn into_value(self) -> Value {
+        fields(vec![("clusters", self.clusters.into_value()), ("timeout", self.timeout.into_value()), ("healthyFor", self.healthy_for.into_value())])
+    }
+}
+
+impl From<FleetWaitClustersParams> for Val<FleetWaitClustersParams> {
+    fn from(x: FleetWaitClustersParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetWaitClustersParamsRef reads a FleetWaitClustersParams through its fields.
+pub struct FleetWaitClustersParamsRef(pub Ref<FleetWaitClustersParams>);
+
+impl From<Ref<FleetWaitClustersParams>> for FleetWaitClustersParamsRef {
+    fn from(r: Ref<FleetWaitClustersParams>) -> Self {
+        FleetWaitClustersParamsRef(r)
+    }
+}
+
+impl FleetWaitClustersParamsRef {
+    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("clusters")
+    }
+    pub fn timeout(&self) -> Ref<String> {
+        self.0.child("timeout")
+    }
+    pub fn healthy_for(&self) -> Ref<String> {
+        self.0.child("healthyFor")
+    }
+}
+
+/// FleetWaitClustersReturns is what FleetWaitClusters returns.
+#[derive(Default)]
+pub struct FleetWaitClustersReturns {
+}
+
+impl IntoValue for FleetWaitClustersReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetWaitClustersReturns> for Val<FleetWaitClustersReturns> {
+    fn from(x: FleetWaitClustersReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetWaitClustersReturnsRef reads a FleetWaitClustersReturns through its fields.
+pub struct FleetWaitClustersReturnsRef(pub Ref<FleetWaitClustersReturns>);
+
+impl From<Ref<FleetWaitClustersReturns>> for FleetWaitClustersReturnsRef {
+    fn from(r: Ref<FleetWaitClustersReturns>) -> Self {
+        FleetWaitClustersReturnsRef(r)
+    }
+}
+
+/// The action fleet.#WaitClusters of vela/fleet.
+pub const FLEET_WAIT_CLUSTERS: Action<FleetWaitClustersParams, FleetWaitClustersReturns, FleetWaitClustersReturnsRef> = Action::new("vela/fleet", "fleet.#WaitClusters", FleetWaitClustersReturnsRef);
+
+/// FleetRollClustersParams is what FleetRollClusters takes.
+#[derive(Default)]
+pub struct FleetRollClustersParams {
+    /// The labels of the clusters to move. Every cluster no step before it has, if left out.
+    pub match_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// How many to move at most.
+    pub max_clusters: Val<i64>,
+    /// How many are on their way at a time. All of them, if left out.
+    pub batch_size: Val<i64>,
+    /// How long each has to be healthy, such as 10m, from when it was moved.
+    pub timeout: Val<String>,
+    /// How long each has to stay healthy, such as 5m.
+    pub healthy_for: Val<String>,
+}
+
+impl IntoValue for FleetRollClustersParams {
+    fn into_value(self) -> Value {
+        fields(vec![("matchLabels", self.match_labels.into_value()), ("maxClusters", self.max_clusters.into_value()), ("batchSize", self.batch_size.into_value()), ("timeout", self.timeout.into_value()), ("healthyFor", self.healthy_for.into_value())])
+    }
+}
+
+impl From<FleetRollClustersParams> for Val<FleetRollClustersParams> {
+    fn from(x: FleetRollClustersParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetRollClustersParamsRef reads a FleetRollClustersParams through its fields.
+pub struct FleetRollClustersParamsRef(pub Ref<FleetRollClustersParams>);
+
+impl From<Ref<FleetRollClustersParams>> for FleetRollClustersParamsRef {
+    fn from(r: Ref<FleetRollClustersParams>) -> Self {
+        FleetRollClustersParamsRef(r)
+    }
+}
+
+impl FleetRollClustersParamsRef {
+    pub fn match_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("matchLabels")
+    }
+    pub fn max_clusters(&self) -> Ref<i64> {
+        self.0.child("maxClusters")
+    }
+    pub fn batch_size(&self) -> Ref<i64> {
+        self.0.child("batchSize")
+    }
+    pub fn timeout(&self) -> Ref<String> {
+        self.0.child("timeout")
+    }
+    pub fn healthy_for(&self) -> Ref<String> {
+        self.0.child("healthyFor")
+    }
+}
+
+/// FleetRollClustersReturns is what FleetRollClusters returns.
+#[derive(Default)]
+pub struct FleetRollClustersReturns {
+}
+
+impl IntoValue for FleetRollClustersReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetRollClustersReturns> for Val<FleetRollClustersReturns> {
+    fn from(x: FleetRollClustersReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetRollClustersReturnsRef reads a FleetRollClustersReturns through its fields.
+pub struct FleetRollClustersReturnsRef(pub Ref<FleetRollClustersReturns>);
+
+impl From<Ref<FleetRollClustersReturns>> for FleetRollClustersReturnsRef {
+    fn from(r: Ref<FleetRollClustersReturns>) -> Self {
+        FleetRollClustersReturnsRef(r)
+    }
+}
+
+/// The action fleet.#RollClusters of vela/fleet.
+pub const FLEET_ROLL_CLUSTERS: Action<FleetRollClustersParams, FleetRollClustersReturns, FleetRollClustersReturnsRef> = Action::new("vela/fleet", "fleet.#RollClusters", FleetRollClustersReturnsRef);
+
+/// FleetUndoRolloutParams is what FleetUndoRollout takes.
+#[derive(Default)]
+pub struct FleetUndoRolloutParams {
+    /// Their names. Every cluster the rollout moved, if left out.
+    pub clusters: Val<Vec<Val<String>>>,
+    /// How long each has to be healthy again, such as 10m.
+    pub timeout: Val<String>,
+}
+
+impl IntoValue for FleetUndoRolloutParams {
+    fn into_value(self) -> Value {
+        fields(vec![("clusters", self.clusters.into_value()), ("timeout", self.timeout.into_value())])
+    }
+}
+
+impl From<FleetUndoRolloutParams> for Val<FleetUndoRolloutParams> {
+    fn from(x: FleetUndoRolloutParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetUndoRolloutParamsRef reads a FleetUndoRolloutParams through its fields.
+pub struct FleetUndoRolloutParamsRef(pub Ref<FleetUndoRolloutParams>);
+
+impl From<Ref<FleetUndoRolloutParams>> for FleetUndoRolloutParamsRef {
+    fn from(r: Ref<FleetUndoRolloutParams>) -> Self {
+        FleetUndoRolloutParamsRef(r)
+    }
+}
+
+impl FleetUndoRolloutParamsRef {
+    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("clusters")
+    }
+    pub fn timeout(&self) -> Ref<String> {
+        self.0.child("timeout")
+    }
+}
+
+/// FleetUndoRolloutReturns is what FleetUndoRollout returns.
+#[derive(Default)]
+pub struct FleetUndoRolloutReturns {
+}
+
+impl IntoValue for FleetUndoRolloutReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<FleetUndoRolloutReturns> for Val<FleetUndoRolloutReturns> {
+    fn from(x: FleetUndoRolloutReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetUndoRolloutReturnsRef reads a FleetUndoRolloutReturns through its fields.
+pub struct FleetUndoRolloutReturnsRef(pub Ref<FleetUndoRolloutReturns>);
+
+impl From<Ref<FleetUndoRolloutReturns>> for FleetUndoRolloutReturnsRef {
+    fn from(r: Ref<FleetUndoRolloutReturns>) -> Self {
+        FleetUndoRolloutReturnsRef(r)
+    }
+}
+
+/// The action fleet.#UndoRollout of vela/fleet.
+pub const FLEET_UNDO_ROLLOUT: Action<FleetUndoRolloutParams, FleetUndoRolloutReturns, FleetUndoRolloutReturnsRef> = Action::new("vela/fleet", "fleet.#UndoRollout", FleetUndoRolloutReturnsRef);
+
+/// FleetStartRolloutParams is what FleetStartRollout takes.
+#[derive(Default)]
+pub struct FleetStartRolloutParams {
+    /// Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named.
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    /// The ClusterBlueprint whose clusters move.
+    pub blueprint: Val<String>,
+    /// The ClusterBlueprintRevision they move to. The newest published, if left out.
+    pub revision: Val<String>,
+    /// The ClusterRolloutStrategy it goes by. Every cluster at once, if left out.
+    pub strategy: Val<String>,
+    /// The labels of the clusters to move. All that follow the blueprint, if left out.
+    pub match_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// Whether it may take a cluster out of the versions that other clusters require of it.
+    pub break_requirements: Val<bool>,
+}
+
+impl IntoValue for FleetStartRolloutParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("blueprint", self.blueprint.into_value()), ("revision", self.revision.into_value()), ("strategy", self.strategy.into_value()), ("matchLabels", self.match_labels.into_value()), ("breakRequirements", self.break_requirements.into_value())])
+    }
+}
+
+impl From<FleetStartRolloutParams> for Val<FleetStartRolloutParams> {
+    fn from(x: FleetStartRolloutParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetStartRolloutParamsRef reads a FleetStartRolloutParams through its fields.
+pub struct FleetStartRolloutParamsRef(pub Ref<FleetStartRolloutParams>);
+
+impl From<Ref<FleetStartRolloutParams>> for FleetStartRolloutParamsRef {
+    fn from(r: Ref<FleetStartRolloutParams>) -> Self {
+        FleetStartRolloutParamsRef(r)
+    }
+}
+
+impl FleetStartRolloutParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn blueprint(&self) -> Ref<String> {
+        self.0.child("blueprint")
+    }
+    pub fn revision(&self) -> Ref<String> {
+        self.0.child("revision")
+    }
+    pub fn strategy(&self) -> Ref<String> {
+        self.0.child("strategy")
+    }
+    pub fn match_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("matchLabels")
+    }
+    pub fn break_requirements(&self) -> Ref<bool> {
+        self.0.child("breakRequirements")
+    }
+}
+
+/// FleetStartRolloutReturns is what FleetStartRollout returns.
+#[derive(Default)]
+pub struct FleetStartRolloutReturns {
+    pub name: Val<String>,
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetStartRolloutReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetStartRolloutReturns> for Val<FleetStartRolloutReturns> {
+    fn from(x: FleetStartRolloutReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetStartRolloutReturnsRef reads a FleetStartRolloutReturns through its fields.
+pub struct FleetStartRolloutReturnsRef(pub Ref<FleetStartRolloutReturns>);
+
+impl From<Ref<FleetStartRolloutReturns>> for FleetStartRolloutReturnsRef {
+    fn from(r: Ref<FleetStartRolloutReturns>) -> Self {
+        FleetStartRolloutReturnsRef(r)
+    }
+}
+
+impl FleetStartRolloutReturnsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// The action fleet.#StartRollout of vela/fleet.
+pub const FLEET_START_ROLLOUT: Action<FleetStartRolloutParams, FleetStartRolloutReturns, FleetStartRolloutReturnsRef> = Action::new("vela/fleet", "fleet.#StartRollout", FleetStartRolloutReturnsRef);
+
+/// FleetGetRolloutParams is what FleetGetRollout takes.
+#[derive(Default)]
+pub struct FleetGetRolloutParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetGetRolloutParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetGetRolloutParams> for Val<FleetGetRolloutParams> {
+    fn from(x: FleetGetRolloutParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetRolloutParamsRef reads a FleetGetRolloutParams through its fields.
+pub struct FleetGetRolloutParamsRef(pub Ref<FleetGetRolloutParams>);
+
+impl From<Ref<FleetGetRolloutParams>> for FleetGetRolloutParamsRef {
+    fn from(r: Ref<FleetGetRolloutParams>) -> Self {
+        FleetGetRolloutParamsRef(r)
+    }
+}
+
+impl FleetGetRolloutParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// FleetGetRolloutReturns is what FleetGetRollout returns.
+#[derive(Default)]
+pub struct FleetGetRolloutReturns {
+    /// The rest is empty where this is false.
+    pub found: Val<bool>,
+    /// Whether it has ended.
+    pub over: Val<bool>,
+}
+
+impl IntoValue for FleetGetRolloutReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("over", self.over.into_value())])
+    }
+}
+
+impl From<FleetGetRolloutReturns> for Val<FleetGetRolloutReturns> {
+    fn from(x: FleetGetRolloutReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetRolloutReturnsRef reads a FleetGetRolloutReturns through its fields.
+pub struct FleetGetRolloutReturnsRef(pub Ref<FleetGetRolloutReturns>);
+
+impl From<Ref<FleetGetRolloutReturns>> for FleetGetRolloutReturnsRef {
+    fn from(r: Ref<FleetGetRolloutReturns>) -> Self {
+        FleetGetRolloutReturnsRef(r)
+    }
+}
+
+impl FleetGetRolloutReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn over(&self) -> Ref<bool> {
+        self.0.child("over")
+    }
+}
+
+/// The action fleet.#GetRollout of vela/fleet.
+pub const FLEET_GET_ROLLOUT: Action<FleetGetRolloutParams, FleetGetRolloutReturns, FleetGetRolloutReturnsRef> = Action::new("vela/fleet", "fleet.#GetRollout", FleetGetRolloutReturnsRef);
+
+/// FleetWaitRolloutParams is what FleetWaitRollout takes.
+#[derive(Default)]
+pub struct FleetWaitRolloutParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetWaitRolloutParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetWaitRolloutParams> for Val<FleetWaitRolloutParams> {
+    fn from(x: FleetWaitRolloutParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetWaitRolloutParamsRef reads a FleetWaitRolloutParams through its fields.
+pub struct FleetWaitRolloutParamsRef(pub Ref<FleetWaitRolloutParams>);
+
+impl From<Ref<FleetWaitRolloutParams>> for FleetWaitRolloutParamsRef {
+    fn from(r: Ref<FleetWaitRolloutParams>) -> Self {
+        FleetWaitRolloutParamsRef(r)
+    }
+}
+
+impl FleetWaitRolloutParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// FleetWaitRolloutReturns is what FleetWaitRollout returns.
+#[derive(Default)]
+pub struct FleetWaitRolloutReturns {
+    pub found: Val<bool>,
+    pub over: Val<bool>,
+}
+
+impl IntoValue for FleetWaitRolloutReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("over", self.over.into_value())])
+    }
+}
+
+impl From<FleetWaitRolloutReturns> for Val<FleetWaitRolloutReturns> {
+    fn from(x: FleetWaitRolloutReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetWaitRolloutReturnsRef reads a FleetWaitRolloutReturns through its fields.
+pub struct FleetWaitRolloutReturnsRef(pub Ref<FleetWaitRolloutReturns>);
+
+impl From<Ref<FleetWaitRolloutReturns>> for FleetWaitRolloutReturnsRef {
+    fn from(r: Ref<FleetWaitRolloutReturns>) -> Self {
+        FleetWaitRolloutReturnsRef(r)
+    }
+}
+
+impl FleetWaitRolloutReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn over(&self) -> Ref<bool> {
+        self.0.child("over")
+    }
+}
+
+/// The action fleet.#WaitRollout of vela/fleet.
+pub const FLEET_WAIT_ROLLOUT: Action<FleetWaitRolloutParams, FleetWaitRolloutReturns, FleetWaitRolloutReturnsRef> = Action::new("vela/fleet", "fleet.#WaitRollout", FleetWaitRolloutReturnsRef);
+
+/// FleetRunRolloutParams is what FleetRunRollout takes.
+#[derive(Default)]
+pub struct FleetRunRolloutParams {
+    /// Of the ClusterRollout. If left out, it is made of the workflow's name and the run of the step, so a step that starts more than one has to name them. In a step of a ClusterRollout it is made of what is asked too, so none has to be named.
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    /// The ClusterBlueprint whose clusters move.
+    pub blueprint: Val<String>,
+    /// The ClusterBlueprintRevision they move to. The newest published, if left out.
+    pub revision: Val<String>,
+    /// The ClusterRolloutStrategy it goes by. Every cluster at once, if left out.
+    pub strategy: Val<String>,
+    /// The labels of the clusters to move. All that follow the blueprint, if left out.
+    pub match_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// Whether it may take a cluster out of the versions that other clusters require of it.
+    pub break_requirements: Val<bool>,
+}
+
+impl IntoValue for FleetRunRolloutParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("blueprint", self.blueprint.into_value()), ("revision", self.revision.into_value()), ("strategy", self.strategy.into_value()), ("matchLabels", self.match_labels.into_value()), ("breakRequirements", self.break_requirements.into_value())])
+    }
+}
+
+impl From<FleetRunRolloutParams> for Val<FleetRunRolloutParams> {
+    fn from(x: FleetRunRolloutParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetRunRolloutParamsRef reads a FleetRunRolloutParams through its fields.
+pub struct FleetRunRolloutParamsRef(pub Ref<FleetRunRolloutParams>);
+
+impl From<Ref<FleetRunRolloutParams>> for FleetRunRolloutParamsRef {
+    fn from(r: Ref<FleetRunRolloutParams>) -> Self {
+        FleetRunRolloutParamsRef(r)
+    }
+}
+
+impl FleetRunRolloutParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn blueprint(&self) -> Ref<String> {
+        self.0.child("blueprint")
+    }
+    pub fn revision(&self) -> Ref<String> {
+        self.0.child("revision")
+    }
+    pub fn strategy(&self) -> Ref<String> {
+        self.0.child("strategy")
+    }
+    pub fn match_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("matchLabels")
+    }
+    pub fn break_requirements(&self) -> Ref<bool> {
+        self.0.child("breakRequirements")
+    }
+}
+
+/// FleetRunRolloutReturns is what FleetRunRollout returns.
+#[derive(Default)]
+pub struct FleetRunRolloutReturns {
+    pub found: Val<bool>,
+    pub over: Val<bool>,
+}
+
+impl IntoValue for FleetRunRolloutReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("over", self.over.into_value())])
+    }
+}
+
+impl From<FleetRunRolloutReturns> for Val<FleetRunRolloutReturns> {
+    fn from(x: FleetRunRolloutReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetRunRolloutReturnsRef reads a FleetRunRolloutReturns through its fields.
+pub struct FleetRunRolloutReturnsRef(pub Ref<FleetRunRolloutReturns>);
+
+impl From<Ref<FleetRunRolloutReturns>> for FleetRunRolloutReturnsRef {
+    fn from(r: Ref<FleetRunRolloutReturns>) -> Self {
+        FleetRunRolloutReturnsRef(r)
+    }
+}
+
+impl FleetRunRolloutReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn over(&self) -> Ref<bool> {
+        self.0.child("over")
+    }
+}
+
+/// The action fleet.#RunRollout of vela/fleet.
+pub const FLEET_RUN_ROLLOUT: Action<FleetRunRolloutParams, FleetRunRolloutReturns, FleetRunRolloutReturnsRef> = Action::new("vela/fleet", "fleet.#RunRollout", FleetRunRolloutReturnsRef);
+
+/// FleetGetPoolParams is what FleetGetPool takes.
+#[derive(Default)]
+pub struct FleetGetPoolParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetGetPoolParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetGetPoolParams> for Val<FleetGetPoolParams> {
+    fn from(x: FleetGetPoolParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetPoolParamsRef reads a FleetGetPoolParams through its fields.
+pub struct FleetGetPoolParamsRef(pub Ref<FleetGetPoolParams>);
+
+impl From<Ref<FleetGetPoolParams>> for FleetGetPoolParamsRef {
+    fn from(r: Ref<FleetGetPoolParams>) -> Self {
+        FleetGetPoolParamsRef(r)
+    }
+}
+
+impl FleetGetPoolParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// FleetGetPoolReturns is what FleetGetPool returns.
+#[derive(Default)]
+pub struct FleetGetPoolReturns {
+    /// The rest is empty where this is false.
+    pub found: Val<bool>,
+}
+
+impl IntoValue for FleetGetPoolReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<FleetGetPoolReturns> for Val<FleetGetPoolReturns> {
+    fn from(x: FleetGetPoolReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetGetPoolReturnsRef reads a FleetGetPoolReturns through its fields.
+pub struct FleetGetPoolReturnsRef(pub Ref<FleetGetPoolReturns>);
+
+impl From<Ref<FleetGetPoolReturns>> for FleetGetPoolReturnsRef {
+    fn from(r: Ref<FleetGetPoolReturns>) -> Self {
+        FleetGetPoolReturnsRef(r)
+    }
+}
+
+impl FleetGetPoolReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action fleet.#GetPool of vela/fleet.
+pub const FLEET_GET_POOL: Action<FleetGetPoolParams, FleetGetPoolReturns, FleetGetPoolReturnsRef> = Action::new("vela/fleet", "fleet.#GetPool", FleetGetPoolReturnsRef);
+
+/// FleetListPoolsParams is what FleetListPools takes.
+#[derive(Default)]
+pub struct FleetListPoolsParams {
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    /// All of them, if left out.
+    pub labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for FleetListPoolsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("namespace", self.namespace.into_value()), ("labels", self.labels.into_value())])
+    }
+}
+
+impl From<FleetListPoolsParams> for Val<FleetListPoolsParams> {
+    fn from(x: FleetListPoolsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetListPoolsParamsRef reads a FleetListPoolsParams through its fields.
+pub struct FleetListPoolsParamsRef(pub Ref<FleetListPoolsParams>);
+
+impl From<Ref<FleetListPoolsParams>> for FleetListPoolsParamsRef {
+    fn from(r: Ref<FleetListPoolsParams>) -> Self {
+        FleetListPoolsParamsRef(r)
+    }
+}
+
+impl FleetListPoolsParamsRef {
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("labels")
+    }
+}
+
+/// FleetListPoolsReturns is what FleetListPools returns.
+#[derive(Default)]
+pub struct FleetListPoolsReturns {
+    pub pools: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for FleetListPoolsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("pools", self.pools.into_value())])
+    }
+}
+
+impl From<FleetListPoolsReturns> for Val<FleetListPoolsReturns> {
+    fn from(x: FleetListPoolsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetListPoolsReturnsRef reads a FleetListPoolsReturns through its fields.
+pub struct FleetListPoolsReturnsRef(pub Ref<FleetListPoolsReturns>);
+
+impl From<Ref<FleetListPoolsReturns>> for FleetListPoolsReturnsRef {
+    fn from(r: Ref<FleetListPoolsReturns>) -> Self {
+        FleetListPoolsReturnsRef(r)
+    }
+}
+
+impl FleetListPoolsReturnsRef {
+    pub fn pools(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("pools")
+    }
+}
+
+/// The action fleet.#ListPools of vela/fleet.
+pub const FLEET_LIST_POOLS: Action<FleetListPoolsParams, FleetListPoolsReturns, FleetListPoolsReturnsRef> = Action::new("vela/fleet", "fleet.#ListPools", FleetListPoolsReturnsRef);
+
+/// FleetScalePoolParams is what FleetScalePool takes.
+#[derive(Default)]
+pub struct FleetScalePoolParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    pub replicas: Val<i64>,
+}
+
+impl IntoValue for FleetScalePoolParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("replicas", self.replicas.into_value())])
+    }
+}
+
+impl From<FleetScalePoolParams> for Val<FleetScalePoolParams> {
+    fn from(x: FleetScalePoolParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetScalePoolParamsRef reads a FleetScalePoolParams through its fields.
+pub struct FleetScalePoolParamsRef(pub Ref<FleetScalePoolParams>);
+
+impl From<Ref<FleetScalePoolParams>> for FleetScalePoolParamsRef {
+    fn from(r: Ref<FleetScalePoolParams>) -> Self {
+        FleetScalePoolParamsRef(r)
+    }
+}
+
+impl FleetScalePoolParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn replicas(&self) -> Ref<i64> {
+        self.0.child("replicas")
+    }
+}
+
+/// FleetScalePoolReturns is what FleetScalePool returns.
+#[derive(Default)]
+pub struct FleetScalePoolReturns {
+    pub found: Val<bool>,
+}
+
+impl IntoValue for FleetScalePoolReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<FleetScalePoolReturns> for Val<FleetScalePoolReturns> {
+    fn from(x: FleetScalePoolReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetScalePoolReturnsRef reads a FleetScalePoolReturns through its fields.
+pub struct FleetScalePoolReturnsRef(pub Ref<FleetScalePoolReturns>);
+
+impl From<Ref<FleetScalePoolReturns>> for FleetScalePoolReturnsRef {
+    fn from(r: Ref<FleetScalePoolReturns>) -> Self {
+        FleetScalePoolReturnsRef(r)
+    }
+}
+
+impl FleetScalePoolReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action fleet.#ScalePool of vela/fleet.
+pub const FLEET_SCALE_POOL: Action<FleetScalePoolParams, FleetScalePoolReturns, FleetScalePoolReturnsRef> = Action::new("vela/fleet", "fleet.#ScalePool", FleetScalePoolReturnsRef);
+
+/// FleetWaitPoolParams is what FleetWaitPool takes.
+#[derive(Default)]
+pub struct FleetWaitPoolParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for FleetWaitPoolParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<FleetWaitPoolParams> for Val<FleetWaitPoolParams> {
+    fn from(x: FleetWaitPoolParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetWaitPoolParamsRef reads a FleetWaitPoolParams through its fields.
+pub struct FleetWaitPoolParamsRef(pub Ref<FleetWaitPoolParams>);
+
+impl From<Ref<FleetWaitPoolParams>> for FleetWaitPoolParamsRef {
+    fn from(r: Ref<FleetWaitPoolParams>) -> Self {
+        FleetWaitPoolParamsRef(r)
+    }
+}
+
+impl FleetWaitPoolParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// FleetWaitPoolReturns is what FleetWaitPool returns.
+#[derive(Default)]
+pub struct FleetWaitPoolReturns {
+    pub found: Val<bool>,
+}
+
+impl IntoValue for FleetWaitPoolReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<FleetWaitPoolReturns> for Val<FleetWaitPoolReturns> {
+    fn from(x: FleetWaitPoolReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetWaitPoolReturnsRef reads a FleetWaitPoolReturns through its fields.
+pub struct FleetWaitPoolReturnsRef(pub Ref<FleetWaitPoolReturns>);
+
+impl From<Ref<FleetWaitPoolReturns>> for FleetWaitPoolReturnsRef {
+    fn from(r: Ref<FleetWaitPoolReturns>) -> Self {
+        FleetWaitPoolReturnsRef(r)
+    }
+}
+
+impl FleetWaitPoolReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action fleet.#WaitPool of vela/fleet.
+pub const FLEET_WAIT_POOL: Action<FleetWaitPoolParams, FleetWaitPoolReturns, FleetWaitPoolReturnsRef> = Action::new("vela/fleet", "fleet.#WaitPool", FleetWaitPoolReturnsRef);
+
+/// FleetScalePoolAndWaitParams is what FleetScalePoolAndWait takes.
+#[derive(Default)]
+pub struct FleetScalePoolAndWaitParams {
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    pub replicas: Val<i64>,
+}
+
+impl IntoValue for FleetScalePoolAndWaitParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("replicas", self.replicas.into_value())])
+    }
+}
+
+impl From<FleetScalePoolAndWaitParams> for Val<FleetScalePoolAndWaitParams> {
+    fn from(x: FleetScalePoolAndWaitParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetScalePoolAndWaitParamsRef reads a FleetScalePoolAndWaitParams through its fields.
+pub struct FleetScalePoolAndWaitParamsRef(pub Ref<FleetScalePoolAndWaitParams>);
+
+impl From<Ref<FleetScalePoolAndWaitParams>> for FleetScalePoolAndWaitParamsRef {
+    fn from(r: Ref<FleetScalePoolAndWaitParams>) -> Self {
+        FleetScalePoolAndWaitParamsRef(r)
+    }
+}
+
+impl FleetScalePoolAndWaitParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn replicas(&self) -> Ref<i64> {
+        self.0.child("replicas")
+    }
+}
+
+/// FleetScalePoolAndWaitReturns is what FleetScalePoolAndWait returns.
+#[derive(Default)]
+pub struct FleetScalePoolAndWaitReturns {
+    pub found: Val<bool>,
+}
+
+impl IntoValue for FleetScalePoolAndWaitReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<FleetScalePoolAndWaitReturns> for Val<FleetScalePoolAndWaitReturns> {
+    fn from(x: FleetScalePoolAndWaitReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetScalePoolAndWaitReturnsRef reads a FleetScalePoolAndWaitReturns through its fields.
+pub struct FleetScalePoolAndWaitReturnsRef(pub Ref<FleetScalePoolAndWaitReturns>);
+
+impl From<Ref<FleetScalePoolAndWaitReturns>> for FleetScalePoolAndWaitReturnsRef {
+    fn from(r: Ref<FleetScalePoolAndWaitReturns>) -> Self {
+        FleetScalePoolAndWaitReturnsRef(r)
+    }
+}
+
+impl FleetScalePoolAndWaitReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action fleet.#ScalePoolAndWait of vela/fleet.
+pub const FLEET_SCALE_POOL_AND_WAIT: Action<FleetScalePoolAndWaitParams, FleetScalePoolAndWaitReturns, FleetScalePoolAndWaitReturnsRef> = Action::new("vela/fleet", "fleet.#ScalePoolAndWait", FleetScalePoolAndWaitReturnsRef);
+
+/// FleetReplaceMemberParams is what FleetReplaceMember takes.
+#[derive(Default)]
+pub struct FleetReplaceMemberParams {
+    /// Of the ClusterPool.
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    /// The member by its name, or else by its number. Give one of the two.
+    pub member: Val<String>,
+    pub index: Val<i64>,
+}
+
+impl IntoValue for FleetReplaceMemberParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("member", self.member.into_value()), ("index", self.index.into_value())])
+    }
+}
+
+impl From<FleetReplaceMemberParams> for Val<FleetReplaceMemberParams> {
+    fn from(x: FleetReplaceMemberParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetReplaceMemberParamsRef reads a FleetReplaceMemberParams through its fields.
+pub struct FleetReplaceMemberParamsRef(pub Ref<FleetReplaceMemberParams>);
+
+impl From<Ref<FleetReplaceMemberParams>> for FleetReplaceMemberParamsRef {
+    fn from(r: Ref<FleetReplaceMemberParams>) -> Self {
+        FleetReplaceMemberParamsRef(r)
+    }
+}
+
+impl FleetReplaceMemberParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn member(&self) -> Ref<String> {
+        self.0.child("member")
+    }
+    pub fn index(&self) -> Ref<i64> {
+        self.0.child("index")
+    }
+}
+
+/// FleetReplaceMemberReturns is what FleetReplaceMember returns.
+#[derive(Default)]
+pub struct FleetReplaceMemberReturns {
+    pub found: Val<bool>,
+    /// The name of the member that goes.
+    pub member: Val<String>,
+    /// Whether nothing is left of it.
+    pub gone: Val<bool>,
+}
+
+impl IntoValue for FleetReplaceMemberReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("member", self.member.into_value()), ("gone", self.gone.into_value())])
+    }
+}
+
+impl From<FleetReplaceMemberReturns> for Val<FleetReplaceMemberReturns> {
+    fn from(x: FleetReplaceMemberReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetReplaceMemberReturnsRef reads a FleetReplaceMemberReturns through its fields.
+pub struct FleetReplaceMemberReturnsRef(pub Ref<FleetReplaceMemberReturns>);
+
+impl From<Ref<FleetReplaceMemberReturns>> for FleetReplaceMemberReturnsRef {
+    fn from(r: Ref<FleetReplaceMemberReturns>) -> Self {
+        FleetReplaceMemberReturnsRef(r)
+    }
+}
+
+impl FleetReplaceMemberReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn member(&self) -> Ref<String> {
+        self.0.child("member")
+    }
+    pub fn gone(&self) -> Ref<bool> {
+        self.0.child("gone")
+    }
+}
+
+/// The action fleet.#ReplaceMember of vela/fleet.
+pub const FLEET_REPLACE_MEMBER: Action<FleetReplaceMemberParams, FleetReplaceMemberReturns, FleetReplaceMemberReturnsRef> = Action::new("vela/fleet", "fleet.#ReplaceMember", FleetReplaceMemberReturnsRef);
+
+/// FleetReplaceMemberAndWaitParams is what FleetReplaceMemberAndWait takes.
+#[derive(Default)]
+pub struct FleetReplaceMemberAndWaitParams {
+    /// Of the ClusterPool.
+    pub name: Val<String>,
+    /// The running workflow's, if left out.
+    pub namespace: Val<String>,
+    /// The member by its name, or else by its number. Give one of the two.
+    pub member: Val<String>,
+    pub index: Val<i64>,
+}
+
+impl IntoValue for FleetReplaceMemberAndWaitParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("namespace", self.namespace.into_value()), ("member", self.member.into_value()), ("index", self.index.into_value())])
+    }
+}
+
+impl From<FleetReplaceMemberAndWaitParams> for Val<FleetReplaceMemberAndWaitParams> {
+    fn from(x: FleetReplaceMemberAndWaitParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetReplaceMemberAndWaitParamsRef reads a FleetReplaceMemberAndWaitParams through its fields.
+pub struct FleetReplaceMemberAndWaitParamsRef(pub Ref<FleetReplaceMemberAndWaitParams>);
+
+impl From<Ref<FleetReplaceMemberAndWaitParams>> for FleetReplaceMemberAndWaitParamsRef {
+    fn from(r: Ref<FleetReplaceMemberAndWaitParams>) -> Self {
+        FleetReplaceMemberAndWaitParamsRef(r)
+    }
+}
+
+impl FleetReplaceMemberAndWaitParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn member(&self) -> Ref<String> {
+        self.0.child("member")
+    }
+    pub fn index(&self) -> Ref<i64> {
+        self.0.child("index")
+    }
+}
+
+/// FleetReplaceMemberAndWaitReturns is what FleetReplaceMemberAndWait returns.
+#[derive(Default)]
+pub struct FleetReplaceMemberAndWaitReturns {
+    pub found: Val<bool>,
+    /// The name of the member that goes.
+    pub member: Val<String>,
+    /// Whether nothing is left of it.
+    pub gone: Val<bool>,
+}
+
+impl IntoValue for FleetReplaceMemberAndWaitReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("member", self.member.into_value()), ("gone", self.gone.into_value())])
+    }
+}
+
+impl From<FleetReplaceMemberAndWaitReturns> for Val<FleetReplaceMemberAndWaitReturns> {
+    fn from(x: FleetReplaceMemberAndWaitReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// FleetReplaceMemberAndWaitReturnsRef reads a FleetReplaceMemberAndWaitReturns through its fields.
+pub struct FleetReplaceMemberAndWaitReturnsRef(pub Ref<FleetReplaceMemberAndWaitReturns>);
+
+impl From<Ref<FleetReplaceMemberAndWaitReturns>> for FleetReplaceMemberAndWaitReturnsRef {
+    fn from(r: Ref<FleetReplaceMemberAndWaitReturns>) -> Self {
+        FleetReplaceMemberAndWaitReturnsRef(r)
+    }
+}
+
+impl FleetReplaceMemberAndWaitReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn member(&self) -> Ref<String> {
+        self.0.child("member")
+    }
+    pub fn gone(&self) -> Ref<bool> {
+        self.0.child("gone")
+    }
+}
+
+/// The action fleet.#ReplaceMemberAndWait of vela/fleet.
+pub const FLEET_REPLACE_MEMBER_AND_WAIT: Action<FleetReplaceMemberAndWaitParams, FleetReplaceMemberAndWaitReturns, FleetReplaceMemberAndWaitReturnsRef> = Action::new("vela/fleet", "fleet.#ReplaceMemberAndWait", FleetReplaceMemberAndWaitReturnsRef);
 
 /// HelmRenderParamsChartAuthSecretRef is generated.
 #[derive(Default)]
@@ -5688,6 +8938,1048 @@ impl From<Ref<OpMessageReturns>> for OpMessageReturnsRef {
 /// The action op.#Message of vela/op.
 pub const OP_MESSAGE: Action<OpMessageParams, OpMessageReturns, OpMessageReturnsRef> = Action::new("vela/op", "op.#Message", OpMessageReturnsRef);
 
+/// OperationDispatchParamsSelector is generated.
+#[derive(Default)]
+pub struct OperationDispatchParamsSelector {
+    pub component_type: Val<String>,
+    pub match_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for OperationDispatchParamsSelector {
+    fn into_value(self) -> Value {
+        fields(vec![("componentType", self.component_type.into_value()), ("matchLabels", self.match_labels.into_value())])
+    }
+}
+
+impl From<OperationDispatchParamsSelector> for Val<OperationDispatchParamsSelector> {
+    fn from(x: OperationDispatchParamsSelector) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationDispatchParamsSelectorRef reads a OperationDispatchParamsSelector through its fields.
+pub struct OperationDispatchParamsSelectorRef(pub Ref<OperationDispatchParamsSelector>);
+
+impl From<Ref<OperationDispatchParamsSelector>> for OperationDispatchParamsSelectorRef {
+    fn from(r: Ref<OperationDispatchParamsSelector>) -> Self {
+        OperationDispatchParamsSelectorRef(r)
+    }
+}
+
+impl OperationDispatchParamsSelectorRef {
+    pub fn component_type(&self) -> Ref<String> {
+        self.0.child("componentType")
+    }
+    pub fn match_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("matchLabels")
+    }
+}
+
+/// OperationDispatchParams is what OperationDispatch takes.
+#[derive(Default)]
+pub struct OperationDispatchParams {
+    /// Which components, by all that is given.
+    pub selector: Val<OperationDispatchParamsSelector>,
+    /// The OperationTemplate each child runs, which the template of this Operation must name in a step.
+    pub template: Val<String>,
+    /// The cluster the children act on. The step's own, if left out.
+    pub cluster: Val<String>,
+    pub parameters: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    pub inherit_parameters: Val<Vec<Val<String>>>,
+    pub on_child_failure: Val<Value>,
+    pub on_missing: Val<String>,
+    pub retention: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for OperationDispatchParams {
+    fn into_value(self) -> Value {
+        fields(vec![("selector", self.selector.into_value()), ("template", self.template.into_value()), ("cluster", self.cluster.into_value()), ("parameters", self.parameters.into_value()), ("inheritParameters", self.inherit_parameters.into_value()), ("onChildFailure", self.on_child_failure.into_value()), ("onMissing", self.on_missing.into_value()), ("retention", self.retention.into_value())])
+    }
+}
+
+impl From<OperationDispatchParams> for Val<OperationDispatchParams> {
+    fn from(x: OperationDispatchParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationDispatchParamsRef reads a OperationDispatchParams through its fields.
+pub struct OperationDispatchParamsRef(pub Ref<OperationDispatchParams>);
+
+impl From<Ref<OperationDispatchParams>> for OperationDispatchParamsRef {
+    fn from(r: Ref<OperationDispatchParams>) -> Self {
+        OperationDispatchParamsRef(r)
+    }
+}
+
+impl OperationDispatchParamsRef {
+    pub fn selector(&self) -> OperationDispatchParamsSelectorRef {
+        OperationDispatchParamsSelectorRef(self.0.child("selector"))
+    }
+    pub fn template(&self) -> Ref<String> {
+        self.0.child("template")
+    }
+    pub fn cluster(&self) -> Ref<String> {
+        self.0.child("cluster")
+    }
+    pub fn parameters(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("parameters")
+    }
+    pub fn inherit_parameters(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("inheritParameters")
+    }
+    pub fn on_child_failure(&self) -> Ref<Value> {
+        self.0.child("onChildFailure")
+    }
+    pub fn on_missing(&self) -> Ref<String> {
+        self.0.child("onMissing")
+    }
+    pub fn retention(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("retention")
+    }
+}
+
+/// OperationDispatchReturnsChildren is generated.
+#[derive(Default)]
+pub struct OperationDispatchReturnsChildren {
+    pub name: Val<String>,
+    pub step: Val<String>,
+    pub template: Val<String>,
+    pub component: Val<String>,
+    pub cluster: Val<String>,
+    pub phase: Val<String>,
+    pub message: Val<String>,
+}
+
+impl IntoValue for OperationDispatchReturnsChildren {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("step", self.step.into_value()), ("template", self.template.into_value()), ("component", self.component.into_value()), ("cluster", self.cluster.into_value()), ("phase", self.phase.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<OperationDispatchReturnsChildren> for Val<OperationDispatchReturnsChildren> {
+    fn from(x: OperationDispatchReturnsChildren) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationDispatchReturnsChildrenRef reads a OperationDispatchReturnsChildren through its fields.
+pub struct OperationDispatchReturnsChildrenRef(pub Ref<OperationDispatchReturnsChildren>);
+
+impl From<Ref<OperationDispatchReturnsChildren>> for OperationDispatchReturnsChildrenRef {
+    fn from(r: Ref<OperationDispatchReturnsChildren>) -> Self {
+        OperationDispatchReturnsChildrenRef(r)
+    }
+}
+
+impl OperationDispatchReturnsChildrenRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn step(&self) -> Ref<String> {
+        self.0.child("step")
+    }
+    pub fn template(&self) -> Ref<String> {
+        self.0.child("template")
+    }
+    pub fn component(&self) -> Ref<String> {
+        self.0.child("component")
+    }
+    pub fn cluster(&self) -> Ref<String> {
+        self.0.child("cluster")
+    }
+    pub fn phase(&self) -> Ref<String> {
+        self.0.child("phase")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
+/// OperationDispatchReturns is what OperationDispatch returns.
+#[derive(Default)]
+pub struct OperationDispatchReturns {
+    pub succeeded: Val<i64>,
+    pub failed: Val<i64>,
+    pub children: Val<Vec<Val<OperationDispatchReturnsChildren>>>,
+}
+
+impl IntoValue for OperationDispatchReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("succeeded", self.succeeded.into_value()), ("failed", self.failed.into_value()), ("children", self.children.into_value())])
+    }
+}
+
+impl From<OperationDispatchReturns> for Val<OperationDispatchReturns> {
+    fn from(x: OperationDispatchReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationDispatchReturnsRef reads a OperationDispatchReturns through its fields.
+pub struct OperationDispatchReturnsRef(pub Ref<OperationDispatchReturns>);
+
+impl From<Ref<OperationDispatchReturns>> for OperationDispatchReturnsRef {
+    fn from(r: Ref<OperationDispatchReturns>) -> Self {
+        OperationDispatchReturnsRef(r)
+    }
+}
+
+impl OperationDispatchReturnsRef {
+    pub fn succeeded(&self) -> Ref<i64> {
+        self.0.child("succeeded")
+    }
+    pub fn failed(&self) -> Ref<i64> {
+        self.0.child("failed")
+    }
+    pub fn children(&self) -> Ref<Vec<Val<OperationDispatchReturnsChildren>>> {
+        self.0.child("children")
+    }
+}
+
+/// The action operation.#Dispatch of vela/operation.
+pub const OPERATION_DISPATCH: Action<OperationDispatchParams, OperationDispatchReturns, OperationDispatchReturnsRef> = Action::new("vela/operation", "operation.#Dispatch", OperationDispatchReturnsRef);
+
+/// OperationControlWorkflowParams is what OperationControlWorkflow takes.
+#[derive(Default)]
+pub struct OperationControlWorkflowParams {
+    pub action: Val<String>,
+    /// The step to restart from. From the start, if left out or empty.
+    pub step: Val<String>,
+}
+
+impl IntoValue for OperationControlWorkflowParams {
+    fn into_value(self) -> Value {
+        fields(vec![("action", self.action.into_value()), ("step", self.step.into_value())])
+    }
+}
+
+impl From<OperationControlWorkflowParams> for Val<OperationControlWorkflowParams> {
+    fn from(x: OperationControlWorkflowParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationControlWorkflowParamsRef reads a OperationControlWorkflowParams through its fields.
+pub struct OperationControlWorkflowParamsRef(pub Ref<OperationControlWorkflowParams>);
+
+impl From<Ref<OperationControlWorkflowParams>> for OperationControlWorkflowParamsRef {
+    fn from(r: Ref<OperationControlWorkflowParams>) -> Self {
+        OperationControlWorkflowParamsRef(r)
+    }
+}
+
+impl OperationControlWorkflowParamsRef {
+    pub fn action(&self) -> Ref<String> {
+        self.0.child("action")
+    }
+    pub fn step(&self) -> Ref<String> {
+        self.0.child("step")
+    }
+}
+
+/// OperationControlWorkflowReturns is what OperationControlWorkflow returns.
+#[derive(Default)]
+pub struct OperationControlWorkflowReturns {
+}
+
+impl IntoValue for OperationControlWorkflowReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationControlWorkflowReturns> for Val<OperationControlWorkflowReturns> {
+    fn from(x: OperationControlWorkflowReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationControlWorkflowReturnsRef reads a OperationControlWorkflowReturns through its fields.
+pub struct OperationControlWorkflowReturnsRef(pub Ref<OperationControlWorkflowReturns>);
+
+impl From<Ref<OperationControlWorkflowReturns>> for OperationControlWorkflowReturnsRef {
+    fn from(r: Ref<OperationControlWorkflowReturns>) -> Self {
+        OperationControlWorkflowReturnsRef(r)
+    }
+}
+
+/// The action operation.#ControlWorkflow of vela/operation.
+pub const OPERATION_CONTROL_WORKFLOW: Action<OperationControlWorkflowParams, OperationControlWorkflowReturns, OperationControlWorkflowReturnsRef> = Action::new("vela/operation", "operation.#ControlWorkflow", OperationControlWorkflowReturnsRef);
+
+/// OperationMigrateComponentParams is what OperationMigrateComponent takes.
+#[derive(Default)]
+pub struct OperationMigrateComponentParams {
+}
+
+impl IntoValue for OperationMigrateComponentParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationMigrateComponentParams> for Val<OperationMigrateComponentParams> {
+    fn from(x: OperationMigrateComponentParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationMigrateComponentParamsRef reads a OperationMigrateComponentParams through its fields.
+pub struct OperationMigrateComponentParamsRef(pub Ref<OperationMigrateComponentParams>);
+
+impl From<Ref<OperationMigrateComponentParams>> for OperationMigrateComponentParamsRef {
+    fn from(r: Ref<OperationMigrateComponentParams>) -> Self {
+        OperationMigrateComponentParamsRef(r)
+    }
+}
+
+/// OperationMigrateComponentReturns is what OperationMigrateComponent returns.
+#[derive(Default)]
+pub struct OperationMigrateComponentReturns {
+}
+
+impl IntoValue for OperationMigrateComponentReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationMigrateComponentReturns> for Val<OperationMigrateComponentReturns> {
+    fn from(x: OperationMigrateComponentReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationMigrateComponentReturnsRef reads a OperationMigrateComponentReturns through its fields.
+pub struct OperationMigrateComponentReturnsRef(pub Ref<OperationMigrateComponentReturns>);
+
+impl From<Ref<OperationMigrateComponentReturns>> for OperationMigrateComponentReturnsRef {
+    fn from(r: Ref<OperationMigrateComponentReturns>) -> Self {
+        OperationMigrateComponentReturnsRef(r)
+    }
+}
+
+/// The action operation.#MigrateComponent of vela/operation.
+pub const OPERATION_MIGRATE_COMPONENT: Action<OperationMigrateComponentParams, OperationMigrateComponentReturns, OperationMigrateComponentReturnsRef> = Action::new("vela/operation", "operation.#MigrateComponent", OperationMigrateComponentReturnsRef);
+
+/// OperationRemoveTargetParams is what OperationRemoveTarget takes.
+#[derive(Default)]
+pub struct OperationRemoveTargetParams {
+}
+
+impl IntoValue for OperationRemoveTargetParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationRemoveTargetParams> for Val<OperationRemoveTargetParams> {
+    fn from(x: OperationRemoveTargetParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationRemoveTargetParamsRef reads a OperationRemoveTargetParams through its fields.
+pub struct OperationRemoveTargetParamsRef(pub Ref<OperationRemoveTargetParams>);
+
+impl From<Ref<OperationRemoveTargetParams>> for OperationRemoveTargetParamsRef {
+    fn from(r: Ref<OperationRemoveTargetParams>) -> Self {
+        OperationRemoveTargetParamsRef(r)
+    }
+}
+
+/// OperationRemoveTargetReturns is what OperationRemoveTarget returns.
+#[derive(Default)]
+pub struct OperationRemoveTargetReturns {
+}
+
+impl IntoValue for OperationRemoveTargetReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationRemoveTargetReturns> for Val<OperationRemoveTargetReturns> {
+    fn from(x: OperationRemoveTargetReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationRemoveTargetReturnsRef reads a OperationRemoveTargetReturns through its fields.
+pub struct OperationRemoveTargetReturnsRef(pub Ref<OperationRemoveTargetReturns>);
+
+impl From<Ref<OperationRemoveTargetReturns>> for OperationRemoveTargetReturnsRef {
+    fn from(r: Ref<OperationRemoveTargetReturns>) -> Self {
+        OperationRemoveTargetReturnsRef(r)
+    }
+}
+
+/// The action operation.#RemoveTarget of vela/operation.
+pub const OPERATION_REMOVE_TARGET: Action<OperationRemoveTargetParams, OperationRemoveTargetReturns, OperationRemoveTargetReturnsRef> = Action::new("vela/operation", "operation.#RemoveTarget", OperationRemoveTargetReturnsRef);
+
+/// OperationUpgradeAddonParams is what OperationUpgradeAddon takes.
+#[derive(Default)]
+pub struct OperationUpgradeAddonParams {
+}
+
+impl IntoValue for OperationUpgradeAddonParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationUpgradeAddonParams> for Val<OperationUpgradeAddonParams> {
+    fn from(x: OperationUpgradeAddonParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationUpgradeAddonParamsRef reads a OperationUpgradeAddonParams through its fields.
+pub struct OperationUpgradeAddonParamsRef(pub Ref<OperationUpgradeAddonParams>);
+
+impl From<Ref<OperationUpgradeAddonParams>> for OperationUpgradeAddonParamsRef {
+    fn from(r: Ref<OperationUpgradeAddonParams>) -> Self {
+        OperationUpgradeAddonParamsRef(r)
+    }
+}
+
+/// OperationUpgradeAddonReturns is what OperationUpgradeAddon returns.
+#[derive(Default)]
+pub struct OperationUpgradeAddonReturns {
+}
+
+impl IntoValue for OperationUpgradeAddonReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationUpgradeAddonReturns> for Val<OperationUpgradeAddonReturns> {
+    fn from(x: OperationUpgradeAddonReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationUpgradeAddonReturnsRef reads a OperationUpgradeAddonReturns through its fields.
+pub struct OperationUpgradeAddonReturnsRef(pub Ref<OperationUpgradeAddonReturns>);
+
+impl From<Ref<OperationUpgradeAddonReturns>> for OperationUpgradeAddonReturnsRef {
+    fn from(r: Ref<OperationUpgradeAddonReturns>) -> Self {
+        OperationUpgradeAddonReturnsRef(r)
+    }
+}
+
+/// The action operation.#UpgradeAddon of vela/operation.
+pub const OPERATION_UPGRADE_ADDON: Action<OperationUpgradeAddonParams, OperationUpgradeAddonReturns, OperationUpgradeAddonReturnsRef> = Action::new("vela/operation", "operation.#UpgradeAddon", OperationUpgradeAddonReturnsRef);
+
+/// OperationWriteStatusParams is what OperationWriteStatus takes.
+#[derive(Default)]
+pub struct OperationWriteStatusParams {
+    /// What to record. Merged into what is there: a field set to null is taken out, and a list replaces the one before it.
+    pub patch: Val<std::collections::BTreeMap<String, Val<Value>>>,
+}
+
+impl IntoValue for OperationWriteStatusParams {
+    fn into_value(self) -> Value {
+        fields(vec![("patch", self.patch.into_value())])
+    }
+}
+
+impl From<OperationWriteStatusParams> for Val<OperationWriteStatusParams> {
+    fn from(x: OperationWriteStatusParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationWriteStatusParamsRef reads a OperationWriteStatusParams through its fields.
+pub struct OperationWriteStatusParamsRef(pub Ref<OperationWriteStatusParams>);
+
+impl From<Ref<OperationWriteStatusParams>> for OperationWriteStatusParamsRef {
+    fn from(r: Ref<OperationWriteStatusParams>) -> Self {
+        OperationWriteStatusParamsRef(r)
+    }
+}
+
+impl OperationWriteStatusParamsRef {
+    pub fn patch(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("patch")
+    }
+}
+
+/// OperationWriteStatusReturns is what OperationWriteStatus returns.
+#[derive(Default)]
+pub struct OperationWriteStatusReturns {
+}
+
+impl IntoValue for OperationWriteStatusReturns {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<OperationWriteStatusReturns> for Val<OperationWriteStatusReturns> {
+    fn from(x: OperationWriteStatusReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// OperationWriteStatusReturnsRef reads a OperationWriteStatusReturns through its fields.
+pub struct OperationWriteStatusReturnsRef(pub Ref<OperationWriteStatusReturns>);
+
+impl From<Ref<OperationWriteStatusReturns>> for OperationWriteStatusReturnsRef {
+    fn from(r: Ref<OperationWriteStatusReturns>) -> Self {
+        OperationWriteStatusReturnsRef(r)
+    }
+}
+
+/// The action operation.#WriteStatus of vela/operation.
+pub const OPERATION_WRITE_STATUS: Action<OperationWriteStatusParams, OperationWriteStatusReturns, OperationWriteStatusReturnsRef> = Action::new("vela/operation", "operation.#WriteStatus", OperationWriteStatusReturnsRef);
+
+/// PlatformInfoParams is what PlatformInfo takes.
+#[derive(Default)]
+pub struct PlatformInfoParams {
+}
+
+impl IntoValue for PlatformInfoParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<PlatformInfoParams> for Val<PlatformInfoParams> {
+    fn from(x: PlatformInfoParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformInfoParamsRef reads a PlatformInfoParams through its fields.
+pub struct PlatformInfoParamsRef(pub Ref<PlatformInfoParams>);
+
+impl From<Ref<PlatformInfoParams>> for PlatformInfoParamsRef {
+    fn from(r: Ref<PlatformInfoParams>) -> Self {
+        PlatformInfoParamsRef(r)
+    }
+}
+
+/// PlatformInfoReturns is what PlatformInfo returns.
+#[derive(Default)]
+pub struct PlatformInfoReturns {
+    /// The KubeVela version, such as v1.13.0
+    pub version: Val<String>,
+    /// The commit it was built from
+    pub revision: Val<String>,
+    /// The namespace KubeVela's own definitions are installed in
+    pub namespace: Val<String>,
+    /// Whether each of KubeVela's feature gates is on
+    pub feature_gates: Val<std::collections::BTreeMap<String, Val<bool>>>,
+}
+
+impl IntoValue for PlatformInfoReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("version", self.version.into_value()), ("revision", self.revision.into_value()), ("namespace", self.namespace.into_value()), ("featureGates", self.feature_gates.into_value())])
+    }
+}
+
+impl From<PlatformInfoReturns> for Val<PlatformInfoReturns> {
+    fn from(x: PlatformInfoReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformInfoReturnsRef reads a PlatformInfoReturns through its fields.
+pub struct PlatformInfoReturnsRef(pub Ref<PlatformInfoReturns>);
+
+impl From<Ref<PlatformInfoReturns>> for PlatformInfoReturnsRef {
+    fn from(r: Ref<PlatformInfoReturns>) -> Self {
+        PlatformInfoReturnsRef(r)
+    }
+}
+
+impl PlatformInfoReturnsRef {
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+    pub fn revision(&self) -> Ref<String> {
+        self.0.child("revision")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn feature_gates(&self) -> Ref<std::collections::BTreeMap<String, Val<bool>>> {
+        self.0.child("featureGates")
+    }
+}
+
+/// The action platform.#Info of vela/platform.
+pub const PLATFORM_INFO: Action<PlatformInfoParams, PlatformInfoReturns, PlatformInfoReturnsRef> = Action::new("vela/platform", "platform.#Info", PlatformInfoReturnsRef);
+
+/// PlatformDefinitionsParams is what PlatformDefinitions takes.
+#[derive(Default)]
+pub struct PlatformDefinitionsParams {
+    /// Which definitions to read
+    pub r#type: Val<String>,
+    /// Namespace they are installed in. Defaults to vela-system
+    pub namespace: Val<String>,
+    /// Labels a definition must carry
+    pub labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for PlatformDefinitionsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("type", self.r#type.into_value()), ("namespace", self.namespace.into_value()), ("labels", self.labels.into_value())])
+    }
+}
+
+impl From<PlatformDefinitionsParams> for Val<PlatformDefinitionsParams> {
+    fn from(x: PlatformDefinitionsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformDefinitionsParamsRef reads a PlatformDefinitionsParams through its fields.
+pub struct PlatformDefinitionsParamsRef(pub Ref<PlatformDefinitionsParams>);
+
+impl From<Ref<PlatformDefinitionsParams>> for PlatformDefinitionsParamsRef {
+    fn from(r: Ref<PlatformDefinitionsParams>) -> Self {
+        PlatformDefinitionsParamsRef(r)
+    }
+}
+
+impl PlatformDefinitionsParamsRef {
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("labels")
+    }
+}
+
+/// PlatformDefinitionsReturns is what PlatformDefinitions returns.
+#[derive(Default)]
+pub struct PlatformDefinitionsReturns {
+    pub definitions: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for PlatformDefinitionsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("definitions", self.definitions.into_value())])
+    }
+}
+
+impl From<PlatformDefinitionsReturns> for Val<PlatformDefinitionsReturns> {
+    fn from(x: PlatformDefinitionsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformDefinitionsReturnsRef reads a PlatformDefinitionsReturns through its fields.
+pub struct PlatformDefinitionsReturnsRef(pub Ref<PlatformDefinitionsReturns>);
+
+impl From<Ref<PlatformDefinitionsReturns>> for PlatformDefinitionsReturnsRef {
+    fn from(r: Ref<PlatformDefinitionsReturns>) -> Self {
+        PlatformDefinitionsReturnsRef(r)
+    }
+}
+
+impl PlatformDefinitionsReturnsRef {
+    pub fn definitions(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("definitions")
+    }
+}
+
+/// The action platform.#Definitions of vela/platform.
+pub const PLATFORM_DEFINITIONS: Action<PlatformDefinitionsParams, PlatformDefinitionsReturns, PlatformDefinitionsReturnsRef> = Action::new("vela/platform", "platform.#Definitions", PlatformDefinitionsReturnsRef);
+
+/// PlatformDefinitionParams is what PlatformDefinition takes.
+#[derive(Default)]
+pub struct PlatformDefinitionParams {
+    /// The type of the definition
+    pub r#type: Val<String>,
+    /// Its name, as an Application writes it and without a version
+    pub name: Val<String>,
+    /// Namespace it is installed in. Defaults to vela-system
+    pub namespace: Val<String>,
+}
+
+impl IntoValue for PlatformDefinitionParams {
+    fn into_value(self) -> Value {
+        fields(vec![("type", self.r#type.into_value()), ("name", self.name.into_value()), ("namespace", self.namespace.into_value())])
+    }
+}
+
+impl From<PlatformDefinitionParams> for Val<PlatformDefinitionParams> {
+    fn from(x: PlatformDefinitionParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformDefinitionParamsRef reads a PlatformDefinitionParams through its fields.
+pub struct PlatformDefinitionParamsRef(pub Ref<PlatformDefinitionParams>);
+
+impl From<Ref<PlatformDefinitionParams>> for PlatformDefinitionParamsRef {
+    fn from(r: Ref<PlatformDefinitionParams>) -> Self {
+        PlatformDefinitionParamsRef(r)
+    }
+}
+
+impl PlatformDefinitionParamsRef {
+    pub fn r#type(&self) -> Ref<String> {
+        self.0.child("type")
+    }
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+}
+
+/// PlatformDefinitionReturns is what PlatformDefinition returns.
+#[derive(Default)]
+pub struct PlatformDefinitionReturns {
+    /// Whether the definition is installed. Every other field is empty when it is not
+    pub found: Val<bool>,
+    /// The JSON Schema of its parameters. Absent when it could not be read, and message says why
+    pub parameters: Val<std::collections::BTreeMap<String, Val<Value>>>,
+    /// The parameters that must be given, being required and without a default
+    pub required: Val<Vec<Val<String>>>,
+    /// Why parameters is absent, or what it may lack. Empty otherwise
+    pub message: Val<String>,
+}
+
+impl IntoValue for PlatformDefinitionReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value()), ("parameters", self.parameters.into_value()), ("required", self.required.into_value()), ("message", self.message.into_value())])
+    }
+}
+
+impl From<PlatformDefinitionReturns> for Val<PlatformDefinitionReturns> {
+    fn from(x: PlatformDefinitionReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformDefinitionReturnsRef reads a PlatformDefinitionReturns through its fields.
+pub struct PlatformDefinitionReturnsRef(pub Ref<PlatformDefinitionReturns>);
+
+impl From<Ref<PlatformDefinitionReturns>> for PlatformDefinitionReturnsRef {
+    fn from(r: Ref<PlatformDefinitionReturns>) -> Self {
+        PlatformDefinitionReturnsRef(r)
+    }
+}
+
+impl PlatformDefinitionReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+    pub fn parameters(&self) -> Ref<std::collections::BTreeMap<String, Val<Value>>> {
+        self.0.child("parameters")
+    }
+    pub fn required(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("required")
+    }
+    pub fn message(&self) -> Ref<String> {
+        self.0.child("message")
+    }
+}
+
+/// The action platform.#Definition of vela/platform.
+pub const PLATFORM_DEFINITION: Action<PlatformDefinitionParams, PlatformDefinitionReturns, PlatformDefinitionReturnsRef> = Action::new("vela/platform", "platform.#Definition", PlatformDefinitionReturnsRef);
+
+/// PlatformAddonsParams is what PlatformAddons takes.
+#[derive(Default)]
+pub struct PlatformAddonsParams {
+}
+
+impl IntoValue for PlatformAddonsParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<PlatformAddonsParams> for Val<PlatformAddonsParams> {
+    fn from(x: PlatformAddonsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformAddonsParamsRef reads a PlatformAddonsParams through its fields.
+pub struct PlatformAddonsParamsRef(pub Ref<PlatformAddonsParams>);
+
+impl From<Ref<PlatformAddonsParams>> for PlatformAddonsParamsRef {
+    fn from(r: Ref<PlatformAddonsParams>) -> Self {
+        PlatformAddonsParamsRef(r)
+    }
+}
+
+/// PlatformAddonsReturns is what PlatformAddons returns.
+#[derive(Default)]
+pub struct PlatformAddonsReturns {
+    pub addons: Val<Vec<Val<Value>>>,
+}
+
+impl IntoValue for PlatformAddonsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("addons", self.addons.into_value())])
+    }
+}
+
+impl From<PlatformAddonsReturns> for Val<PlatformAddonsReturns> {
+    fn from(x: PlatformAddonsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformAddonsReturnsRef reads a PlatformAddonsReturns through its fields.
+pub struct PlatformAddonsReturnsRef(pub Ref<PlatformAddonsReturns>);
+
+impl From<Ref<PlatformAddonsReturns>> for PlatformAddonsReturnsRef {
+    fn from(r: Ref<PlatformAddonsReturns>) -> Self {
+        PlatformAddonsReturnsRef(r)
+    }
+}
+
+impl PlatformAddonsReturnsRef {
+    pub fn addons(&self) -> Ref<Vec<Val<Value>>> {
+        self.0.child("addons")
+    }
+}
+
+/// The action platform.#Addons of vela/platform.
+pub const PLATFORM_ADDONS: Action<PlatformAddonsParams, PlatformAddonsReturns, PlatformAddonsReturnsRef> = Action::new("vela/platform", "platform.#Addons", PlatformAddonsReturnsRef);
+
+/// PlatformAddonParams is what PlatformAddon takes.
+#[derive(Default)]
+pub struct PlatformAddonParams {
+    /// Name of the addon
+    pub name: Val<String>,
+}
+
+impl IntoValue for PlatformAddonParams {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value())])
+    }
+}
+
+impl From<PlatformAddonParams> for Val<PlatformAddonParams> {
+    fn from(x: PlatformAddonParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformAddonParamsRef reads a PlatformAddonParams through its fields.
+pub struct PlatformAddonParamsRef(pub Ref<PlatformAddonParams>);
+
+impl From<Ref<PlatformAddonParams>> for PlatformAddonParamsRef {
+    fn from(r: Ref<PlatformAddonParams>) -> Self {
+        PlatformAddonParamsRef(r)
+    }
+}
+
+impl PlatformAddonParamsRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+}
+
+/// PlatformAddonReturns is what PlatformAddon returns.
+#[derive(Default)]
+pub struct PlatformAddonReturns {
+    /// Whether the addon is enabled. Every other field is empty when it is not
+    pub found: Val<bool>,
+}
+
+impl IntoValue for PlatformAddonReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("found", self.found.into_value())])
+    }
+}
+
+impl From<PlatformAddonReturns> for Val<PlatformAddonReturns> {
+    fn from(x: PlatformAddonReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformAddonReturnsRef reads a PlatformAddonReturns through its fields.
+pub struct PlatformAddonReturnsRef(pub Ref<PlatformAddonReturns>);
+
+impl From<Ref<PlatformAddonReturns>> for PlatformAddonReturnsRef {
+    fn from(r: Ref<PlatformAddonReturns>) -> Self {
+        PlatformAddonReturnsRef(r)
+    }
+}
+
+impl PlatformAddonReturnsRef {
+    pub fn found(&self) -> Ref<bool> {
+        self.0.child("found")
+    }
+}
+
+/// The action platform.#Addon of vela/platform.
+pub const PLATFORM_ADDON: Action<PlatformAddonParams, PlatformAddonReturns, PlatformAddonReturnsRef> = Action::new("vela/platform", "platform.#Addon", PlatformAddonReturnsRef);
+
+/// PlatformCratesParams is what PlatformCrates takes.
+#[derive(Default)]
+pub struct PlatformCratesParams {
+}
+
+impl IntoValue for PlatformCratesParams {
+    fn into_value(self) -> Value {
+        fields(vec![])
+    }
+}
+
+impl From<PlatformCratesParams> for Val<PlatformCratesParams> {
+    fn from(x: PlatformCratesParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformCratesParamsRef reads a PlatformCratesParams through its fields.
+pub struct PlatformCratesParamsRef(pub Ref<PlatformCratesParams>);
+
+impl From<Ref<PlatformCratesParams>> for PlatformCratesParamsRef {
+    fn from(r: Ref<PlatformCratesParams>) -> Self {
+        PlatformCratesParamsRef(r)
+    }
+}
+
+/// PlatformCratesReturnsCratesLines is generated.
+#[derive(Default)]
+pub struct PlatformCratesReturnsCratesLines {
+    /// The line, such as v1alpha1
+    pub api_version: Val<String>,
+    /// installed, pending, deprecated, retired or off
+    pub state: Val<String>,
+    /// The definitions installed, as an Application names them
+    pub definitions: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for PlatformCratesReturnsCratesLines {
+    fn into_value(self) -> Value {
+        fields(vec![("apiVersion", self.api_version.into_value()), ("state", self.state.into_value()), ("definitions", self.definitions.into_value())])
+    }
+}
+
+impl From<PlatformCratesReturnsCratesLines> for Val<PlatformCratesReturnsCratesLines> {
+    fn from(x: PlatformCratesReturnsCratesLines) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformCratesReturnsCratesLinesRef reads a PlatformCratesReturnsCratesLines through its fields.
+pub struct PlatformCratesReturnsCratesLinesRef(pub Ref<PlatformCratesReturnsCratesLines>);
+
+impl From<Ref<PlatformCratesReturnsCratesLines>> for PlatformCratesReturnsCratesLinesRef {
+    fn from(r: Ref<PlatformCratesReturnsCratesLines>) -> Self {
+        PlatformCratesReturnsCratesLinesRef(r)
+    }
+}
+
+impl PlatformCratesReturnsCratesLinesRef {
+    pub fn api_version(&self) -> Ref<String> {
+        self.0.child("apiVersion")
+    }
+    pub fn state(&self) -> Ref<String> {
+        self.0.child("state")
+    }
+    pub fn definitions(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("definitions")
+    }
+}
+
+/// PlatformCratesReturnsCrates is generated.
+#[derive(Default)]
+pub struct PlatformCratesReturnsCrates {
+    pub name: Val<String>,
+    /// The version installed. Empty when its definitions were applied by hand
+    pub version: Val<String>,
+    /// The crate registry it came from
+    pub registry: Val<String>,
+    /// The addon that installed it, empty when none did
+    pub addon: Val<String>,
+    pub lines: Val<Vec<Val<PlatformCratesReturnsCratesLines>>>,
+}
+
+impl IntoValue for PlatformCratesReturnsCrates {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("version", self.version.into_value()), ("registry", self.registry.into_value()), ("addon", self.addon.into_value()), ("lines", self.lines.into_value())])
+    }
+}
+
+impl From<PlatformCratesReturnsCrates> for Val<PlatformCratesReturnsCrates> {
+    fn from(x: PlatformCratesReturnsCrates) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformCratesReturnsCratesRef reads a PlatformCratesReturnsCrates through its fields.
+pub struct PlatformCratesReturnsCratesRef(pub Ref<PlatformCratesReturnsCrates>);
+
+impl From<Ref<PlatformCratesReturnsCrates>> for PlatformCratesReturnsCratesRef {
+    fn from(r: Ref<PlatformCratesReturnsCrates>) -> Self {
+        PlatformCratesReturnsCratesRef(r)
+    }
+}
+
+impl PlatformCratesReturnsCratesRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn addon(&self) -> Ref<String> {
+        self.0.child("addon")
+    }
+    pub fn lines(&self) -> Ref<Vec<Val<PlatformCratesReturnsCratesLines>>> {
+        self.0.child("lines")
+    }
+}
+
+/// PlatformCratesReturns is what PlatformCrates returns.
+#[derive(Default)]
+pub struct PlatformCratesReturns {
+    pub crates: Val<Vec<Val<PlatformCratesReturnsCrates>>>,
+}
+
+impl IntoValue for PlatformCratesReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("crates", self.crates.into_value())])
+    }
+}
+
+impl From<PlatformCratesReturns> for Val<PlatformCratesReturns> {
+    fn from(x: PlatformCratesReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// PlatformCratesReturnsRef reads a PlatformCratesReturns through its fields.
+pub struct PlatformCratesReturnsRef(pub Ref<PlatformCratesReturns>);
+
+impl From<Ref<PlatformCratesReturns>> for PlatformCratesReturnsRef {
+    fn from(r: Ref<PlatformCratesReturns>) -> Self {
+        PlatformCratesReturnsRef(r)
+    }
+}
+
+impl PlatformCratesReturnsRef {
+    pub fn crates(&self) -> Ref<Vec<Val<PlatformCratesReturnsCrates>>> {
+        self.0.child("crates")
+    }
+}
+
+/// The action platform.#Crates of vela/platform.
+pub const PLATFORM_CRATES: Action<PlatformCratesParams, PlatformCratesReturns, PlatformCratesReturnsRef> = Action::new("vela/platform", "platform.#Crates", PlatformCratesReturnsRef);
+
 /// QlListResourcesInAppParams is what QlListResourcesInApp takes.
 #[derive(Default)]
 pub struct QlListResourcesInAppParams {
@@ -8543,6 +12835,700 @@ impl RegistryMustReadFileReturnsRef {
 /// The action registry.#MustReadFile of vela/registry.
 pub const REGISTRY_MUST_READ_FILE: Action<RegistryMustReadFileParams, RegistryMustReadFileReturns, RegistryMustReadFileReturnsRef> = Action::new("vela/registry", "registry.#MustReadFile", RegistryMustReadFileReturnsRef);
 
+/// RegistryChartVersionsParams is what RegistryChartVersions takes.
+#[derive(Default)]
+pub struct RegistryChartVersionsParams {
+    /// Name of a Helm repository registry
+    pub registry: Val<String>,
+    /// The chart
+    pub chart: Val<String>,
+}
+
+impl IntoValue for RegistryChartVersionsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("chart", self.chart.into_value())])
+    }
+}
+
+impl From<RegistryChartVersionsParams> for Val<RegistryChartVersionsParams> {
+    fn from(x: RegistryChartVersionsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryChartVersionsParamsRef reads a RegistryChartVersionsParams through its fields.
+pub struct RegistryChartVersionsParamsRef(pub Ref<RegistryChartVersionsParams>);
+
+impl From<Ref<RegistryChartVersionsParams>> for RegistryChartVersionsParamsRef {
+    fn from(r: Ref<RegistryChartVersionsParams>) -> Self {
+        RegistryChartVersionsParamsRef(r)
+    }
+}
+
+impl RegistryChartVersionsParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn chart(&self) -> Ref<String> {
+        self.0.child("chart")
+    }
+}
+
+/// RegistryChartVersionsReturns is what RegistryChartVersions returns.
+#[derive(Default)]
+pub struct RegistryChartVersionsReturns {
+    pub versions: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for RegistryChartVersionsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("versions", self.versions.into_value())])
+    }
+}
+
+impl From<RegistryChartVersionsReturns> for Val<RegistryChartVersionsReturns> {
+    fn from(x: RegistryChartVersionsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryChartVersionsReturnsRef reads a RegistryChartVersionsReturns through its fields.
+pub struct RegistryChartVersionsReturnsRef(pub Ref<RegistryChartVersionsReturns>);
+
+impl From<Ref<RegistryChartVersionsReturns>> for RegistryChartVersionsReturnsRef {
+    fn from(r: Ref<RegistryChartVersionsReturns>) -> Self {
+        RegistryChartVersionsReturnsRef(r)
+    }
+}
+
+impl RegistryChartVersionsReturnsRef {
+    pub fn versions(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("versions")
+    }
+}
+
+/// The action registry.#ChartVersions of vela/registry.
+pub const REGISTRY_CHART_VERSIONS: Action<RegistryChartVersionsParams, RegistryChartVersionsReturns, RegistryChartVersionsReturnsRef> = Action::new("vela/registry", "registry.#ChartVersions", RegistryChartVersionsReturnsRef);
+
+/// RegistryTagsParams is what RegistryTags takes.
+#[derive(Default)]
+pub struct RegistryTagsParams {
+    /// Name of an OCI registry
+    pub registry: Val<String>,
+    /// The repository within it
+    pub repository: Val<String>,
+}
+
+impl IntoValue for RegistryTagsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("repository", self.repository.into_value())])
+    }
+}
+
+impl From<RegistryTagsParams> for Val<RegistryTagsParams> {
+    fn from(x: RegistryTagsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryTagsParamsRef reads a RegistryTagsParams through its fields.
+pub struct RegistryTagsParamsRef(pub Ref<RegistryTagsParams>);
+
+impl From<Ref<RegistryTagsParams>> for RegistryTagsParamsRef {
+    fn from(r: Ref<RegistryTagsParams>) -> Self {
+        RegistryTagsParamsRef(r)
+    }
+}
+
+impl RegistryTagsParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn repository(&self) -> Ref<String> {
+        self.0.child("repository")
+    }
+}
+
+/// RegistryTagsReturns is what RegistryTags returns.
+#[derive(Default)]
+pub struct RegistryTagsReturns {
+    pub tags: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for RegistryTagsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("tags", self.tags.into_value())])
+    }
+}
+
+impl From<RegistryTagsReturns> for Val<RegistryTagsReturns> {
+    fn from(x: RegistryTagsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryTagsReturnsRef reads a RegistryTagsReturns through its fields.
+pub struct RegistryTagsReturnsRef(pub Ref<RegistryTagsReturns>);
+
+impl From<Ref<RegistryTagsReturns>> for RegistryTagsReturnsRef {
+    fn from(r: Ref<RegistryTagsReturns>) -> Self {
+        RegistryTagsReturnsRef(r)
+    }
+}
+
+impl RegistryTagsReturnsRef {
+    pub fn tags(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("tags")
+    }
+}
+
+/// The action registry.#Tags of vela/registry.
+pub const REGISTRY_TAGS: Action<RegistryTagsParams, RegistryTagsReturns, RegistryTagsReturnsRef> = Action::new("vela/registry", "registry.#Tags", RegistryTagsReturnsRef);
+
+/// RegistryDigestParams is what RegistryDigest takes.
+#[derive(Default)]
+pub struct RegistryDigestParams {
+    /// Name of an OCI registry
+    pub registry: Val<String>,
+    /// The repository within it
+    pub repository: Val<String>,
+    /// The tag
+    pub tag: Val<String>,
+}
+
+impl IntoValue for RegistryDigestParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("repository", self.repository.into_value()), ("tag", self.tag.into_value())])
+    }
+}
+
+impl From<RegistryDigestParams> for Val<RegistryDigestParams> {
+    fn from(x: RegistryDigestParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryDigestParamsRef reads a RegistryDigestParams through its fields.
+pub struct RegistryDigestParamsRef(pub Ref<RegistryDigestParams>);
+
+impl From<Ref<RegistryDigestParams>> for RegistryDigestParamsRef {
+    fn from(r: Ref<RegistryDigestParams>) -> Self {
+        RegistryDigestParamsRef(r)
+    }
+}
+
+impl RegistryDigestParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn repository(&self) -> Ref<String> {
+        self.0.child("repository")
+    }
+    pub fn tag(&self) -> Ref<String> {
+        self.0.child("tag")
+    }
+}
+
+/// RegistryDigestReturns is what RegistryDigest returns.
+#[derive(Default)]
+pub struct RegistryDigestReturns {
+    pub digest: Val<String>,
+}
+
+impl IntoValue for RegistryDigestReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("digest", self.digest.into_value())])
+    }
+}
+
+impl From<RegistryDigestReturns> for Val<RegistryDigestReturns> {
+    fn from(x: RegistryDigestReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryDigestReturnsRef reads a RegistryDigestReturns through its fields.
+pub struct RegistryDigestReturnsRef(pub Ref<RegistryDigestReturns>);
+
+impl From<Ref<RegistryDigestReturns>> for RegistryDigestReturnsRef {
+    fn from(r: Ref<RegistryDigestReturns>) -> Self {
+        RegistryDigestReturnsRef(r)
+    }
+}
+
+impl RegistryDigestReturnsRef {
+    pub fn digest(&self) -> Ref<String> {
+        self.0.child("digest")
+    }
+}
+
+/// The action registry.#Digest of vela/registry.
+pub const REGISTRY_DIGEST: Action<RegistryDigestParams, RegistryDigestReturns, RegistryDigestReturnsRef> = Action::new("vela/registry", "registry.#Digest", RegistryDigestReturnsRef);
+
+/// RegistryRefsParams is what RegistryRefs takes.
+#[derive(Default)]
+pub struct RegistryRefsParams {
+    /// Name of a git registry
+    pub registry: Val<String>,
+}
+
+impl IntoValue for RegistryRefsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value())])
+    }
+}
+
+impl From<RegistryRefsParams> for Val<RegistryRefsParams> {
+    fn from(x: RegistryRefsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryRefsParamsRef reads a RegistryRefsParams through its fields.
+pub struct RegistryRefsParamsRef(pub Ref<RegistryRefsParams>);
+
+impl From<Ref<RegistryRefsParams>> for RegistryRefsParamsRef {
+    fn from(r: Ref<RegistryRefsParams>) -> Self {
+        RegistryRefsParamsRef(r)
+    }
+}
+
+impl RegistryRefsParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+}
+
+/// RegistryRefsReturns is what RegistryRefs returns.
+#[derive(Default)]
+pub struct RegistryRefsReturns {
+    /// The branch the registry's URL names, or else the remote's default
+    pub branch: Val<String>,
+    pub branches: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub tags: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for RegistryRefsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("branch", self.branch.into_value()), ("branches", self.branches.into_value()), ("tags", self.tags.into_value())])
+    }
+}
+
+impl From<RegistryRefsReturns> for Val<RegistryRefsReturns> {
+    fn from(x: RegistryRefsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryRefsReturnsRef reads a RegistryRefsReturns through its fields.
+pub struct RegistryRefsReturnsRef(pub Ref<RegistryRefsReturns>);
+
+impl From<Ref<RegistryRefsReturns>> for RegistryRefsReturnsRef {
+    fn from(r: Ref<RegistryRefsReturns>) -> Self {
+        RegistryRefsReturnsRef(r)
+    }
+}
+
+impl RegistryRefsReturnsRef {
+    pub fn branch(&self) -> Ref<String> {
+        self.0.child("branch")
+    }
+    pub fn branches(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("branches")
+    }
+    pub fn tags(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("tags")
+    }
+}
+
+/// The action registry.#Refs of vela/registry.
+pub const REGISTRY_REFS: Action<RegistryRefsParams, RegistryRefsReturns, RegistryRefsReturnsRef> = Action::new("vela/registry", "registry.#Refs", RegistryRefsReturnsRef);
+
+/// RegistryCrateVersionsParams is what RegistryCrateVersions takes.
+#[derive(Default)]
+pub struct RegistryCrateVersionsParams {
+    /// Name of the registry
+    pub registry: Val<String>,
+    /// The crate
+    pub crate_: Val<String>,
+}
+
+impl IntoValue for RegistryCrateVersionsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("crate", self.crate_.into_value())])
+    }
+}
+
+impl From<RegistryCrateVersionsParams> for Val<RegistryCrateVersionsParams> {
+    fn from(x: RegistryCrateVersionsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryCrateVersionsParamsRef reads a RegistryCrateVersionsParams through its fields.
+pub struct RegistryCrateVersionsParamsRef(pub Ref<RegistryCrateVersionsParams>);
+
+impl From<Ref<RegistryCrateVersionsParams>> for RegistryCrateVersionsParamsRef {
+    fn from(r: Ref<RegistryCrateVersionsParams>) -> Self {
+        RegistryCrateVersionsParamsRef(r)
+    }
+}
+
+impl RegistryCrateVersionsParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn crate_(&self) -> Ref<String> {
+        self.0.child("crate")
+    }
+}
+
+/// RegistryCrateVersionsReturns is what RegistryCrateVersions returns.
+#[derive(Default)]
+pub struct RegistryCrateVersionsReturns {
+    pub versions: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for RegistryCrateVersionsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("versions", self.versions.into_value())])
+    }
+}
+
+impl From<RegistryCrateVersionsReturns> for Val<RegistryCrateVersionsReturns> {
+    fn from(x: RegistryCrateVersionsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryCrateVersionsReturnsRef reads a RegistryCrateVersionsReturns through its fields.
+pub struct RegistryCrateVersionsReturnsRef(pub Ref<RegistryCrateVersionsReturns>);
+
+impl From<Ref<RegistryCrateVersionsReturns>> for RegistryCrateVersionsReturnsRef {
+    fn from(r: Ref<RegistryCrateVersionsReturns>) -> Self {
+        RegistryCrateVersionsReturnsRef(r)
+    }
+}
+
+impl RegistryCrateVersionsReturnsRef {
+    pub fn versions(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("versions")
+    }
+}
+
+/// The action registry.#CrateVersions of vela/registry.
+pub const REGISTRY_CRATE_VERSIONS: Action<RegistryCrateVersionsParams, RegistryCrateVersionsReturns, RegistryCrateVersionsReturnsRef> = Action::new("vela/registry", "registry.#CrateVersions", RegistryCrateVersionsReturnsRef);
+
+/// RegistryAddonVersionsParams is what RegistryAddonVersions takes.
+#[derive(Default)]
+pub struct RegistryAddonVersionsParams {
+    /// Name of the addon registry
+    pub registry: Val<String>,
+    /// The addon
+    pub addon: Val<String>,
+}
+
+impl IntoValue for RegistryAddonVersionsParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("addon", self.addon.into_value())])
+    }
+}
+
+impl From<RegistryAddonVersionsParams> for Val<RegistryAddonVersionsParams> {
+    fn from(x: RegistryAddonVersionsParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryAddonVersionsParamsRef reads a RegistryAddonVersionsParams through its fields.
+pub struct RegistryAddonVersionsParamsRef(pub Ref<RegistryAddonVersionsParams>);
+
+impl From<Ref<RegistryAddonVersionsParams>> for RegistryAddonVersionsParamsRef {
+    fn from(r: Ref<RegistryAddonVersionsParams>) -> Self {
+        RegistryAddonVersionsParamsRef(r)
+    }
+}
+
+impl RegistryAddonVersionsParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn addon(&self) -> Ref<String> {
+        self.0.child("addon")
+    }
+}
+
+/// RegistryAddonVersionsReturns is what RegistryAddonVersions returns.
+#[derive(Default)]
+pub struct RegistryAddonVersionsReturns {
+    pub versions: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for RegistryAddonVersionsReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("versions", self.versions.into_value())])
+    }
+}
+
+impl From<RegistryAddonVersionsReturns> for Val<RegistryAddonVersionsReturns> {
+    fn from(x: RegistryAddonVersionsReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryAddonVersionsReturnsRef reads a RegistryAddonVersionsReturns through its fields.
+pub struct RegistryAddonVersionsReturnsRef(pub Ref<RegistryAddonVersionsReturns>);
+
+impl From<Ref<RegistryAddonVersionsReturns>> for RegistryAddonVersionsReturnsRef {
+    fn from(r: Ref<RegistryAddonVersionsReturns>) -> Self {
+        RegistryAddonVersionsReturnsRef(r)
+    }
+}
+
+impl RegistryAddonVersionsReturnsRef {
+    pub fn versions(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("versions")
+    }
+}
+
+/// The action registry.#AddonVersions of vela/registry.
+pub const REGISTRY_ADDON_VERSIONS: Action<RegistryAddonVersionsParams, RegistryAddonVersionsReturns, RegistryAddonVersionsReturnsRef> = Action::new("vela/registry", "registry.#AddonVersions", RegistryAddonVersionsReturnsRef);
+
+/// RegistryPathCommitParams is what RegistryPathCommit takes.
+#[derive(Default)]
+pub struct RegistryPathCommitParams {
+    /// Name of a git registry
+    pub registry: Val<String>,
+    /// The branch
+    pub r#ref: Val<String>,
+    /// A file or directory in the repository, such as deploy/prod
+    pub path: Val<String>,
+}
+
+impl IntoValue for RegistryPathCommitParams {
+    fn into_value(self) -> Value {
+        fields(vec![("registry", self.registry.into_value()), ("ref", self.r#ref.into_value()), ("path", self.path.into_value())])
+    }
+}
+
+impl From<RegistryPathCommitParams> for Val<RegistryPathCommitParams> {
+    fn from(x: RegistryPathCommitParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryPathCommitParamsRef reads a RegistryPathCommitParams through its fields.
+pub struct RegistryPathCommitParamsRef(pub Ref<RegistryPathCommitParams>);
+
+impl From<Ref<RegistryPathCommitParams>> for RegistryPathCommitParamsRef {
+    fn from(r: Ref<RegistryPathCommitParams>) -> Self {
+        RegistryPathCommitParamsRef(r)
+    }
+}
+
+impl RegistryPathCommitParamsRef {
+    pub fn registry(&self) -> Ref<String> {
+        self.0.child("registry")
+    }
+    pub fn r#ref(&self) -> Ref<String> {
+        self.0.child("ref")
+    }
+    pub fn path(&self) -> Ref<String> {
+        self.0.child("path")
+    }
+}
+
+/// RegistryPathCommitReturns is what RegistryPathCommit returns.
+#[derive(Default)]
+pub struct RegistryPathCommitReturns {
+    /// The newest commit that changed the path; empty if none within the commits read
+    pub commit: Val<String>,
+    /// The path's git object at the branch's tip
+    pub tree: Val<String>,
+}
+
+impl IntoValue for RegistryPathCommitReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("commit", self.commit.into_value()), ("tree", self.tree.into_value())])
+    }
+}
+
+impl From<RegistryPathCommitReturns> for Val<RegistryPathCommitReturns> {
+    fn from(x: RegistryPathCommitReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// RegistryPathCommitReturnsRef reads a RegistryPathCommitReturns through its fields.
+pub struct RegistryPathCommitReturnsRef(pub Ref<RegistryPathCommitReturns>);
+
+impl From<Ref<RegistryPathCommitReturns>> for RegistryPathCommitReturnsRef {
+    fn from(r: Ref<RegistryPathCommitReturns>) -> Self {
+        RegistryPathCommitReturnsRef(r)
+    }
+}
+
+impl RegistryPathCommitReturnsRef {
+    pub fn commit(&self) -> Ref<String> {
+        self.0.child("commit")
+    }
+    pub fn tree(&self) -> Ref<String> {
+        self.0.child("tree")
+    }
+}
+
+/// The action registry.#PathCommit of vela/registry.
+pub const REGISTRY_PATH_COMMIT: Action<RegistryPathCommitParams, RegistryPathCommitReturns, RegistryPathCommitReturnsRef> = Action::new("vela/registry", "registry.#PathCommit", RegistryPathCommitReturnsRef);
+
+/// SemverHighestParams is what SemverHighest takes.
+#[derive(Default)]
+pub struct SemverHighestParams {
+    /// The versions to choose from, such as a registry's tags
+    pub versions: Val<Vec<Val<String>>>,
+    /// A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease
+    pub range: Val<String>,
+}
+
+impl IntoValue for SemverHighestParams {
+    fn into_value(self) -> Value {
+        fields(vec![("versions", self.versions.into_value()), ("range", self.range.into_value())])
+    }
+}
+
+impl From<SemverHighestParams> for Val<SemverHighestParams> {
+    fn from(x: SemverHighestParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverHighestParamsRef reads a SemverHighestParams through its fields.
+pub struct SemverHighestParamsRef(pub Ref<SemverHighestParams>);
+
+impl From<Ref<SemverHighestParams>> for SemverHighestParamsRef {
+    fn from(r: Ref<SemverHighestParams>) -> Self {
+        SemverHighestParamsRef(r)
+    }
+}
+
+impl SemverHighestParamsRef {
+    pub fn versions(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("versions")
+    }
+    pub fn range(&self) -> Ref<String> {
+        self.0.child("range")
+    }
+}
+
+/// SemverHighestReturns is what SemverHighest returns.
+#[derive(Default)]
+pub struct SemverHighestReturns {
+    /// The version chosen, as written in versions
+    pub version: Val<String>,
+}
+
+impl IntoValue for SemverHighestReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("version", self.version.into_value())])
+    }
+}
+
+impl From<SemverHighestReturns> for Val<SemverHighestReturns> {
+    fn from(x: SemverHighestReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverHighestReturnsRef reads a SemverHighestReturns through its fields.
+pub struct SemverHighestReturnsRef(pub Ref<SemverHighestReturns>);
+
+impl From<Ref<SemverHighestReturns>> for SemverHighestReturnsRef {
+    fn from(r: Ref<SemverHighestReturns>) -> Self {
+        SemverHighestReturnsRef(r)
+    }
+}
+
+impl SemverHighestReturnsRef {
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+}
+
+/// The action semver.#Highest of vela/semver.
+pub const SEMVER_HIGHEST: Action<SemverHighestParams, SemverHighestReturns, SemverHighestReturnsRef> = Action::new("vela/semver", "semver.#Highest", SemverHighestReturnsRef);
+
+/// SemverSatisfiesParams is what SemverSatisfies takes.
+#[derive(Default)]
+pub struct SemverSatisfiesParams {
+    pub version: Val<String>,
+    pub range: Val<String>,
+}
+
+impl IntoValue for SemverSatisfiesParams {
+    fn into_value(self) -> Value {
+        fields(vec![("version", self.version.into_value()), ("range", self.range.into_value())])
+    }
+}
+
+impl From<SemverSatisfiesParams> for Val<SemverSatisfiesParams> {
+    fn from(x: SemverSatisfiesParams) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverSatisfiesParamsRef reads a SemverSatisfiesParams through its fields.
+pub struct SemverSatisfiesParamsRef(pub Ref<SemverSatisfiesParams>);
+
+impl From<Ref<SemverSatisfiesParams>> for SemverSatisfiesParamsRef {
+    fn from(r: Ref<SemverSatisfiesParams>) -> Self {
+        SemverSatisfiesParamsRef(r)
+    }
+}
+
+impl SemverSatisfiesParamsRef {
+    pub fn version(&self) -> Ref<String> {
+        self.0.child("version")
+    }
+    pub fn range(&self) -> Ref<String> {
+        self.0.child("range")
+    }
+}
+
+/// SemverSatisfiesReturns is what SemverSatisfies returns.
+#[derive(Default)]
+pub struct SemverSatisfiesReturns {
+    pub ok: Val<bool>,
+}
+
+impl IntoValue for SemverSatisfiesReturns {
+    fn into_value(self) -> Value {
+        fields(vec![("ok", self.ok.into_value())])
+    }
+}
+
+impl From<SemverSatisfiesReturns> for Val<SemverSatisfiesReturns> {
+    fn from(x: SemverSatisfiesReturns) -> Self {
+        as_val(x)
+    }
+}
+
+/// SemverSatisfiesReturnsRef reads a SemverSatisfiesReturns through its fields.
+pub struct SemverSatisfiesReturnsRef(pub Ref<SemverSatisfiesReturns>);
+
+impl From<Ref<SemverSatisfiesReturns>> for SemverSatisfiesReturnsRef {
+    fn from(r: Ref<SemverSatisfiesReturns>) -> Self {
+        SemverSatisfiesReturnsRef(r)
+    }
+}
+
+impl SemverSatisfiesReturnsRef {
+    pub fn ok(&self) -> Ref<bool> {
+        self.0.child("ok")
+    }
+}
+
+/// The action semver.#Satisfies of vela/semver.
+pub const SEMVER_SATISFIES: Action<SemverSatisfiesParams, SemverSatisfiesReturns, SemverSatisfiesReturnsRef> = Action::new("vela/semver", "semver.#Satisfies", SemverSatisfiesReturnsRef);
+
 /// TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes.
 #[derive(Default)]
 pub struct TerraformLoadTerraformComponentsParams {
@@ -9262,8 +14248,38 @@ impl VelaconfigReadReturnsRef {
 /// The action velaconfig.#Read of vela/velaconfig.
 pub const VELACONFIG_READ: Action<VelaconfigReadParams, VelaconfigReadReturns, VelaconfigReadReturnsRef> = Action::new("vela/velaconfig", "velaconfig.#Read", VelaconfigReadReturnsRef);
 
+/// The definition application.#Summary of vela/application.
+pub const APPLICATION_SUMMARY: PackageSchema = PackageSchema::new("vela/application", "application.#Summary");
+
+/// The definition application.#Step of vela/application.
+pub const APPLICATION_STEP: PackageSchema = PackageSchema::new("vela/application", "application.#Step");
+
 /// The definition builtin.#Steps of vela/builtin.
 pub const BUILTIN_STEPS: PackageSchema = PackageSchema::new("vela/builtin", "builtin.#Steps");
+
+/// The definition cluster.#Cluster of vela/cluster.
+pub const CLUSTER_CLUSTER: PackageSchema = PackageSchema::new("vela/cluster", "cluster.#Cluster");
+
+/// The definition composition.#SecretData of vela/composition.
+pub const COMPOSITION_SECRET_DATA: PackageSchema = PackageSchema::new("vela/composition", "composition.#SecretData");
+
+/// The definition composition.#Resource of vela/composition.
+pub const COMPOSITION_RESOURCE: PackageSchema = PackageSchema::new("vela/composition", "composition.#Resource");
+
+/// The definition composition.#Observe of vela/composition.
+pub const COMPOSITION_OBSERVE: PackageSchema = PackageSchema::new("vela/composition", "composition.#Observe");
+
+/// The definition composition.#Remove of vela/composition.
+pub const COMPOSITION_REMOVE: PackageSchema = PackageSchema::new("vela/composition", "composition.#Remove");
+
+/// The definition config.#Summary of vela/config.
+pub const CONFIG_SUMMARY: PackageSchema = PackageSchema::new("vela/config", "config.#Summary");
+
+/// The definition config.#TemplateSummary of vela/config.
+pub const CONFIG_TEMPLATE_SUMMARY: PackageSchema = PackageSchema::new("vela/config", "config.#TemplateSummary");
+
+/// The definition config.#ObjectRef of vela/config.
+pub const CONFIG_OBJECT_REF: PackageSchema = PackageSchema::new("vela/config", "config.#ObjectRef");
 
 /// The definition definition.#Parameter of vela/definition.
 pub const DEFINITION_PARAMETER: PackageSchema = PackageSchema::new("vela/definition", "definition.#Parameter");
@@ -9288,6 +14304,9 @@ pub const DEFINITION_OUTPUTS: PackageSchema = PackageSchema::new("vela/definitio
 
 /// The definition definition.#Workload of vela/definition.
 pub const DEFINITION_WORKLOAD: PackageSchema = PackageSchema::new("vela/definition", "definition.#Workload");
+
+/// The definition definition.#Requirements of vela/definition.
+pub const DEFINITION_REQUIREMENTS: PackageSchema = PackageSchema::new("vela/definition", "definition.#Requirements");
 
 /// The definition definition.#Status of vela/definition.
 pub const DEFINITION_STATUS: PackageSchema = PackageSchema::new("vela/definition", "definition.#Status");
@@ -9321,6 +14340,18 @@ pub const DEFINITION_STORAGE: PackageSchema = PackageSchema::new("vela/definitio
 
 /// The definition definition.#Source of vela/definition.
 pub const DEFINITION_SOURCE: PackageSchema = PackageSchema::new("vela/definition", "definition.#Source");
+
+/// The definition fleet.#Cluster of vela/fleet.
+pub const FLEET_CLUSTER: PackageSchema = PackageSchema::new("vela/fleet", "fleet.#Cluster");
+
+/// The definition fleet.#RolloutClusters of vela/fleet.
+pub const FLEET_ROLLOUT_CLUSTERS: PackageSchema = PackageSchema::new("vela/fleet", "fleet.#RolloutClusters");
+
+/// The definition fleet.#Rollout of vela/fleet.
+pub const FLEET_ROLLOUT: PackageSchema = PackageSchema::new("vela/fleet", "fleet.#Rollout");
+
+/// The definition fleet.#Pool of vela/fleet.
+pub const FLEET_POOL: PackageSchema = PackageSchema::new("vela/fleet", "fleet.#Pool");
 
 /// The definition http.#HTTPGet of vela/http.
 pub const HTTP_HTTP_GET: PackageSchema = PackageSchema::new("vela/http", "http.#HTTPGet");
@@ -10128,6 +15159,12 @@ pub const OP_HTTP_DELETE: PackageSchema = PackageSchema::new("vela/op", "op.#HTT
 
 /// The definition op.#Steps of vela/op.
 pub const OP_STEPS: PackageSchema = PackageSchema::new("vela/op", "op.#Steps");
+
+/// The definition platform.#InstalledDefinition of vela/platform.
+pub const PLATFORM_INSTALLED_DEFINITION: PackageSchema = PackageSchema::new("vela/platform", "platform.#InstalledDefinition");
+
+/// The definition platform.#EnabledAddon of vela/platform.
+pub const PLATFORM_ENABLED_ADDON: PackageSchema = PackageSchema::new("vela/platform", "platform.#EnabledAddon");
 
 /// The definition velaconfig.#ObjectRef of vela/velaconfig.
 pub const VELACONFIG_OBJECT_REF: PackageSchema = PackageSchema::new("vela/velaconfig", "velaconfig.#ObjectRef");

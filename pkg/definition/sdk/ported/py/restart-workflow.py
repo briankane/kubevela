@@ -42,6 +42,7 @@ print(define_workflow_step(
 	}),
 	category="Workflow Control",
 	scope="Application",
+	idempotent=False,
 	run={
 		paramCount: len_(list_for([
 			"at",

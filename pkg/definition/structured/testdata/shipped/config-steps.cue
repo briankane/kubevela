@@ -26,6 +26,7 @@ import (
 let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
 
 "create-config": ConfigStep & {
+	idempotent: true
 	description: "Create or update a config: a Config the Config controller renders into its Secret, written through the application and garbage-collected with it (a legacy Secret where the cluster does not serve the Config kind)"
 	params: #ConfigParams & {
 		template: {type: string, description: "Specify the template of the config."}
@@ -43,18 +44,21 @@ let ConfigStep = definition.#WorkflowStep & {category: "Config Management"}
 }
 
 "delete-config": ConfigStep & {
+	idempotent: true
 	description: "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs"
 	params:      #ConfigParams
 	run: deploy: config.#DeleteConfig & {$params: #ConfigRef & {#params: params}}
 }
 
 "read-config": ConfigStep & {
+	idempotent: true
 	description: "Read a config, whichever holds it: a Config's Secret or a legacy one"
 	params:      #ConfigParams
 	run: output: config.#ReadConfig & {$params: #ConfigRef & {#params: params}}
 }
 
 "list-config": ConfigStep & {
+	idempotent: true
 	description: "List the configs of a template, Config-backed and legacy, each once"
 	params: {
 		template: {type: string, required: true, description: "Specify the template of the config."}

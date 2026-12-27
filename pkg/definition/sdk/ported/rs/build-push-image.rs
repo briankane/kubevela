@@ -45,6 +45,7 @@ pub fn build_push_image() -> String {
 		}).into(),
 		attributes: obj! {}.into(),
 		category: "CI Integration".into(),
+		idempotent: false.into(),
 		run: obj! {
 			Let("build") => p("context"),
 			Let("creds") => p("credentials"),

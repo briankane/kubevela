@@ -114,6 +114,311 @@ AddonRender: Action[AddonRenderParams, AddonRenderReturnsRef] = Action("vela/add
 
 
 @dataclass
+class ApplicationGetParams:
+    """ApplicationGetParams is what ApplicationGet takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class ApplicationGetParamsRef(Ref["ApplicationGetParams"]):
+    """Reads a ApplicationGetParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class ApplicationGetReturnsComponents:
+    name: Optional[Val[str]] = None
+    type: Optional[Val[str]] = None
+
+
+class ApplicationGetReturnsComponentsRef(Ref["ApplicationGetReturnsComponents"]):
+    """Reads a ApplicationGetReturnsComponents through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+
+@dataclass
+class ApplicationGetReturnsServicesTraits:
+    type: Optional[Val[str]] = None
+    healthy: Optional[Val[bool]] = None
+    pending: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+
+
+class ApplicationGetReturnsServicesTraitsRef(Ref["ApplicationGetReturnsServicesTraits"]):
+    """Reads a ApplicationGetReturnsServicesTraits through its fields."""
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def healthy(self) -> Ref[bool]:
+        return Ref(self._child("healthy"))
+
+    @property
+    def pending(self) -> Ref[bool]:
+        return Ref(self._child("pending"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
+class ApplicationGetReturnsServices:
+    name: Optional[Val[str]] = None
+    cluster: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    healthy: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+    traits: Optional[Val[Sequence[Val[ApplicationGetReturnsServicesTraits]]]] = None
+
+
+class ApplicationGetReturnsServicesRef(Ref["ApplicationGetReturnsServices"]):
+    """Reads a ApplicationGetReturnsServices through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def cluster(self) -> Ref[str]:
+        return Ref(self._child("cluster"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def healthy(self) -> Ref[bool]:
+        return Ref(self._child("healthy"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def traits(self) -> Ref[Sequence[ApplicationGetReturnsServicesTraits]]:
+        return Ref(self._child("traits"))
+
+
+@dataclass
+class ApplicationGetReturnsWorkflowSteps:
+    subSteps: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class ApplicationGetReturnsWorkflowStepsRef(Ref["ApplicationGetReturnsWorkflowSteps"]):
+    """Reads a ApplicationGetReturnsWorkflowSteps through its fields."""
+
+    @property
+    def subSteps(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("subSteps"))
+
+
+@dataclass
+class ApplicationGetReturnsWorkflow:
+    mode: Optional[Val[str]] = None
+    phase: Optional[Val[str]] = None
+    suspended: Optional[Val[bool]] = None
+    terminated: Optional[Val[bool]] = None
+    finished: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+    steps: Optional[Val[Sequence[Val[ApplicationGetReturnsWorkflowSteps]]]] = None
+
+
+class ApplicationGetReturnsWorkflowRef(Ref["ApplicationGetReturnsWorkflow"]):
+    """Reads a ApplicationGetReturnsWorkflow through its fields."""
+
+    @property
+    def mode(self) -> Ref[str]:
+        return Ref(self._child("mode"))
+
+    @property
+    def phase(self) -> Ref[str]:
+        return Ref(self._child("phase"))
+
+    @property
+    def suspended(self) -> Ref[bool]:
+        return Ref(self._child("suspended"))
+
+    @property
+    def terminated(self) -> Ref[bool]:
+        return Ref(self._child("terminated"))
+
+    @property
+    def finished(self) -> Ref[bool]:
+        return Ref(self._child("finished"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def steps(self) -> Ref[Sequence[ApplicationGetReturnsWorkflowSteps]]:
+        return Ref(self._child("steps"))
+
+
+@dataclass
+class ApplicationGetReturns:
+    """ApplicationGetReturns is what ApplicationGet returns."""
+
+    found: Optional[Val[bool]] = None
+    components: Optional[Val[Sequence[Val[ApplicationGetReturnsComponents]]]] = None
+    services: Optional[Val[Sequence[Val[ApplicationGetReturnsServices]]]] = None
+    workflow: Optional[Val[ApplicationGetReturnsWorkflow]] = None
+
+
+class ApplicationGetReturnsRef(Ref["ApplicationGetReturns"]):
+    """Reads a ApplicationGetReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def components(self) -> Ref[Sequence[ApplicationGetReturnsComponents]]:
+        return Ref(self._child("components"))
+
+    @property
+    def services(self) -> Ref[Sequence[ApplicationGetReturnsServices]]:
+        return Ref(self._child("services"))
+
+    @property
+    def workflow(self) -> ApplicationGetReturnsWorkflowRef:
+        return ApplicationGetReturnsWorkflowRef(self._child("workflow"))
+
+
+ApplicationGet: Action[ApplicationGetParams, ApplicationGetReturnsRef] = Action("vela/application", "application.#Get", ApplicationGetReturnsRef)
+"""The action application.#Get of vela/application."""
+
+
+@dataclass
+class ApplicationListParams:
+    """ApplicationListParams is what ApplicationList takes."""
+
+    namespace: Optional[Val[str]] = None
+    labels: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class ApplicationListParamsRef(Ref["ApplicationListParams"]):
+    """Reads a ApplicationListParams through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def labels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("labels"))
+
+
+@dataclass
+class ApplicationListReturns:
+    """ApplicationListReturns is what ApplicationList returns."""
+
+    applications: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class ApplicationListReturnsRef(Ref["ApplicationListReturns"]):
+    """Reads a ApplicationListReturns through its fields."""
+
+    @property
+    def applications(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("applications"))
+
+
+ApplicationList: Action[ApplicationListParams, ApplicationListReturnsRef] = Action("vela/application", "application.#List", ApplicationListReturnsRef)
+"""The action application.#List of vela/application."""
+
+
+@dataclass
+class ApplicationRevisionsParams:
+    """ApplicationRevisionsParams is what ApplicationRevisions takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class ApplicationRevisionsParamsRef(Ref["ApplicationRevisionsParams"]):
+    """Reads a ApplicationRevisionsParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class ApplicationRevisionsReturnsRevisions:
+    name: Optional[Val[str]] = None
+    revision: Optional[Val[int]] = None
+    publishVersion: Optional[Val[str]] = None
+    succeeded: Optional[Val[bool]] = None
+    createdAt: Optional[Val[str]] = None
+
+
+class ApplicationRevisionsReturnsRevisionsRef(Ref["ApplicationRevisionsReturnsRevisions"]):
+    """Reads a ApplicationRevisionsReturnsRevisions through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def revision(self) -> Ref[int]:
+        return Ref(self._child("revision"))
+
+    @property
+    def publishVersion(self) -> Ref[str]:
+        return Ref(self._child("publishVersion"))
+
+    @property
+    def succeeded(self) -> Ref[bool]:
+        return Ref(self._child("succeeded"))
+
+    @property
+    def createdAt(self) -> Ref[str]:
+        return Ref(self._child("createdAt"))
+
+
+@dataclass
+class ApplicationRevisionsReturns:
+    """ApplicationRevisionsReturns is what ApplicationRevisions returns."""
+
+    revisions: Optional[Val[Sequence[Val[ApplicationRevisionsReturnsRevisions]]]] = None
+
+
+class ApplicationRevisionsReturnsRef(Ref["ApplicationRevisionsReturns"]):
+    """Reads a ApplicationRevisionsReturns through its fields."""
+
+    @property
+    def revisions(self) -> Ref[Sequence[ApplicationRevisionsReturnsRevisions]]:
+        return Ref(self._child("revisions"))
+
+
+ApplicationRevisions: Action[ApplicationRevisionsParams, ApplicationRevisionsReturnsRef] = Action("vela/application", "application.#Revisions", ApplicationRevisionsReturnsRef)
+"""The action application.#Revisions of vela/application."""
+
+
+@dataclass
 class BuiltinDoVarParams:
     """BuiltinDoVarParams is what BuiltinDoVar takes."""
 
@@ -325,6 +630,622 @@ class BuiltinMessageReturnsRef(Ref["BuiltinMessageReturns"]):
 
 BuiltinMessage: Action[BuiltinMessageParams, BuiltinMessageReturnsRef] = Action("vela/builtin", "builtin.#Message", BuiltinMessageReturnsRef)
 """The action builtin.#Message of vela/builtin."""
+
+
+@dataclass
+class ClusterGetParams:
+    """ClusterGetParams is what ClusterGet takes."""
+
+    name: Optional[Val[str]] = None
+
+
+class ClusterGetParamsRef(Ref["ClusterGetParams"]):
+    """Reads a ClusterGetParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+
+@dataclass
+class ClusterGetReturns:
+    """ClusterGetReturns is what ClusterGet returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class ClusterGetReturnsRef(Ref["ClusterGetReturns"]):
+    """Reads a ClusterGetReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+ClusterGet: Action[ClusterGetParams, ClusterGetReturnsRef] = Action("vela/cluster", "cluster.#Get", ClusterGetReturnsRef)
+"""The action cluster.#Get of vela/cluster."""
+
+
+@dataclass
+class ClusterListParams:
+    """ClusterListParams is what ClusterList takes."""
+
+    labels: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class ClusterListParamsRef(Ref["ClusterListParams"]):
+    """Reads a ClusterListParams through its fields."""
+
+    @property
+    def labels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("labels"))
+
+
+@dataclass
+class ClusterListReturns:
+    """ClusterListReturns is what ClusterList returns."""
+
+    clusters: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class ClusterListReturnsRef(Ref["ClusterListReturns"]):
+    """Reads a ClusterListReturns through its fields."""
+
+    @property
+    def clusters(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("clusters"))
+
+
+ClusterList: Action[ClusterListParams, ClusterListReturnsRef] = Action("vela/cluster", "cluster.#List", ClusterListReturnsRef)
+"""The action cluster.#List of vela/cluster."""
+
+
+@dataclass
+class CompositionDiffParams:
+    """CompositionDiffParams is what CompositionDiff takes."""
+
+    desired: Optional[Val[Mapping[str, Val[Any]]]] = None
+    live: Optional[Val[Any]] = None
+    sets: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class CompositionDiffParamsRef(Ref["CompositionDiffParams"]):
+    """Reads a CompositionDiffParams through its fields."""
+
+    @property
+    def desired(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("desired"))
+
+    @property
+    def live(self) -> Ref[Any]:
+        return Ref(self._child("live"))
+
+    @property
+    def sets(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("sets"))
+
+
+@dataclass
+class CompositionDiffReturns:
+    """CompositionDiffReturns is what CompositionDiff returns."""
+
+    fields: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class CompositionDiffReturnsRef(Ref["CompositionDiffReturns"]):
+    """Reads a CompositionDiffReturns through its fields."""
+
+    @property
+    def fields(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("fields"))
+
+
+CompositionDiff: Action[CompositionDiffParams, CompositionDiffReturnsRef] = Action("vela/composition", "composition.#Diff", CompositionDiffReturnsRef)
+"""The action composition.#Diff of vela/composition."""
+
+
+@dataclass
+class CompositionRecordParamsReplaces:
+    kind: Optional[Val[str]] = None
+    id: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class CompositionRecordParamsReplacesRef(Ref["CompositionRecordParamsReplaces"]):
+    """Reads a CompositionRecordParamsReplaces through its fields."""
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def id(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("id"))
+
+
+@dataclass
+class CompositionRecordParams:
+    """CompositionRecordParams is what CompositionRecord takes."""
+
+    kind: Optional[Val[str]] = None
+    id: Optional[Val[Mapping[str, Val[Any]]]] = None
+    fields: Optional[Val[Mapping[str, Val[Any]]]] = None
+    at: Optional[Val[str]] = None
+    desired: Optional[Val[Mapping[str, Val[Any]]]] = None
+    secret: Optional[Val[Any]] = None
+    replaces: Optional[Val[CompositionRecordParamsReplaces]] = None
+
+
+class CompositionRecordParamsRef(Ref["CompositionRecordParams"]):
+    """Reads a CompositionRecordParams through its fields."""
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def id(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("id"))
+
+    @property
+    def fields(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("fields"))
+
+    @property
+    def at(self) -> Ref[str]:
+        return Ref(self._child("at"))
+
+    @property
+    def desired(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("desired"))
+
+    @property
+    def secret(self) -> Ref[Any]:
+        return Ref(self._child("secret"))
+
+    @property
+    def replaces(self) -> CompositionRecordParamsReplacesRef:
+        return CompositionRecordParamsReplacesRef(self._child("replaces"))
+
+
+@dataclass
+class CompositionRecordReturns:
+    """CompositionRecordReturns is what CompositionRecord returns."""
+
+    pass
+
+
+class CompositionRecordReturnsRef(Ref["CompositionRecordReturns"]):
+    """Reads a CompositionRecordReturns through its fields."""
+
+    pass
+
+
+CompositionRecord: Action[CompositionRecordParams, CompositionRecordReturnsRef] = Action("vela/composition", "composition.#Record", CompositionRecordReturnsRef)
+"""The action composition.#Record of vela/composition."""
+
+
+@dataclass
+class CompositionForgetParams:
+    """CompositionForgetParams is what CompositionForget takes."""
+
+    kind: Optional[Val[str]] = None
+    id: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class CompositionForgetParamsRef(Ref["CompositionForgetParams"]):
+    """Reads a CompositionForgetParams through its fields."""
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def id(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("id"))
+
+
+@dataclass
+class CompositionForgetReturns:
+    """CompositionForgetReturns is what CompositionForget returns."""
+
+    pass
+
+
+class CompositionForgetReturnsRef(Ref["CompositionForgetReturns"]):
+    """Reads a CompositionForgetReturns through its fields."""
+
+    pass
+
+
+CompositionForget: Action[CompositionForgetParams, CompositionForgetReturnsRef] = Action("vela/composition", "composition.#Forget", CompositionForgetReturnsRef)
+"""The action composition.#Forget of vela/composition."""
+
+
+@dataclass
+class CompositionWriteSecretParams:
+    """CompositionWriteSecretParams is what CompositionWriteSecret takes."""
+
+    pass
+
+
+class CompositionWriteSecretParamsRef(Ref["CompositionWriteSecretParams"]):
+    """Reads a CompositionWriteSecretParams through its fields."""
+
+    pass
+
+
+@dataclass
+class CompositionWriteSecretReturns:
+    """CompositionWriteSecretReturns is what CompositionWriteSecret returns."""
+
+    pass
+
+
+class CompositionWriteSecretReturnsRef(Ref["CompositionWriteSecretReturns"]):
+    """Reads a CompositionWriteSecretReturns through its fields."""
+
+    pass
+
+
+CompositionWriteSecret: Action[CompositionWriteSecretParams, CompositionWriteSecretReturnsRef] = Action("vela/composition", "composition.#WriteSecret", CompositionWriteSecretReturnsRef)
+"""The action composition.#WriteSecret of vela/composition."""
+
+
+@dataclass
+class CompositionClaimParams:
+    """CompositionClaimParams is what CompositionClaim takes."""
+
+    kind: Optional[Val[str]] = None
+    at: Optional[Val[str]] = None
+    desired: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class CompositionClaimParamsRef(Ref["CompositionClaimParams"]):
+    """Reads a CompositionClaimParams through its fields."""
+
+    @property
+    def kind(self) -> Ref[str]:
+        return Ref(self._child("kind"))
+
+    @property
+    def at(self) -> Ref[str]:
+        return Ref(self._child("at"))
+
+    @property
+    def desired(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("desired"))
+
+
+@dataclass
+class CompositionClaimReturns:
+    """CompositionClaimReturns is what CompositionClaim returns."""
+
+    ok: Optional[Val[bool]] = None
+
+
+class CompositionClaimReturnsRef(Ref["CompositionClaimReturns"]):
+    """Reads a CompositionClaimReturns through its fields."""
+
+    @property
+    def ok(self) -> Ref[bool]:
+        return Ref(self._child("ok"))
+
+
+CompositionClaim: Action[CompositionClaimParams, CompositionClaimReturnsRef] = Action("vela/composition", "composition.#Claim", CompositionClaimReturnsRef)
+"""The action composition.#Claim of vela/composition."""
+
+
+@dataclass
+class CompositionComponentParamsOutputs:
+    name: Optional[Val[str]] = None
+    valueFrom: Optional[Val[str]] = None
+
+
+class CompositionComponentParamsOutputsRef(Ref["CompositionComponentParamsOutputs"]):
+    """Reads a CompositionComponentParamsOutputs through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def valueFrom(self) -> Ref[str]:
+        return Ref(self._child("valueFrom"))
+
+
+@dataclass
+class CompositionComponentParams:
+    """CompositionComponentParams is what CompositionComponent takes."""
+
+    name: Optional[Val[str]] = None
+    type: Optional[Val[str]] = None
+    properties: Optional[Val[Mapping[str, Val[Any]]]] = None
+    outputs: Optional[Val[Sequence[Val[CompositionComponentParamsOutputs]]]] = None
+
+
+class CompositionComponentParamsRef(Ref["CompositionComponentParams"]):
+    """Reads a CompositionComponentParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def properties(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("properties"))
+
+    @property
+    def outputs(self) -> Ref[Sequence[CompositionComponentParamsOutputs]]:
+        return Ref(self._child("outputs"))
+
+
+@dataclass
+class CompositionComponentReturns:
+    """CompositionComponentReturns is what CompositionComponent returns."""
+
+    settled: Optional[Val[bool]] = None
+    healthy: Optional[Val[bool]] = None
+    failed: Optional[Val[bool]] = None
+    outputs: Optional[Val[Mapping[str, Val[Any]]]] = None
+    errs: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class CompositionComponentReturnsRef(Ref["CompositionComponentReturns"]):
+    """Reads a CompositionComponentReturns through its fields."""
+
+    @property
+    def settled(self) -> Ref[bool]:
+        return Ref(self._child("settled"))
+
+    @property
+    def healthy(self) -> Ref[bool]:
+        return Ref(self._child("healthy"))
+
+    @property
+    def failed(self) -> Ref[bool]:
+        return Ref(self._child("failed"))
+
+    @property
+    def outputs(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("outputs"))
+
+    @property
+    def errs(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("errs"))
+
+
+CompositionComponent: Action[CompositionComponentParams, CompositionComponentReturnsRef] = Action("vela/composition", "composition.#Component", CompositionComponentReturnsRef)
+"""The action composition.#Component of vela/composition."""
+
+
+@dataclass
+class CompositionWaitParams:
+    """CompositionWaitParams is what CompositionWait takes."""
+
+    continue_: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+
+
+class CompositionWaitParamsRef(Ref["CompositionWaitParams"]):
+    """Reads a CompositionWaitParams through its fields."""
+
+    @property
+    def continue_(self) -> Ref[bool]:
+        return Ref(self._child("continue"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
+class CompositionWaitReturns:
+    """CompositionWaitReturns is what CompositionWait returns."""
+
+    pass
+
+
+class CompositionWaitReturnsRef(Ref["CompositionWaitReturns"]):
+    """Reads a CompositionWaitReturns through its fields."""
+
+    pass
+
+
+CompositionWait: Action[CompositionWaitParams, CompositionWaitReturnsRef] = Action("vela/composition", "composition.#Wait", CompositionWaitReturnsRef)
+"""The action composition.#Wait of vela/composition."""
+
+
+@dataclass
+class ConfigGetParams:
+    """ConfigGetParams is what ConfigGet takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class ConfigGetParamsRef(Ref["ConfigGetParams"]):
+    """Reads a ConfigGetParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class ConfigGetReturns:
+    """ConfigGetReturns is what ConfigGet returns."""
+
+    found: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+    output: Optional[Val[Any]] = None
+    outputs: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class ConfigGetReturnsRef(Ref["ConfigGetReturns"]):
+    """Reads a ConfigGetReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def output(self) -> Ref[Any]:
+        return Ref(self._child("output"))
+
+    @property
+    def outputs(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("outputs"))
+
+
+ConfigGet: Action[ConfigGetParams, ConfigGetReturnsRef] = Action("vela/config", "config.#Get", ConfigGetReturnsRef)
+"""The action config.#Get of vela/config."""
+
+
+@dataclass
+class ConfigListParams:
+    """ConfigListParams is what ConfigList takes."""
+
+    namespace: Optional[Val[str]] = None
+    template: Optional[Val[str]] = None
+
+
+class ConfigListParamsRef(Ref["ConfigListParams"]):
+    """Reads a ConfigListParams through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def template(self) -> Ref[str]:
+        return Ref(self._child("template"))
+
+
+@dataclass
+class ConfigListReturnsConfigs:
+    sensitive: Optional[Val[bool]] = None
+
+
+class ConfigListReturnsConfigsRef(Ref["ConfigListReturnsConfigs"]):
+    """Reads a ConfigListReturnsConfigs through its fields."""
+
+    @property
+    def sensitive(self) -> Ref[bool]:
+        return Ref(self._child("sensitive"))
+
+
+@dataclass
+class ConfigListReturns:
+    """ConfigListReturns is what ConfigList returns."""
+
+    configs: Optional[Val[Sequence[Val[ConfigListReturnsConfigs]]]] = None
+
+
+class ConfigListReturnsRef(Ref["ConfigListReturns"]):
+    """Reads a ConfigListReturns through its fields."""
+
+    @property
+    def configs(self) -> Ref[Sequence[ConfigListReturnsConfigs]]:
+        return Ref(self._child("configs"))
+
+
+ConfigList: Action[ConfigListParams, ConfigListReturnsRef] = Action("vela/config", "config.#List", ConfigListReturnsRef)
+"""The action config.#List of vela/config."""
+
+
+@dataclass
+class ConfigTemplateParams:
+    """ConfigTemplateParams is what ConfigTemplate takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class ConfigTemplateParamsRef(Ref["ConfigTemplateParams"]):
+    """Reads a ConfigTemplateParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class ConfigTemplateReturns:
+    """ConfigTemplateReturns is what ConfigTemplate returns."""
+
+    found: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+    schema: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class ConfigTemplateReturnsRef(Ref["ConfigTemplateReturns"]):
+    """Reads a ConfigTemplateReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def schema(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("schema"))
+
+
+ConfigTemplate: Action[ConfigTemplateParams, ConfigTemplateReturnsRef] = Action("vela/config", "config.#Template", ConfigTemplateReturnsRef)
+"""The action config.#Template of vela/config."""
+
+
+@dataclass
+class ConfigTemplatesParams:
+    """ConfigTemplatesParams is what ConfigTemplates takes."""
+
+    namespace: Optional[Val[str]] = None
+
+
+class ConfigTemplatesParamsRef(Ref["ConfigTemplatesParams"]):
+    """Reads a ConfigTemplatesParams through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class ConfigTemplatesReturns:
+    """ConfigTemplatesReturns is what ConfigTemplates returns."""
+
+    templates: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class ConfigTemplatesReturnsRef(Ref["ConfigTemplatesReturns"]):
+    """Reads a ConfigTemplatesReturns through its fields."""
+
+    @property
+    def templates(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("templates"))
+
+
+ConfigTemplates: Action[ConfigTemplatesParams, ConfigTemplatesReturnsRef] = Action("vela/config", "config.#Templates", ConfigTemplatesReturnsRef)
+"""The action config.#Templates of vela/config."""
 
 
 @dataclass
@@ -720,6 +1641,945 @@ class EmailSendEmailReturnsRef(Ref["EmailSendEmailReturns"]):
 
 EmailSendEmail: Action[EmailSendEmailParams, EmailSendEmailReturnsRef] = Action("vela/email", "email.#SendEmail", EmailSendEmailReturnsRef)
 """The action email.#SendEmail of vela/email."""
+
+
+@dataclass
+class FleetGetClusterParams:
+    """FleetGetClusterParams is what FleetGetCluster takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetGetClusterParamsRef(Ref["FleetGetClusterParams"]):
+    """Reads a FleetGetClusterParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class FleetGetClusterReturns:
+    """FleetGetClusterReturns is what FleetGetCluster returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class FleetGetClusterReturnsRef(Ref["FleetGetClusterReturns"]):
+    """Reads a FleetGetClusterReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+FleetGetCluster: Action[FleetGetClusterParams, FleetGetClusterReturnsRef] = Action("vela/fleet", "fleet.#GetCluster", FleetGetClusterReturnsRef)
+"""The action fleet.#GetCluster of vela/fleet."""
+
+
+@dataclass
+class FleetListClustersParams:
+    """FleetListClustersParams is what FleetListClusters takes."""
+
+    namespace: Optional[Val[str]] = None
+    labels: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class FleetListClustersParamsRef(Ref["FleetListClustersParams"]):
+    """Reads a FleetListClustersParams through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def labels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("labels"))
+
+
+@dataclass
+class FleetListClustersReturns:
+    """FleetListClustersReturns is what FleetListClusters returns."""
+
+    clusters: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class FleetListClustersReturnsRef(Ref["FleetListClustersReturns"]):
+    """Reads a FleetListClustersReturns through its fields."""
+
+    @property
+    def clusters(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("clusters"))
+
+
+FleetListClusters: Action[FleetListClustersParams, FleetListClustersReturnsRef] = Action("vela/fleet", "fleet.#ListClusters", FleetListClustersReturnsRef)
+"""The action fleet.#ListClusters of vela/fleet."""
+
+
+@dataclass
+class FleetGetBlueprintParams:
+    """FleetGetBlueprintParams is what FleetGetBlueprint takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetGetBlueprintParamsRef(Ref["FleetGetBlueprintParams"]):
+    """Reads a FleetGetBlueprintParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class FleetGetBlueprintReturnsRevisions:
+    name: Optional[Val[str]] = None
+    version: Optional[Val[str]] = None
+
+
+class FleetGetBlueprintReturnsRevisionsRef(Ref["FleetGetBlueprintReturnsRevisions"]):
+    """Reads a FleetGetBlueprintReturnsRevisions through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+
+@dataclass
+class FleetGetBlueprintReturns:
+    """FleetGetBlueprintReturns is what FleetGetBlueprint returns."""
+
+    found: Optional[Val[bool]] = None
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    latestRevision: Optional[Val[str]] = None
+    revisions: Optional[Val[Sequence[Val[FleetGetBlueprintReturnsRevisions]]]] = None
+
+
+class FleetGetBlueprintReturnsRef(Ref["FleetGetBlueprintReturns"]):
+    """Reads a FleetGetBlueprintReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def latestRevision(self) -> Ref[str]:
+        return Ref(self._child("latestRevision"))
+
+    @property
+    def revisions(self) -> Ref[Sequence[FleetGetBlueprintReturnsRevisions]]:
+        return Ref(self._child("revisions"))
+
+
+FleetGetBlueprint: Action[FleetGetBlueprintParams, FleetGetBlueprintReturnsRef] = Action("vela/fleet", "fleet.#GetBlueprint", FleetGetBlueprintReturnsRef)
+"""The action fleet.#GetBlueprint of vela/fleet."""
+
+
+@dataclass
+class FleetCurrentRolloutParams:
+    """FleetCurrentRolloutParams is what FleetCurrentRollout takes."""
+
+    pass
+
+
+class FleetCurrentRolloutParamsRef(Ref["FleetCurrentRolloutParams"]):
+    """Reads a FleetCurrentRolloutParams through its fields."""
+
+    pass
+
+
+@dataclass
+class FleetCurrentRolloutReturns:
+    """FleetCurrentRolloutReturns is what FleetCurrentRollout returns."""
+
+    pass
+
+
+class FleetCurrentRolloutReturnsRef(Ref["FleetCurrentRolloutReturns"]):
+    """Reads a FleetCurrentRolloutReturns through its fields."""
+
+    pass
+
+
+FleetCurrentRollout: Action[FleetCurrentRolloutParams, FleetCurrentRolloutReturnsRef] = Action("vela/fleet", "fleet.#CurrentRollout", FleetCurrentRolloutReturnsRef)
+"""The action fleet.#CurrentRollout of vela/fleet."""
+
+
+@dataclass
+class FleetSelectClustersParams:
+    """FleetSelectClustersParams is what FleetSelectClusters takes."""
+
+    matchLabels: Optional[Val[Mapping[str, Val[str]]]] = None
+    maxClusters: Optional[Val[int]] = None
+
+
+class FleetSelectClustersParamsRef(Ref["FleetSelectClustersParams"]):
+    """Reads a FleetSelectClustersParams through its fields."""
+
+    @property
+    def matchLabels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("matchLabels"))
+
+    @property
+    def maxClusters(self) -> Ref[int]:
+        return Ref(self._child("maxClusters"))
+
+
+@dataclass
+class FleetSelectClustersReturns:
+    """FleetSelectClustersReturns is what FleetSelectClusters returns."""
+
+    pass
+
+
+class FleetSelectClustersReturnsRef(Ref["FleetSelectClustersReturns"]):
+    """Reads a FleetSelectClustersReturns through its fields."""
+
+    pass
+
+
+FleetSelectClusters: Action[FleetSelectClustersParams, FleetSelectClustersReturnsRef] = Action("vela/fleet", "fleet.#SelectClusters", FleetSelectClustersReturnsRef)
+"""The action fleet.#SelectClusters of vela/fleet."""
+
+
+@dataclass
+class FleetMoveClustersParams:
+    """FleetMoveClustersParams is what FleetMoveClusters takes."""
+
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+    timeout: Optional[Val[str]] = None
+
+
+class FleetMoveClustersParamsRef(Ref["FleetMoveClustersParams"]):
+    """Reads a FleetMoveClustersParams through its fields."""
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+    @property
+    def timeout(self) -> Ref[str]:
+        return Ref(self._child("timeout"))
+
+
+@dataclass
+class FleetMoveClustersReturns:
+    """FleetMoveClustersReturns is what FleetMoveClusters returns."""
+
+    pass
+
+
+class FleetMoveClustersReturnsRef(Ref["FleetMoveClustersReturns"]):
+    """Reads a FleetMoveClustersReturns through its fields."""
+
+    pass
+
+
+FleetMoveClusters: Action[FleetMoveClustersParams, FleetMoveClustersReturnsRef] = Action("vela/fleet", "fleet.#MoveClusters", FleetMoveClustersReturnsRef)
+"""The action fleet.#MoveClusters of vela/fleet."""
+
+
+@dataclass
+class FleetWaitClustersParams:
+    """FleetWaitClustersParams is what FleetWaitClusters takes."""
+
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+    timeout: Optional[Val[str]] = None
+    healthyFor: Optional[Val[str]] = None
+
+
+class FleetWaitClustersParamsRef(Ref["FleetWaitClustersParams"]):
+    """Reads a FleetWaitClustersParams through its fields."""
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+    @property
+    def timeout(self) -> Ref[str]:
+        return Ref(self._child("timeout"))
+
+    @property
+    def healthyFor(self) -> Ref[str]:
+        return Ref(self._child("healthyFor"))
+
+
+@dataclass
+class FleetWaitClustersReturns:
+    """FleetWaitClustersReturns is what FleetWaitClusters returns."""
+
+    pass
+
+
+class FleetWaitClustersReturnsRef(Ref["FleetWaitClustersReturns"]):
+    """Reads a FleetWaitClustersReturns through its fields."""
+
+    pass
+
+
+FleetWaitClusters: Action[FleetWaitClustersParams, FleetWaitClustersReturnsRef] = Action("vela/fleet", "fleet.#WaitClusters", FleetWaitClustersReturnsRef)
+"""The action fleet.#WaitClusters of vela/fleet."""
+
+
+@dataclass
+class FleetRollClustersParams:
+    """FleetRollClustersParams is what FleetRollClusters takes."""
+
+    matchLabels: Optional[Val[Mapping[str, Val[str]]]] = None
+    maxClusters: Optional[Val[int]] = None
+    batchSize: Optional[Val[int]] = None
+    timeout: Optional[Val[str]] = None
+    healthyFor: Optional[Val[str]] = None
+
+
+class FleetRollClustersParamsRef(Ref["FleetRollClustersParams"]):
+    """Reads a FleetRollClustersParams through its fields."""
+
+    @property
+    def matchLabels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("matchLabels"))
+
+    @property
+    def maxClusters(self) -> Ref[int]:
+        return Ref(self._child("maxClusters"))
+
+    @property
+    def batchSize(self) -> Ref[int]:
+        return Ref(self._child("batchSize"))
+
+    @property
+    def timeout(self) -> Ref[str]:
+        return Ref(self._child("timeout"))
+
+    @property
+    def healthyFor(self) -> Ref[str]:
+        return Ref(self._child("healthyFor"))
+
+
+@dataclass
+class FleetRollClustersReturns:
+    """FleetRollClustersReturns is what FleetRollClusters returns."""
+
+    pass
+
+
+class FleetRollClustersReturnsRef(Ref["FleetRollClustersReturns"]):
+    """Reads a FleetRollClustersReturns through its fields."""
+
+    pass
+
+
+FleetRollClusters: Action[FleetRollClustersParams, FleetRollClustersReturnsRef] = Action("vela/fleet", "fleet.#RollClusters", FleetRollClustersReturnsRef)
+"""The action fleet.#RollClusters of vela/fleet."""
+
+
+@dataclass
+class FleetUndoRolloutParams:
+    """FleetUndoRolloutParams is what FleetUndoRollout takes."""
+
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+    timeout: Optional[Val[str]] = None
+
+
+class FleetUndoRolloutParamsRef(Ref["FleetUndoRolloutParams"]):
+    """Reads a FleetUndoRolloutParams through its fields."""
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+    @property
+    def timeout(self) -> Ref[str]:
+        return Ref(self._child("timeout"))
+
+
+@dataclass
+class FleetUndoRolloutReturns:
+    """FleetUndoRolloutReturns is what FleetUndoRollout returns."""
+
+    pass
+
+
+class FleetUndoRolloutReturnsRef(Ref["FleetUndoRolloutReturns"]):
+    """Reads a FleetUndoRolloutReturns through its fields."""
+
+    pass
+
+
+FleetUndoRollout: Action[FleetUndoRolloutParams, FleetUndoRolloutReturnsRef] = Action("vela/fleet", "fleet.#UndoRollout", FleetUndoRolloutReturnsRef)
+"""The action fleet.#UndoRollout of vela/fleet."""
+
+
+@dataclass
+class FleetStartRolloutParams:
+    """FleetStartRolloutParams is what FleetStartRollout takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    blueprint: Optional[Val[str]] = None
+    revision: Optional[Val[str]] = None
+    strategy: Optional[Val[str]] = None
+    matchLabels: Optional[Val[Mapping[str, Val[str]]]] = None
+    breakRequirements: Optional[Val[bool]] = None
+
+
+class FleetStartRolloutParamsRef(Ref["FleetStartRolloutParams"]):
+    """Reads a FleetStartRolloutParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def blueprint(self) -> Ref[str]:
+        return Ref(self._child("blueprint"))
+
+    @property
+    def revision(self) -> Ref[str]:
+        return Ref(self._child("revision"))
+
+    @property
+    def strategy(self) -> Ref[str]:
+        return Ref(self._child("strategy"))
+
+    @property
+    def matchLabels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("matchLabels"))
+
+    @property
+    def breakRequirements(self) -> Ref[bool]:
+        return Ref(self._child("breakRequirements"))
+
+
+@dataclass
+class FleetStartRolloutReturns:
+    """FleetStartRolloutReturns is what FleetStartRollout returns."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetStartRolloutReturnsRef(Ref["FleetStartRolloutReturns"]):
+    """Reads a FleetStartRolloutReturns through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+FleetStartRollout: Action[FleetStartRolloutParams, FleetStartRolloutReturnsRef] = Action("vela/fleet", "fleet.#StartRollout", FleetStartRolloutReturnsRef)
+"""The action fleet.#StartRollout of vela/fleet."""
+
+
+@dataclass
+class FleetGetRolloutParams:
+    """FleetGetRolloutParams is what FleetGetRollout takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetGetRolloutParamsRef(Ref["FleetGetRolloutParams"]):
+    """Reads a FleetGetRolloutParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class FleetGetRolloutReturns:
+    """FleetGetRolloutReturns is what FleetGetRollout returns."""
+
+    found: Optional[Val[bool]] = None
+    over: Optional[Val[bool]] = None
+
+
+class FleetGetRolloutReturnsRef(Ref["FleetGetRolloutReturns"]):
+    """Reads a FleetGetRolloutReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def over(self) -> Ref[bool]:
+        return Ref(self._child("over"))
+
+
+FleetGetRollout: Action[FleetGetRolloutParams, FleetGetRolloutReturnsRef] = Action("vela/fleet", "fleet.#GetRollout", FleetGetRolloutReturnsRef)
+"""The action fleet.#GetRollout of vela/fleet."""
+
+
+@dataclass
+class FleetWaitRolloutParams:
+    """FleetWaitRolloutParams is what FleetWaitRollout takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetWaitRolloutParamsRef(Ref["FleetWaitRolloutParams"]):
+    """Reads a FleetWaitRolloutParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class FleetWaitRolloutReturns:
+    """FleetWaitRolloutReturns is what FleetWaitRollout returns."""
+
+    found: Optional[Val[bool]] = None
+    over: Optional[Val[bool]] = None
+
+
+class FleetWaitRolloutReturnsRef(Ref["FleetWaitRolloutReturns"]):
+    """Reads a FleetWaitRolloutReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def over(self) -> Ref[bool]:
+        return Ref(self._child("over"))
+
+
+FleetWaitRollout: Action[FleetWaitRolloutParams, FleetWaitRolloutReturnsRef] = Action("vela/fleet", "fleet.#WaitRollout", FleetWaitRolloutReturnsRef)
+"""The action fleet.#WaitRollout of vela/fleet."""
+
+
+@dataclass
+class FleetRunRolloutParams:
+    """FleetRunRolloutParams is what FleetRunRollout takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    blueprint: Optional[Val[str]] = None
+    revision: Optional[Val[str]] = None
+    strategy: Optional[Val[str]] = None
+    matchLabels: Optional[Val[Mapping[str, Val[str]]]] = None
+    breakRequirements: Optional[Val[bool]] = None
+
+
+class FleetRunRolloutParamsRef(Ref["FleetRunRolloutParams"]):
+    """Reads a FleetRunRolloutParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def blueprint(self) -> Ref[str]:
+        return Ref(self._child("blueprint"))
+
+    @property
+    def revision(self) -> Ref[str]:
+        return Ref(self._child("revision"))
+
+    @property
+    def strategy(self) -> Ref[str]:
+        return Ref(self._child("strategy"))
+
+    @property
+    def matchLabels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("matchLabels"))
+
+    @property
+    def breakRequirements(self) -> Ref[bool]:
+        return Ref(self._child("breakRequirements"))
+
+
+@dataclass
+class FleetRunRolloutReturns:
+    """FleetRunRolloutReturns is what FleetRunRollout returns."""
+
+    found: Optional[Val[bool]] = None
+    over: Optional[Val[bool]] = None
+
+
+class FleetRunRolloutReturnsRef(Ref["FleetRunRolloutReturns"]):
+    """Reads a FleetRunRolloutReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def over(self) -> Ref[bool]:
+        return Ref(self._child("over"))
+
+
+FleetRunRollout: Action[FleetRunRolloutParams, FleetRunRolloutReturnsRef] = Action("vela/fleet", "fleet.#RunRollout", FleetRunRolloutReturnsRef)
+"""The action fleet.#RunRollout of vela/fleet."""
+
+
+@dataclass
+class FleetGetPoolParams:
+    """FleetGetPoolParams is what FleetGetPool takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetGetPoolParamsRef(Ref["FleetGetPoolParams"]):
+    """Reads a FleetGetPoolParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class FleetGetPoolReturns:
+    """FleetGetPoolReturns is what FleetGetPool returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class FleetGetPoolReturnsRef(Ref["FleetGetPoolReturns"]):
+    """Reads a FleetGetPoolReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+FleetGetPool: Action[FleetGetPoolParams, FleetGetPoolReturnsRef] = Action("vela/fleet", "fleet.#GetPool", FleetGetPoolReturnsRef)
+"""The action fleet.#GetPool of vela/fleet."""
+
+
+@dataclass
+class FleetListPoolsParams:
+    """FleetListPoolsParams is what FleetListPools takes."""
+
+    namespace: Optional[Val[str]] = None
+    labels: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class FleetListPoolsParamsRef(Ref["FleetListPoolsParams"]):
+    """Reads a FleetListPoolsParams through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def labels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("labels"))
+
+
+@dataclass
+class FleetListPoolsReturns:
+    """FleetListPoolsReturns is what FleetListPools returns."""
+
+    pools: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class FleetListPoolsReturnsRef(Ref["FleetListPoolsReturns"]):
+    """Reads a FleetListPoolsReturns through its fields."""
+
+    @property
+    def pools(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("pools"))
+
+
+FleetListPools: Action[FleetListPoolsParams, FleetListPoolsReturnsRef] = Action("vela/fleet", "fleet.#ListPools", FleetListPoolsReturnsRef)
+"""The action fleet.#ListPools of vela/fleet."""
+
+
+@dataclass
+class FleetScalePoolParams:
+    """FleetScalePoolParams is what FleetScalePool takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    replicas: Optional[Val[int]] = None
+
+
+class FleetScalePoolParamsRef(Ref["FleetScalePoolParams"]):
+    """Reads a FleetScalePoolParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def replicas(self) -> Ref[int]:
+        return Ref(self._child("replicas"))
+
+
+@dataclass
+class FleetScalePoolReturns:
+    """FleetScalePoolReturns is what FleetScalePool returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class FleetScalePoolReturnsRef(Ref["FleetScalePoolReturns"]):
+    """Reads a FleetScalePoolReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+FleetScalePool: Action[FleetScalePoolParams, FleetScalePoolReturnsRef] = Action("vela/fleet", "fleet.#ScalePool", FleetScalePoolReturnsRef)
+"""The action fleet.#ScalePool of vela/fleet."""
+
+
+@dataclass
+class FleetWaitPoolParams:
+    """FleetWaitPoolParams is what FleetWaitPool takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class FleetWaitPoolParamsRef(Ref["FleetWaitPoolParams"]):
+    """Reads a FleetWaitPoolParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class FleetWaitPoolReturns:
+    """FleetWaitPoolReturns is what FleetWaitPool returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class FleetWaitPoolReturnsRef(Ref["FleetWaitPoolReturns"]):
+    """Reads a FleetWaitPoolReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+FleetWaitPool: Action[FleetWaitPoolParams, FleetWaitPoolReturnsRef] = Action("vela/fleet", "fleet.#WaitPool", FleetWaitPoolReturnsRef)
+"""The action fleet.#WaitPool of vela/fleet."""
+
+
+@dataclass
+class FleetScalePoolAndWaitParams:
+    """FleetScalePoolAndWaitParams is what FleetScalePoolAndWait takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    replicas: Optional[Val[int]] = None
+
+
+class FleetScalePoolAndWaitParamsRef(Ref["FleetScalePoolAndWaitParams"]):
+    """Reads a FleetScalePoolAndWaitParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def replicas(self) -> Ref[int]:
+        return Ref(self._child("replicas"))
+
+
+@dataclass
+class FleetScalePoolAndWaitReturns:
+    """FleetScalePoolAndWaitReturns is what FleetScalePoolAndWait returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class FleetScalePoolAndWaitReturnsRef(Ref["FleetScalePoolAndWaitReturns"]):
+    """Reads a FleetScalePoolAndWaitReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+FleetScalePoolAndWait: Action[FleetScalePoolAndWaitParams, FleetScalePoolAndWaitReturnsRef] = Action("vela/fleet", "fleet.#ScalePoolAndWait", FleetScalePoolAndWaitReturnsRef)
+"""The action fleet.#ScalePoolAndWait of vela/fleet."""
+
+
+@dataclass
+class FleetReplaceMemberParams:
+    """FleetReplaceMemberParams is what FleetReplaceMember takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    member: Optional[Val[str]] = None
+    index: Optional[Val[int]] = None
+
+
+class FleetReplaceMemberParamsRef(Ref["FleetReplaceMemberParams"]):
+    """Reads a FleetReplaceMemberParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def member(self) -> Ref[str]:
+        return Ref(self._child("member"))
+
+    @property
+    def index(self) -> Ref[int]:
+        return Ref(self._child("index"))
+
+
+@dataclass
+class FleetReplaceMemberReturns:
+    """FleetReplaceMemberReturns is what FleetReplaceMember returns."""
+
+    found: Optional[Val[bool]] = None
+    member: Optional[Val[str]] = None
+    gone: Optional[Val[bool]] = None
+
+
+class FleetReplaceMemberReturnsRef(Ref["FleetReplaceMemberReturns"]):
+    """Reads a FleetReplaceMemberReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def member(self) -> Ref[str]:
+        return Ref(self._child("member"))
+
+    @property
+    def gone(self) -> Ref[bool]:
+        return Ref(self._child("gone"))
+
+
+FleetReplaceMember: Action[FleetReplaceMemberParams, FleetReplaceMemberReturnsRef] = Action("vela/fleet", "fleet.#ReplaceMember", FleetReplaceMemberReturnsRef)
+"""The action fleet.#ReplaceMember of vela/fleet."""
+
+
+@dataclass
+class FleetReplaceMemberAndWaitParams:
+    """FleetReplaceMemberAndWaitParams is what FleetReplaceMemberAndWait takes."""
+
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    member: Optional[Val[str]] = None
+    index: Optional[Val[int]] = None
+
+
+class FleetReplaceMemberAndWaitParamsRef(Ref["FleetReplaceMemberAndWaitParams"]):
+    """Reads a FleetReplaceMemberAndWaitParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def member(self) -> Ref[str]:
+        return Ref(self._child("member"))
+
+    @property
+    def index(self) -> Ref[int]:
+        return Ref(self._child("index"))
+
+
+@dataclass
+class FleetReplaceMemberAndWaitReturns:
+    """FleetReplaceMemberAndWaitReturns is what FleetReplaceMemberAndWait returns."""
+
+    found: Optional[Val[bool]] = None
+    member: Optional[Val[str]] = None
+    gone: Optional[Val[bool]] = None
+
+
+class FleetReplaceMemberAndWaitReturnsRef(Ref["FleetReplaceMemberAndWaitReturns"]):
+    """Reads a FleetReplaceMemberAndWaitReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def member(self) -> Ref[str]:
+        return Ref(self._child("member"))
+
+    @property
+    def gone(self) -> Ref[bool]:
+        return Ref(self._child("gone"))
+
+
+FleetReplaceMemberAndWait: Action[FleetReplaceMemberAndWaitParams, FleetReplaceMemberAndWaitReturnsRef] = Action("vela/fleet", "fleet.#ReplaceMemberAndWait", FleetReplaceMemberAndWaitReturnsRef)
+"""The action fleet.#ReplaceMemberAndWait of vela/fleet."""
 
 
 @dataclass
@@ -3230,6 +5090,609 @@ OpMessage: Action[OpMessageParams, OpMessageReturnsRef] = Action("vela/op", "op.
 
 
 @dataclass
+class OperationDispatchParamsSelector:
+    componentType: Optional[Val[str]] = None
+    matchLabels: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class OperationDispatchParamsSelectorRef(Ref["OperationDispatchParamsSelector"]):
+    """Reads a OperationDispatchParamsSelector through its fields."""
+
+    @property
+    def componentType(self) -> Ref[str]:
+        return Ref(self._child("componentType"))
+
+    @property
+    def matchLabels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("matchLabels"))
+
+
+@dataclass
+class OperationDispatchParams:
+    """OperationDispatchParams is what OperationDispatch takes."""
+
+    selector: Optional[Val[OperationDispatchParamsSelector]] = None
+    template: Optional[Val[str]] = None
+    cluster: Optional[Val[str]] = None
+    parameters: Optional[Val[Mapping[str, Val[Any]]]] = None
+    inheritParameters: Optional[Val[Sequence[Val[str]]]] = None
+    onChildFailure: Optional[Val[Any]] = None
+    onMissing: Optional[Val[str]] = None
+    retention: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class OperationDispatchParamsRef(Ref["OperationDispatchParams"]):
+    """Reads a OperationDispatchParams through its fields."""
+
+    @property
+    def selector(self) -> OperationDispatchParamsSelectorRef:
+        return OperationDispatchParamsSelectorRef(self._child("selector"))
+
+    @property
+    def template(self) -> Ref[str]:
+        return Ref(self._child("template"))
+
+    @property
+    def cluster(self) -> Ref[str]:
+        return Ref(self._child("cluster"))
+
+    @property
+    def parameters(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("parameters"))
+
+    @property
+    def inheritParameters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("inheritParameters"))
+
+    @property
+    def onChildFailure(self) -> Ref[Any]:
+        return Ref(self._child("onChildFailure"))
+
+    @property
+    def onMissing(self) -> Ref[str]:
+        return Ref(self._child("onMissing"))
+
+    @property
+    def retention(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("retention"))
+
+
+@dataclass
+class OperationDispatchReturnsChildren:
+    name: Optional[Val[str]] = None
+    step: Optional[Val[str]] = None
+    template: Optional[Val[str]] = None
+    component: Optional[Val[str]] = None
+    cluster: Optional[Val[str]] = None
+    phase: Optional[Val[str]] = None
+    message: Optional[Val[str]] = None
+
+
+class OperationDispatchReturnsChildrenRef(Ref["OperationDispatchReturnsChildren"]):
+    """Reads a OperationDispatchReturnsChildren through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def step(self) -> Ref[str]:
+        return Ref(self._child("step"))
+
+    @property
+    def template(self) -> Ref[str]:
+        return Ref(self._child("template"))
+
+    @property
+    def component(self) -> Ref[str]:
+        return Ref(self._child("component"))
+
+    @property
+    def cluster(self) -> Ref[str]:
+        return Ref(self._child("cluster"))
+
+    @property
+    def phase(self) -> Ref[str]:
+        return Ref(self._child("phase"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+@dataclass
+class OperationDispatchReturns:
+    """OperationDispatchReturns is what OperationDispatch returns."""
+
+    succeeded: Optional[Val[int]] = None
+    failed: Optional[Val[int]] = None
+    children: Optional[Val[Sequence[Val[OperationDispatchReturnsChildren]]]] = None
+
+
+class OperationDispatchReturnsRef(Ref["OperationDispatchReturns"]):
+    """Reads a OperationDispatchReturns through its fields."""
+
+    @property
+    def succeeded(self) -> Ref[int]:
+        return Ref(self._child("succeeded"))
+
+    @property
+    def failed(self) -> Ref[int]:
+        return Ref(self._child("failed"))
+
+    @property
+    def children(self) -> Ref[Sequence[OperationDispatchReturnsChildren]]:
+        return Ref(self._child("children"))
+
+
+OperationDispatch: Action[OperationDispatchParams, OperationDispatchReturnsRef] = Action("vela/operation", "operation.#Dispatch", OperationDispatchReturnsRef)
+"""The action operation.#Dispatch of vela/operation."""
+
+
+@dataclass
+class OperationControlWorkflowParams:
+    """OperationControlWorkflowParams is what OperationControlWorkflow takes."""
+
+    action: Optional[Val[str]] = None
+    step: Optional[Val[str]] = None
+
+
+class OperationControlWorkflowParamsRef(Ref["OperationControlWorkflowParams"]):
+    """Reads a OperationControlWorkflowParams through its fields."""
+
+    @property
+    def action(self) -> Ref[str]:
+        return Ref(self._child("action"))
+
+    @property
+    def step(self) -> Ref[str]:
+        return Ref(self._child("step"))
+
+
+@dataclass
+class OperationControlWorkflowReturns:
+    """OperationControlWorkflowReturns is what OperationControlWorkflow returns."""
+
+    pass
+
+
+class OperationControlWorkflowReturnsRef(Ref["OperationControlWorkflowReturns"]):
+    """Reads a OperationControlWorkflowReturns through its fields."""
+
+    pass
+
+
+OperationControlWorkflow: Action[OperationControlWorkflowParams, OperationControlWorkflowReturnsRef] = Action("vela/operation", "operation.#ControlWorkflow", OperationControlWorkflowReturnsRef)
+"""The action operation.#ControlWorkflow of vela/operation."""
+
+
+@dataclass
+class OperationMigrateComponentParams:
+    """OperationMigrateComponentParams is what OperationMigrateComponent takes."""
+
+    pass
+
+
+class OperationMigrateComponentParamsRef(Ref["OperationMigrateComponentParams"]):
+    """Reads a OperationMigrateComponentParams through its fields."""
+
+    pass
+
+
+@dataclass
+class OperationMigrateComponentReturns:
+    """OperationMigrateComponentReturns is what OperationMigrateComponent returns."""
+
+    pass
+
+
+class OperationMigrateComponentReturnsRef(Ref["OperationMigrateComponentReturns"]):
+    """Reads a OperationMigrateComponentReturns through its fields."""
+
+    pass
+
+
+OperationMigrateComponent: Action[OperationMigrateComponentParams, OperationMigrateComponentReturnsRef] = Action("vela/operation", "operation.#MigrateComponent", OperationMigrateComponentReturnsRef)
+"""The action operation.#MigrateComponent of vela/operation."""
+
+
+@dataclass
+class OperationRemoveTargetParams:
+    """OperationRemoveTargetParams is what OperationRemoveTarget takes."""
+
+    pass
+
+
+class OperationRemoveTargetParamsRef(Ref["OperationRemoveTargetParams"]):
+    """Reads a OperationRemoveTargetParams through its fields."""
+
+    pass
+
+
+@dataclass
+class OperationRemoveTargetReturns:
+    """OperationRemoveTargetReturns is what OperationRemoveTarget returns."""
+
+    pass
+
+
+class OperationRemoveTargetReturnsRef(Ref["OperationRemoveTargetReturns"]):
+    """Reads a OperationRemoveTargetReturns through its fields."""
+
+    pass
+
+
+OperationRemoveTarget: Action[OperationRemoveTargetParams, OperationRemoveTargetReturnsRef] = Action("vela/operation", "operation.#RemoveTarget", OperationRemoveTargetReturnsRef)
+"""The action operation.#RemoveTarget of vela/operation."""
+
+
+@dataclass
+class OperationUpgradeAddonParams:
+    """OperationUpgradeAddonParams is what OperationUpgradeAddon takes."""
+
+    pass
+
+
+class OperationUpgradeAddonParamsRef(Ref["OperationUpgradeAddonParams"]):
+    """Reads a OperationUpgradeAddonParams through its fields."""
+
+    pass
+
+
+@dataclass
+class OperationUpgradeAddonReturns:
+    """OperationUpgradeAddonReturns is what OperationUpgradeAddon returns."""
+
+    pass
+
+
+class OperationUpgradeAddonReturnsRef(Ref["OperationUpgradeAddonReturns"]):
+    """Reads a OperationUpgradeAddonReturns through its fields."""
+
+    pass
+
+
+OperationUpgradeAddon: Action[OperationUpgradeAddonParams, OperationUpgradeAddonReturnsRef] = Action("vela/operation", "operation.#UpgradeAddon", OperationUpgradeAddonReturnsRef)
+"""The action operation.#UpgradeAddon of vela/operation."""
+
+
+@dataclass
+class OperationWriteStatusParams:
+    """OperationWriteStatusParams is what OperationWriteStatus takes."""
+
+    patch: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class OperationWriteStatusParamsRef(Ref["OperationWriteStatusParams"]):
+    """Reads a OperationWriteStatusParams through its fields."""
+
+    @property
+    def patch(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("patch"))
+
+
+@dataclass
+class OperationWriteStatusReturns:
+    """OperationWriteStatusReturns is what OperationWriteStatus returns."""
+
+    pass
+
+
+class OperationWriteStatusReturnsRef(Ref["OperationWriteStatusReturns"]):
+    """Reads a OperationWriteStatusReturns through its fields."""
+
+    pass
+
+
+OperationWriteStatus: Action[OperationWriteStatusParams, OperationWriteStatusReturnsRef] = Action("vela/operation", "operation.#WriteStatus", OperationWriteStatusReturnsRef)
+"""The action operation.#WriteStatus of vela/operation."""
+
+
+@dataclass
+class PlatformInfoParams:
+    """PlatformInfoParams is what PlatformInfo takes."""
+
+    pass
+
+
+class PlatformInfoParamsRef(Ref["PlatformInfoParams"]):
+    """Reads a PlatformInfoParams through its fields."""
+
+    pass
+
+
+@dataclass
+class PlatformInfoReturns:
+    """PlatformInfoReturns is what PlatformInfo returns."""
+
+    version: Optional[Val[str]] = None
+    revision: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    featureGates: Optional[Val[Mapping[str, Val[bool]]]] = None
+
+
+class PlatformInfoReturnsRef(Ref["PlatformInfoReturns"]):
+    """Reads a PlatformInfoReturns through its fields."""
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+    @property
+    def revision(self) -> Ref[str]:
+        return Ref(self._child("revision"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def featureGates(self) -> Ref[Mapping[str, bool]]:
+        return Ref(self._child("featureGates"))
+
+
+PlatformInfo: Action[PlatformInfoParams, PlatformInfoReturnsRef] = Action("vela/platform", "platform.#Info", PlatformInfoReturnsRef)
+"""The action platform.#Info of vela/platform."""
+
+
+@dataclass
+class PlatformDefinitionsParams:
+    """PlatformDefinitionsParams is what PlatformDefinitions takes."""
+
+    type: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    labels: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class PlatformDefinitionsParamsRef(Ref["PlatformDefinitionsParams"]):
+    """Reads a PlatformDefinitionsParams through its fields."""
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def labels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("labels"))
+
+
+@dataclass
+class PlatformDefinitionsReturns:
+    """PlatformDefinitionsReturns is what PlatformDefinitions returns."""
+
+    definitions: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class PlatformDefinitionsReturnsRef(Ref["PlatformDefinitionsReturns"]):
+    """Reads a PlatformDefinitionsReturns through its fields."""
+
+    @property
+    def definitions(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("definitions"))
+
+
+PlatformDefinitions: Action[PlatformDefinitionsParams, PlatformDefinitionsReturnsRef] = Action("vela/platform", "platform.#Definitions", PlatformDefinitionsReturnsRef)
+"""The action platform.#Definitions of vela/platform."""
+
+
+@dataclass
+class PlatformDefinitionParams:
+    """PlatformDefinitionParams is what PlatformDefinition takes."""
+
+    type: Optional[Val[str]] = None
+    name: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class PlatformDefinitionParamsRef(Ref["PlatformDefinitionParams"]):
+    """Reads a PlatformDefinitionParams through its fields."""
+
+    @property
+    def type(self) -> Ref[str]:
+        return Ref(self._child("type"))
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class PlatformDefinitionReturns:
+    """PlatformDefinitionReturns is what PlatformDefinition returns."""
+
+    found: Optional[Val[bool]] = None
+    parameters: Optional[Val[Mapping[str, Val[Any]]]] = None
+    required: Optional[Val[Sequence[Val[str]]]] = None
+    message: Optional[Val[str]] = None
+
+
+class PlatformDefinitionReturnsRef(Ref["PlatformDefinitionReturns"]):
+    """Reads a PlatformDefinitionReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+    @property
+    def parameters(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("parameters"))
+
+    @property
+    def required(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("required"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+
+PlatformDefinition: Action[PlatformDefinitionParams, PlatformDefinitionReturnsRef] = Action("vela/platform", "platform.#Definition", PlatformDefinitionReturnsRef)
+"""The action platform.#Definition of vela/platform."""
+
+
+@dataclass
+class PlatformAddonsParams:
+    """PlatformAddonsParams is what PlatformAddons takes."""
+
+    pass
+
+
+class PlatformAddonsParamsRef(Ref["PlatformAddonsParams"]):
+    """Reads a PlatformAddonsParams through its fields."""
+
+    pass
+
+
+@dataclass
+class PlatformAddonsReturns:
+    """PlatformAddonsReturns is what PlatformAddons returns."""
+
+    addons: Optional[Val[Sequence[Val[Any]]]] = None
+
+
+class PlatformAddonsReturnsRef(Ref["PlatformAddonsReturns"]):
+    """Reads a PlatformAddonsReturns through its fields."""
+
+    @property
+    def addons(self) -> Ref[Sequence[Any]]:
+        return Ref(self._child("addons"))
+
+
+PlatformAddons: Action[PlatformAddonsParams, PlatformAddonsReturnsRef] = Action("vela/platform", "platform.#Addons", PlatformAddonsReturnsRef)
+"""The action platform.#Addons of vela/platform."""
+
+
+@dataclass
+class PlatformAddonParams:
+    """PlatformAddonParams is what PlatformAddon takes."""
+
+    name: Optional[Val[str]] = None
+
+
+class PlatformAddonParamsRef(Ref["PlatformAddonParams"]):
+    """Reads a PlatformAddonParams through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+
+@dataclass
+class PlatformAddonReturns:
+    """PlatformAddonReturns is what PlatformAddon returns."""
+
+    found: Optional[Val[bool]] = None
+
+
+class PlatformAddonReturnsRef(Ref["PlatformAddonReturns"]):
+    """Reads a PlatformAddonReturns through its fields."""
+
+    @property
+    def found(self) -> Ref[bool]:
+        return Ref(self._child("found"))
+
+
+PlatformAddon: Action[PlatformAddonParams, PlatformAddonReturnsRef] = Action("vela/platform", "platform.#Addon", PlatformAddonReturnsRef)
+"""The action platform.#Addon of vela/platform."""
+
+
+@dataclass
+class PlatformCratesParams:
+    """PlatformCratesParams is what PlatformCrates takes."""
+
+    pass
+
+
+class PlatformCratesParamsRef(Ref["PlatformCratesParams"]):
+    """Reads a PlatformCratesParams through its fields."""
+
+    pass
+
+
+@dataclass
+class PlatformCratesReturnsCratesLines:
+    apiVersion: Optional[Val[str]] = None
+    state: Optional[Val[str]] = None
+    definitions: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class PlatformCratesReturnsCratesLinesRef(Ref["PlatformCratesReturnsCratesLines"]):
+    """Reads a PlatformCratesReturnsCratesLines through its fields."""
+
+    @property
+    def apiVersion(self) -> Ref[str]:
+        return Ref(self._child("apiVersion"))
+
+    @property
+    def state(self) -> Ref[str]:
+        return Ref(self._child("state"))
+
+    @property
+    def definitions(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("definitions"))
+
+
+@dataclass
+class PlatformCratesReturnsCrates:
+    name: Optional[Val[str]] = None
+    version: Optional[Val[str]] = None
+    registry: Optional[Val[str]] = None
+    addon: Optional[Val[str]] = None
+    lines: Optional[Val[Sequence[Val[PlatformCratesReturnsCratesLines]]]] = None
+
+
+class PlatformCratesReturnsCratesRef(Ref["PlatformCratesReturnsCrates"]):
+    """Reads a PlatformCratesReturnsCrates through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def addon(self) -> Ref[str]:
+        return Ref(self._child("addon"))
+
+    @property
+    def lines(self) -> Ref[Sequence[PlatformCratesReturnsCratesLines]]:
+        return Ref(self._child("lines"))
+
+
+@dataclass
+class PlatformCratesReturns:
+    """PlatformCratesReturns is what PlatformCrates returns."""
+
+    crates: Optional[Val[Sequence[Val[PlatformCratesReturnsCrates]]]] = None
+
+
+class PlatformCratesReturnsRef(Ref["PlatformCratesReturns"]):
+    """Reads a PlatformCratesReturns through its fields."""
+
+    @property
+    def crates(self) -> Ref[Sequence[PlatformCratesReturnsCrates]]:
+        return Ref(self._child("crates"))
+
+
+PlatformCrates: Action[PlatformCratesParams, PlatformCratesReturnsRef] = Action("vela/platform", "platform.#Crates", PlatformCratesReturnsRef)
+"""The action platform.#Crates of vela/platform."""
+
+
+@dataclass
 class QlListResourcesInAppParams:
     """QlListResourcesInAppParams is what QlListResourcesInApp takes."""
 
@@ -4930,6 +7393,377 @@ RegistryMustReadFile: Action[RegistryMustReadFileParams, RegistryMustReadFileRet
 
 
 @dataclass
+class RegistryChartVersionsParams:
+    """RegistryChartVersionsParams is what RegistryChartVersions takes."""
+
+    registry: Optional[Val[str]] = None
+    chart: Optional[Val[str]] = None
+
+
+class RegistryChartVersionsParamsRef(Ref["RegistryChartVersionsParams"]):
+    """Reads a RegistryChartVersionsParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def chart(self) -> Ref[str]:
+        return Ref(self._child("chart"))
+
+
+@dataclass
+class RegistryChartVersionsReturns:
+    """RegistryChartVersionsReturns is what RegistryChartVersions returns."""
+
+    versions: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class RegistryChartVersionsReturnsRef(Ref["RegistryChartVersionsReturns"]):
+    """Reads a RegistryChartVersionsReturns through its fields."""
+
+    @property
+    def versions(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("versions"))
+
+
+RegistryChartVersions: Action[RegistryChartVersionsParams, RegistryChartVersionsReturnsRef] = Action("vela/registry", "registry.#ChartVersions", RegistryChartVersionsReturnsRef)
+"""The action registry.#ChartVersions of vela/registry."""
+
+
+@dataclass
+class RegistryTagsParams:
+    """RegistryTagsParams is what RegistryTags takes."""
+
+    registry: Optional[Val[str]] = None
+    repository: Optional[Val[str]] = None
+
+
+class RegistryTagsParamsRef(Ref["RegistryTagsParams"]):
+    """Reads a RegistryTagsParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def repository(self) -> Ref[str]:
+        return Ref(self._child("repository"))
+
+
+@dataclass
+class RegistryTagsReturns:
+    """RegistryTagsReturns is what RegistryTags returns."""
+
+    tags: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class RegistryTagsReturnsRef(Ref["RegistryTagsReturns"]):
+    """Reads a RegistryTagsReturns through its fields."""
+
+    @property
+    def tags(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("tags"))
+
+
+RegistryTags: Action[RegistryTagsParams, RegistryTagsReturnsRef] = Action("vela/registry", "registry.#Tags", RegistryTagsReturnsRef)
+"""The action registry.#Tags of vela/registry."""
+
+
+@dataclass
+class RegistryDigestParams:
+    """RegistryDigestParams is what RegistryDigest takes."""
+
+    registry: Optional[Val[str]] = None
+    repository: Optional[Val[str]] = None
+    tag: Optional[Val[str]] = None
+
+
+class RegistryDigestParamsRef(Ref["RegistryDigestParams"]):
+    """Reads a RegistryDigestParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def repository(self) -> Ref[str]:
+        return Ref(self._child("repository"))
+
+    @property
+    def tag(self) -> Ref[str]:
+        return Ref(self._child("tag"))
+
+
+@dataclass
+class RegistryDigestReturns:
+    """RegistryDigestReturns is what RegistryDigest returns."""
+
+    digest: Optional[Val[str]] = None
+
+
+class RegistryDigestReturnsRef(Ref["RegistryDigestReturns"]):
+    """Reads a RegistryDigestReturns through its fields."""
+
+    @property
+    def digest(self) -> Ref[str]:
+        return Ref(self._child("digest"))
+
+
+RegistryDigest: Action[RegistryDigestParams, RegistryDigestReturnsRef] = Action("vela/registry", "registry.#Digest", RegistryDigestReturnsRef)
+"""The action registry.#Digest of vela/registry."""
+
+
+@dataclass
+class RegistryRefsParams:
+    """RegistryRefsParams is what RegistryRefs takes."""
+
+    registry: Optional[Val[str]] = None
+
+
+class RegistryRefsParamsRef(Ref["RegistryRefsParams"]):
+    """Reads a RegistryRefsParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+
+@dataclass
+class RegistryRefsReturns:
+    """RegistryRefsReturns is what RegistryRefs returns."""
+
+    branch: Optional[Val[str]] = None
+    branches: Optional[Val[Mapping[str, Val[str]]]] = None
+    tags: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class RegistryRefsReturnsRef(Ref["RegistryRefsReturns"]):
+    """Reads a RegistryRefsReturns through its fields."""
+
+    @property
+    def branch(self) -> Ref[str]:
+        return Ref(self._child("branch"))
+
+    @property
+    def branches(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("branches"))
+
+    @property
+    def tags(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("tags"))
+
+
+RegistryRefs: Action[RegistryRefsParams, RegistryRefsReturnsRef] = Action("vela/registry", "registry.#Refs", RegistryRefsReturnsRef)
+"""The action registry.#Refs of vela/registry."""
+
+
+@dataclass
+class RegistryCrateVersionsParams:
+    """RegistryCrateVersionsParams is what RegistryCrateVersions takes."""
+
+    registry: Optional[Val[str]] = None
+    crate: Optional[Val[str]] = None
+
+
+class RegistryCrateVersionsParamsRef(Ref["RegistryCrateVersionsParams"]):
+    """Reads a RegistryCrateVersionsParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def crate(self) -> Ref[str]:
+        return Ref(self._child("crate"))
+
+
+@dataclass
+class RegistryCrateVersionsReturns:
+    """RegistryCrateVersionsReturns is what RegistryCrateVersions returns."""
+
+    versions: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class RegistryCrateVersionsReturnsRef(Ref["RegistryCrateVersionsReturns"]):
+    """Reads a RegistryCrateVersionsReturns through its fields."""
+
+    @property
+    def versions(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("versions"))
+
+
+RegistryCrateVersions: Action[RegistryCrateVersionsParams, RegistryCrateVersionsReturnsRef] = Action("vela/registry", "registry.#CrateVersions", RegistryCrateVersionsReturnsRef)
+"""The action registry.#CrateVersions of vela/registry."""
+
+
+@dataclass
+class RegistryAddonVersionsParams:
+    """RegistryAddonVersionsParams is what RegistryAddonVersions takes."""
+
+    registry: Optional[Val[str]] = None
+    addon: Optional[Val[str]] = None
+
+
+class RegistryAddonVersionsParamsRef(Ref["RegistryAddonVersionsParams"]):
+    """Reads a RegistryAddonVersionsParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def addon(self) -> Ref[str]:
+        return Ref(self._child("addon"))
+
+
+@dataclass
+class RegistryAddonVersionsReturns:
+    """RegistryAddonVersionsReturns is what RegistryAddonVersions returns."""
+
+    versions: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class RegistryAddonVersionsReturnsRef(Ref["RegistryAddonVersionsReturns"]):
+    """Reads a RegistryAddonVersionsReturns through its fields."""
+
+    @property
+    def versions(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("versions"))
+
+
+RegistryAddonVersions: Action[RegistryAddonVersionsParams, RegistryAddonVersionsReturnsRef] = Action("vela/registry", "registry.#AddonVersions", RegistryAddonVersionsReturnsRef)
+"""The action registry.#AddonVersions of vela/registry."""
+
+
+@dataclass
+class RegistryPathCommitParams:
+    """RegistryPathCommitParams is what RegistryPathCommit takes."""
+
+    registry: Optional[Val[str]] = None
+    ref: Optional[Val[str]] = None
+    path: Optional[Val[str]] = None
+
+
+class RegistryPathCommitParamsRef(Ref["RegistryPathCommitParams"]):
+    """Reads a RegistryPathCommitParams through its fields."""
+
+    @property
+    def registry(self) -> Ref[str]:
+        return Ref(self._child("registry"))
+
+    @property
+    def ref(self) -> Ref[str]:
+        return Ref(self._child("ref"))
+
+    @property
+    def path(self) -> Ref[str]:
+        return Ref(self._child("path"))
+
+
+@dataclass
+class RegistryPathCommitReturns:
+    """RegistryPathCommitReturns is what RegistryPathCommit returns."""
+
+    commit: Optional[Val[str]] = None
+    tree: Optional[Val[str]] = None
+
+
+class RegistryPathCommitReturnsRef(Ref["RegistryPathCommitReturns"]):
+    """Reads a RegistryPathCommitReturns through its fields."""
+
+    @property
+    def commit(self) -> Ref[str]:
+        return Ref(self._child("commit"))
+
+    @property
+    def tree(self) -> Ref[str]:
+        return Ref(self._child("tree"))
+
+
+RegistryPathCommit: Action[RegistryPathCommitParams, RegistryPathCommitReturnsRef] = Action("vela/registry", "registry.#PathCommit", RegistryPathCommitReturnsRef)
+"""The action registry.#PathCommit of vela/registry."""
+
+
+@dataclass
+class SemverHighestParams:
+    """SemverHighestParams is what SemverHighest takes."""
+
+    versions: Optional[Val[Sequence[Val[str]]]] = None
+    range: Optional[Val[str]] = None
+
+
+class SemverHighestParamsRef(Ref["SemverHighestParams"]):
+    """Reads a SemverHighestParams through its fields."""
+
+    @property
+    def versions(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("versions"))
+
+    @property
+    def range(self) -> Ref[str]:
+        return Ref(self._child("range"))
+
+
+@dataclass
+class SemverHighestReturns:
+    """SemverHighestReturns is what SemverHighest returns."""
+
+    version: Optional[Val[str]] = None
+
+
+class SemverHighestReturnsRef(Ref["SemverHighestReturns"]):
+    """Reads a SemverHighestReturns through its fields."""
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+
+SemverHighest: Action[SemverHighestParams, SemverHighestReturnsRef] = Action("vela/semver", "semver.#Highest", SemverHighestReturnsRef)
+"""The action semver.#Highest of vela/semver."""
+
+
+@dataclass
+class SemverSatisfiesParams:
+    """SemverSatisfiesParams is what SemverSatisfies takes."""
+
+    version: Optional[Val[str]] = None
+    range: Optional[Val[str]] = None
+
+
+class SemverSatisfiesParamsRef(Ref["SemverSatisfiesParams"]):
+    """Reads a SemverSatisfiesParams through its fields."""
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+    @property
+    def range(self) -> Ref[str]:
+        return Ref(self._child("range"))
+
+
+@dataclass
+class SemverSatisfiesReturns:
+    """SemverSatisfiesReturns is what SemverSatisfies returns."""
+
+    ok: Optional[Val[bool]] = None
+
+
+class SemverSatisfiesReturnsRef(Ref["SemverSatisfiesReturns"]):
+    """Reads a SemverSatisfiesReturns through its fields."""
+
+    @property
+    def ok(self) -> Ref[bool]:
+        return Ref(self._child("ok"))
+
+
+SemverSatisfies: Action[SemverSatisfiesParams, SemverSatisfiesReturnsRef] = Action("vela/semver", "semver.#Satisfies", SemverSatisfiesReturnsRef)
+"""The action semver.#Satisfies of vela/semver."""
+
+
+@dataclass
 class TerraformLoadTerraformComponentsParams:
     """TerraformLoadTerraformComponentsParams is what TerraformLoadTerraformComponents takes."""
 
@@ -5299,8 +8133,48 @@ VelaconfigRead: Action[VelaconfigReadParams, VelaconfigReadReturnsRef] = Action(
 """The action velaconfig.#Read of vela/velaconfig."""
 
 
+ApplicationSummary: SchemaType = package_schema("vela/application", "application.#Summary")
+"""The definition application.#Summary of vela/application."""
+
+
+ApplicationStep: SchemaType = package_schema("vela/application", "application.#Step")
+"""The definition application.#Step of vela/application."""
+
+
 BuiltinSteps: SchemaType = package_schema("vela/builtin", "builtin.#Steps")
 """The definition builtin.#Steps of vela/builtin."""
+
+
+ClusterCluster: SchemaType = package_schema("vela/cluster", "cluster.#Cluster")
+"""The definition cluster.#Cluster of vela/cluster."""
+
+
+CompositionSecretData: SchemaType = package_schema("vela/composition", "composition.#SecretData")
+"""The definition composition.#SecretData of vela/composition."""
+
+
+CompositionResource: SchemaType = package_schema("vela/composition", "composition.#Resource")
+"""The definition composition.#Resource of vela/composition."""
+
+
+CompositionObserve: SchemaType = package_schema("vela/composition", "composition.#Observe")
+"""The definition composition.#Observe of vela/composition."""
+
+
+CompositionRemove: SchemaType = package_schema("vela/composition", "composition.#Remove")
+"""The definition composition.#Remove of vela/composition."""
+
+
+ConfigSummary: SchemaType = package_schema("vela/config", "config.#Summary")
+"""The definition config.#Summary of vela/config."""
+
+
+ConfigTemplateSummary: SchemaType = package_schema("vela/config", "config.#TemplateSummary")
+"""The definition config.#TemplateSummary of vela/config."""
+
+
+ConfigObjectRef: SchemaType = package_schema("vela/config", "config.#ObjectRef")
+"""The definition config.#ObjectRef of vela/config."""
 
 
 DefinitionParameter: SchemaType = package_schema("vela/definition", "definition.#Parameter")
@@ -5333,6 +8207,10 @@ DefinitionOutputs: SchemaType = package_schema("vela/definition", "definition.#O
 
 DefinitionWorkload: SchemaType = package_schema("vela/definition", "definition.#Workload")
 """The definition definition.#Workload of vela/definition."""
+
+
+DefinitionRequirements: SchemaType = package_schema("vela/definition", "definition.#Requirements")
+"""The definition definition.#Requirements of vela/definition."""
 
 
 DefinitionStatus: SchemaType = package_schema("vela/definition", "definition.#Status")
@@ -5377,6 +8255,22 @@ DefinitionStorage: SchemaType = package_schema("vela/definition", "definition.#S
 
 DefinitionSource: SchemaType = package_schema("vela/definition", "definition.#Source")
 """The definition definition.#Source of vela/definition."""
+
+
+FleetCluster: SchemaType = package_schema("vela/fleet", "fleet.#Cluster")
+"""The definition fleet.#Cluster of vela/fleet."""
+
+
+FleetRolloutClusters: SchemaType = package_schema("vela/fleet", "fleet.#RolloutClusters")
+"""The definition fleet.#RolloutClusters of vela/fleet."""
+
+
+FleetRollout: SchemaType = package_schema("vela/fleet", "fleet.#Rollout")
+"""The definition fleet.#Rollout of vela/fleet."""
+
+
+FleetPool: SchemaType = package_schema("vela/fleet", "fleet.#Pool")
+"""The definition fleet.#Pool of vela/fleet."""
 
 
 HttpHTTPGet: SchemaType = package_schema("vela/http", "http.#HTTPGet")
@@ -6453,6 +9347,14 @@ OpHTTPDelete: SchemaType = package_schema("vela/op", "op.#HTTPDelete")
 
 OpSteps: SchemaType = package_schema("vela/op", "op.#Steps")
 """The definition op.#Steps of vela/op."""
+
+
+PlatformInstalledDefinition: SchemaType = package_schema("vela/platform", "platform.#InstalledDefinition")
+"""The definition platform.#InstalledDefinition of vela/platform."""
+
+
+PlatformEnabledAddon: SchemaType = package_schema("vela/platform", "platform.#EnabledAddon")
+"""The definition platform.#EnabledAddon of vela/platform."""
 
 
 VelaconfigObjectRef: SchemaType = package_schema("vela/velaconfig", "velaconfig.#ObjectRef")

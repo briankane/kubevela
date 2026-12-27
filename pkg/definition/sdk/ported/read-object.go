@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ReadObject() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	place := sdk.Hidden("place")
+	at := sdk.Local("at")
 	return sdk.WorkflowStepDefinition{
 		Name:        "read-object",
 		Imports:     []string{"vela/kube"},
@@ -32,19 +34,33 @@ func ReadObject() ([]byte, error) {
 			{"apiVersion", sdk.String().Describe("Specify the apiVersion of the object, defaults to 'core.oam.dev/v1beta1'").Default("core.oam.dev/v1beta1")},
 			{"kind", sdk.String().Describe("Specify the kind of the object, defaults to Application").Default("Application")},
 			{"name", sdk.String().Describe("Specify the name of the object")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 			{"namespace", sdk.String().Describe("The namespace of the resource you want to read").Default("default")},
 			{"cluster", sdk.String().Describe("The cluster you want to apply the resource to, default is the current control plane cluster").Default("")},
 		}),
-		Category: "Resource Management",
+		Category:   "Resource Management",
+		Idempotent: true,
 		Run: sdk.Obj{
+			// The environment's namespace and cluster, or those given.
+			{place, sdk.Obj{
+				{sdk.If(sdk.P("environment").IsUnset()), sdk.Obj{
+					{"namespace", sdk.P("namespace")},
+					{"cluster", sdk.P("cluster")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{sdk.Let("at"), sdk.OrElse(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
+					{"namespace", at.Get("namespace")},
+					{"cluster", sdk.FirstOf(sdk.OnlyIf(sdk.And(sdk.Eq(sdk.P("cluster"), ""), sdk.Eq(sdk.Len(at.Get("clusters")), 1)), sdk.At(at.Get("clusters"), 0)), sdk.OnlyIf(sdk.Eq(sdk.P("cluster"), ""), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", sdk.P("environment")))), sdk.OnlyIf(sdk.Lists.Contains(at.Get("clusters"), sdk.P("cluster")), sdk.P("cluster")), sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", sdk.P("environment"), sdk.P("cluster"))))},
+				}},
+			}},
 			{"output", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
-				Cluster: sdk.As[string](sdk.P("cluster")),
+				Cluster: sdk.As[string](place.Get("cluster")),
 				Value: sdk.As[map[string]any](sdk.Obj{
 					{"apiVersion", sdk.P("apiVersion")},
 					{"kind", sdk.P("kind")},
 					{"metadata", sdk.Obj{
 						{"name", sdk.P("name")},
-						{"namespace", sdk.P("namespace")},
+						{"namespace", place.Get("namespace")},
 					}},
 				}),
 			})},

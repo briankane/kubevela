@@ -47,6 +47,7 @@ fun buildPushImage(): String = defineWorkflowStep(
 	)),
 	attributes = obj(),
 	category = "CI Integration",
+	idempotent = false,
 	run = obj(
 		Let("build") to p("context"),
 		Let("creds") to p("credentials"),

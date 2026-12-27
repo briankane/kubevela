@@ -36,7 +36,8 @@ func DependsOnApp() ([]byte, error) {
 			{"name", sdk.String().Describe("Specify the name of the dependent Application")},
 			{"namespace", sdk.String().Describe("Specify the namespace of the dependent Application")},
 		}),
-		Category: "Application Delivery",
+		Category:   "Application Delivery",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"dependsOn", sdk.Call(sdk.KubeRead, sdk.KubeReadParams{
 				Value: sdk.As[map[string]any](sdk.NewApplication(sdk.Obj{

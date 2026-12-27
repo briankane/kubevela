@@ -80,6 +80,7 @@ print(define_workflow_step(
 }).optional(),
 	}),
 	category="Scripts \u0026 Commands",
+	idempotent=False,
 	run={
 		Let("secrets"): [
 			only_if(p.storage.is_set(), only_if(p.storage.secret.is_set(), list_for(p.storage.secret, lambda secret: secret))),

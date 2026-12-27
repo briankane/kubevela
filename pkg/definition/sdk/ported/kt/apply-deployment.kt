@@ -5,6 +5,8 @@ import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 import io.kubevela.definitions.k8s.*
 
+private val place = hidden("place")
+private val at_ = local("at")
 private val output = KubeApply.of(::DeploymentRef).result("output")
 private val readyReplicas = local("readyReplicas")
 
@@ -18,16 +20,30 @@ fun applyDeployment(): String = defineWorkflowStep(
 		"image" to t.string(),
 		"replicas" to t.int().default(1),
 		"cluster" to t.string().default(""),
+		"environment" to t.string().describe("The project's environment to use, in place of a namespace").optional(),
 		"cmd" to t.list(t.string()).optional(),
 	)),
 	category = "Resource Management",
+	idempotent = true,
 	run = obj(
+		// The environment's namespace and cluster, or those given.
+		place to obj(
+			If(p("environment").isUnset()) to obj(
+				"namespace" to ctx["namespace"],
+				"cluster" to p("cluster"),
+			),
+			If(p("environment").isSet()) to obj(
+				Let("at") to orElse(at(ctx["project", "environments"], p("environment")), fail(fmt("the project has no environment {}", p("environment")))),
+				"namespace" to at_["namespace"],
+				"cluster" to firstOf(onlyIf(and(eq(p("cluster"), ""), eq(len(at_["clusters"]), 1)), at(at_["clusters"], 0)), onlyIf(eq(p("cluster"), ""), fail(fmt("environment {} is on several clusters: set cluster", p("environment")))), onlyIf(list.contains(at_["clusters"], p("cluster")), p("cluster")), fail(fmt("environment {} is not on cluster {}", p("environment"), p("cluster")))),
+			),
+		),
 		"output" to call(KubeApply.of(::DeploymentRef), KubeApplyParamsOf<Deployment>(
-			cluster = p("cluster"),
+			cluster = place["cluster"],
 			value = As<Deployment>(deployment(obj(
 				"metadata" to obj(
 					"name" to ctx["stepName"],
-					"namespace" to ctx["namespace"],
+					"namespace" to place["namespace"],
 				),
 				"spec" to obj(
 					"selector" to obj(

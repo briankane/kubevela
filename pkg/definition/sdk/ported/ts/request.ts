@@ -42,6 +42,7 @@ console.log(defineWorkflowStep({
 	}),
 	attributes: {},
 	category: "External Integration",
+	idempotent: false,
 	run: {
 		req: http.HTTPDo.callWith({
 			method: p.method,

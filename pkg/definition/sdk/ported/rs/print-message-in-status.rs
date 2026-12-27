@@ -12,6 +12,7 @@ pub fn print_message_in_status() -> String {
 			"message" => t::string(),
 		}).into(),
 		category: "Process Control".into(),
+		idempotent: true.into(),
 		run: obj! {
 			"msg" => call(BUILTIN_MESSAGE, BuiltinMessageParams {
 				message: p("message").into(),

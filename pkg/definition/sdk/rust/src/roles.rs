@@ -30,6 +30,8 @@ pub struct ComponentDefinition<'a> {
     pub outputs: Field,
     pub status: Field,
     pub pod_disruptive: Field,
+    /// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
+    pub requirements: Field,
     pub workload: Field,
     /// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
     pub errors: Field,
@@ -55,6 +57,7 @@ impl ComponentDefinition<'_> {
             ("outputs", self.outputs),
             ("status", self.status),
             ("podDisruptive", self.pod_disruptive),
+            ("requirements", self.requirements),
             ("workload", self.workload),
             ("errors", self.errors),
             ("legacyErrors", self.legacy_errors),
@@ -89,6 +92,8 @@ pub struct TraitDefinition<'a> {
     pub outputs: Field,
     pub status: Field,
     pub pod_disruptive: Field,
+    /// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
+    pub requirements: Field,
     pub stage: Field,
     pub applies_to: Field,
     pub applies_to_components: Field,
@@ -120,6 +125,7 @@ impl TraitDefinition<'_> {
             ("outputs", self.outputs),
             ("status", self.status),
             ("podDisruptive", self.pod_disruptive),
+            ("requirements", self.requirements),
             ("stage", self.stage),
             ("appliesTo", self.applies_to),
             ("appliesToComponents", self.applies_to_components),
@@ -222,6 +228,8 @@ pub struct WorkflowStepDefinition<'a> {
     pub category: Field,
     /// scope is where the step may be used, such as Application.
     pub scope: Field,
+    /// idempotent says the step is safe to run again: doing it twice leaves what doing it once does. An Operation runs a step that is not again only when somebody forces it.
+    pub idempotent: Field,
     pub run: Field,
 }
 
@@ -240,6 +248,7 @@ impl WorkflowStepDefinition<'_> {
             ("attributes", self.attributes),
             ("category", self.category),
             ("scope", self.scope),
+            ("idempotent", self.idempotent),
             ("run", self.run),
         ])
     }

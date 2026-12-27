@@ -27,6 +27,7 @@ pub fn deploy_components() -> String {
 			"policies" => marked(list_type(string_type())).usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
 		})).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 		}).into(),
+		idempotent: true.into(),
 		run: obj! {
 			"components" => OAM_LOAD_COMPONETS,
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.

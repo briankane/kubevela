@@ -224,9 +224,18 @@ func (c *TestCluster) runtimeContext(ctx context.Context) context.Context {
 
 // installCRDs installs the CRDs at paths, every time: a hook, step or
 // cleanup may have deleted one since it was last installed.
+// The client is built again after, so it maps every kind installed: the
+// cluster is shared by every case of a run.
 func (c *TestCluster) installCRDs(paths []string) error {
-	_, err := envtest.InstallCRDs(c.Config, envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true})
-	return err
+	if _, err := envtest.InstallCRDs(c.Config, envtest.CRDInstallOptions{Paths: paths, ErrorIfPathMissing: true}); err != nil {
+		return err
+	}
+	cli, err := client.New(c.Config, client.Options{Scheme: common.Scheme})
+	if err != nil {
+		return err
+	}
+	c.Client = cli
+	return nil
 }
 
 // chartCRDsForTheHarness lists the chart's CRD files minus the config.oam.dev ones. The

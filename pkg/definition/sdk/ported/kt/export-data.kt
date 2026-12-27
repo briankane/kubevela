@@ -4,6 +4,8 @@ package ported
 import io.kubevela.definitions.*
 import io.kubevela.definitions.providers.*
 
+private val clusters = hidden("clusters")
+private val environment = hidden("environment")
 private val getPlacements = OpGetPlacementsFromTopologyPolicies.result("getPlacements")
 private val object_ = local("object")
 
@@ -14,6 +16,7 @@ fun exportData(): String = defineWorkflowStep(
 	description = "Export data to clusters specified by topology.",
 	params = decl(obj(
 		"name" to t.string().describe("Specify the name of the export destination").optional(),
+		"environment" to t.string().describe("The project's environment to export to, on all its clusters, in place of a namespace and topology").optional(),
 		"namespace" to t.string().describe("Specify the namespace of the export destination").optional(),
 		"kind" to t.enum("ConfigMap", "Secret").describe("Specify the kind of the export destination").default("ConfigMap"),
 		"data" to paramOf(obj()).describe("Specify the data to export"),
@@ -21,6 +24,7 @@ fun exportData(): String = defineWorkflowStep(
 	)),
 	category = "Application Delivery",
 	scope = "Application",
+	idempotent = true,
 	run = obj(
 		"object" to obj(
 			"apiVersion" to "v1",
@@ -34,6 +38,9 @@ fun exportData(): String = defineWorkflowStep(
 				If(p("namespace").isSet()) to obj(
 					"namespace" to p("namespace"),
 				),
+				If(p("environment").isSet()) to obj(
+					"namespace" to environment["namespace"],
+				),
 			),
 			If(eq(p("kind"), "ConfigMap")) to obj(
 				"data" to p("data"),
@@ -42,6 +49,10 @@ fun exportData(): String = defineWorkflowStep(
 				"stringData" to p("data"),
 			),
 		),
+		environment to firstOf(onlyIf(p("environment").isUnset(), obj(
+			"namespace" to "",
+			"clusters" to arr(),
+		)), onlyIf(at(ctx["project", "environments"], p("environment")).isSet(), at(ctx["project", "environments"], p("environment"))), fail(fmt("the project has no environment {}", p("environment")))),
 		"getPlacements" to OpGetPlacementsFromTopologyPolicies.with(obj(
 			"policies" to listType(stringType).default(arr()),
 			If(p("topology").isSet()) to obj(
@@ -50,10 +61,14 @@ fun exportData(): String = defineWorkflowStep(
 				),
 			),
 		)),
+		// Every cluster of the environment, or those of the topology.
+		clusters to firstOf(onlyIf(p("environment").isSet(), environment["clusters"]), arr(
+			listFor(getPlacements["placements"], { placement -> placement["cluster"] }),
+		)),
 		"apply" to obj(
-			spread(objFor(getPlacements["placements"], { placement -> obj(
-					key(placement["cluster"]) to call(KubeApply, KubeApplyParams(
-						cluster = placement["cluster"],
+			spread(objFor(clusters, { cluster -> obj(
+					key(cluster) to call(KubeApply, KubeApplyParams(
+						cluster = cluster,
 						value = object_,
 					)),
 				) })),

@@ -58,6 +58,7 @@ console.log(defineWorkflowStep({
 			description: "Specify the content of the config.",
 		},
 	}),
+	idempotent: true,
 	run: {
 		deploy: config.CreateConfig.callWith(configRef.with({
 			[params]: params_,

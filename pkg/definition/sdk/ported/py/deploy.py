@@ -26,6 +26,7 @@ print(define_workflow_step(
 		"parallelism": integer().describe("Maximum number of concurrent delivered components.").default(5),
 		"ignoreTerraformComponent": boolean().describe("If set false, this step will apply the components with the terraform workload.").default(True),
 	}),
+	idempotent=True,
 	run={
 		If(eq(p.auto, False)): {
 			"suspend": call(BuiltinSuspend, BuiltinSuspendParams(

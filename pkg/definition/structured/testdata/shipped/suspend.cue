@@ -4,6 +4,7 @@ import (
 )
 
 "suspend": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Suspend the current workflow, it can be resumed by 'vela workflow resume' command."
 	category:    "Process Control"
 	params: {

@@ -19,6 +19,8 @@ export interface ComponentDefinition extends RoleDefinition {
   outputs?: unknown;
   status?: unknown;
   podDisruptive?: unknown;
+  /** requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name. */
+  requirements?: unknown;
   workload?: unknown;
   /** errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads. */
   errors?: unknown;
@@ -28,7 +30,7 @@ export interface ComponentDefinition extends RoleDefinition {
 
 /** defineComponent publishes a component definition. */
 export function defineComponent(d: ComponentDefinition): string {
-  return publishRole("component", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "workload", "errors", "legacyErrors"]);
+  return publishRole("component", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "requirements", "workload", "errors", "legacyErrors"]);
 }
 
 /** TraitDefinition is a trait definition: its schema's fields, built like a spec. */
@@ -49,6 +51,8 @@ export interface TraitDefinition extends RoleDefinition {
   outputs?: unknown;
   status?: unknown;
   podDisruptive?: unknown;
+  /** requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name. */
+  requirements?: unknown;
   stage?: unknown;
   appliesTo?: unknown;
   appliesToComponents?: unknown;
@@ -64,7 +68,7 @@ export interface TraitDefinition extends RoleDefinition {
 
 /** defineTrait publishes a trait definition. */
 export function defineTrait(d: TraitDefinition): string {
-  return publishRole("trait", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "stage", "appliesTo", "appliesToComponents", "conflictsWith", "workloadRefPath", "patch", "patchOutputs", "errors", "legacyErrors"]);
+  return publishRole("trait", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "requirements", "stage", "appliesTo", "appliesToComponents", "conflictsWith", "workloadRefPath", "patch", "patchOutputs", "errors", "legacyErrors"]);
 }
 
 /** PolicyDefinition is a policy definition: its schema's fields, built like a spec. */
@@ -117,12 +121,14 @@ export interface WorkflowStepDefinition extends RoleDefinition {
   category?: unknown;
   /** scope is where the step may be used, such as Application. */
   scope?: unknown;
+  /** idempotent says the step is safe to run again: doing it twice leaves what doing it once does. An Operation runs a step that is not again only when somebody forces it. */
+  idempotent?: unknown;
   run?: unknown;
 }
 
 /** defineWorkflowStep publishes a workflow-step definition. */
 export function defineWorkflowStep(d: WorkflowStepDefinition): string {
-  return publishRole("workflow-step", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "category", "scope", "run"]);
+  return publishRole("workflow-step", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "category", "scope", "idempotent", "run"]);
 }
 
 /** SourceDefinition is a source definition: its schema's fields, built like a spec. */

@@ -47,6 +47,7 @@ func DeployComponents() ([]byte, error) {
 				{"policies", sdk.Marked(sdk.ListType(sdk.StringType)).Usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)")},
 			})).Describe("Per-component mapping of which topology policies determine its target cluster(s)")},
 		}),
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"components", sdk.OamLoadComponets},
 			// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.

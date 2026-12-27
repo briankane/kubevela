@@ -20,6 +20,7 @@ pub fn check_metrics() -> String {
 			"failDuration" => t::string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 		}).into(),
 		category: "Application Delivery".into(),
+		idempotent: true.into(),
 		run: obj! {
 			"check" => call(METRICS_PROM_CHECK, MetricsPromCheckParams {
 				query: p("query").into(),

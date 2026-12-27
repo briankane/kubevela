@@ -48,6 +48,7 @@ fun readConfig(): String = defineWorkflowStep(
 	with = listOf(configStep),
 	description = "Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params = configParams,
+	idempotent = true,
 	run = obj(
 		"output" to ConfigReadConfig.callWith(configRef.with(obj(
 			params to params_,

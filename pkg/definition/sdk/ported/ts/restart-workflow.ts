@@ -40,6 +40,7 @@ console.log(defineWorkflowStep({
 	}),
 	category: "Workflow Control",
 	scope: "Application",
+	idempotent: false,
 	run: {
 		[paramCount]: len(listFor([
 			"at",

@@ -58,6 +58,7 @@ fun createConfig(): String = defineWorkflowStep(
 			"description" to "Specify the content of the config.",
 		),
 	)),
+	idempotent = true,
 	run = obj(
 		"deploy" to ConfigCreateConfig.callWith(configRef.with(obj(
 			params to params_,

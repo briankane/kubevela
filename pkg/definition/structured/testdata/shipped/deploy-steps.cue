@@ -14,15 +14,18 @@ let DeliveryStep = definition.#WorkflowStep & {
 }
 
 "apply-component": DeliveryStep & {
+	idempotent: true
 	description: "Apply a specific component and its corresponding traits in application"
 	params: {
 		component: {type: string, required: true, description: "Specify the component name to apply"}
+		environment: {type: string, description: "The project's environment to use, in place of a namespace"}
 		cluster: {type: string, default: "", description: "Specify the cluster"}
 		namespace: {type: string, default: "", description: "Specify the namespace"}
 	}
 }
 
 "deploy": DeliveryStep & {
+	idempotent: true
 	description: "A powerful and unified deploy step for components multi-cluster delivery with policies."
 	params: {
 		auto: {type: bool, default: true, description: "If set to false, the workflow will suspend automatically before this step, default to be true."}
@@ -45,6 +48,7 @@ let DeliveryStep = definition.#WorkflowStep & {
 }
 
 "deploy-components": DeliveryStep & {
+	idempotent: true
 	description: "Deploy each component to the cluster(s) resolved from its own topology policies. Applies are executed sequentially, one at a time -- unlike \"deploy\", there is no parallelism setting to configure."
 	params: components: {
 		type: [...{

@@ -31,6 +31,7 @@ print(define_workflow_step(
 		"protocal": enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
 	category="Application Delivery",
+	idempotent=True,
 	run={
 		"collect": QueryCollectServiceEndpoints.call_with({
 			"app": {

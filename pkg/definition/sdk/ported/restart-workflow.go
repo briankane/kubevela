@@ -54,8 +54,9 @@ func RestartWorkflow() ([]byte, error) {
 			{"after", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule restart after a relative duration from now (e.g., \"5m\", \"1h\", \"2d\")").Optional()},
 			{"every", sdk.ParamOf(sdk.StringType.Matches("^[0-9]+(s|m|h|d)$")).Describe("Schedule recurring restarts every specified duration (e.g., \"5m\", \"1h\", \"24h\")").Optional()},
 		}),
-		Category: "Workflow Control",
-		Scope:    "Application",
+		Category:   "Workflow Control",
+		Scope:      "Application",
+		Idempotent: false,
 		Run: sdk.Obj{
 			{paramCount, sdk.Len(sdk.ListFor(sdk.Arr{
 				"at",

@@ -38,6 +38,7 @@ console.log(defineWorkflowStep({
 	}),
 	attributes: {},
 	category: "Terraform",
+	idempotent: true,
 	run: {
 		[If(and(p.source.hcl.isUnset(), p.source.remote.isUnset()))]: {
 			validateParams: call(builtin.Fail, {

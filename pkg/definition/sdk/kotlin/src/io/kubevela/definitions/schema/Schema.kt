@@ -49,6 +49,53 @@ class ClusterIdentityRef(val ref: Ref<ClusterIdentity>) {
     val cluster: Ref<String> get() = ref.child("cluster")
 }
 
+/** ComponentContextTenant is generated. */
+class ComponentContextTenant(
+    val name: Val<String>? = null,
+    /** The Tenants above it, outermost first, and itself */
+    val path: Val<List<Val<String>>>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+) : Val<ComponentContextTenant>, Published {
+    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
+}
+
+/** ComponentContextTenantRef reads a ComponentContextTenant through its fields. */
+class ComponentContextTenantRef(val ref: Ref<ComponentContextTenant>) {
+    val name: Ref<String> get() = ref.child("name")
+    val path: Ref<List<Val<String>>> get() = ref.child("path")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+}
+
+/** ComponentContextProjectEnvironments is generated. */
+class ComponentContextProjectEnvironments(
+    val namespace: Val<String>? = null,
+    val clusters: Val<List<Val<String>>>? = null,
+) : Val<ComponentContextProjectEnvironments>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
+}
+
+/** ComponentContextProjectEnvironmentsRef reads a ComponentContextProjectEnvironments through its fields. */
+class ComponentContextProjectEnvironmentsRef(val ref: Ref<ComponentContextProjectEnvironments>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+}
+
+/** ComponentContextProject is generated. */
+class ComponentContextProject(
+    val name: Val<String>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+    val environments: Val<Map<String, Val<ComponentContextProjectEnvironments>>>? = null,
+) : Val<ComponentContextProject>, Published {
+    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
+}
+
+/** ComponentContextProjectRef reads a ComponentContextProject through its fields. */
+class ComponentContextProjectRef(val ref: Ref<ComponentContextProject>) {
+    val name: Ref<String> get() = ref.child("name")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+    val environments: Ref<Map<String, Val<ComponentContextProjectEnvironments>>> get() = ref.child("environments")
+}
+
 /** ComponentContextClusterVersion is generated. */
 class ComponentContextClusterVersion(
     val major: Val<String>? = null,
@@ -83,6 +130,10 @@ class ComponentContext(
     val appLabels: Val<Map<String, Val<String>>>? = null,
     /** Annotations on the Application, read by key */
     val appAnnotations: Val<Map<String, Val<String>>>? = null,
+    /** The Tenant the Application's project belongs to */
+    val tenant: Val<ComponentContextTenant>? = null,
+    /** The project the Application is in */
+    val project: Val<ComponentContextProject>? = null,
     /** Version of the target cluster. A struct, so never a cache-key segment */
     val clusterVersion: Val<ComponentContextClusterVersion>? = null,
     /** The publish version, when set */
@@ -104,7 +155,7 @@ class ComponentContext(
     /** The component being rendered */
     val name: Val<String>? = null,
 ) : Val<ComponentContext>, Published {
-    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "componentName" to componentName, "componentType" to componentType, "revision" to revision, "replicaKey" to replicaKey, "custom" to custom, "name" to name)
+    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "tenant" to tenant, "project" to project, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "componentName" to componentName, "componentType" to componentType, "revision" to revision, "replicaKey" to replicaKey, "custom" to custom, "name" to name)
 }
 
 /** ComponentContextRef reads a ComponentContext through its fields. */
@@ -116,6 +167,8 @@ class ComponentContextRef(val ref: Ref<ComponentContext>) {
     val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
     val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
     val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
+    val tenant: ComponentContextTenantRef get() = ComponentContextTenantRef(ref.child("tenant"))
+    val project: ComponentContextProjectRef get() = ComponentContextProjectRef(ref.child("project"))
     val clusterVersion: ComponentContextClusterVersionRef get() = ComponentContextClusterVersionRef(ref.child("clusterVersion"))
     val publishVersion: Ref<String> get() = ref.child("publishVersion")
     val workflowName: Ref<String> get() = ref.child("workflowName")
@@ -209,6 +262,78 @@ class HTTPGetRef(val ref: Ref<HTTPGet>) {
     val scheme: Ref<String> get() = ref.child("scheme")
 }
 
+/** OperationIdentity is generated. */
+class OperationIdentity(
+    /** The Operation's name */
+    val operationName: Val<String>? = null,
+    /** What the Operation acts on: Component, Application or None */
+    val operationScope: Val<String>? = null,
+    /** The Operation's parameters, with their defaults filled in. Typed at admission by the template's own schema */
+    val operationParams: Val<Map<String, Val<Any?>>>? = null,
+    /** When the Operation started, in RFC 3339 */
+    val startTime: Val<String>? = null,
+    /** The namespace the Operation is in */
+    val namespace: Val<String>? = null,
+) : Val<OperationIdentity>, Published {
+    override fun publish(): Any? = fields("operationName" to operationName, "operationScope" to operationScope, "operationParams" to operationParams, "startTime" to startTime, "namespace" to namespace)
+}
+
+/** OperationIdentityRef reads a OperationIdentity through its fields. */
+class OperationIdentityRef(val ref: Ref<OperationIdentity>) {
+    val operationName: Ref<String> get() = ref.child("operationName")
+    val operationScope: Ref<String> get() = ref.child("operationScope")
+    val operationParams: Ref<Map<String, Val<Any?>>> get() = ref.child("operationParams")
+    val startTime: Ref<String> get() = ref.child("startTime")
+    val namespace: Ref<String> get() = ref.child("namespace")
+}
+
+/** OperationTargetStatus is generated. */
+class OperationTargetStatus(
+    val healthy: Val<Boolean>? = null,
+    val message: Val<String>? = null,
+    val details: Val<Map<String, Val<Any?>>>? = null,
+) : Val<OperationTargetStatus>, Published {
+    override fun publish(): Any? = fields("healthy" to healthy, "message" to message, "details" to details)
+}
+
+/** OperationTargetStatusRef reads a OperationTargetStatus through its fields. */
+class OperationTargetStatusRef(val ref: Ref<OperationTargetStatus>) {
+    val healthy: Ref<Boolean> get() = ref.child("healthy")
+    val message: Ref<String> get() = ref.child("message")
+    val details: Ref<Map<String, Val<Any?>>> get() = ref.child("details")
+}
+
+/** OperationTarget is generated. */
+class OperationTarget(
+    /** The component acted on */
+    val componentName: Val<String>? = null,
+    /** The component's definition type */
+    val componentType: Val<String>? = null,
+    /** The component's properties */
+    val componentParams: Val<Map<String, Val<Any?>>>? = null,
+    /** The component's health in this cluster */
+    val status: Val<OperationTargetStatus>? = null,
+    /** The component's main object as it is now */
+    val output: Val<Any?>? = null,
+    /** The component's other objects as they are now, by the name its template or trait gives them */
+    val outputs: Val<Map<String, Val<Any?>>>? = null,
+    /** Replica key, set by the replication policy */
+    val replicaKey: Val<String>? = null,
+) : Val<OperationTarget>, Published {
+    override fun publish(): Any? = fields("componentName" to componentName, "componentType" to componentType, "componentParams" to componentParams, "status" to status, "output" to output, "outputs" to outputs, "replicaKey" to replicaKey)
+}
+
+/** OperationTargetRef reads a OperationTarget through its fields. */
+class OperationTargetRef(val ref: Ref<OperationTarget>) {
+    val componentName: Ref<String> get() = ref.child("componentName")
+    val componentType: Ref<String> get() = ref.child("componentType")
+    val componentParams: Ref<Map<String, Val<Any?>>> get() = ref.child("componentParams")
+    val status: OperationTargetStatusRef get() = OperationTargetStatusRef(ref.child("status"))
+    val output: Ref<Any?> get() = ref.child("output")
+    val outputs: Ref<Map<String, Val<Any?>>> get() = ref.child("outputs")
+    val replicaKey: Ref<String> get() = ref.child("replicaKey")
+}
+
 /** PolicyIdentity is generated. */
 class PolicyIdentity(
     /** The policy's name, from its spec.policies[] entry */
@@ -223,6 +348,53 @@ class PolicyIdentity(
 class PolicyIdentityRef(val ref: Ref<PolicyIdentity>) {
     val policyName: Ref<String> get() = ref.child("policyName")
     val policyType: Ref<String> get() = ref.child("policyType")
+}
+
+/** PolicyRenderedContextTenant is generated. */
+class PolicyRenderedContextTenant(
+    val name: Val<String>? = null,
+    /** The Tenants above it, outermost first, and itself */
+    val path: Val<List<Val<String>>>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+) : Val<PolicyRenderedContextTenant>, Published {
+    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
+}
+
+/** PolicyRenderedContextTenantRef reads a PolicyRenderedContextTenant through its fields. */
+class PolicyRenderedContextTenantRef(val ref: Ref<PolicyRenderedContextTenant>) {
+    val name: Ref<String> get() = ref.child("name")
+    val path: Ref<List<Val<String>>> get() = ref.child("path")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+}
+
+/** PolicyRenderedContextProjectEnvironments is generated. */
+class PolicyRenderedContextProjectEnvironments(
+    val namespace: Val<String>? = null,
+    val clusters: Val<List<Val<String>>>? = null,
+) : Val<PolicyRenderedContextProjectEnvironments>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
+}
+
+/** PolicyRenderedContextProjectEnvironmentsRef reads a PolicyRenderedContextProjectEnvironments through its fields. */
+class PolicyRenderedContextProjectEnvironmentsRef(val ref: Ref<PolicyRenderedContextProjectEnvironments>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+}
+
+/** PolicyRenderedContextProject is generated. */
+class PolicyRenderedContextProject(
+    val name: Val<String>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+    val environments: Val<Map<String, Val<PolicyRenderedContextProjectEnvironments>>>? = null,
+) : Val<PolicyRenderedContextProject>, Published {
+    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
+}
+
+/** PolicyRenderedContextProjectRef reads a PolicyRenderedContextProject through its fields. */
+class PolicyRenderedContextProjectRef(val ref: Ref<PolicyRenderedContextProject>) {
+    val name: Ref<String> get() = ref.child("name")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+    val environments: Ref<Map<String, Val<PolicyRenderedContextProjectEnvironments>>> get() = ref.child("environments")
 }
 
 /** PolicyRenderedContextClusterVersion is generated. */
@@ -259,6 +431,10 @@ class PolicyRenderedContext(
     val appLabels: Val<Map<String, Val<String>>>? = null,
     /** Annotations on the Application, read by key */
     val appAnnotations: Val<Map<String, Val<String>>>? = null,
+    /** The Tenant the Application's project belongs to */
+    val tenant: Val<PolicyRenderedContextTenant>? = null,
+    /** The project the Application is in */
+    val project: Val<PolicyRenderedContextProject>? = null,
     /** Version of the target cluster. A struct, so never a cache-key segment */
     val clusterVersion: Val<PolicyRenderedContextClusterVersion>? = null,
     /** The publish version, when set */
@@ -276,7 +452,7 @@ class PolicyRenderedContext(
     /** The policy being rendered */
     val name: Val<String>? = null,
 ) : Val<PolicyRenderedContext>, Published {
-    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "custom" to custom, "policyName" to policyName, "policyType" to policyType, "name" to name)
+    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "tenant" to tenant, "project" to project, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "custom" to custom, "policyName" to policyName, "policyType" to policyType, "name" to name)
 }
 
 /** PolicyRenderedContextRef reads a PolicyRenderedContext through its fields. */
@@ -288,6 +464,8 @@ class PolicyRenderedContextRef(val ref: Ref<PolicyRenderedContext>) {
     val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
     val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
     val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
+    val tenant: PolicyRenderedContextTenantRef get() = PolicyRenderedContextTenantRef(ref.child("tenant"))
+    val project: PolicyRenderedContextProjectRef get() = PolicyRenderedContextProjectRef(ref.child("project"))
     val clusterVersion: PolicyRenderedContextClusterVersionRef get() = PolicyRenderedContextClusterVersionRef(ref.child("clusterVersion"))
     val publishVersion: Ref<String> get() = ref.child("publishVersion")
     val workflowName: Ref<String> get() = ref.child("workflowName")
@@ -412,6 +590,116 @@ class StepRunRef(val ref: Ref<StepRun>) {
     val stepSessionID: Ref<String> get() = ref.child("stepSessionID")
 }
 
+/** TenancyIdentityTenant is generated. */
+class TenancyIdentityTenant(
+    val name: Val<String>? = null,
+    /** The Tenants above it, outermost first, and itself */
+    val path: Val<List<Val<String>>>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+) : Val<TenancyIdentityTenant>, Published {
+    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
+}
+
+/** TenancyIdentityTenantRef reads a TenancyIdentityTenant through its fields. */
+class TenancyIdentityTenantRef(val ref: Ref<TenancyIdentityTenant>) {
+    val name: Ref<String> get() = ref.child("name")
+    val path: Ref<List<Val<String>>> get() = ref.child("path")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+}
+
+/** TenancyIdentityProjectEnvironments is generated. */
+class TenancyIdentityProjectEnvironments(
+    val namespace: Val<String>? = null,
+    val clusters: Val<List<Val<String>>>? = null,
+) : Val<TenancyIdentityProjectEnvironments>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
+}
+
+/** TenancyIdentityProjectEnvironmentsRef reads a TenancyIdentityProjectEnvironments through its fields. */
+class TenancyIdentityProjectEnvironmentsRef(val ref: Ref<TenancyIdentityProjectEnvironments>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+}
+
+/** TenancyIdentityProject is generated. */
+class TenancyIdentityProject(
+    val name: Val<String>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+    val environments: Val<Map<String, Val<TenancyIdentityProjectEnvironments>>>? = null,
+) : Val<TenancyIdentityProject>, Published {
+    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
+}
+
+/** TenancyIdentityProjectRef reads a TenancyIdentityProject through its fields. */
+class TenancyIdentityProjectRef(val ref: Ref<TenancyIdentityProject>) {
+    val name: Ref<String> get() = ref.child("name")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+    val environments: Ref<Map<String, Val<TenancyIdentityProjectEnvironments>>> get() = ref.child("environments")
+}
+
+/** TenancyIdentity is generated. */
+class TenancyIdentity(
+    /** The Tenant the Application's project belongs to */
+    val tenant: Val<TenancyIdentityTenant>? = null,
+    /** The project the Application is in */
+    val project: Val<TenancyIdentityProject>? = null,
+) : Val<TenancyIdentity>, Published {
+    override fun publish(): Any? = fields("tenant" to tenant, "project" to project)
+}
+
+/** TenancyIdentityRef reads a TenancyIdentity through its fields. */
+class TenancyIdentityRef(val ref: Ref<TenancyIdentity>) {
+    val tenant: TenancyIdentityTenantRef get() = TenancyIdentityTenantRef(ref.child("tenant"))
+    val project: TenancyIdentityProjectRef get() = TenancyIdentityProjectRef(ref.child("project"))
+}
+
+/** TraitContextTenant is generated. */
+class TraitContextTenant(
+    val name: Val<String>? = null,
+    /** The Tenants above it, outermost first, and itself */
+    val path: Val<List<Val<String>>>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+) : Val<TraitContextTenant>, Published {
+    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
+}
+
+/** TraitContextTenantRef reads a TraitContextTenant through its fields. */
+class TraitContextTenantRef(val ref: Ref<TraitContextTenant>) {
+    val name: Ref<String> get() = ref.child("name")
+    val path: Ref<List<Val<String>>> get() = ref.child("path")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+}
+
+/** TraitContextProjectEnvironments is generated. */
+class TraitContextProjectEnvironments(
+    val namespace: Val<String>? = null,
+    val clusters: Val<List<Val<String>>>? = null,
+) : Val<TraitContextProjectEnvironments>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
+}
+
+/** TraitContextProjectEnvironmentsRef reads a TraitContextProjectEnvironments through its fields. */
+class TraitContextProjectEnvironmentsRef(val ref: Ref<TraitContextProjectEnvironments>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+}
+
+/** TraitContextProject is generated. */
+class TraitContextProject(
+    val name: Val<String>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+    val environments: Val<Map<String, Val<TraitContextProjectEnvironments>>>? = null,
+) : Val<TraitContextProject>, Published {
+    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
+}
+
+/** TraitContextProjectRef reads a TraitContextProject through its fields. */
+class TraitContextProjectRef(val ref: Ref<TraitContextProject>) {
+    val name: Ref<String> get() = ref.child("name")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+    val environments: Ref<Map<String, Val<TraitContextProjectEnvironments>>> get() = ref.child("environments")
+}
+
 /** TraitContextClusterVersion is generated. */
 class TraitContextClusterVersion(
     val major: Val<String>? = null,
@@ -446,6 +734,10 @@ class TraitContext(
     val appLabels: Val<Map<String, Val<String>>>? = null,
     /** Annotations on the Application, read by key */
     val appAnnotations: Val<Map<String, Val<String>>>? = null,
+    /** The Tenant the Application's project belongs to */
+    val tenant: Val<TraitContextTenant>? = null,
+    /** The project the Application is in */
+    val project: Val<TraitContextProject>? = null,
     /** Version of the target cluster. A struct, so never a cache-key segment */
     val clusterVersion: Val<TraitContextClusterVersion>? = null,
     /** The publish version, when set */
@@ -469,7 +761,7 @@ class TraitContext(
     /** The trait's definition type */
     val traitType: Val<String>? = null,
 ) : Val<TraitContext>, Published {
-    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "componentName" to componentName, "componentType" to componentType, "revision" to revision, "replicaKey" to replicaKey, "custom" to custom, "name" to name, "traitType" to traitType)
+    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "tenant" to tenant, "project" to project, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "componentName" to componentName, "componentType" to componentType, "revision" to revision, "replicaKey" to replicaKey, "custom" to custom, "name" to name, "traitType" to traitType)
 }
 
 /** TraitContextRef reads a TraitContext through its fields. */
@@ -481,6 +773,8 @@ class TraitContextRef(val ref: Ref<TraitContext>) {
     val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
     val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
     val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
+    val tenant: TraitContextTenantRef get() = TraitContextTenantRef(ref.child("tenant"))
+    val project: TraitContextProjectRef get() = TraitContextProjectRef(ref.child("project"))
     val clusterVersion: TraitContextClusterVersionRef get() = TraitContextClusterVersionRef(ref.child("clusterVersion"))
     val publishVersion: Ref<String> get() = ref.child("publishVersion")
     val workflowName: Ref<String> get() = ref.child("workflowName")
@@ -505,6 +799,53 @@ class TraitIdentity(
 /** TraitIdentityRef reads a TraitIdentity through its fields. */
 class TraitIdentityRef(val ref: Ref<TraitIdentity>) {
     val traitType: Ref<String> get() = ref.child("traitType")
+}
+
+/** WorkflowstepTemplateContextTenant is generated. */
+class WorkflowstepTemplateContextTenant(
+    val name: Val<String>? = null,
+    /** The Tenants above it, outermost first, and itself */
+    val path: Val<List<Val<String>>>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+) : Val<WorkflowstepTemplateContextTenant>, Published {
+    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
+}
+
+/** WorkflowstepTemplateContextTenantRef reads a WorkflowstepTemplateContextTenant through its fields. */
+class WorkflowstepTemplateContextTenantRef(val ref: Ref<WorkflowstepTemplateContextTenant>) {
+    val name: Ref<String> get() = ref.child("name")
+    val path: Ref<List<Val<String>>> get() = ref.child("path")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+}
+
+/** WorkflowstepTemplateContextProjectEnvironments is generated. */
+class WorkflowstepTemplateContextProjectEnvironments(
+    val namespace: Val<String>? = null,
+    val clusters: Val<List<Val<String>>>? = null,
+) : Val<WorkflowstepTemplateContextProjectEnvironments>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
+}
+
+/** WorkflowstepTemplateContextProjectEnvironmentsRef reads a WorkflowstepTemplateContextProjectEnvironments through its fields. */
+class WorkflowstepTemplateContextProjectEnvironmentsRef(val ref: Ref<WorkflowstepTemplateContextProjectEnvironments>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+}
+
+/** WorkflowstepTemplateContextProject is generated. */
+class WorkflowstepTemplateContextProject(
+    val name: Val<String>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+    val environments: Val<Map<String, Val<WorkflowstepTemplateContextProjectEnvironments>>>? = null,
+) : Val<WorkflowstepTemplateContextProject>, Published {
+    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
+}
+
+/** WorkflowstepTemplateContextProjectRef reads a WorkflowstepTemplateContextProject through its fields. */
+class WorkflowstepTemplateContextProjectRef(val ref: Ref<WorkflowstepTemplateContextProject>) {
+    val name: Ref<String> get() = ref.child("name")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+    val environments: Ref<Map<String, Val<WorkflowstepTemplateContextProjectEnvironments>>> get() = ref.child("environments")
 }
 
 /** WorkflowstepTemplateContextClusterVersion is generated. */
@@ -558,6 +899,10 @@ class WorkflowstepTemplateContext(
     val appLabels: Val<Map<String, Val<String>>>? = null,
     /** Annotations on the Application, read by key */
     val appAnnotations: Val<Map<String, Val<String>>>? = null,
+    /** The Tenant the Application's project belongs to */
+    val tenant: Val<WorkflowstepTemplateContextTenant>? = null,
+    /** The project the Application is in */
+    val project: Val<WorkflowstepTemplateContextProject>? = null,
     /** Version of the target cluster. A struct, so never a cache-key segment */
     val clusterVersion: Val<WorkflowstepTemplateContextClusterVersion>? = null,
     /** The publish version, when set */
@@ -575,7 +920,7 @@ class WorkflowstepTemplateContext(
     /** The pass of a forEach running the step: the item and its index. Set only inside a forEach */
     val each: Val<WorkflowstepTemplateContextEach>? = null,
 ) : Val<WorkflowstepTemplateContext>, Published {
-    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "custom" to custom, "stepName" to stepName, "stepSessionID" to stepSessionID, "name" to name, "each" to each)
+    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "tenant" to tenant, "project" to project, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "custom" to custom, "stepName" to stepName, "stepSessionID" to stepSessionID, "name" to name, "each" to each)
 }
 
 /** WorkflowstepTemplateContextRef reads a WorkflowstepTemplateContext through its fields. */
@@ -587,6 +932,8 @@ class WorkflowstepTemplateContextRef(val ref: Ref<WorkflowstepTemplateContext>) 
     val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
     val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
     val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
+    val tenant: WorkflowstepTemplateContextTenantRef get() = WorkflowstepTemplateContextTenantRef(ref.child("tenant"))
+    val project: WorkflowstepTemplateContextProjectRef get() = WorkflowstepTemplateContextProjectRef(ref.child("project"))
     val clusterVersion: WorkflowstepTemplateContextClusterVersionRef get() = WorkflowstepTemplateContextClusterVersionRef(ref.child("clusterVersion"))
     val publishVersion: Ref<String> get() = ref.child("publishVersion")
     val workflowName: Ref<String> get() = ref.child("workflowName")

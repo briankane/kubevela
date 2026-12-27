@@ -39,6 +39,7 @@ pub fn deploy_cloud_resource() -> String {
 		description: "Deploy cloud resource and deliver secret to multi clusters.".into(),
 		// Declared here so run can read it: a reference resolves lexically.
 		params: envBindingParams.clone().into(),
+		idempotent: true.into(),
 		run: obj! {
 			"app" => OP_DEPLOY_CLOUD_RESOURCE.with(thisApp.clone()).with(obj! {
 				"env" => p("env"),

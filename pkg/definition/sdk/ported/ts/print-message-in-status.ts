@@ -14,6 +14,7 @@ console.log(defineWorkflowStep({
 		"message": t.string(),
 	}),
 	category: "Process Control",
+	idempotent: true,
 	run: {
 		msg: call(builtin.Message, {
 			message: p.message,

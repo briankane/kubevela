@@ -22,6 +22,7 @@ fun checkMetrics(): String = defineWorkflowStep(
 		"failDuration" to t.string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 	)),
 	category = "Application Delivery",
+	idempotent = true,
 	run = obj(
 		"check" to call(MetricsPromCheck, MetricsPromCheckParams(
 			query = p("query"),

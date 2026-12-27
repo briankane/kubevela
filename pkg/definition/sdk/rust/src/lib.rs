@@ -729,6 +729,11 @@ pub fn len(x: impl IntoValue) -> Cue {
     Cue(format!("len({})", cue_of(x)), None)
 }
 
+/// fail is a value that fails with message, CUE's error(message).
+pub fn fail(message: impl IntoValue) -> Cue {
+    Cue(format!("error({})", cue_of(message)), None)
+}
+
 /// at is the element i of a list, or the field i of an object.
 pub fn at(x: impl IntoValue, i: impl IntoValue) -> Cue {
     Cue(format!("{}[{}]", cue_of(x), cue_of(i)), None)

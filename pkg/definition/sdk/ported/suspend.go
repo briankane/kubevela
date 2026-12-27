@@ -32,7 +32,8 @@ func Suspend() ([]byte, error) {
 			{"duration", sdk.String().Describe("Specify the wait duration time to resume workflow such as \"30s\", \"1min\" or \"2m15s\"").Optional()},
 			{"message", sdk.String().Describe("The suspend message to show").Optional()},
 		}),
-		Category: "Process Control",
+		Category:   "Process Control",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"suspend", sdk.BuiltinSuspend.CallWith(sdk.Obj{
 				{sdk.If(sdk.P("duration").IsSet()), sdk.Obj{

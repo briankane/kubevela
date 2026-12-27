@@ -29,6 +29,7 @@ console.log(defineWorkflowStep({
 		"protocal": t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	}),
 	category: "Application Delivery",
+	idempotent: true,
 	run: {
 		collect: query.CollectServiceEndpoints.callWith({
 			app: {

@@ -74,6 +74,7 @@ pub fn vela_cli() -> String {
 		}).optional(),
 		}).into(),
 		category: "Scripts & Commands".into(),
+		idempotent: false.into(),
 		run: obj! {
 			Let("secrets") => arr![
 				only_if(p("storage").is_set(), only_if(p("storage").get("secret").is_set(), list_for(p("storage").get("secret"), |secret| secret.clone()))),

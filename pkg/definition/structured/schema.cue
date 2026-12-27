@@ -109,6 +109,12 @@ package definition
 	resource: #Resource
 }
 
+// #Requirements are what a cluster needs for a definition to be used there.
+#Requirements: {
+	// planes are planes of the cluster's blueprint, by the name each has there.
+	planes?: [...string]
+}
+
 #Status: {
 	// +expr
 	// +render=health
@@ -184,6 +190,10 @@ package definition
 
 	// +header=attributes.podDisruptive
 	podDisruptive?: bool
+	// requirements are what a cluster has to have for the definition to be
+	// used there: planes of its blueprint, by name.
+	// +header=attributes.requirements
+	requirements?: #Requirements
 	workload:       #Workload
 	// errors are why the component refuses what a user set, in its own
 	// words. Last, so it publishes after what it reads.
@@ -204,6 +214,10 @@ package definition
 
 	// +header=attributes.podDisruptive
 	podDisruptive?: bool
+	// requirements are what a cluster has to have for the definition to be
+	// used there: planes of its blueprint, by name.
+	// +header=attributes.requirements
+	requirements?: #Requirements
 	// +header=attributes.stage
 	stage?: "PreDispatch" | "DefaultDispatch" | "PostDispatch"
 	// +header=attributes.appliesToWorkloads
@@ -271,6 +285,11 @@ package definition
 	// scope is where the step may be used, such as Application.
 	// +header=labels.scope
 	scope?: string
+	// idempotent says the step is safe to run again: doing it twice leaves
+	// what doing it once does. An Operation runs a step that is not again
+	// only when somebody forces it.
+	// +header=attributes.idempotent
+	idempotent?: bool
 	// +render=run
 	run?: #Program
 }

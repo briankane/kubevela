@@ -640,6 +640,67 @@ class KubeListReturnsRef(val ref: Ref<KubeListReturns>)
 /** The action kube.#List of vela/kube. */
 val KubeList: Action<KubeListParams, KubeListReturns, KubeListReturnsRef> = Action("vela/kube", "kube.#List", ::KubeListReturnsRef)
 
+/** SemverHighestParams is what SemverHighest takes. */
+class SemverHighestParams(
+    /** The versions to choose from, such as a registry's tags */
+    val versions: Val<List<Val<String>>>? = null,
+    /** A semver range, such as ^1.2 or >=1.0 <2.0; unset takes any release, not a prerelease */
+    val range: Val<String>? = null,
+) : Val<SemverHighestParams>, Published {
+    override fun publish(): Any? = fields("versions" to versions, "range" to range)
+}
+
+/** SemverHighestParamsRef reads a SemverHighestParams through its fields. */
+class SemverHighestParamsRef(val ref: Ref<SemverHighestParams>) {
+    val versions: Ref<List<Val<String>>> get() = ref.child("versions")
+    val range: Ref<String> get() = ref.child("range")
+}
+
+/** SemverHighestReturns is what SemverHighest returns. */
+class SemverHighestReturns(
+    /** The version chosen, as written in versions */
+    val version: Val<String>? = null,
+) : Val<SemverHighestReturns>, Published {
+    override fun publish(): Any? = fields("version" to version)
+}
+
+/** SemverHighestReturnsRef reads a SemverHighestReturns through its fields. */
+class SemverHighestReturnsRef(val ref: Ref<SemverHighestReturns>) {
+    val version: Ref<String> get() = ref.child("version")
+}
+
+/** The action semver.#Highest of vela/semver. */
+val SemverHighest: Action<SemverHighestParams, SemverHighestReturns, SemverHighestReturnsRef> = Action("vela/semver", "semver.#Highest", ::SemverHighestReturnsRef)
+
+/** SemverSatisfiesParams is what SemverSatisfies takes. */
+class SemverSatisfiesParams(
+    val version: Val<String>? = null,
+    val range: Val<String>? = null,
+) : Val<SemverSatisfiesParams>, Published {
+    override fun publish(): Any? = fields("version" to version, "range" to range)
+}
+
+/** SemverSatisfiesParamsRef reads a SemverSatisfiesParams through its fields. */
+class SemverSatisfiesParamsRef(val ref: Ref<SemverSatisfiesParams>) {
+    val version: Ref<String> get() = ref.child("version")
+    val range: Ref<String> get() = ref.child("range")
+}
+
+/** SemverSatisfiesReturns is what SemverSatisfies returns. */
+class SemverSatisfiesReturns(
+    val ok: Val<Boolean>? = null,
+) : Val<SemverSatisfiesReturns>, Published {
+    override fun publish(): Any? = fields("ok" to ok)
+}
+
+/** SemverSatisfiesReturnsRef reads a SemverSatisfiesReturns through its fields. */
+class SemverSatisfiesReturnsRef(val ref: Ref<SemverSatisfiesReturns>) {
+    val ok: Ref<Boolean> get() = ref.child("ok")
+}
+
+/** The action semver.#Satisfies of vela/semver. */
+val SemverSatisfies: Action<SemverSatisfiesParams, SemverSatisfiesReturns, SemverSatisfiesReturnsRef> = Action("vela/semver", "semver.#Satisfies", ::SemverSatisfiesReturnsRef)
+
 /** UtilTruncateParams is what UtilTruncate takes. */
 class UtilTruncateParams(
     /** The raw desired value */

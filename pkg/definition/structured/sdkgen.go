@@ -374,6 +374,9 @@ func (c *converter) value(e ast.Expr) gNode {
 		if isIdentNamed(x.Fun, "len") && len(x.Args) == 1 && c.scope["len"] == 0 {
 			return gOp{"len", []gNode{c.operand(x.Args[0])}}
 		}
+		if isIdentNamed(x.Fun, "error") && len(x.Args) == 1 && c.scope["error"] == 0 {
+			return gOp{"fail", []gNode{c.operand(x.Args[0])}}
+		}
 		if s, ok := c.std(x); ok {
 			return s
 		}

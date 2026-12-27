@@ -28,6 +28,7 @@ pub fn list_config() -> String {
 			"template" => t::string().describe("Specify the template of the config."),
 			"namespace" => configNamespace.clone(),
 		}).into(),
+		idempotent: true.into(),
 		run: obj! {
 			"output" => call(CONFIG_LIST_CONFIG, ConfigListConfigParams {
 				template: p("template").into(),

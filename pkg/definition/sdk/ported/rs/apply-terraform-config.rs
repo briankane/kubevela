@@ -36,6 +36,7 @@ pub fn apply_terraform_config() -> String {
 		}).into(),
 		attributes: obj! {}.into(),
 		category: "Terraform".into(),
+		idempotent: true.into(),
 		run: obj! {
 			If(and(p("source").get("hcl").is_unset(), p("source").get("remote").is_unset())) => obj! {
 				"validateParams" => call(BUILTIN_FAIL, BuiltinFailParams {

@@ -75,6 +75,7 @@ fun velaCli(): String = defineWorkflowStep(
 		)).optional(),
 	)),
 	category = "Scripts & Commands",
+	idempotent = false,
 	run = obj(
 		Let("secrets") to arr(
 			onlyIf(p("storage").isSet(), onlyIf(p("storage")["secret"].isSet(), listFor(p("storage")["secret"], { secret -> secret }))),

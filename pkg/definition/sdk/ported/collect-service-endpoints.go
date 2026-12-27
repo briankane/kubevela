@@ -45,7 +45,8 @@ func CollectServiceEndpoints() ([]byte, error) {
 			{"outer", sdk.Bool().Describe("Filter the endpoint that are only outer").Optional()},
 			{"protocal", sdk.Enum("http", "https").Describe("The protocal of endpoint url").Default("http")},
 		}),
-		Category: "Application Delivery",
+		Category:   "Application Delivery",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"collect", sdk.QueryCollectServiceEndpoints.CallWith(sdk.Obj{
 				{"app", sdk.Obj{

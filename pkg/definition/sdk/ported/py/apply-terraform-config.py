@@ -41,6 +41,7 @@ print(define_workflow_step(
 	}),
 	attributes={},
 	category="Terraform",
+	idempotent=True,
 	run={
 		If(and_(p.source.hcl.is_unset(), p.source.remote.is_unset())): {
 			"validateParams": call(BuiltinFail, BuiltinFailParams(

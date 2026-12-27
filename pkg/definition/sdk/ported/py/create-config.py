@@ -59,6 +59,7 @@ print(define_workflow_step(
 			"description": "Specify the content of the config.",
 		},
 	}),
+	idempotent=True,
 	run={
 		"deploy": ConfigCreateConfig.call_with(configRef.with_({
 			params: params_,

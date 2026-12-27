@@ -59,6 +59,7 @@ func Request() ([]byte, error) {
 		}),
 		Attributes: sdk.Obj{},
 		Category:   "External Integration",
+		Idempotent: false,
 		Run: sdk.Obj{
 			{"req", sdk.HttpHTTPDo.CallWith(sdk.Obj{
 				{"method", sdk.P("method")},

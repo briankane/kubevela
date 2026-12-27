@@ -64,6 +64,70 @@ class ClusterIdentityRef(Ref["ClusterIdentity"]):
 
 
 @dataclass
+class ComponentContextTenant:
+    name: Optional[Val[str]] = None
+    path: Optional[Val[Sequence[Val[str]]]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class ComponentContextTenantRef(Ref["ComponentContextTenant"]):
+    """Reads a ComponentContextTenant through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def path(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("path"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+
+@dataclass
+class ComponentContextProjectEnvironments:
+    namespace: Optional[Val[str]] = None
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class ComponentContextProjectEnvironmentsRef(Ref["ComponentContextProjectEnvironments"]):
+    """Reads a ComponentContextProjectEnvironments through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+
+@dataclass
+class ComponentContextProject:
+    name: Optional[Val[str]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+    environments: Optional[Val[Mapping[str, Val[ComponentContextProjectEnvironments]]]] = None
+
+
+class ComponentContextProjectRef(Ref["ComponentContextProject"]):
+    """Reads a ComponentContextProject through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+    @property
+    def environments(self) -> Ref[Mapping[str, ComponentContextProjectEnvironments]]:
+        return Ref(self._child("environments"))
+
+
+@dataclass
 class ComponentContextClusterVersion:
     major: Optional[Val[str]] = None
     minor: Optional[Val[int]] = None
@@ -100,6 +164,8 @@ class ComponentContext:
     appRevisionNum: Optional[Val[int]] = None
     appLabels: Optional[Val[Mapping[str, Val[str]]]] = None
     appAnnotations: Optional[Val[Mapping[str, Val[str]]]] = None
+    tenant: Optional[Val[ComponentContextTenant]] = None
+    project: Optional[Val[ComponentContextProject]] = None
     clusterVersion: Optional[Val[ComponentContextClusterVersion]] = None
     publishVersion: Optional[Val[str]] = None
     workflowName: Optional[Val[str]] = None
@@ -142,6 +208,14 @@ class ComponentContextRef(Ref["ComponentContext"]):
     @property
     def appAnnotations(self) -> Ref[Mapping[str, str]]:
         return Ref(self._child("appAnnotations"))
+
+    @property
+    def tenant(self) -> ComponentContextTenantRef:
+        return ComponentContextTenantRef(self._child("tenant"))
+
+    @property
+    def project(self) -> ComponentContextProjectRef:
+        return ComponentContextProjectRef(self._child("project"))
 
     @property
     def clusterVersion(self) -> ComponentContextClusterVersionRef:
@@ -292,6 +366,105 @@ class HTTPGetRef(Ref["HTTPGet"]):
 
 
 @dataclass
+class OperationIdentity:
+    operationName: Optional[Val[str]] = None
+    operationScope: Optional[Val[str]] = None
+    operationParams: Optional[Val[Mapping[str, Val[Any]]]] = None
+    startTime: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+
+
+class OperationIdentityRef(Ref["OperationIdentity"]):
+    """Reads a OperationIdentity through its fields."""
+
+    @property
+    def operationName(self) -> Ref[str]:
+        return Ref(self._child("operationName"))
+
+    @property
+    def operationScope(self) -> Ref[str]:
+        return Ref(self._child("operationScope"))
+
+    @property
+    def operationParams(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("operationParams"))
+
+    @property
+    def startTime(self) -> Ref[str]:
+        return Ref(self._child("startTime"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+
+@dataclass
+class OperationTargetStatus:
+    healthy: Optional[Val[bool]] = None
+    message: Optional[Val[str]] = None
+    details: Optional[Val[Mapping[str, Val[Any]]]] = None
+
+
+class OperationTargetStatusRef(Ref["OperationTargetStatus"]):
+    """Reads a OperationTargetStatus through its fields."""
+
+    @property
+    def healthy(self) -> Ref[bool]:
+        return Ref(self._child("healthy"))
+
+    @property
+    def message(self) -> Ref[str]:
+        return Ref(self._child("message"))
+
+    @property
+    def details(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("details"))
+
+
+@dataclass
+class OperationTarget:
+    componentName: Optional[Val[str]] = None
+    componentType: Optional[Val[str]] = None
+    componentParams: Optional[Val[Mapping[str, Val[Any]]]] = None
+    status: Optional[Val[OperationTargetStatus]] = None
+    output: Optional[Val[Any]] = None
+    outputs: Optional[Val[Mapping[str, Val[Any]]]] = None
+    replicaKey: Optional[Val[str]] = None
+
+
+class OperationTargetRef(Ref["OperationTarget"]):
+    """Reads a OperationTarget through its fields."""
+
+    @property
+    def componentName(self) -> Ref[str]:
+        return Ref(self._child("componentName"))
+
+    @property
+    def componentType(self) -> Ref[str]:
+        return Ref(self._child("componentType"))
+
+    @property
+    def componentParams(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("componentParams"))
+
+    @property
+    def status(self) -> OperationTargetStatusRef:
+        return OperationTargetStatusRef(self._child("status"))
+
+    @property
+    def output(self) -> Ref[Any]:
+        return Ref(self._child("output"))
+
+    @property
+    def outputs(self) -> Ref[Mapping[str, Any]]:
+        return Ref(self._child("outputs"))
+
+    @property
+    def replicaKey(self) -> Ref[str]:
+        return Ref(self._child("replicaKey"))
+
+
+@dataclass
 class PolicyIdentity:
     policyName: Optional[Val[str]] = None
     policyType: Optional[Val[str]] = None
@@ -307,6 +480,70 @@ class PolicyIdentityRef(Ref["PolicyIdentity"]):
     @property
     def policyType(self) -> Ref[str]:
         return Ref(self._child("policyType"))
+
+
+@dataclass
+class PolicyRenderedContextTenant:
+    name: Optional[Val[str]] = None
+    path: Optional[Val[Sequence[Val[str]]]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class PolicyRenderedContextTenantRef(Ref["PolicyRenderedContextTenant"]):
+    """Reads a PolicyRenderedContextTenant through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def path(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("path"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+
+@dataclass
+class PolicyRenderedContextProjectEnvironments:
+    namespace: Optional[Val[str]] = None
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class PolicyRenderedContextProjectEnvironmentsRef(Ref["PolicyRenderedContextProjectEnvironments"]):
+    """Reads a PolicyRenderedContextProjectEnvironments through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+
+@dataclass
+class PolicyRenderedContextProject:
+    name: Optional[Val[str]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+    environments: Optional[Val[Mapping[str, Val[PolicyRenderedContextProjectEnvironments]]]] = None
+
+
+class PolicyRenderedContextProjectRef(Ref["PolicyRenderedContextProject"]):
+    """Reads a PolicyRenderedContextProject through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+    @property
+    def environments(self) -> Ref[Mapping[str, PolicyRenderedContextProjectEnvironments]]:
+        return Ref(self._child("environments"))
 
 
 @dataclass
@@ -346,6 +583,8 @@ class PolicyRenderedContext:
     appRevisionNum: Optional[Val[int]] = None
     appLabels: Optional[Val[Mapping[str, Val[str]]]] = None
     appAnnotations: Optional[Val[Mapping[str, Val[str]]]] = None
+    tenant: Optional[Val[PolicyRenderedContextTenant]] = None
+    project: Optional[Val[PolicyRenderedContextProject]] = None
     clusterVersion: Optional[Val[PolicyRenderedContextClusterVersion]] = None
     publishVersion: Optional[Val[str]] = None
     workflowName: Optional[Val[str]] = None
@@ -386,6 +625,14 @@ class PolicyRenderedContextRef(Ref["PolicyRenderedContext"]):
     @property
     def appAnnotations(self) -> Ref[Mapping[str, str]]:
         return Ref(self._child("appAnnotations"))
+
+    @property
+    def tenant(self) -> PolicyRenderedContextTenantRef:
+        return PolicyRenderedContextTenantRef(self._child("tenant"))
+
+    @property
+    def project(self) -> PolicyRenderedContextProjectRef:
+        return PolicyRenderedContextProjectRef(self._child("project"))
 
     @property
     def clusterVersion(self) -> PolicyRenderedContextClusterVersionRef:
@@ -572,6 +819,152 @@ class StepRunRef(Ref["StepRun"]):
 
 
 @dataclass
+class TenancyIdentityTenant:
+    name: Optional[Val[str]] = None
+    path: Optional[Val[Sequence[Val[str]]]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class TenancyIdentityTenantRef(Ref["TenancyIdentityTenant"]):
+    """Reads a TenancyIdentityTenant through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def path(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("path"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+
+@dataclass
+class TenancyIdentityProjectEnvironments:
+    namespace: Optional[Val[str]] = None
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class TenancyIdentityProjectEnvironmentsRef(Ref["TenancyIdentityProjectEnvironments"]):
+    """Reads a TenancyIdentityProjectEnvironments through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+
+@dataclass
+class TenancyIdentityProject:
+    name: Optional[Val[str]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+    environments: Optional[Val[Mapping[str, Val[TenancyIdentityProjectEnvironments]]]] = None
+
+
+class TenancyIdentityProjectRef(Ref["TenancyIdentityProject"]):
+    """Reads a TenancyIdentityProject through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+    @property
+    def environments(self) -> Ref[Mapping[str, TenancyIdentityProjectEnvironments]]:
+        return Ref(self._child("environments"))
+
+
+@dataclass
+class TenancyIdentity:
+    tenant: Optional[Val[TenancyIdentityTenant]] = None
+    project: Optional[Val[TenancyIdentityProject]] = None
+
+
+class TenancyIdentityRef(Ref["TenancyIdentity"]):
+    """Reads a TenancyIdentity through its fields."""
+
+    @property
+    def tenant(self) -> TenancyIdentityTenantRef:
+        return TenancyIdentityTenantRef(self._child("tenant"))
+
+    @property
+    def project(self) -> TenancyIdentityProjectRef:
+        return TenancyIdentityProjectRef(self._child("project"))
+
+
+@dataclass
+class TraitContextTenant:
+    name: Optional[Val[str]] = None
+    path: Optional[Val[Sequence[Val[str]]]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class TraitContextTenantRef(Ref["TraitContextTenant"]):
+    """Reads a TraitContextTenant through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def path(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("path"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+
+@dataclass
+class TraitContextProjectEnvironments:
+    namespace: Optional[Val[str]] = None
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class TraitContextProjectEnvironmentsRef(Ref["TraitContextProjectEnvironments"]):
+    """Reads a TraitContextProjectEnvironments through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+
+@dataclass
+class TraitContextProject:
+    name: Optional[Val[str]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+    environments: Optional[Val[Mapping[str, Val[TraitContextProjectEnvironments]]]] = None
+
+
+class TraitContextProjectRef(Ref["TraitContextProject"]):
+    """Reads a TraitContextProject through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+    @property
+    def environments(self) -> Ref[Mapping[str, TraitContextProjectEnvironments]]:
+        return Ref(self._child("environments"))
+
+
+@dataclass
 class TraitContextClusterVersion:
     major: Optional[Val[str]] = None
     minor: Optional[Val[int]] = None
@@ -608,6 +1001,8 @@ class TraitContext:
     appRevisionNum: Optional[Val[int]] = None
     appLabels: Optional[Val[Mapping[str, Val[str]]]] = None
     appAnnotations: Optional[Val[Mapping[str, Val[str]]]] = None
+    tenant: Optional[Val[TraitContextTenant]] = None
+    project: Optional[Val[TraitContextProject]] = None
     clusterVersion: Optional[Val[TraitContextClusterVersion]] = None
     publishVersion: Optional[Val[str]] = None
     workflowName: Optional[Val[str]] = None
@@ -651,6 +1046,14 @@ class TraitContextRef(Ref["TraitContext"]):
     @property
     def appAnnotations(self) -> Ref[Mapping[str, str]]:
         return Ref(self._child("appAnnotations"))
+
+    @property
+    def tenant(self) -> TraitContextTenantRef:
+        return TraitContextTenantRef(self._child("tenant"))
+
+    @property
+    def project(self) -> TraitContextProjectRef:
+        return TraitContextProjectRef(self._child("project"))
 
     @property
     def clusterVersion(self) -> TraitContextClusterVersionRef:
@@ -708,6 +1111,70 @@ class TraitIdentityRef(Ref["TraitIdentity"]):
     @property
     def traitType(self) -> Ref[str]:
         return Ref(self._child("traitType"))
+
+
+@dataclass
+class WorkflowstepTemplateContextTenant:
+    name: Optional[Val[str]] = None
+    path: Optional[Val[Sequence[Val[str]]]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+
+
+class WorkflowstepTemplateContextTenantRef(Ref["WorkflowstepTemplateContextTenant"]):
+    """Reads a WorkflowstepTemplateContextTenant through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def path(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("path"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+
+@dataclass
+class WorkflowstepTemplateContextProjectEnvironments:
+    namespace: Optional[Val[str]] = None
+    clusters: Optional[Val[Sequence[Val[str]]]] = None
+
+
+class WorkflowstepTemplateContextProjectEnvironmentsRef(Ref["WorkflowstepTemplateContextProjectEnvironments"]):
+    """Reads a WorkflowstepTemplateContextProjectEnvironments through its fields."""
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def clusters(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("clusters"))
+
+
+@dataclass
+class WorkflowstepTemplateContextProject:
+    name: Optional[Val[str]] = None
+    attributes: Optional[Val[Mapping[str, Val[str]]]] = None
+    environments: Optional[Val[Mapping[str, Val[WorkflowstepTemplateContextProjectEnvironments]]]] = None
+
+
+class WorkflowstepTemplateContextProjectRef(Ref["WorkflowstepTemplateContextProject"]):
+    """Reads a WorkflowstepTemplateContextProject through its fields."""
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def attributes(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("attributes"))
+
+    @property
+    def environments(self) -> Ref[Mapping[str, WorkflowstepTemplateContextProjectEnvironments]]:
+        return Ref(self._child("environments"))
 
 
 @dataclass
@@ -770,6 +1237,8 @@ class WorkflowstepTemplateContext:
     appRevisionNum: Optional[Val[int]] = None
     appLabels: Optional[Val[Mapping[str, Val[str]]]] = None
     appAnnotations: Optional[Val[Mapping[str, Val[str]]]] = None
+    tenant: Optional[Val[WorkflowstepTemplateContextTenant]] = None
+    project: Optional[Val[WorkflowstepTemplateContextProject]] = None
     clusterVersion: Optional[Val[WorkflowstepTemplateContextClusterVersion]] = None
     publishVersion: Optional[Val[str]] = None
     workflowName: Optional[Val[str]] = None
@@ -810,6 +1279,14 @@ class WorkflowstepTemplateContextRef(Ref["WorkflowstepTemplateContext"]):
     @property
     def appAnnotations(self) -> Ref[Mapping[str, str]]:
         return Ref(self._child("appAnnotations"))
+
+    @property
+    def tenant(self) -> WorkflowstepTemplateContextTenantRef:
+        return WorkflowstepTemplateContextTenantRef(self._child("tenant"))
+
+    @property
+    def project(self) -> WorkflowstepTemplateContextProjectRef:
+        return WorkflowstepTemplateContextProjectRef(self._child("project"))
 
     @property
     def clusterVersion(self) -> WorkflowstepTemplateContextClusterVersionRef:

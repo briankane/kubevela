@@ -6,6 +6,21 @@ export namespace addon {
   export const Render = provider<{ addon: Expr<string>; version?: Expr<string>; registry?: Expr<string>; properties: Expr<Record<string, Expr<unknown>>>; skipVersionValidate?: Expr<boolean>; namespace?: Expr<string>; placement?: Expr<{ clusters?: Expr<Array<Expr<string>>>; clusterLabelSelector?: Expr<Record<string, Expr<string>>>; allowEmpty?: Expr<boolean> }>; acknowledge?: Expr<Array<Expr<string>>> }, { resolvedVersion: Expr<string>; registry: Expr<string>; application: Expr<Record<string, Expr<unknown>>>; [field: string]: unknown }>("vela/addon", "addon.#Render");
 }
 
+export namespace application {
+  export type Step = { name: Expr<string>; type: Expr<string>; phase: Expr<string>; reason: Expr<string>; message: Expr<string>; [field: string]: unknown };
+  export type Summary = { name: Expr<string>; namespace: Expr<string>; labels: Expr<Record<string, Expr<string>>>; phase: Expr<string>; healthy: Expr<boolean>; stale: Expr<boolean>; revision: Expr<string>; publishVersion: Expr<string>; createdAt: Expr<string>; [field: string]: unknown };
+  /** #Get reads one Application: its phase, health, components and workflow. An Application that does not exist is found: false, not an error. */
+  export const Get = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; components: Expr<Array<Expr<{ name: Expr<string>; type: Expr<string> }>>>; services: Expr<Array<Expr<{ name: Expr<string>; cluster: Expr<string>; namespace: Expr<string>; healthy: Expr<boolean>; message: Expr<string>; traits: Expr<Array<Expr<{ type: Expr<string>; healthy: Expr<boolean>; pending: Expr<boolean>; message: Expr<string> }>>> }>>>; workflow?: Expr<{ mode: Expr<string>; phase: Expr<string>; suspended: Expr<boolean>; terminated: Expr<boolean>; finished: Expr<boolean>; message: Expr<string>; steps: Expr<Array<Expr<{ subSteps: Expr<Array<Expr<Step>>> }>>> }> }>("vela/application", "application.#Get");
+  /** #List reads the Applications of one namespace, sorted by name. */
+  export const List = provider<{ namespace?: Expr<string>; labels?: Expr<Record<string, Expr<string>>> }, { applications: Expr<Array<Expr<Summary>>> }>("vela/application", "application.#List");
+  /** #Revisions reads an Application's revisions, oldest first. An Application that does not exist, or has none, returns an empty list. */
+  export const Revisions = provider<{ name: Expr<string>; namespace?: Expr<string> }, { revisions: Expr<Array<Expr<{ name: Expr<string>; revision: Expr<number>; publishVersion: Expr<string>; succeeded: Expr<boolean>; createdAt: Expr<string> }>>> }>("vela/application", "application.#Revisions");
+  /** The definition application.#Summary of vela/application. */
+  export const Summary = packageSchema("vela/application", "application.#Summary");
+  /** The definition application.#Step of vela/application. */
+  export const Step = packageSchema("vela/application", "application.#Step");
+}
+
 export namespace builtin {
   export const DoVar = provider<{ method?: Expr<"Get" | "Put">; path: Expr<string>; value?: Expr<unknown> }, { value: Expr<unknown> }>("vela/builtin", "builtin.#DoVar");
   export const ConditionalWait = provider<{ continue?: Expr<boolean>; message?: Expr<string> }, Record<string, never>>("vela/builtin", "builtin.#ConditionalWait");
@@ -17,11 +32,66 @@ export namespace builtin {
   export const Steps = packageSchema("vela/builtin", "builtin.#Steps");
 }
 
+export namespace cluster {
+  export type Cluster = { name: Expr<string>; alias: Expr<string>; labels: Expr<Record<string, Expr<string>>>; accepted: Expr<boolean>; [field: string]: unknown };
+  /** #Get reads one cluster KubeVela deploys to. A cluster that is not joined is found: false, not an error. Only definitions installed in vela-system may call it. */
+  export const Get = provider<{ name: Expr<string> }, { found: Expr<boolean> }>("vela/cluster", "cluster.#Get");
+  /** #List reads the clusters KubeVela deploys to: "local" first, then the joined ones by name. Only definitions installed in vela-system may call it. */
+  export const List = provider<{ labels?: Expr<Record<string, Expr<string>>> }, { clusters: Expr<Array<Expr<Cluster>>> }>("vela/cluster", "cluster.#List");
+  /** The definition cluster.#Cluster of vela/cluster. */
+  export const Cluster = packageSchema("vela/cluster", "cluster.#Cluster");
+}
+
+export namespace composition {
+  export type SecretData = { name: Expr<string>; data: Expr<Record<string, Expr<string>>> };
+  /** #Diff names the fields of desired whose value live does not hold. Only what desired sets is compared, recursing into objects, so fields the server fills in never count as drift. Values compare by meaning: numbers whatever their spelling, strings holding JSON by what they encode, and lists in order unless sets names them. Paths the drift policy ignores are never compared. */
+  export const Diff = provider<{ desired: Expr<Record<string, Expr<unknown>>>; live: Expr<unknown>; sets?: Expr<Array<Expr<string>>> }, { fields: Expr<Array<Expr<string>>> }>("vela/composition", "composition.#Diff");
+  /** #Record keeps an object the composition manages outside the cluster, so a later apply, read or delete finds it through context.records. The engine writes it the moment the call is made. */
+  export const Record = provider<{ kind: Expr<string>; id: Expr<Record<string, Expr<unknown>>>; fields: Expr<Record<string, Expr<unknown>>>; at?: Expr<string>; desired?: Expr<Record<string, Expr<unknown>>>; secret?: Expr<SecretData>; replaces?: Expr<{ kind: Expr<string>; id: Expr<Record<string, Expr<unknown>>> }> }, Record<string, Expr<unknown>>>("vela/composition", "composition.#Record");
+  /** #Forget drops a record, as when an operation it named ended without making anything: nothing is deleted. */
+  export const Forget = provider<{ kind: Expr<string>; id: Expr<Record<string, Expr<unknown>>> }, Record<string, Expr<unknown>>>("vela/composition", "composition.#Forget");
+  /** #WriteSecret writes values the composition must keep but never record, such as a password an API returns once, to a Secret in the placement's namespace and cluster. The Secret is written straight to the cluster, never through the ResourceTracker, and deleted with the part. Every value written is sensitive from then on: a record, output or dispatched object holding one is refused. */
+  export const WriteSecret = provider<SecretData, Record<string, Expr<unknown>>>("vela/composition", "composition.#WriteSecret");
+  /** #Claim asks whether this placement may change the object of kind read at at into desired. Another placement of the same part that recorded the same object first, wanting something else, keeps it: ok is false, and this placement is held with a conflict rather than changing it back and forth. */
+  export const Claim = provider<{ kind: Expr<string>; at: Expr<string>; desired: Expr<Record<string, Expr<unknown>>> }, { ok: Expr<boolean> }>("vela/composition", "composition.#Claim");
+  /** #Component runs another component as part of this one: a component that renders objects is rendered and dispatched; a composition has its #apply run, its records kept under this component's. A component this one stops asking for is removed, its #delete run, in the reverse of the order they were made. outputs is there once the component has settled; healthy once its status rules say so; failed when they say it will not recover. */
+  export const Component = provider<{ name: Expr<string>; type: Expr<string>; properties: Expr<Record<string, Expr<unknown>>>; outputs?: Expr<Array<Expr<{ name: Expr<string>; valueFrom: Expr<string> }>>> }, { settled?: Expr<boolean>; healthy?: Expr<boolean>; failed?: Expr<boolean>; outputs?: Expr<Record<string, Expr<unknown>>>; errs?: Expr<Array<Expr<string>>> }>("vela/composition", "composition.#Component");
+  /** #Wait holds the composition unsettled until continue is true, as the workflow's #ConditionalWait holds a step: #apply is run again next reconcile, and what it has already done is not done twice. */
+  export const Wait = provider<{ continue: Expr<boolean>; message?: Expr<string> }, Record<string, Expr<unknown>>>("vela/composition", "composition.#Wait");
+  /** The definition composition.#SecretData of vela/composition. */
+  export const SecretData = packageSchema("vela/composition", "composition.#SecretData");
+  /** The definition composition.#Resource of vela/composition. */
+  export const Resource = packageSchema("vela/composition", "composition.#Resource");
+  /** The definition composition.#Observe of vela/composition. */
+  export const Observe = packageSchema("vela/composition", "composition.#Observe");
+  /** The definition composition.#Remove of vela/composition. */
+  export const Remove = packageSchema("vela/composition", "composition.#Remove");
+}
+
 export namespace config {
+  export type ObjectRef = { apiVersion: Expr<string>; kind: Expr<string>; name: Expr<string>; namespace?: Expr<string> };
+  export type Summary = { name: Expr<string>; namespace: Expr<string>; alias: Expr<string>; description: Expr<string>; phase: Expr<string>; template: Expr<{ name: Expr<string>; namespace?: Expr<string> }>; properties: Expr<Record<string, Expr<unknown>>> };
+  export type TemplateSummary = { name: Expr<string>; namespace: Expr<string>; alias: Expr<string>; description: Expr<string>; scope: Expr<string>; sensitive: Expr<boolean>; phase: Expr<string> };
+  /** #Get reads one Config: its phase, its properties, and references to the objects its ConfigTemplate rendered. A Config that does not exist is found: false, not an error. A sensitive one is refused. */
+  export const Get = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; message: Expr<string>; output?: Expr<ObjectRef>; outputs: Expr<Record<string, Expr<ObjectRef>>> }>("vela/config", "config.#Get");
+  /** #List reads the Configs of one namespace, sorted by name. */
+  export const List = provider<{ namespace?: Expr<string>; template?: Expr<string> }, { configs: Expr<Array<Expr<{ sensitive: Expr<boolean> }>>> }>("vela/config", "config.#List");
+  /** #Template reads one ConfigTemplate and the schema of the properties it takes. One that does not exist is found: false, not an error. */
+  export const Template = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; message: Expr<string>; schema?: Expr<Record<string, Expr<unknown>>> }>("vela/config", "config.#Template");
+  /** #Templates reads the ConfigTemplates of one namespace, sorted by name: all of them in the Application's own namespace, or in one whose templates its user may list, and otherwise those in vela-system any namespace may use. */
+  export const Templates = provider<{ namespace?: Expr<string> }, { templates: Expr<Array<Expr<TemplateSummary>>> }>("vela/config", "config.#Templates");
   export const CreateConfig = provider<{ name: Expr<string>; namespace: Expr<string>; template?: Expr<string>; config: Expr<Record<string, Expr<unknown>>> }, Record<string, never>>("vela/config", "config.#CreateConfig");
   export const DeleteConfig = provider<{ name: Expr<string>; namespace: Expr<string> }, Record<string, never>>("vela/config", "config.#DeleteConfig");
+  /** #ReadConfig reads a config's properties, and fails when it does not exist. #Get also says whether the config exists and has been rendered. */
   export const ReadConfig = provider<{ name: Expr<string>; namespace: Expr<string> }, { config: Expr<Record<string, Expr<unknown>>> }>("vela/config", "config.#ReadConfig");
+  /** #ListConfig reads the configs of one template in a namespace. #List can read those of every template, and gives the phase of each. */
   export const ListConfig = provider<{ template: Expr<string>; namespace: Expr<string> }, { configs: Expr<Array<Expr<Record<string, Expr<unknown>>>>> }>("vela/config", "config.#ListConfig");
+  /** The definition config.#Summary of vela/config. */
+  export const Summary = packageSchema("vela/config", "config.#Summary");
+  /** The definition config.#TemplateSummary of vela/config. */
+  export const TemplateSummary = packageSchema("vela/config", "config.#TemplateSummary");
+  /** The definition config.#ObjectRef of vela/config. */
+  export const ObjectRef = packageSchema("vela/config", "config.#ObjectRef");
 }
 
 export namespace crate {
@@ -45,6 +115,8 @@ export namespace definition {
   export const Outputs = packageSchema("vela/definition", "definition.#Outputs");
   /** The definition definition.#Workload of vela/definition. */
   export const Workload = packageSchema("vela/definition", "definition.#Workload");
+  /** The definition definition.#Requirements of vela/definition. */
+  export const Requirements = packageSchema("vela/definition", "definition.#Requirements");
   /** The definition definition.#Status of vela/definition. */
   export const Status = packageSchema("vela/definition", "definition.#Status");
   /** The definition definition.#Program of vela/definition. */
@@ -71,6 +143,61 @@ export namespace definition {
 
 export namespace email {
   export const SendEmail = provider<{ from: Expr<{ address: Expr<string>; alias?: Expr<string>; password: Expr<string>; host: Expr<string>; port: Expr<number> }>; to: Expr<Array<Expr<string>>>; content: Expr<{ subject: Expr<string>; body: Expr<string> }> }, Record<string, never>>("vela/email", "email.#SendEmail");
+}
+
+export namespace fleet {
+  export type Cluster = { name: Expr<string>; namespace: Expr<string>; labels: Expr<Record<string, Expr<string>>>; connection: Expr<string>; blueprint: Expr<{ name: Expr<string>; revision: Expr<string> }>; assignedRevision: Expr<string>; dispatchedRevision: Expr<string>; health: Expr<{ status: Expr<string>; message: Expr<string> }>; planes: Expr<Array<Expr<{ name: Expr<string>; revision: Expr<string>; phase: Expr<string>; message: Expr<string>; outputs: Expr<Record<string, Expr<string>>> }>>>; pool: Expr<string>; index?: Expr<number> };
+  export type Pool = { name: Expr<string>; namespace: Expr<string>; autoscaling: Expr<boolean>; replicas: Expr<number>; current: Expr<number>; ready: Expr<number>; settled: Expr<boolean>; message: Expr<string>; members: Expr<Array<Expr<{ name: Expr<string>; index?: Expr<number>; phase: Expr<string>; message: Expr<string> }>>>; [field: string]: unknown };
+  export type Rollout = { name: Expr<string>; namespace: Expr<string>; blueprint: Expr<string>; revision: Expr<string>; blueprints: Expr<Array<Expr<{ name: Expr<string>; revision: Expr<string> }>>>; phase: Expr<string>; message: Expr<string>; [field: string]: unknown };
+  export type RolloutClusters = { names: Expr<Array<Expr<string>>>; clusters: Expr<Array<Expr<{ name: Expr<string>; step: Expr<string>; from: Expr<string>; to: Expr<string>; movedAt: Expr<string>; healthySince: Expr<string>; putBack: Expr<boolean>; status: Expr<string>; message: Expr<string> }>>>; [field: string]: unknown };
+  /** Reads a SpokeCluster: how it is connected, what it is to run and what it runs, and how healthy that is. Not how it is reached. */
+  export const GetCluster = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean> }>("vela/fleet", "fleet.#GetCluster");
+  /** Reads the SpokeClusters of a namespace, by name. It fails rather than leave any out: there may be 500. */
+  export const ListClusters = provider<{ namespace?: Expr<string>; labels?: Expr<Record<string, Expr<string>>> }, { clusters: Expr<Array<Expr<Cluster>>> }>("vela/fleet", "fleet.#ListClusters");
+  /** Reads a ClusterBlueprint and what was published of it. */
+  export const GetBlueprint = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; name: Expr<string>; namespace: Expr<string>; latestRevision: Expr<string>; revisions: Expr<Array<Expr<{ name: Expr<string>; version: Expr<string> }>>> }>("vela/fleet", "fleet.#GetBlueprint");
+  /** The ClusterRollout that the step is of. In a step of a ClusterRollout only. */
+  export const CurrentRollout = provider<Record<string, Expr<unknown>>, Rollout>("vela/fleet", "fleet.#CurrentRollout");
+  /** Takes clusters of the running ClusterRollout for the step, and moves none of them. A cluster is in the first step that takes it. Asked again, a step gets those it has already. In a step of a ClusterRollout only. */
+  export const SelectClusters = provider<{ matchLabels?: Expr<Record<string, Expr<string>>>; maxClusters?: Expr<number> }, RolloutClusters>("vela/fleet", "fleet.#SelectClusters");
+  /** Moves clusters of the running ClusterRollout to its revision, and does not wait for them to be healthy. One whose blueprint requires another cluster that is not ready is moved once it is. It fails when one is not of the rollout. In a step of a ClusterRollout only. */
+  export const MoveClusters = provider<{ clusters: Expr<Array<Expr<string>>>; timeout?: Expr<string> }, RolloutClusters>("vela/fleet", "fleet.#MoveClusters");
+  /** Has the step wait until each cluster that the running ClusterRollout moved is healthy. It fails when one is not in time. In a step of a ClusterRollout only. */
+  export const WaitClusters = provider<{ clusters?: Expr<Array<Expr<string>>>; timeout: Expr<string>; healthyFor?: Expr<string> }, RolloutClusters>("vela/fleet", "fleet.#WaitClusters");
+  /** Selects clusters of the running ClusterRollout, moves them to its revision and has the step wait until each is healthy, a few at a time if asked. It fails when one is not in time. #SelectClusters, #MoveClusters and #WaitClusters in one. In a step of a ClusterRollout only. */
+  export const RollClusters = provider<{ matchLabels?: Expr<Record<string, Expr<string>>>; maxClusters?: Expr<number>; batchSize?: Expr<number>; timeout: Expr<string>; healthyFor?: Expr<string> }, RolloutClusters>("vela/fleet", "fleet.#RollClusters");
+  /** Puts back clusters that the running ClusterRollout moved, and has the step wait until each that is connected is healthy again. Where it starts others, it undoes those, the last started first, and its clusters cannot be named. In a step of a ClusterRollout only. */
+  export const UndoRollout = provider<{ clusters?: Expr<Array<Expr<string>>>; timeout: Expr<string> }, RolloutClusters>("vela/fleet", "fleet.#UndoRollout");
+  /** Creates a ClusterRollout, once for as long as the step runs, and does not wait for it. It moves the clusters that whoever the step runs for may update. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own. Where it has targetBlueprints and this is of none of them, nothing is started, and name is returned empty. */
+  export const StartRollout = provider<{ name?: Expr<string>; namespace?: Expr<string>; blueprint: Expr<string>; revision?: Expr<string>; strategy?: Expr<string>; matchLabels?: Expr<Record<string, Expr<string>>>; breakRequirements?: Expr<boolean> }, { name: Expr<string>; namespace: Expr<string> }>("vela/fleet", "fleet.#StartRollout");
+  /** Reads a ClusterRollout and how its clusters stand. */
+  export const GetRollout = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; over: Expr<boolean> }>("vela/fleet", "fleet.#GetRollout");
+  /** Has the step wait until a ClusterRollout has ended. It fails where the rollout failed or was rolled back, or there is none. The empty name that #StartRollout returns where it starts nothing is nothing to wait for. */
+  export const WaitRollout = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; over: Expr<boolean> }>("vela/fleet", "fleet.#WaitRollout");
+  /** Creates a ClusterRollout and has the step wait until it has ended. It fails where the rollout failed or was rolled back. #StartRollout and #WaitRollout in one. In a step of a ClusterRollout with no targetBlueprint, that one starts it as its own. Where it has targetBlueprints and this is of none of them, nothing is started, and found is false. */
+  export const RunRollout = provider<{ name?: Expr<string>; namespace?: Expr<string>; blueprint: Expr<string>; revision?: Expr<string>; strategy?: Expr<string>; matchLabels?: Expr<Record<string, Expr<string>>>; breakRequirements?: Expr<boolean> }, { found: Expr<boolean>; over: Expr<boolean> }>("vela/fleet", "fleet.#RunRollout");
+  /** Reads a ClusterPool and its members. */
+  export const GetPool = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean> }>("vela/fleet", "fleet.#GetPool");
+  /** Reads the ClusterPools of a namespace, by name. It fails rather than leave any out: there may be 500. */
+  export const ListPools = provider<{ namespace?: Expr<string>; labels?: Expr<Record<string, Expr<string>>> }, { pools: Expr<Array<Expr<Pool>>> }>("vela/fleet", "fleet.#ListPools");
+  /** Changes how many members a ClusterPool has, and does not wait for them. It fails where the pool is sized by its load. */
+  export const ScalePool = provider<{ name: Expr<string>; namespace?: Expr<string>; replicas: Expr<number> }, { found: Expr<boolean> }>("vela/fleet", "fleet.#ScalePool");
+  /** Has the step wait until every member that a ClusterPool should have is there and ready. It fails where there is no such pool. */
+  export const WaitPool = provider<{ name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean> }>("vela/fleet", "fleet.#WaitPool");
+  /** Changes how many members a ClusterPool has, and has the step wait until they are there and ready. #ScalePool and #WaitPool in one. */
+  export const ScalePoolAndWait = provider<{ name: Expr<string>; namespace?: Expr<string>; replicas: Expr<number> }, { found: Expr<boolean> }>("vela/fleet", "fleet.#ScalePoolAndWait");
+  /** Has one member of a ClusterPool go, once Applications have left it, and another take its place. It does not wait for that. A step replaces one member for what it asks, however often it runs again. */
+  export const ReplaceMember = provider<{ name: Expr<string>; namespace?: Expr<string>; member?: Expr<string>; index?: Expr<number> }, { found: Expr<boolean>; member: Expr<string>; gone: Expr<boolean> }>("vela/fleet", "fleet.#ReplaceMember");
+  /** Has one member of a ClusterPool go and another take its place, and has the step wait until the member is gone and every member that the pool should have is ready. #ReplaceMember and #WaitPool in one. */
+  export const ReplaceMemberAndWait = provider<{ name: Expr<string>; namespace?: Expr<string>; member?: Expr<string>; index?: Expr<number> }, { found: Expr<boolean>; member: Expr<string>; gone: Expr<boolean> }>("vela/fleet", "fleet.#ReplaceMemberAndWait");
+  /** The definition fleet.#Cluster of vela/fleet. */
+  export const Cluster = packageSchema("vela/fleet", "fleet.#Cluster");
+  /** The definition fleet.#RolloutClusters of vela/fleet. */
+  export const RolloutClusters = packageSchema("vela/fleet", "fleet.#RolloutClusters");
+  /** The definition fleet.#Rollout of vela/fleet. */
+  export const Rollout = packageSchema("vela/fleet", "fleet.#Rollout");
+  /** The definition fleet.#Pool of vela/fleet. */
+  export const Pool = packageSchema("vela/fleet", "fleet.#Pool");
 }
 
 export namespace helm {
@@ -690,6 +817,42 @@ export namespace op {
   export const Steps = packageSchema("vela/op", "op.#Steps");
 }
 
+export namespace operation {
+  /** operation.cue Starts an Operation for each component it selects, and waits for them. In a step of an Operation only. */
+  export const Dispatch = provider<{ selector: Expr<{ componentType?: Expr<string>; matchLabels?: Expr<Record<string, Expr<string>>> }>; template: Expr<string>; cluster?: Expr<string>; parameters?: Expr<Record<string, Expr<unknown>>>; inheritParameters?: Expr<Array<Expr<string>>>; onChildFailure?: Expr<unknown>; onMissing?: Expr<"Fail" | "Skip">; retention?: Expr<Record<string, Expr<unknown>>> }, { succeeded: Expr<number>; failed: Expr<number>; children: Expr<Array<Expr<{ name: Expr<string>; step: Expr<string>; template: Expr<string>; component: Expr<string>; cluster: Expr<string>; phase?: Expr<string>; message?: Expr<string> }>>> }>("vela/operation", "operation.#Dispatch");
+  /** Suspends, resumes, restarts, terminates or rolls back the workflow of the Application this Operation runs against. In a step of an Operation only. A rollback and a restart from one step need more than the Application's status: KubeVela does them itself for a template in the system namespace, and for any other they are done as whoever its steps run as. */
+  export const ControlWorkflow = provider<{ action: Expr<"suspend" | "resume" | "restart" | "terminate" | "rollback">; step?: Expr<string> }, Record<string, never>>("vela/operation", "operation.#ControlWorkflow");
+  /** Has the component this Operation migrates applied as its new type, and waits for it to be healthy. In a step of an Operation whose template has attach.hook.migrate only. The Application's rollout applies it, as it would without a migration. */
+  export const MigrateComponent = provider<Record<string, Expr<unknown>>, Record<string, never>>("vela/operation", "operation.#MigrateComponent");
+  /** Lets the Tenant or the Project this Operation removes go, and waits until it is gone. In a step of an Operation whose template has attach.hook.remove only. */
+  export const RemoveTarget = provider<Record<string, Expr<unknown>>, Record<string, never>>("vela/operation", "operation.#RemoveTarget");
+  /** Rolls out the new version of the addon this Operation upgrades, and waits until that has finished. In a step of an Operation whose template has attach.hook.upgrade only. */
+  export const UpgradeAddon = provider<Record<string, Expr<unknown>>, Record<string, never>>("vela/operation", "operation.#UpgradeAddon");
+  /** Records something on the target of this Operation: in status.operationStatus of its Application, in the entry for this component and cluster. In a step of an Operation only. KubeVela writes it, whoever the steps run as, and nowhere else. */
+  export const WriteStatus = provider<{ patch: Expr<Record<string, Expr<unknown>>> }, Record<string, never>>("vela/operation", "operation.#WriteStatus");
+}
+
+export namespace platform {
+  export type EnabledAddon = { name: Expr<string>; version: Expr<string>; registry: Expr<string>; phase: Expr<string>; healthy: Expr<boolean>; [field: string]: unknown };
+  export type InstalledDefinition = { name: Expr<string>; objectName: Expr<string>; type: Expr<string>; namespace: Expr<string>; labels: Expr<Record<string, Expr<string>>>; description: Expr<string>; version: Expr<string>; revision: Expr<string>; deprecated: Expr<boolean>; [field: string]: unknown };
+  /** #Info reads the version and feature gates of the KubeVela that evaluates the template: the controller, in a cluster. Only definitions installed in vela-system may call it. */
+  export const Info = provider<Record<string, Expr<unknown>>, { version: Expr<string>; revision: Expr<string>; namespace: Expr<string>; featureGates: Expr<Record<string, Expr<boolean>>> }>("vela/platform", "platform.#Info");
+  /** #Definitions reads the definitions of one type, sorted by name. Only definitions installed in vela-system may call it. */
+  export const Definitions = provider<{ type: Expr<"component" | "trait" | "policy" | "workflow-step" | "source">; namespace?: Expr<string>; labels?: Expr<Record<string, Expr<string>>> }, { definitions: Expr<Array<Expr<InstalledDefinition>>> }>("vela/platform", "platform.#Definitions");
+  /** #Definition reads one definition and the schema of its parameters. One that is not installed is found: false, not an error. Only definitions installed in vela-system may call it. */
+  export const Definition = provider<{ type: Expr<"component" | "trait" | "policy" | "workflow-step" | "source">; name: Expr<string>; namespace?: Expr<string> }, { found: Expr<boolean>; parameters?: Expr<Record<string, Expr<unknown>>>; required: Expr<Array<Expr<string>>>; message: Expr<string> }>("vela/platform", "platform.#Definition");
+  /** #Addons reads the enabled addons, sorted by name. Only definitions installed in vela-system may call it. */
+  export const Addons = provider<Record<string, Expr<unknown>>, { addons: Expr<Array<Expr<EnabledAddon>>> }>("vela/platform", "platform.#Addons");
+  /** #Addon reads one addon. One that is not enabled is found: false, not an error. Only definitions installed in vela-system may call it. */
+  export const Addon = provider<{ name: Expr<string> }, { found: Expr<boolean> }>("vela/platform", "platform.#Addon");
+  /** #Crates reads the installed crates, sorted by name. Only definitions installed in vela-system may call it. */
+  export const Crates = provider<Record<string, Expr<unknown>>, { crates: Expr<Array<Expr<{ name: Expr<string>; version: Expr<string>; registry: Expr<string>; addon: Expr<string>; lines: Expr<Array<Expr<{ apiVersion: Expr<string>; state: Expr<string>; definitions: Expr<Array<Expr<string>>> }>>> }>>> }>("vela/platform", "platform.#Crates");
+  /** The definition platform.#InstalledDefinition of vela/platform. */
+  export const InstalledDefinition = packageSchema("vela/platform", "platform.#InstalledDefinition");
+  /** The definition platform.#EnabledAddon of vela/platform. */
+  export const EnabledAddon = packageSchema("vela/platform", "platform.#EnabledAddon");
+}
+
 export namespace ql {
   export const ListResourcesInApp = provider<Record<string, never>, Record<string, never>>("vela/ql", "ql.#ListResourcesInApp");
   export const ListAppliedResources = provider<Record<string, never>, Record<string, never>>("vela/ql", "ql.#ListAppliedResources");
@@ -729,6 +892,27 @@ export namespace registry {
   export const ReadFile = provider<{ registry: Expr<string>; path: Expr<string>; ref?: Expr<string> }, { content: Expr<string>; found: Expr<boolean>; [field: string]: unknown }>("vela/registry", "registry.#ReadFile");
   /** #MustReadFile reads a file that has to be there. #ReadFile hands a missing file back as found: false, which is what an optional override wants. A required file wants the opposite - noticing at resolution time rather than rendering an empty value that looks like data - so this asserts found and lets the unification fail if the file is absent. */
   export const MustReadFile = provider<{ registry: Expr<string>; path: Expr<string>; ref?: Expr<string> }, { content: Expr<unknown>; found: Expr<boolean> }>("vela/registry", "registry.#MustReadFile");
+  /** #ChartVersions lists a chart's versions in a Helm repository registry. Like the other listings below it reads a registry as the namespace it is called for sees it: a registry not granted to that namespace is refused, and a call with no namespace (outside a trigger) is too. */
+  export const ChartVersions = provider<{ registry: Expr<string>; chart: Expr<string> }, { versions: Expr<Array<Expr<string>>> }>("vela/registry", "registry.#ChartVersions");
+  /** #Tags lists a repository's tags in an OCI registry. */
+  export const Tags = provider<{ registry: Expr<string>; repository: Expr<string> }, { tags: Expr<Array<Expr<string>>> }>("vela/registry", "registry.#Tags");
+  /** #Digest is the manifest digest of one tag in an OCI registry. */
+  export const Digest = provider<{ registry: Expr<string>; repository: Expr<string>; tag: Expr<string> }, { digest: Expr<string> }>("vela/registry", "registry.#Digest");
+  /** #Refs lists a git registry's branches and tags, each to its commit. */
+  export const Refs = provider<{ registry: Expr<string> }, { branch: Expr<string>; branches: Expr<Record<string, Expr<string>>>; tags: Expr<Record<string, Expr<string>>> }>("vela/registry", "registry.#Refs");
+  /** #CrateVersions lists a crate's published versions in a crate or addon registry, as vela crate publish tags them. */
+  export const CrateVersions = provider<{ registry: Expr<string>; crate: Expr<string> }, { versions: Expr<Array<Expr<string>>> }>("vela/registry", "registry.#CrateVersions");
+  /** #AddonVersions lists an addon's versions in a versioned addon registry (a Helm repository or OCI one). A git registry keeps one version of each addon, and is refused. */
+  export const AddonVersions = provider<{ registry: Expr<string>; addon: Expr<string> }, { versions: Expr<Array<Expr<string>>> }>("vela/registry", "registry.#AddonVersions");
+  /** #PathCommit finds the newest commit on a git registry's branch that changed a path, reading the last 100 commits of the branch. */
+  export const PathCommit = provider<{ registry: Expr<string>; ref: Expr<string>; path: Expr<string> }, { commit: Expr<string>; tree: Expr<string> }>("vela/registry", "registry.#PathCommit");
+}
+
+export namespace semver {
+  /** #Highest returns the highest of versions within range. Versions that are not semver are skipped; none left is an error. */
+  export const Highest = provider<{ versions: Expr<Array<Expr<string>>>; range?: Expr<string> }, { version: Expr<string> }>("vela/semver", "semver.#Highest");
+  /** #Satisfies says whether version is within range. */
+  export const Satisfies = provider<{ version: Expr<string>; range: Expr<string> }, { ok: Expr<boolean> }>("vela/semver", "semver.#Satisfies");
 }
 
 export namespace terraform {
@@ -750,7 +934,7 @@ export namespace util {
 
 export namespace velaconfig {
   export type ObjectRef = { apiVersion: Expr<string>; kind: Expr<string>; name: Expr<string>; namespace?: Expr<string>; [field: string]: unknown };
-  /** #Read reads a KubeVela Config. A Config is what `vela config create` produces and what a ConfigTemplate validates - the platform's own store of parameterised settings. Reading one through this provider rather than through the Secret it happens to live in means the source keeps working when Config graduates to a CRD. The result follows a ConfigTemplate's own shape: `output` is the Secret the template renders for the Config itself, and `outputs` are the extra objects it declares, keyed by the name the template gave each one. Both are references, never contents. A Config's outputs are frequently Secrets, so materialising them is left to the definition - see docs/examples/source-library/vela-config-outputs.cue, which ranges over these references with kube.#Get. */
+  /** #Read reads a KubeVela Config. A Config is what `vela config create` produces and what a ConfigTemplate validates - the platform's own store of parameterised settings. Reading one through this provider rather than through the Secret it happens to live in means the source keeps working when Config graduates to a CRD. The result follows a ConfigTemplate's own shape: `output` is the Secret the template renders for the Config itself, and `outputs` are the extra objects it declares, keyed by the name the template gave each one. Both are references, never contents. A Config's outputs are frequently Secrets, so materialising them is left to the definition - see docs/examples/source-library/vela-config-outputs.cue, which ranges over these references with kube.#Get. It fails when the Config does not exist. vela/config's #Get says so instead, and defaults to the namespace of the Application rather than vela-system. */
   export const Read = provider<{ name: Expr<string>; namespace?: Expr<string> }, { properties: Expr<Record<string, Expr<unknown>>>; template: Expr<{ name: Expr<string>; namespace?: Expr<string> }>; output: Expr<ObjectRef>; outputs: Expr<Record<string, Expr<ObjectRef>>>; [field: string]: unknown }>("vela/velaconfig", "velaconfig.#Read");
   /** The definition velaconfig.#ObjectRef of vela/velaconfig. */
   export const ObjectRef = packageSchema("vela/velaconfig", "velaconfig.#ObjectRef");

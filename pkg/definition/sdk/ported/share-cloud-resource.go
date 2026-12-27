@@ -63,6 +63,7 @@ func ShareCloudResource() ([]byte, error) {
 				{sdk.Optional("cluster"), sdk.StringType},
 			})).Describe("Declare the location to bind")},
 		}),
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"app", sdk.OpShareCloudResource.With(thisApp, sdk.Obj{
 				{"env", sdk.P("env")},

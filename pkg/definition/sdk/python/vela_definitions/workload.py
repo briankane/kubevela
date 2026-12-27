@@ -899,6 +899,84 @@ KubeList: Action[KubeListParams, KubeListReturnsRef] = Action("vela/kube", "kube
 
 
 @dataclass
+class SemverHighestParams:
+    """SemverHighestParams is what SemverHighest takes."""
+
+    versions: Optional[Val[Sequence[Val[str]]]] = None
+    range: Optional[Val[str]] = None
+
+
+class SemverHighestParamsRef(Ref["SemverHighestParams"]):
+    """Reads a SemverHighestParams through its fields."""
+
+    @property
+    def versions(self) -> Ref[Sequence[str]]:
+        return Ref(self._child("versions"))
+
+    @property
+    def range(self) -> Ref[str]:
+        return Ref(self._child("range"))
+
+
+@dataclass
+class SemverHighestReturns:
+    """SemverHighestReturns is what SemverHighest returns."""
+
+    version: Optional[Val[str]] = None
+
+
+class SemverHighestReturnsRef(Ref["SemverHighestReturns"]):
+    """Reads a SemverHighestReturns through its fields."""
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+
+SemverHighest: Action[SemverHighestParams, SemverHighestReturnsRef] = Action("vela/semver", "semver.#Highest", SemverHighestReturnsRef)
+"""The action semver.#Highest of vela/semver."""
+
+
+@dataclass
+class SemverSatisfiesParams:
+    """SemverSatisfiesParams is what SemverSatisfies takes."""
+
+    version: Optional[Val[str]] = None
+    range: Optional[Val[str]] = None
+
+
+class SemverSatisfiesParamsRef(Ref["SemverSatisfiesParams"]):
+    """Reads a SemverSatisfiesParams through its fields."""
+
+    @property
+    def version(self) -> Ref[str]:
+        return Ref(self._child("version"))
+
+    @property
+    def range(self) -> Ref[str]:
+        return Ref(self._child("range"))
+
+
+@dataclass
+class SemverSatisfiesReturns:
+    """SemverSatisfiesReturns is what SemverSatisfies returns."""
+
+    ok: Optional[Val[bool]] = None
+
+
+class SemverSatisfiesReturnsRef(Ref["SemverSatisfiesReturns"]):
+    """Reads a SemverSatisfiesReturns through its fields."""
+
+    @property
+    def ok(self) -> Ref[bool]:
+        return Ref(self._child("ok"))
+
+
+SemverSatisfies: Action[SemverSatisfiesParams, SemverSatisfiesReturnsRef] = Action("vela/semver", "semver.#Satisfies", SemverSatisfiesReturnsRef)
+"""The action semver.#Satisfies of vela/semver."""
+
+
+@dataclass
 class UtilTruncateParams:
     """UtilTruncateParams is what UtilTruncate takes."""
 

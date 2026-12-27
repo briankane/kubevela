@@ -9,6 +9,7 @@ pub fn step_group() -> String {
 		params: decl(obj! {
 		}).into(),
 		category: "Process Control".into(),
+		idempotent: true.into(),
 		// The engine runs the sub steps; nop keeps the template from being empty, which is invalid.
 		run: obj! {
 			"nop" => obj! {},

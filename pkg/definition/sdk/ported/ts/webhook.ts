@@ -97,7 +97,8 @@ console.log(defineWorkflowStep({
 		"data": paramOf(objectType).describe("Specify the data you want to send").optional(),
 		"timeout": requestTimeout,
 	}),
-	category: "External Intergration",
+	category: "External Integration",
+	idempotent: false,
 	run: {
 		[If(and(p.url.value.isUnset(), p.url.secretRef.isUnset()))]: {
 			validateParams: call(builtin.Fail, {

@@ -38,6 +38,7 @@ fun applyTerraformConfig(): String = defineWorkflowStep(
 	)),
 	attributes = obj(),
 	category = "Terraform",
+	idempotent = true,
 	run = obj(
 		If(and(p("source")["hcl"].isUnset(), p("source")["remote"].isUnset())) to obj(
 			"validateParams" to call(BuiltinFail, BuiltinFailParams(

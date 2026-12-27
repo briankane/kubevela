@@ -76,6 +76,7 @@ func CreateConfig() ([]byte, error) {
 				{"description", "Specify the content of the config."},
 			}},
 		}),
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"deploy", sdk.ConfigCreateConfig.CallWith(configRef.With(sdk.Obj{
 				{params, params_},

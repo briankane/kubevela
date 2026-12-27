@@ -48,6 +48,7 @@ fun deleteConfig(): String = defineWorkflowStep(
 	with = listOf(configStep),
 	description = "Delete a config: the Config, and with it its Secret and outputs, or the legacy Secret and its outputs",
 	params = configParams,
+	idempotent = true,
 	run = obj(
 		"deploy" to ConfigDeleteConfig.callWith(configRef.with(obj(
 			params to params_,

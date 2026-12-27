@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ExportService() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	clusters := sdk.Hidden("clusters")
+	environment := sdk.Hidden("environment")
 	getPlacements := sdk.OpGetPlacementsFromTopologyPolicies.Result("getPlacements")
 	meta := sdk.Local("meta")
 	objects := sdk.Local("objects")
@@ -33,14 +35,16 @@ func ExportService() ([]byte, error) {
 		Description: "Export service to clusters specified by topology.",
 		Params: sdk.Decl(sdk.Obj{
 			{"name", sdk.String().Describe("Specify the name of the export destination").Optional()},
+			{"environment", sdk.String().Describe("The project's environment to export to, on all its clusters, in place of a namespace and topology").Optional()},
 			{"namespace", sdk.String().Describe("Specify the namespace of the export destination").Optional()},
 			{"ip", sdk.String().Describe("Specify the ip to be export")},
 			{"port", sdk.Int().Describe("Specify the port to be used in service")},
 			{"targetPort", sdk.Int().Describe("Specify the port to be export")},
 			{"topology", sdk.String().Describe("Specify the topology to export").Optional()},
 		}),
-		Category: "Application Delivery",
-		Scope:    "Application",
+		Category:   "Application Delivery",
+		Scope:      "Application",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{"meta", sdk.Obj{
 				{"name", sdk.StringType.Default(ctx.Get("name"))},
@@ -50,6 +54,9 @@ func ExportService() ([]byte, error) {
 				}},
 				{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
 					{"namespace", sdk.P("namespace")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{"namespace", environment.Get("namespace")},
 				}},
 			}},
 			{"objects", sdk.Arr{
@@ -84,6 +91,10 @@ func ExportService() ([]byte, error) {
 					}},
 				}),
 			}},
+			{environment, sdk.FirstOf(sdk.OnlyIf(sdk.P("environment").IsUnset(), sdk.Obj{
+				{"namespace", ""},
+				{"clusters", sdk.Arr{}},
+			}), sdk.OnlyIf(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")).IsSet(), sdk.At(ctx.Get("project", "environments"), sdk.P("environment"))), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
 			{"getPlacements", sdk.OpGetPlacementsFromTopologyPolicies.With(sdk.Obj{
 				{"policies", sdk.ListType(sdk.StringType).Default(sdk.Arr{})},
 				{sdk.If(sdk.P("topology").IsSet()), sdk.Obj{
@@ -92,13 +103,19 @@ func ExportService() ([]byte, error) {
 					}},
 				}},
 			})},
+			// Every cluster of the environment, or those of the topology.
+			{clusters, sdk.FirstOf(sdk.OnlyIf(sdk.P("environment").IsSet(), environment.Get("clusters")), sdk.Arr{
+				sdk.ListFor(getPlacements.Get("placements"), func(placement sdk.Dyn) any {
+					return placement.Get("cluster")
+				}),
+			})},
 			{"apply", sdk.Obj{
-				sdk.Spread(sdk.ObjFor(getPlacements.Get("placements"), func(placement sdk.Dyn) any {
+				sdk.Spread(sdk.ObjFor(clusters, func(cluster sdk.Dyn) any {
 					return sdk.Obj{
 						sdk.Spread(sdk.ObjFor(objects, func(object sdk.Dyn) any {
 							return sdk.Obj{
-								{sdk.Key(sdk.Fmt("%v-%v", placement.Get("cluster"), object.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
-									Cluster: sdk.As[string](placement.Get("cluster")),
+								{sdk.Key(sdk.Fmt("%v-%v", cluster, object.Get("kind"))), sdk.Call(sdk.KubeApply, sdk.KubeApplyParams{
+									Cluster: sdk.As[string](cluster),
 									Value:   sdk.As[map[string]any](object),
 								})},
 							}

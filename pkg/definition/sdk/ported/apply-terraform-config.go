@@ -56,6 +56,7 @@ func ApplyTerraformConfig() ([]byte, error) {
 		}),
 		Attributes: sdk.Obj{},
 		Category:   "Terraform",
+		Idempotent: true,
 		Run: sdk.Obj{
 			{sdk.If(sdk.And(sdk.P("source").Get("hcl").IsUnset(), sdk.P("source").Get("remote").IsUnset())), sdk.Obj{
 				{"validateParams", sdk.Call(sdk.BuiltinFail, sdk.BuiltinFailParams{

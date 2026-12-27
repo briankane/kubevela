@@ -4,6 +4,8 @@ use vela_definitions::providers::*;
 
 /// export_service publishes export-service.
 pub fn export_service() -> String {
+	let clusters = hidden("clusters");
+	let environment = hidden("environment");
 	let getPlacements = OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES.result("getPlacements");
 	let meta = local("meta");
 	let objects = local("objects");
@@ -13,6 +15,7 @@ pub fn export_service() -> String {
 		description: "Export service to clusters specified by topology.".into(),
 		params: decl(obj! {
 			"name" => t::string().describe("Specify the name of the export destination").optional(),
+			"environment" => t::string().describe("The project's environment to export to, on all its clusters, in place of a namespace and topology").optional(),
 			"namespace" => t::string().describe("Specify the namespace of the export destination").optional(),
 			"ip" => t::string().describe("Specify the ip to be export"),
 			"port" => t::int().describe("Specify the port to be used in service"),
@@ -21,6 +24,7 @@ pub fn export_service() -> String {
 		}).into(),
 		category: "Application Delivery".into(),
 		scope: "Application".into(),
+		idempotent: true.into(),
 		run: obj! {
 			"meta" => obj! {
 				"name" => string_type().default(ctx().get("name")),
@@ -30,6 +34,9 @@ pub fn export_service() -> String {
 				},
 				If(p("namespace").is_set()) => obj! {
 					"namespace" => p("namespace"),
+				},
+				If(p("environment").is_set()) => obj! {
+					"namespace" => environment.get("namespace"),
 				},
 			},
 			"objects" => arr![
@@ -64,6 +71,10 @@ pub fn export_service() -> String {
 					],
 				}),
 			],
+			environment => first_of!(only_if(p("environment").is_unset(), obj! {
+				"namespace" => "",
+				"clusters" => arr![],
+			}), only_if(at(ctx().get(["project", "environments"]), p("environment")).is_set(), at(ctx().get(["project", "environments"]), p("environment"))), fail(fmt!("the project has no environment {}", p("environment")))),
 			"getPlacements" => OP_GET_PLACEMENTS_FROM_TOPOLOGY_POLICIES.with(obj! {
 				"policies" => list_type(string_type()).default(arr![]),
 				If(p("topology").is_set()) => obj! {
@@ -72,11 +83,15 @@ pub fn export_service() -> String {
 					],
 				},
 			}),
+			// Every cluster of the environment, or those of the topology.
+			clusters => first_of!(only_if(p("environment").is_set(), environment.get("clusters")), arr![
+				list_for(getPlacements.get("placements"), |placement| placement.get("cluster")),
+			]),
 			"apply" => obj! {
-				..obj_for(getPlacements.get("placements"), |placement| obj! {
+				..obj_for(clusters.clone(), |cluster| obj! {
 						..obj_for(objects.clone(), |object| obj! {
-								key(fmt!("{}-{}", placement.get("cluster"), object.get("kind"))) => call(KUBE_APPLY, KubeApplyParams {
-									cluster: placement.get("cluster").into(),
+								key(fmt!("{}-{}", cluster.clone(), object.get("kind"))) => call(KUBE_APPLY, KubeApplyParams {
+									cluster: cluster.clone().into(),
 									value: object.clone().into(),
 									..Default::default()
 								}),

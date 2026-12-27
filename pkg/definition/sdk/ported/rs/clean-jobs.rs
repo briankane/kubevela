@@ -4,6 +4,8 @@ use vela_definitions::providers::*;
 
 /// clean_jobs publishes clean-jobs.
 pub fn clean_jobs() -> String {
+	let place = hidden("place");
+	let at_ = local("at");
 	let filter = local("filter");
 	let targetNamespace = local("targetNamespace");
 	WorkflowStepDefinition {
@@ -13,11 +15,26 @@ pub fn clean_jobs() -> String {
 		params: decl(obj! {
 			"labelselector" => param_of(object_type()).optional(),
 			"namespace" => t::string().default_from(ctx().get("namespace")),
+			"cluster" => t::string().describe("The cluster to clean, default is the current control plane cluster").default(""),
+			"environment" => t::string().describe("The project's environment to use, in place of a namespace").optional(),
 		}).into(),
 		category: "Resource Management".into(),
+		idempotent: true.into(),
 		run: obj! {
+			// The environment's namespace and cluster, or those given.
+			place => obj! {
+				If(p("environment").is_unset()) => obj! {
+					"namespace" => p("namespace"),
+					"cluster" => p("cluster"),
+				},
+				If(p("environment").is_set()) => obj! {
+					Let("at") => or_else(at(ctx().get(["project", "environments"]), p("environment")), fail(fmt!("the project has no environment {}", p("environment")))),
+					"namespace" => at_.get("namespace"),
+					"cluster" => first_of!(only_if(and(eq(p("cluster"), ""), eq(len(at_.get("clusters")), 1)), at(at_.get("clusters"), 0)), only_if(eq(p("cluster"), ""), fail(fmt!("environment {} is on several clusters: set cluster", p("environment")))), only_if(list::contains(at_.get("clusters"), p("cluster")), p("cluster")), fail(fmt!("environment {} is not on cluster {}", p("environment"), p("cluster")))),
+				},
+			},
 			// Interpolating resolves the parameter's default before it meets kube.#Delete's own default.
-			Let("targetNamespace") => fmt!("{}", p("namespace")),
+			Let("targetNamespace") => fmt!("{}", place.get("namespace")),
 			Let("filter") => obj! {
 				"namespace" => targetNamespace.clone(),
 				If(p("labelselector").is_set()) => obj! {
@@ -30,6 +47,7 @@ pub fn clean_jobs() -> String {
 				},
 			},
 			"cleanJobs" => call(KUBE_DELETE, KubeDeleteParams {
+				cluster: place.get("cluster").into(),
 				value: as_val(job(obj! {
 					"metadata" => obj! {
 						"name" => ctx().get("name"),
@@ -40,6 +58,7 @@ pub fn clean_jobs() -> String {
 				..Default::default()
 			}),
 			"cleanPods" => call(KUBE_DELETE, KubeDeleteParams {
+				cluster: place.get("cluster").into(),
 				value: KubeDeleteParamsValue {
 					api_version: "v1".into(),
 					kind: "pod".into(),

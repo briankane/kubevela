@@ -49,6 +49,7 @@ print(define_workflow_step(
 	with_=[configStep],
 	description="Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params=configParams,
+	idempotent=True,
 	run={
 		"output": ConfigReadConfig.call_with(configRef.with_({
 			params: params_,

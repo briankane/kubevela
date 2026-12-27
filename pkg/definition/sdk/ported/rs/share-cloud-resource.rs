@@ -43,6 +43,7 @@ pub fn share_cloud_resource() -> String {
 			optional("cluster") => string_type(),
 		})).describe("Declare the location to bind"),
 		}).into(),
+		idempotent: true.into(),
 		run: obj! {
 			"app" => OP_SHARE_CLOUD_RESOURCE.with(thisApp.clone()).with(obj! {
 				"env" => p("env"),

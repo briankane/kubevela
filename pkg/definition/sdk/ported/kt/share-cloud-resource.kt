@@ -45,6 +45,7 @@ fun shareCloudResource(): String = defineWorkflowStep(
 			optional("cluster") to stringType,
 		))).describe("Declare the location to bind"),
 	)),
+	idempotent = true,
 	run = obj(
 		"app" to OpShareCloudResource.with(thisApp, obj(
 			"env" to p("env"),

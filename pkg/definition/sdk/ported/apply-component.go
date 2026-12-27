@@ -38,8 +38,10 @@ func ApplyComponent() ([]byte, error) {
 		Description: "Apply a specific component and its corresponding traits in application",
 		Params: sdk.Decl(sdk.Obj{
 			{"component", sdk.String().Describe("Specify the component name to apply")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 			{"cluster", sdk.String().Describe("Specify the cluster").Default("")},
 			{"namespace", sdk.String().Describe("Specify the namespace").Default("")},
 		}),
+		Idempotent: true,
 	}.Publish()
 }

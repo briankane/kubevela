@@ -30,6 +30,7 @@ fun listConfig(): String = defineWorkflowStep(
 		"template" to t.string().describe("Specify the template of the config."),
 		"namespace" to configNamespace,
 	)),
+	idempotent = true,
 	run = obj(
 		"output" to call(ConfigListConfig, ConfigListConfigParams(
 			template = p("template"),

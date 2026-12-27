@@ -25,6 +25,8 @@ func Export2secret() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
 	exportCluster := sdk.Definition("ExportCluster")
+	place := sdk.Hidden("place")
+	at := sdk.Local("at")
 	data := sdk.Local("data")
 	registry := sdk.Local("registry")
 	registryData := sdk.Local("registryData")
@@ -40,6 +42,7 @@ func Export2secret() ([]byte, error) {
 		Description: "Export data to Kubernetes Secret in your workflow.",
 		Params: sdk.Decl(sdk.Obj{
 			{"secretName", sdk.String().Describe("Specify the name of the secret")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 			{"namespace", sdk.String().Describe("Specify the namespace of the secret").Optional()},
 			{"type", sdk.String().Describe("Specify the type of the secret").Optional()},
 			{"data", sdk.ParamOf(sdk.Obj{}).Describe("Specify the data of secret")},
@@ -53,8 +56,21 @@ func Export2secret() ([]byte, error) {
 				{"server", sdk.Marked(sdk.StringType.Default("https://index.docker.io/v1/")).Usage("Specify the server of the docker registry")},
 			}).Describe("Specify the docker data").Optional()},
 		}),
-		Category: "Resource Management",
+		Category:   "Resource Management",
+		Idempotent: true,
 		Run: sdk.Obj{
+			// The environment's namespace and cluster, or those given.
+			{place, sdk.Obj{
+				{sdk.If(sdk.P("environment").IsUnset()), sdk.Obj{
+					{"namespace", sdk.OrElse(sdk.P("namespace"), ctx.Get("namespace"))},
+					{"cluster", sdk.P("cluster")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{sdk.Let("at"), sdk.OrElse(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
+					{"namespace", at.Get("namespace")},
+					{"cluster", sdk.FirstOf(sdk.OnlyIf(sdk.And(sdk.Eq(sdk.P("cluster"), ""), sdk.Eq(sdk.Len(at.Get("clusters")), 1)), sdk.At(at.Get("clusters"), 0)), sdk.OnlyIf(sdk.Eq(sdk.P("cluster"), ""), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", sdk.P("environment")))), sdk.OnlyIf(sdk.Lists.Contains(at.Get("clusters"), sdk.P("cluster")), sdk.P("cluster")), sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", sdk.P("environment"), sdk.P("cluster"))))},
+				}},
+			}},
 			{"secret", sdk.Obj{
 				{"data", sdk.OneOf(sdk.Obj{}).Default(sdk.P("data"))},
 				{sdk.If(sdk.And(sdk.Eq(sdk.P("kind"), "docker-registry"), sdk.P("dockerRegistry").IsSet())), sdk.Obj{
@@ -73,7 +89,7 @@ func Export2secret() ([]byte, error) {
 					}},
 				}},
 				{"apply", sdk.Call(sdk.KubeApplyOf(sdk.SecretAt), sdk.KubeApplyParamsOf[sdk.Secret]{
-					Cluster: sdk.As[string](sdk.P("cluster")),
+					Cluster: sdk.As[string](place.Get("cluster")),
 					Value: sdk.As[sdk.Secret](sdk.NewSecret(sdk.Obj{
 						{sdk.If(sdk.And(sdk.P("type").IsUnset(), sdk.Eq(sdk.P("kind"), "docker-registry"))), sdk.Obj{
 							{"type", "kubernetes.io/dockerconfigjson"},
@@ -82,11 +98,8 @@ func Export2secret() ([]byte, error) {
 							{"type", sdk.P("type")},
 						}},
 						{"metadata", sdk.Obj{
-							{"namespace", sdk.StringType.Default(ctx.Get("namespace"))},
 							{"name", sdk.P("secretName")},
-							{sdk.If(sdk.P("namespace").IsSet()), sdk.Obj{
-								{"namespace", sdk.P("namespace")},
-							}},
+							{"namespace", place.Get("namespace")},
 						}},
 						{"stringData", data},
 					})),

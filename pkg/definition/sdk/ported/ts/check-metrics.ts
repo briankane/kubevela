@@ -22,6 +22,7 @@ console.log(defineWorkflowStep({
 		"failDuration": t.string().describe("FailDuration is the duration of time that, if the check fails, will result in the step being marked as failed.").default("2m").optional(),
 	}),
 	category: "Application Delivery",
+	idempotent: true,
 	run: {
 		check: call(metrics.PromCheck, {
 			query: p.query,

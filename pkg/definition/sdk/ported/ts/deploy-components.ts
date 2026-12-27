@@ -30,6 +30,7 @@ console.log(defineWorkflowStep({
 	policies: marked(listType(stringType)).usage("names of topology policies (declared at the Application level) used to resolve this component's target cluster(s)"),
 })).describe("Per-component mapping of which topology policies determine its target cluster(s)"),
 	}),
+	idempotent: true,
 	run: {
 		components: oam.LoadComponets,
 		// Iterating (not an indexed lookup) avoids evaluating before "components" resolves.

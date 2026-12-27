@@ -28,11 +28,13 @@ func Topology() ([]byte, error) {
 		Name:        "topology",
 		Description: "Describe the destination where components should be deployed to.",
 		Params: sdk.Decl(sdk.Obj{
+			{"environment", sdk.String().Describe("Deploy to an environment of the project, on all its clusters or the ones selected below").Optional()},
+			{"targets", sdk.ListOf(sdk.String()).Describe("Deploy to targets set up on the project or its Tenant. Use on their own").Optional()},
 			{"clusters", sdk.ListOf(sdk.String()).Describe("Specify the names of the clusters to select.").Optional()},
 			{"clusterLabelSelector", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Specify the label selector for clusters").Optional()},
 			{"allowEmpty", sdk.Bool().Describe("Ignore empty cluster error").Optional()},
 			{"clusterSelector", sdk.ParamOf(sdk.MapType(sdk.StringType)).Describe("Deprecated: Use clusterLabelSelector instead.").Optional()},
-			{"namespace", sdk.String().Describe("Specify the target namespace to deploy in the selected clusters, default inherit the original namespace.").Optional()},
+			{"namespace", sdk.String().Describe("The namespace by its raw name, where no environment is given; the Application's own by default").Optional()},
 		}),
 	}.Publish()
 }

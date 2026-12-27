@@ -20,6 +20,7 @@ fun dependsOnApp(): String = defineWorkflowStep(
 		"namespace" to t.string().describe("Specify the namespace of the dependent Application"),
 	)),
 	category = "Application Delivery",
+	idempotent = true,
 	run = obj(
 		"dependsOn" to call(KubeRead, KubeReadParams(
 			value = As<Map<String, Val<Any?>>>(application(obj(

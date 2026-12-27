@@ -28,6 +28,7 @@ fun collectServiceEndpoints(): String = defineWorkflowStep(
 		"protocal" to t.enum("http", "https").describe("The protocal of endpoint url").default("http"),
 	)),
 	category = "Application Delivery",
+	idempotent = true,
 	run = obj(
 		"collect" to QueryCollectServiceEndpoints.callWith(obj(
 			"app" to obj(

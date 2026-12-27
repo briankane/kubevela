@@ -23,6 +23,7 @@ pub fn deploy() -> String {
 			"parallelism" => t::int().describe("Maximum number of concurrent delivered components.").default(5),
 			"ignoreTerraformComponent" => t::bool().describe("If set false, this step will apply the components with the terraform workload.").default(true),
 		}).into(),
+		idempotent: true.into(),
 		run: obj! {
 			If(eq(p("auto"), false)) => obj! {
 				"suspend" => call(BUILTIN_SUSPEND, BuiltinSuspendParams {

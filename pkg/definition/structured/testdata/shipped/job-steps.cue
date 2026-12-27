@@ -22,6 +22,7 @@ import (
 }
 
 "vela-cli": definition.#WorkflowStep & {
+	idempotent: false
 	description: "Run a vela command"
 	category:    "Scripts & Commands"
 	params: {
@@ -175,6 +176,7 @@ import (
 }
 
 "restart-workflow": definition.#WorkflowStep & {
+	idempotent: false
 	description: "Schedule the current Application's workflow to restart at a specific time, after a duration, or at recurring intervals"
 	category:    "Workflow Control"
 	scope:       "Application"
@@ -279,6 +281,7 @@ import (
 }
 
 "build-push-image": definition.#WorkflowStep & {
+	idempotent: false
 	description: "Build and push image from git url"
 	alias:       ""
 	attributes: {}

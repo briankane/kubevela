@@ -24,6 +24,8 @@ import "github.com/oam-dev/kubevela/pkg/definition/sdk"
 func ApplyDeployment() ([]byte, error) {
 	ctx := sdk.Ctx()
 	_ = ctx
+	place := sdk.Hidden("place")
+	at := sdk.Local("at")
 	output := sdk.KubeApplyOf(sdk.DeploymentAt).Result("output")
 	readyReplicas := sdk.Local("readyReplicas")
 	return sdk.WorkflowStepDefinition{
@@ -35,16 +37,30 @@ func ApplyDeployment() ([]byte, error) {
 			{"image", sdk.String()},
 			{"replicas", sdk.Int().Default(1)},
 			{"cluster", sdk.String().Default("")},
+			{"environment", sdk.String().Describe("The project's environment to use, in place of a namespace").Optional()},
 			{"cmd", sdk.ListOf(sdk.String()).Optional()},
 		}),
-		Category: "Resource Management",
+		Category:   "Resource Management",
+		Idempotent: true,
 		Run: sdk.Obj{
+			// The environment's namespace and cluster, or those given.
+			{place, sdk.Obj{
+				{sdk.If(sdk.P("environment").IsUnset()), sdk.Obj{
+					{"namespace", ctx.Get("namespace")},
+					{"cluster", sdk.P("cluster")},
+				}},
+				{sdk.If(sdk.P("environment").IsSet()), sdk.Obj{
+					{sdk.Let("at"), sdk.OrElse(sdk.At(ctx.Get("project", "environments"), sdk.P("environment")), sdk.Fail(sdk.Fmt("the project has no environment %v", sdk.P("environment"))))},
+					{"namespace", at.Get("namespace")},
+					{"cluster", sdk.FirstOf(sdk.OnlyIf(sdk.And(sdk.Eq(sdk.P("cluster"), ""), sdk.Eq(sdk.Len(at.Get("clusters")), 1)), sdk.At(at.Get("clusters"), 0)), sdk.OnlyIf(sdk.Eq(sdk.P("cluster"), ""), sdk.Fail(sdk.Fmt("environment %v is on several clusters: set cluster", sdk.P("environment")))), sdk.OnlyIf(sdk.Lists.Contains(at.Get("clusters"), sdk.P("cluster")), sdk.P("cluster")), sdk.Fail(sdk.Fmt("environment %v is not on cluster %v", sdk.P("environment"), sdk.P("cluster"))))},
+				}},
+			}},
 			{"output", sdk.Call(sdk.KubeApplyOf(sdk.DeploymentAt), sdk.KubeApplyParamsOf[sdk.Deployment]{
-				Cluster: sdk.As[string](sdk.P("cluster")),
+				Cluster: sdk.As[string](place.Get("cluster")),
 				Value: sdk.As[sdk.Deployment](sdk.NewDeployment(sdk.Obj{
 					{"metadata", sdk.Obj{
 						{"name", ctx.Get("stepName")},
-						{"namespace", ctx.Get("namespace")},
+						{"namespace", place.Get("namespace")},
 					}},
 					{"spec", sdk.Obj{
 						{"selector", sdk.Obj{

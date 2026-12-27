@@ -32,6 +32,8 @@ def step(
     run: Callable[[Type[PC], WorkflowstepTemplateContextRef, Run], None],
     category: str = "",
     scope: str = "",
+    idempotent: bool = False,
 ) -> str:
-    """The document of a workflow step."""
-    return core.step(name, description, params, run, category, scope, context=WorkflowstepTemplateContextRef)
+    """The document of a workflow step; idempotent says it is safe to run again, which an Operation reads."""
+    return core.step(name, description, params, run, category, scope, context=WorkflowstepTemplateContextRef,
+                     idempotent=idempotent)

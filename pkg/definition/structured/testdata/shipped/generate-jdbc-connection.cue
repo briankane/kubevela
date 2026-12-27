@@ -6,6 +6,7 @@ import (
 )
 
 "generate-jdbc-connection": definition.#WorkflowStep & {
+	idempotent: true
 	description: "Generate a JDBC connection based on Component of alibaba-rds"
 	category:    "Terraform"
 	params: {

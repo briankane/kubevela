@@ -26,6 +26,7 @@ fun defineComponent(
     outputs: Any? = Absent,
     status: Any? = Absent,
     podDisruptive: Any? = Absent,
+    requirements: Any? = Absent,
     workload: Any? = Absent,
     errors: Any? = Absent,
     legacyErrors: Any? = Absent,
@@ -43,6 +44,7 @@ fun defineComponent(
     "outputs" to outputs,
     "status" to status,
     "podDisruptive" to podDisruptive,
+    "requirements" to requirements,
     "workload" to workload,
     "errors" to errors,
     "legacyErrors" to legacyErrors,
@@ -71,6 +73,7 @@ fun defineTrait(
     outputs: Any? = Absent,
     status: Any? = Absent,
     podDisruptive: Any? = Absent,
+    requirements: Any? = Absent,
     stage: Any? = Absent,
     appliesTo: Any? = Absent,
     appliesToComponents: Any? = Absent,
@@ -94,6 +97,7 @@ fun defineTrait(
     "outputs" to outputs,
     "status" to status,
     "podDisruptive" to podDisruptive,
+    "requirements" to requirements,
     "stage" to stage,
     "appliesTo" to appliesTo,
     "appliesToComponents" to appliesToComponents,
@@ -172,6 +176,7 @@ fun defineWorkflowStep(
     attributes: Any? = Absent,
     category: Any? = Absent,
     scope: Any? = Absent,
+    idempotent: Any? = Absent,
     run: Any? = Absent,
 ): String = publishRole("workflow-step", name, imports, helpers, with, more, listOf(
     "description" to description,
@@ -184,6 +189,7 @@ fun defineWorkflowStep(
     "attributes" to attributes,
     "category" to category,
     "scope" to scope,
+    "idempotent" to idempotent,
     "run" to run,
 ))
 

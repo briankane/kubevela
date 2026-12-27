@@ -48,6 +48,7 @@ console.log(defineWorkflowStep({
 	with: [configStep],
 	description: "Read a config, whichever holds it: a Config's Secret or a legacy one",
 	params: configParams,
+	idempotent: true,
 	run: {
 		output: config.ReadConfig.callWith(configRef.with({
 			[params]: params_,

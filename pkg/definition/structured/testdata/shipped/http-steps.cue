@@ -119,6 +119,7 @@ let slackBlock = {
 }
 
 notification: definition.#WorkflowStep & {
+	idempotent: false
 	description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow."
 	category:    "External Integration"
 	params: {
@@ -290,8 +291,9 @@ notification: definition.#WorkflowStep & {
 }
 
 webhook: definition.#WorkflowStep & {
+	idempotent: false
 	description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default."
-	category:    "External Intergration"
+	category:    "External Integration"
 	params: {
 		url: {
 			type: close({
@@ -343,6 +345,7 @@ webhook: definition.#WorkflowStep & {
 }
 
 request: definition.#WorkflowStep & {
+	idempotent: false
 	description: "Send request to the url"
 	alias:       ""
 	attributes: {}
