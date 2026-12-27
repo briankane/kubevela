@@ -43,6 +43,8 @@ const (
 	KindBool    Kind = "boolean"
 	// KindObject is a map or a list, written as YAML in an editor.
 	KindObject Kind = "object"
+	// KindList is a list of Items, one a line.
+	KindList Kind = "list"
 )
 
 // Field is one parameter of a form.
@@ -58,9 +60,44 @@ type Field struct {
 	// Advanced is asked for only when the person wants the rest.
 	Advanced bool
 	Default  any
+	// Current is the value it has already, in an edit. Emptying it answers nil.
+	Current any
+	// Items is what a KindList holds.
+	Items Kind
 	// Options are the only values it takes.
 	Options []Option
+	// Suggest are values to complete from, where any other is taken too.
+	Suggest []string
 	Pattern string
+	// Check refuses a value of the right kind.
+	Check func(v any) error
+}
+
+// opens is what the field is filled in with before anybody types.
+func (f Field) opens() any {
+	if f.Current != nil {
+		return f.Current
+	}
+	return f.Default
+}
+
+// answer puts what was typed into values, unless it changes nothing.
+func (f Field) answer(s string, into map[string]any) error {
+	if s == f.text(f.opens()) {
+		return nil
+	}
+	if s == "" {
+		if f.Current != nil {
+			into[f.Name] = nil
+		}
+		return nil
+	}
+	v, err := f.Parse(s)
+	if err != nil {
+		return err
+	}
+	into[f.Name] = v
+	return nil
 }
 
 func (f Field) label() string {
@@ -75,8 +112,12 @@ func (f Field) shown(answer string) string {
 	switch {
 	case f.Secret:
 		return "..."
+	case answer == "":
+		return "not set"
 	case f.Kind == KindObject:
 		return "set"
+	case f.Kind == KindList:
+		return strings.Join(strings.Fields(answer), " ")
 	}
 	return answer
 }
@@ -130,17 +171,12 @@ func (u *UI) Fill(ctx context.Context, fields []Field, values map[string]any) (m
 	if len(rest) == 0 {
 		return out, nil
 	}
-	var more bool
 	settings := "settings"
 	if len(rest) == 1 {
 		settings = "setting"
 	}
-	if err := u.run(ctx, huh.NewConfirm().Title(fmt.Sprintf("Change %d advanced %s?", len(rest), settings)).
-		Affirmative("Yes").Negative("No").Value(&more)); err != nil {
-		return nil, err
-	}
-	if !more {
-		return out, nil
+	if more, err := u.Ask(ctx, fmt.Sprintf("Change %d advanced %s?", len(rest), settings)); err != nil || !more {
+		return out, err
 	}
 	return out, u.ask(ctx, rest, out)
 }
@@ -152,7 +188,7 @@ func (u *UI) ask(ctx context.Context, fields []Field, into map[string]any) error
 	answers := make([]string, len(fields))
 	asked := make([]huh.Field, len(fields))
 	for i, f := range fields {
-		answers[i] = f.text(f.Default)
+		answers[i] = f.text(f.opens())
 		asked[i] = f.prompt(&answers[i])
 	}
 	if err := u.run(ctx, asked...); err != nil {
@@ -163,15 +199,12 @@ func (u *UI) ask(ctx context.Context, fields []Field, into map[string]any) error
 		if err := f.check(answers[i]); err != nil {
 			return err
 		}
-		if answers[i] == "" || answers[i] == f.text(f.Default) {
-			continue
-		}
-		v, err := f.Parse(answers[i])
-		if err != nil {
+		if err := f.answer(answers[i], into); err != nil {
 			return err
 		}
-		into[f.Name] = v
-		u.answered(f.label(), f.shown(answers[i]))
+		if answers[i] != f.text(f.opens()) {
+			u.Notef("%s: %s", util.SanitizeTerminalLine(f.label()), util.SanitizeTerminalLine(f.shown(answers[i])))
+		}
 	}
 	return nil
 }
@@ -188,11 +221,13 @@ func (f Field) prompt(answer *string) huh.Field {
 			of = append([]Option{{Label: "Not set"}}, of...)
 		}
 		return huh.NewSelect[string]().Title(f.title()).Description(desc).Options(options(of)...).
-			Filtering(len(of) >= filterFrom).Height(min(len(of)+2, listHeight)).Value(answer)
+			Height(min(len(of)+2, listHeight)).Value(answer)
+	case f.Kind == KindList:
+		return huh.NewText().Lines(3).Title(f.title()).Description(strings.TrimSpace(desc + "\nOne a line.")).Validate(f.check).Value(answer)
 	case f.Kind == KindObject:
-		return huh.NewText().Title(f.title()).Description(desc).EditorExtension("yaml").Validate(f.check).Value(answer)
+		return huh.NewText().Lines(3).Title(f.title()).Description(desc).EditorExtension("yaml").Validate(f.check).Value(answer)
 	default:
-		return huh.NewInput().Title(f.title()).Description(desc).Password(f.Secret).Validate(f.check).Value(answer)
+		return huh.NewInput().Title(f.title()).Description(desc).Password(f.Secret).Suggestions(f.Suggest).Validate(f.check).Value(answer)
 	}
 }
 
@@ -215,6 +250,13 @@ func (f Field) text(v any) string {
 	case string:
 		return t
 	}
+	if l, ok := v.([]any); ok && f.Kind == KindList {
+		lines := make([]string, len(l))
+		for i, item := range l {
+			lines[i] = Field{Kind: f.Items}.text(item)
+		}
+		return strings.Join(lines, "\n")
+	}
 	if f.Kind == KindObject {
 		b, _ := yaml.Marshal(v)
 		return string(b)
@@ -226,6 +268,17 @@ func (f Field) text(v any) string {
 // Parse reads what was typed, or given with --set, as the field's kind. A string stays as it is written, so 07 keeps its
 // zero.
 func (f Field) Parse(s string) (any, error) {
+	v, err := f.parse(s)
+	if err == nil && f.Check != nil {
+		err = f.Check(v)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func (f Field) parse(s string) (any, error) {
 	if len(f.Options) > 0 && !slices.ContainsFunc(f.Options, func(o Option) bool { return o.Value == s }) {
 		return nil, fmt.Errorf("%s must be one of %s", f.Name, strings.Join(values(f.Options), ", "))
 	}
@@ -237,6 +290,9 @@ func (f Field) Parse(s string) (any, error) {
 		}
 		return n, nil
 	case KindNumber:
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, nil
+		}
 		n, err := strconv.ParseFloat(s, 64)
 		if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
 			return nil, fmt.Errorf("%s must be a number", f.Name)
@@ -260,6 +316,20 @@ func (f Field) Parse(s string) (any, error) {
 			return v, nil
 		}
 		return nil, fmt.Errorf("%s must be a map or a list", f.Name)
+	case KindList:
+		item := Field{Name: f.Name, Kind: f.Items, Pattern: f.Pattern}
+		list := []any{}
+		for line := range strings.Lines(s) {
+			if line = strings.TrimSpace(line); line == "" {
+				continue
+			}
+			v, err := item.Parse(line)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, v)
+		}
+		return list, nil
 	case KindString:
 	}
 	if f.Pattern != "" {

@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/huh/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -103,6 +104,7 @@ func TestParse(t *testing.T) {
 		"not a number":            {Field{Name: "size", Kind: KindInteger}, "three", nil, "size must be a whole number"},
 		"a quoted number":         {Field{Name: "size", Kind: KindInteger}, `"3"`, nil, "size must be a whole number"},
 		"a number":                {Field{Name: "ratio", Kind: KindNumber}, "0.5", 0.5, ""},
+		"a whole one stays exact": {Field{Name: "ratio", Kind: KindNumber}, "9007199254740993", int64(9007199254740993), ""},
 		"a bool":                  {Field{Name: "on", Kind: KindBool}, "false", false, ""},
 		"not a bool":              {Field{Name: "on", Kind: KindBool}, "yes", nil, "on must be true or false"},
 		"a list":                  {Field{Name: "zones", Kind: KindObject}, "- a\n- b", []any{"a", "b"}, ""},
@@ -199,4 +201,74 @@ func TestExitCode(t *testing.T) {
 	require.Equal(t, 0, ExitCode(nil))
 	require.Equal(t, CodeFailed, ExitCode(errors.New("x")))
 	require.Equal(t, CodeNotPermitted, ExitCode(fmt.Errorf("saving: %w", Exit(CodeNotPermitted, "no"))))
+}
+
+func TestAskIsNotAnsweredByYes(t *testing.T) {
+	u, _, _ := scripted()
+	u.yes = true
+	got, err := u.Ask(context.Background(), "Add another port?")
+	require.NoError(t, err)
+	require.False(t, got)
+	u, _, _ = answering("y\n")
+	got, err = u.Ask(context.Background(), "Add another port?")
+	require.NoError(t, err)
+	require.True(t, got)
+}
+
+func TestAListIsOneItemALine(t *testing.T) {
+	args := Field{Name: "args", Kind: KindList, Items: KindString}
+	got, err := args.Parse("--a=1,2\n\n 07 \n")
+	require.NoError(t, err)
+	require.Equal(t, []any{"--a=1,2", "07"}, got)
+	require.Equal(t, "--a=1,2\n07", args.text(got))
+
+	ports := Field{Name: "ports", Kind: KindList, Items: KindInteger}
+	got, err = ports.Parse("80\n443")
+	require.NoError(t, err)
+	require.Equal(t, []any{int64(80), int64(443)}, got)
+	_, err = ports.Parse("80\nhttp")
+	require.EqualError(t, err, "ports must be a whole number")
+}
+
+func TestAFieldHasItsOwnCheck(t *testing.T) {
+	f := Field{Name: "replicas", Kind: KindInteger, Check: func(v any) error {
+		if v.(int64) > 5 {
+			return errors.New("no more than 5")
+		}
+		return nil
+	}}
+	_, err := f.Parse("6")
+	require.EqualError(t, err, "no more than 5")
+	_, err = f.Parse("5")
+	require.NoError(t, err)
+}
+
+func TestAnEditKeepsChangesAndClears(t *testing.T) {
+	image := Field{Name: "image", Kind: KindString, Default: "nginx", Current: "redis"}
+	got := map[string]any{}
+	require.NoError(t, image.answer("redis", got))
+	require.Empty(t, got, "left as it is")
+	require.NoError(t, image.answer("nginx", got))
+	require.Equal(t, map[string]any{"image": "nginx"}, got, "back to the default is a change")
+	require.NoError(t, image.answer("", got))
+	require.Equal(t, map[string]any{"image": nil}, got, "emptied")
+}
+
+func TestALongListKeepsItsTitle(t *testing.T) {
+	var of []Option
+	for i := range filterFrom {
+		of = append(of, Option{Value: fmt.Sprint(i)})
+	}
+	for _, n := range []int{2, filterFrom} {
+		var picked string
+		f := huh.NewForm(list("package", of[:n], &picked))
+		f.Init()
+		require.Contains(t, f.View(), "Package", "%d options", n)
+	}
+}
+
+func TestAConfirmationSaysWhatChangesWithPlainPrompts(t *testing.T) {
+	u, _, said := answering("y\n")
+	require.NoError(t, u.Confirm(context.Background(), "Delete cluster eu?", "Its data will be lost."))
+	require.Contains(t, said.String(), "Its data will be lost.")
 }

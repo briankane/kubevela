@@ -65,6 +65,11 @@ func New(streams util.IOStreams, o Options) *UI {
 	}
 }
 
+// Answering is a UI where somebody types plain lines into streams.In, for tests of what a command asks.
+func Answering(streams util.IOStreams) *UI {
+	return &UI{IOStreams: streams, interactive: true, accessible: true}
+}
+
 func isTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
 	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
@@ -131,12 +136,31 @@ func (u *UI) Pick(ctx context.Context, what, usage string, of []Option) (string,
 		return "", fmt.Errorf("there is no %s to pick", what)
 	}
 	var picked string
-	if err := u.run(ctx, huh.NewSelect[string]().Title(titled(what)).Options(options(of)...).
-		Height(min(len(of)+1, listHeight)).Filtering(len(of) >= filterFrom).Value(&picked)); err != nil {
+	if err := u.runGroups(ctx, list(what, of, &picked)); err != nil {
 		return "", err
 	}
 	u.answered(what, picked)
 	return picked, nil
+}
+
+// list asks for one of the options. A long one opens ready to type into, and since what is typed takes the place of the
+// list's own title, the title goes on the group.
+func list(title string, of []Option, picked *string) *huh.Group {
+	l := huh.NewSelect[string]().Options(options(of)...).Height(min(len(of)+1, listHeight)).Value(picked)
+	if len(of) < filterFrom {
+		return huh.NewGroup(l.Title(titled(title)))
+	}
+	return huh.NewGroup(l.Filtering(true)).Title(titled(title))
+}
+
+// Menu asks which of the options to go on with, leaving nothing on screen. Without anybody to ask it picks none.
+func (u *UI) Menu(ctx context.Context, title string, of []Option) (string, error) {
+	if !u.interactive || len(of) == 0 {
+		return "", nil
+	}
+	picked := of[0].Value
+	err := u.runGroups(ctx, list(title, of, &picked))
+	return picked, err
 }
 
 // answered leaves an answer on screen, where the prompt was.
@@ -152,6 +176,10 @@ func (u *UI) Confirm(ctx context.Context, question, detail string) error {
 	if !u.interactive {
 		return Usagef("this needs --yes: %s", question)
 	}
+	if u.accessible && detail != "" {
+		// huh leaves a description out of its plain prompts.
+		u.Notef("%s", detail)
+	}
 	var agreed bool
 	if err := u.run(ctx, huh.NewConfirm().Title(util.SanitizeTerminalLine(question)).Description(util.SanitizeTerminal(detail)).
 		Affirmative("Yes").Negative("No").Value(&agreed)); err != nil {
@@ -161,6 +189,17 @@ func (u *UI) Confirm(ctx context.Context, question, detail string) error {
 		return ErrCancelled
 	}
 	return nil
+}
+
+// Ask asks a question that decides what is asked next. It agrees to nothing, so --yes does not answer it, and without
+// anybody to ask the answer is no.
+func (u *UI) Ask(ctx context.Context, question string) (bool, error) {
+	if !u.interactive {
+		return false, nil
+	}
+	var yes bool
+	err := u.run(ctx, huh.NewConfirm().Title(util.SanitizeTerminalLine(question)).Affirmative("Yes").Negative("No").Value(&yes))
+	return yes && err == nil, err
 }
 
 func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
