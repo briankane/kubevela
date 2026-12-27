@@ -94,3 +94,11 @@ _app: {
 		calls: "vela/http"?: _|_
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _accepted & {
+	definition: "webhook"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: {url: secretRef: {name: "placed-hooks", key: "deploy"}, data: app: "shop"}
+	resources: [{apiVersion: "v1", kind: "Secret", metadata: {name: "placed-hooks", namespace: "default"}, data: deploy: base64.Encode(null, "https://hooks.example.com/hub")}]
+	expect: calls: "vela/http": "#HTTPDo": [{$params: url: "https://hooks.example.com/hub"}]
+}

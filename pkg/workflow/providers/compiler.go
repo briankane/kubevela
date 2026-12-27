@@ -63,12 +63,12 @@ const (
 func WorkflowPackages() []cuexruntime.Package {
 	return []cuexruntime.Package{
 		// legacy packages
-		runtime.Must(cuexruntime.NewInternalPackage(LegacyProviderName, legacy.GetLegacyTemplate(), confineKube(legacy.GetLegacyProviders(), true))),
+		runtime.Must(cuexruntime.NewInternalPackage(LegacyProviderName, legacy.GetLegacyTemplate(), confineKube(withAppSecrets(legacy.GetLegacyProviders()), true))),
 		runtime.Must(cuexruntime.NewInternalPackage(QLProviderName, legacyquery.GetTemplate(), confineQuery(legacyquery.GetProviders(), true))),
 
 		// workflow internal packages
 		runtime.Must(cuexruntime.NewInternalPackage("email", email.GetTemplate(), email.GetProviders())),
-		runtime.Must(cuexruntime.NewInternalPackage("http", http.GetTemplate(), http.GetProviders())),
+		runtime.Must(cuexruntime.NewInternalPackage("http", http.GetTemplate(), withAppSecrets(http.GetProviders()))),
 		// kube reads and writes are confined by the running step's definition:
 		// see stepscope.go.
 		runtime.Must(cuexruntime.NewInternalPackage("kube", kube.GetTemplate(), confineKube(kube.GetProviders(), false))),

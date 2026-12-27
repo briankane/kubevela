@@ -21,6 +21,10 @@ spec:
         	"vela/util"
         	"strings"
         )
+        // The Application's namespace. In a step of an Operation context.namespace is its target's, which
+        // can be another; a WorkflowRun has no context.appNamespace.
+        _appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
         url: {
         	if parameter.context.git != _|_ {
         		address: strings.TrimPrefix(parameter.context.git, "git://")
@@ -36,7 +40,7 @@ spec:
         		kind:       "Pod"
         		metadata: {
         			name:      "\(context.name)-\(context.stepSessionID)-kaniko"
-        			namespace: context.namespace
+        			namespace: _appNamespace
         		}
         		spec: {
         			containers: [
@@ -100,7 +104,7 @@ spec:
         log: util.#Log & {
         	$params: source: resources: [{
         		name:      "\(context.name)-\(context.stepSessionID)-kaniko"
-        		namespace: context.namespace
+        		namespace: _appNamespace
         	}]
         }
         read: kube.#Read & {
@@ -109,7 +113,7 @@ spec:
         		kind:       "Pod"
         		metadata: {
         			name:      "\(context.name)-\(context.stepSessionID)-kaniko"
-        			namespace: context.namespace
+        			namespace: _appNamespace
         		}
         	}
         }

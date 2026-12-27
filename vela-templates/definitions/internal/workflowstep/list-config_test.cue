@@ -57,3 +57,10 @@ _config: {
 		calls: "vela/config": "#ListConfig": [{$returns: configs: [{name: "hub", config: registry: "hub.example.com"}]}]
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _listed & {
+	definition: "list-config"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: template: "image-registry"
+	expect: calls: "vela/config": "#ListConfig": [{$params: namespace: "default"}]
+}

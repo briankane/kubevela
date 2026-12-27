@@ -80,3 +80,11 @@ _config: {
 		message: =~"sensitive"
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & {
+	definition: "read-config"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: name: "registry"
+	mocks: "vela/config": "#ReadConfig": $returns: config: host: "registry.example.com"
+	expect: calls: "vela/config": "#ReadConfig": [{$params: namespace: "default"}]
+}

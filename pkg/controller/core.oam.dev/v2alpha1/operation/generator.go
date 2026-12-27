@@ -204,9 +204,15 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 			return nil, errors.Wrap(err, "read status.resolved.parameters")
 		}
 	}
+	// A placement can put the target in a namespace other than its Application's.
+	namespace := ws.Namespace
+	if namespace == "" {
+		namespace = op.Namespace
+	}
 	data := velaprocess.ContextData{
 		Ctx:             ctx,
-		Namespace:       op.Namespace,
+		Namespace:       namespace,
+		AppNamespace:    op.Namespace,
 		Cluster:         ws.Cluster,
 		CompName:        op.Name,
 		OperationName:   op.Name,

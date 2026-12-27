@@ -19,6 +19,10 @@ spec:
         	"vela/kube"
         	"vela/builtin"
         )
+        // The Application's namespace. In a step of an Operation context.namespace is its target's, which
+        // can be another; a WorkflowRun has no context.appNamespace.
+        _appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
         // source is required, but a missing one is unresolved rather than absent, so test both of its forms
         if parameter.source.hcl == _|_ && parameter.source.remote == _|_ {
         	validateParams: builtin.#Fail & {
@@ -31,7 +35,7 @@ spec:
         		kind:       "Configuration"
         		metadata: {
         			name:      "\(context.name)-\(context.stepName)"
-        			namespace: context.namespace
+        			namespace: _appNamespace
         		}
         		spec: {
         			deleteResource: parameter.deleteResource
@@ -85,12 +89,12 @@ spec:
         	// +usage=this specifies the namespace and name of a secret to which any connection details for this managed resource should be written.
         	writeConnectionSecretToRef?: {
         		name:      string
-        		namespace: *context.namespace | string
+        		namespace: *_appNamespace | string
         	}
         	// +usage=providerRef specifies the reference to Provider
         	providerRef?: {
         		name:      string
-        		namespace: *context.namespace | string
+        		namespace: *_appNamespace | string
         	}
         	// +usage=region is cloud provider's region. It will override the region in the region field of providerRef
         	region?: string
