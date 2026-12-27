@@ -120,7 +120,7 @@ func TestADeveloperSeesWhatAnUpgradeMakes(t *testing.T) {
 	f, hub := developer(t, madeFrom("1.9.0", `{"owner":"a"}`))
 	var out bytes.Buffer
 	o := templateInstall{namespace: "demo", dryRun: true}
-	require.NoError(t, o.upgrade(context.Background(), f, "cache", util.IOStreams{Out: &out, ErrOut: io.Discard}))
+	require.NoError(t, o.upgrade(context.Background(), f, "cache", NewUI(util.IOStreams{Out: &out, ErrOut: io.Discard})))
 	require.Contains(t, out.String(), "redis 1.9.0 to redis 1.10.0")
 	require.Regexp(t, `(?s)-\s+- image: redis:1\.9\.0.*\+\s+- image: redis:1\.10\.0`, out.String())
 	require.Equal(t, &v1beta1.ApplicationTemplateRef{Name: "redis", Version: "1.9.0"}, appIn(t, hub, "cache").Spec.Template)

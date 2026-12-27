@@ -53,7 +53,10 @@ type templateInstall struct {
 	namespace, project      string
 	version, publishVersion string
 	files, set, setString   []string
-	dryRun                  bool
+	// to is where it goes, as --to names it. None is where the Application is.
+	to     []string
+	dryRun bool
+	wait   templateWait
 }
 
 func (o *templateInstall) addFlags(cmd *cobra.Command) {
@@ -61,6 +64,7 @@ func (o *templateInstall) addFlags(cmd *cobra.Command) {
 	cmd.Flags().StringArrayVar(&o.files, "values", nil, "A YAML file of parameters. Can be given more than once: a later one wins.")
 	cmd.Flags().StringArrayVar(&o.set, "set", nil, "Set a parameter, such as memory=2Gi or backup.days=7. null removes one. Wins over --values.")
 	cmd.Flags().StringArrayVar(&o.setString, "set-string", nil, "Set a parameter to a string, whatever it looks like.")
+	o.wait.addFlags(cmd)
 }
 
 // in settles the namespace.
@@ -87,22 +91,27 @@ func newTemplateInstallCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 		Short: "Install a template published to the hub, as an Application.",
 		Long: "Write an Application made from a template on the hub. It is an ordinary Application: vela status, vela delete and " +
 			"the rest work on it. Its version stays as it is until vela template upgrade changes it.",
-		Example: `  vela template install redis --project payments/api --name cache --set memory=2Gi
-  vela template install redis -n demo --version 1.2.0 --values cache.yaml
+		Example: `  vela template install redis --project payments/api --name cache --to prod-eu --set memory=2Gi
+  vela template install redis -n demo --version 1.2.0 --values cache.yaml --wait --timeout 10m
   vela template install redis -n demo --dry-run > cache.yaml`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args: templateArgs(cobra.ExactArgs(1)),
+		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
+			if err := o.wait.check(cmd, o.dryRun); err != nil {
+				return err
+			}
 			if err := o.in(cmd, f); err != nil {
 				return err
 			}
 			if name == "" {
 				name = args[0]
 			}
-			return o.install(cmd.Context(), f, args[0], name, streams)
-		},
+			return o.install(cmd.Context(), f, args[0], name, u)
+		}),
 	}
 	cmd.Flags().StringVar(&name, "name", "", "The Application's name. Empty means the template's.")
 	cmd.Flags().StringVar(&o.version, "version", "", "The version to install. Empty means the newest release.")
+	cmd.Flags().StringArrayVar(&o.to, "to", nil, "Where it goes: a cluster, or <cluster>/<namespace>, as vela project destinations lists them. Can be given more than once. "+
+		"None is the namespace it is in, on the hub.")
 	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "Have the hub check the Application and print it as YAML, writing nothing.")
 	o.addFlags(cmd)
 	return velacmd.NewCommandBuilder(f, cmd).WithNamespaceFlag().Build()
@@ -117,13 +126,16 @@ func newTemplateUpgradeCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 			"stay as they are. An older version can be named too.",
 		Example: `  vela template upgrade cache --project payments/api --dry-run
   vela template upgrade cache -n demo --version 1.3.0 --set memory=4Gi`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args: templateArgs(cobra.ExactArgs(1)),
+		RunE: templateRun(streams, nil, func(cmd *cobra.Command, args []string, u *ui.UI) error {
+			if err := o.wait.check(cmd, o.dryRun); err != nil {
+				return err
+			}
 			if err := o.in(cmd, f); err != nil {
 				return err
 			}
-			return o.upgrade(cmd.Context(), f, args[0], streams)
-		},
+			return o.upgrade(cmd.Context(), f, args[0], u)
+		}),
 	}
 	cmd.Flags().StringVar(&o.version, "version", "", "The version to move to. Empty means the newest release.")
 	cmd.Flags().StringVar(&o.publishVersion, "publish-version", "", "The new value of the "+oam.AnnotationPublishVersion+" annotation, for an Application that has one.")
@@ -132,7 +144,7 @@ func newTemplateUpgradeCommand(f velacmd.Factory, streams util.IOStreams) *cobra
 	return velacmd.NewCommandBuilder(f, cmd).WithNamespaceFlag().Build()
 }
 
-func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, template, name string, streams util.IOStreams) error {
+func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, template, name string, u *ui.UI) error {
 	if strings.Contains(template, "/") {
 		return fmt.Errorf("only a template on the hub can be installed: vela template publish %s first, then install it by its name", template)
 	}
@@ -146,6 +158,9 @@ func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, templa
 		Spec:       v1beta1.ApplicationSpec{Template: &v1beta1.ApplicationTemplateRef{Name: template, Version: version}},
 	}
 	if app.Spec.Parameters, err = o.parameters(nil); err != nil {
+		return err
+	}
+	if app.Spec.Policies, err = goTo(ctx, f, o.namespace, o.to); err != nil {
 		return err
 	}
 	written := map[string]any{"apiVersion": app.APIVersion, "kind": app.Kind, "metadata": map[string]any{"name": name, "namespace": o.namespace}, "spec": app.Spec}
@@ -164,14 +179,14 @@ func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, templa
 		if err != nil {
 			return err
 		}
-		streams.Infof("%s", out)
-		return nil
+		_, err = u.Out.Write(out)
+		return err
 	}
-	streams.Infof("Installed %s %s as %s in namespace %s\n\nSee how it is doing with: vela status %s -n %s\n", template, version, name, o.namespace, name, o.namespace)
-	return nil
+	u.Notef("Installed %s %s as %s in namespace %s", template, version, name, o.namespace)
+	return o.wait.after(ctx, u, f.Client(), o.namespace, name)
 }
 
-func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name string, streams util.IOStreams) error {
+func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name string, u *ui.UI) error {
 	var before, after *v1beta1.Application
 	var changed bool
 	// The controller writes to the Application too, most of all just after it is installed.
@@ -183,24 +198,27 @@ func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name s
 	}
 	ref, version := before.Spec.Template, after.Spec.Template.Version
 	if !changed {
-		streams.Infof("%s is at %s %s already, with these parameters\n", name, ref.Name, version)
+		u.Notef("%s is at %s %s already, with these parameters", name, ref.Name, version)
+		if o.wait.on {
+			return o.wait.follow(ctx, u, f.Client(), o.namespace, name)
+		}
 		return nil
 	}
 	from, to := ref.Name+" "+ref.Version, ref.Name+" "+version
 	if !o.dryRun {
 		if from == to {
-			streams.Infof("Changed the parameters of %s, which stays at %s\n", name, to)
+			u.Notef("Changed the parameters of %s, which stays at %s", name, to)
 		} else {
-			streams.Infof("Moved %s from %s to %s\n", name, from, to)
+			u.Notef("Moved %s from %s to %s", name, from, to)
 		}
-		return nil
+		return o.wait.after(ctx, u, f.Client(), o.namespace, name)
 	}
 	if from == to {
-		streams.Infof("%s would stay at %s\n", name, to)
+		u.Infof("%s would stay at %s\n", name, to)
 	} else {
-		streams.Infof("%s would go from %s to %s\n", name, from, to)
+		u.Infof("%s would go from %s to %s\n", name, from, to)
 	}
-	streams.Info("\nParameters")
+	u.Info("\nParameters")
 	had, err := decodeParameters(before.Spec.Parameters)
 	if err != nil {
 		return err
@@ -209,16 +227,16 @@ func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name s
 	if err != nil {
 		return err
 	}
-	if err := printChange(streams, had, has); err != nil {
+	if err := printChange(u.IOStreams, had, has); err != nil {
 		return err
 	}
-	streams.Info("\nWhat it makes")
+	u.Info("\nWhat it makes")
 	was, is, at, err := rendered(ctx, f, before, after)
 	if err != nil {
-		streams.Infof("  cannot be compared: %s: %s\n", at, tb(err.Error()))
+		u.Infof("  cannot be compared: %s: %s\n", at, tb(err.Error()))
 		return nil
 	}
-	return printChange(streams, was, is)
+	return printChange(u.IOStreams, was, is)
 }
 
 // change makes the change to the Application as it is now, and returns it before and after.
