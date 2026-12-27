@@ -3113,11 +3113,11 @@ spec:
 | `strategyRef` or `workflow` | The strategy it goes by, or steps of its own. With neither, every cluster is moved at once, and put back if one is not healthy in time |
 | `paused` | Keeps it from doing more. Clusters already moved carry on |
 | `breakRequirements` | Lets it move a cluster out of the versions [others require](#cross-cluster-dependency-handling) |
-| `invoker` | Who created it. KubeVela writes it, and nobody can write another |
+| `invoker` | Who created it, with the `person` behind it where that is a role they assumed. KubeVela writes it, and nobody can write another |
 
 **What is fixed when it starts.** Its revision, clusters, steps and the revisions of the step definitions, all in status. Publishing a blueprint or editing the strategy meanwhile changes nothing that is running.
 
-**Who may.** Every cluster is moved only if whoever created the rollout may update that `SpokeCluster`, asked again as each one is moved. Other steps act as a ServiceAccount of the rollout's namespace.
+**Who may.** Every cluster is moved only if whoever created the rollout may `update` that `SpokeCluster` or `operate` the cluster (on `virtualclusters` of `cluster.core.oam.dev`, in the rollout's namespace), asked again as each one is moved. So an operator can move clusters to a published version without being let change them. Other steps act as a ServiceAccount of the rollout's namespace.
 
 **One rollout to a cluster.** A rollout takes all its clusters when it starts, or none. While another has one of them it stays `Pending` and says which.
 
@@ -6314,7 +6314,7 @@ How a plane is on a cluster, with its components and outputs, is in that `SpokeC
 | `spec.workflow` | Workflow | Steps of its own, instead of a strategy |
 | `spec.paused` | bool | Keeps it from doing more |
 | `spec.breakRequirements` | bool | Lets it, and those it starts, break what other clusters require |
-| `spec.invoker` | Invoker | Who created it. Written by KubeVela |
+| `spec.invoker` | Invoker | Who created it: `user`, `groups` and, where the user is a role somebody assumed, `person`. Written by KubeVela |
 | `status.phase` | string | `Pending`, `Progressing`, `Paused`, `RollingBack`, `Succeeded`, `Failed`, `RolledBack` |
 | `status.message` | string | What it waits for, why it failed, or what it came to |
 | `status.targetRevision` | string | The revision settled when it started |
