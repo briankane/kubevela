@@ -316,6 +316,23 @@ func EditSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, 
 	}, opts...)
 }
 
+// SetSpec writes the next version as to, where what is written is still as state says, and gives it as the hub keeps it: with the
+// defaults of what to leaves out.
+func SetSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, state string, to any, opts ...client.UpdateOption) (any, error) {
+	var kept written
+	_, err := changeSpec(ctx, cli, of, namespace, name, state, func(w written, has *versionsOf) (string, error) {
+		kept = w
+		if err := w.set(to); err != nil {
+			return "", err
+		}
+		return has.ifWritten(w), nil
+	}, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return kept.spec(), nil
+}
+
 func setTo(w written, change func(is any) (any, error)) error {
 	is := w.spec()
 	switch spec := is.(type) {

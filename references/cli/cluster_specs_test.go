@@ -221,6 +221,60 @@ func TestAPlaneIsEditedFromAFile(t *testing.T) {
 	require.Contains(t, says, "Nothing to change")
 }
 
+func TestWhatTheHubFillsInIsNoChange(t *testing.T) {
+	h := infraHub()
+	fill := func(p *v1beta1.ClusterPlane) {
+		if p.Spec.Namespace == "" {
+			p.Spec.Namespace = "vela-system"
+		}
+	}
+	p := h.plane(t, "net")
+	fill(p)
+	require.NoError(t, h.Client.Update(context.Background(), p))
+	h.fail = func(verb string, o any) error {
+		if p, ok := o.(*v1beta1.ClusterPlane); ok && verb == "update" {
+			fill(p)
+		}
+		return nil
+	}
+	without := func(s string) string { return strings.Replace(s, "  namespace: vela-system\n", "", 1) }
+	file := manifestOf(t, h, "net", without)
+	raw, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "vela-system")
+	setGlobal(t, &assumeYes, true)
+	out, says, err := plane(t, h, "edit", "-f", file)
+	require.NoError(t, err)
+	require.Empty(t, out)
+	require.Equal(t, "Nothing to change.\n", says)
+
+	_, says, err = plane(t, h, "edit", "-f", manifestOf(t, h, "net", func(s string) string { return to17(without(s)) }))
+	require.NoError(t, err)
+	require.Contains(t, says, "properties.version")
+	require.NotContains(t, says, "removed")
+}
+
+func TestAValueTooLongToShowIsSaidToBe(t *testing.T) {
+	table := changeTable([]fleet.SpecChange{{Section: "triggers", Name: "new", Kind: "added"}, {Section: "components", Name: "gw", Kind: "changed", Fields: []fleet.FieldChange{
+		{Path: "a", Kind: "changed", To: "short"}, {Path: "b", Kind: "added"}, {Path: "c", Kind: "removed"}}}}, true)
+	require.Equal(t, [][]string{{"triggers", "new", "added", "", "", ""}, {"components", "gw", "changed", "a", "(long)", "short"},
+		{"components", "gw", "added", "b", "", "(long)"}, {"components", "gw", "removed", "c", "(long)", ""}}, table.Rows)
+}
+
+func TestATriggerThatIsNotAllowedIsNotPermitted(t *testing.T) {
+	h := infraHub()
+	h.fail = func(verb string, o any) error {
+		if _, ok := o.(*v1beta1.ClusterPlane); !ok || verb != "update" {
+			return nil
+		}
+		err := refusedByWebhook("spec.triggers[0].operation.serviceAccountName: Forbidden: aoife may not use ServiceAccount vela-system/ops").(*apierrors.StatusError)
+		err.ErrStatus.Details = &metav1.StatusDetails{Causes: []metav1.StatusCause{{Type: metav1.CauseTypeForbidden, Message: "Forbidden: aoife may not use ServiceAccount vela-system/ops"}}}
+		return err
+	}
+	_, _, err := plane(t, h, "edit", "-f", manifestOf(t, h, "net", to17))
+	exits(t, 3, err, "aoife may not use ServiceAccount vela-system/ops")
+}
+
 func TestAFileThatIsNotTheOneNamedIsRefused(t *testing.T) {
 	setGlobal(t, &assumeYes, true)
 	h := infraHub()

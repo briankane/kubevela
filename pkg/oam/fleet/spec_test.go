@@ -17,6 +17,7 @@ limitations under the License.
 package fleet
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -26,10 +27,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -274,4 +277,53 @@ func TestVersionsAreCompared(t *testing.T) {
 	require.EqualError(t, err, "plane new has no published version")
 	_, err = DiffSpec(ctx, hub(refuse("patch"), p.DeepCopy(), r.DeepCopy()), KindPlane, ns, "ingress", "", "", true)
 	require.True(t, apierrors.IsForbidden(err))
+}
+
+func TestListsAreComparedByWhatTheyHold(t *testing.T) {
+	with := func(properties string) v1beta1.ClusterPlaneSpec {
+		return v1beta1.ClusterPlaneSpec{Components: []common.ApplicationComponent{{Name: "a", Type: "k8s-objects", Properties: given(properties)}}}
+	}
+	object := func(name, key string) string {
+		return `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"` + name + `"},"data":{"key":"` + key + `"}}`
+	}
+	long := strings.Repeat("long ", 20)
+	for name, tc := range map[string]struct {
+		was, is string
+		want    []FieldChange
+	}{
+		"objects by their kind and name": {`{"objects":[` + object("one", "a") + `,` + object("two", "a") + `]}`, `{"objects":[` + object("two", "b") + `,` + object("three", "a") + `]}`, []FieldChange{
+			{Path: "properties.objects.ConfigMap/one", Kind: "removed"}, {Path: "properties.objects.ConfigMap/three", Kind: "added"},
+			{Path: "properties.objects.ConfigMap/two.data.key", Kind: "changed", From: "a", To: "b"}}},
+		"others by their place": {`{"rules":[{"port":80},{"port":81}]}`, `{"rules":[{"port":80},{"port":82},{"port":83}]}`, []FieldChange{
+			{Path: "properties.rules.1.port", Kind: "changed", From: float64(81), To: float64(82)}, {Path: "properties.rules.2", Kind: "added", To: `{"port":83}`}}},
+		"values as they are": {`{"zones":["a","b"]}`, `{"zones":["b"]}`, []FieldChange{{Path: "properties.zones", Kind: "changed", From: `["a","b"]`, To: `["b"]`}}},
+		"but not at length":  {`{"zones":["a"]}`, `{"zones":["` + long + `"]}`, []FieldChange{{Path: "properties.zones", Kind: "changed", From: `["a"]`}}},
+	} {
+		got := SpecChanges(with(tc.was), with(tc.is), true)
+		require.Len(t, got, 1, name)
+		require.Equal(t, tc.want, got[0].Fields, name)
+		for _, f := range SpecChanges(with(tc.was), with(tc.is), false)[0].Fields {
+			require.Nil(t, f.From, name)
+			require.Nil(t, f.To, name)
+		}
+	}
+}
+
+func TestASpecIsGivenAsTheHubKeepsIt(t *testing.T) {
+	p, r := anIngress()
+	p.Spec.Namespace = velatypes.DefaultKubeVelaNS
+	cli := interceptor.NewClient(hub(nil, p, r).(client.WithWatch), interceptor.Funcs{Update: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
+		if p := o.(*v1beta1.ClusterPlane); p.Spec.Namespace == "" {
+			p.Spec.Namespace = velatypes.DefaultKubeVelaNS
+		}
+		return c.Update(ctx, o, opts...)
+	}})
+	was := specOf(t, cli, KindPlane, "ingress")
+	file := was.Spec.(v1beta1.ClusterPlaneSpec)
+	file.Namespace = ""
+	kept, err := SetSpec(ctx, cli, KindPlane, ns, "ingress", was.State, file, client.DryRunAll)
+	require.NoError(t, err)
+	require.Empty(t, SpecChanges(was.Spec, kept, false))
+	_, err = SetSpec(ctx, cli, KindPlane, ns, "ingress", "another", file)
+	require.ErrorIs(t, err, ErrSpecChanged)
 }

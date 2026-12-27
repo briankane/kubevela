@@ -175,8 +175,16 @@ func nameOf(v any) string {
 	if name, _ := m["name"].(string); name != "" {
 		return name
 	}
-	typ, _ := m["type"].(string)
-	return unpinned(typ)
+	if typ, _ := m["type"].(string); typ != "" {
+		return unpinned(typ)
+	}
+	// A Kubernetes object has its name in its metadata.
+	kind, _ := m["kind"].(string)
+	meta, _ := m["metadata"].(map[string]any)
+	if name, _ := meta["name"].(string); kind != "" && name != "" {
+		return kind + "/" + name
+	}
+	return ""
 }
 
 // inNames is a list as an object, where each of it has a name of its own.
@@ -222,6 +230,10 @@ func fieldChanges(path []string, was, is any, values, override bool) []FieldChan
 			return v
 		case bool, float64:
 			return v
+		case []any, map[string]any:
+			if raw, err := json.Marshal(v); err == nil && len(raw) <= shortValue {
+				return string(raw)
+			}
 		}
 		return nil
 	}
@@ -236,6 +248,20 @@ func fieldChanges(path []string, was, is any, values, override bool) []FieldChan
 		}
 		for _, k := range slices.Sorted(maps.Keys(keys)) {
 			out = append(out, fieldChanges(append(slices.Clone(path), k), a[k], b[k], values, override)...)
+		}
+		return out
+	}
+	if from, to, ok := inPlaces(was, is); ok {
+		var out []FieldChange
+		for i := range max(len(from), len(to)) {
+			var a, b any
+			if i < len(from) {
+				a = from[i]
+			}
+			if i < len(to) {
+				b = to[i]
+			}
+			out = append(out, fieldChanges(append(slices.Clone(path), strconv.Itoa(i)), a, b, values, override)...)
 		}
 		return out
 	}
@@ -258,6 +284,16 @@ func fieldChanges(path []string, was, is any, values, override bool) []FieldChan
 		change.Kind = changeRemoved
 	}
 	return []FieldChange{change}
+}
+
+// inPlaces is two lists of objects, to compare one by one where they have no names. A list of plain values is a value itself.
+func inPlaces(was, is any) (from, to []any, ok bool) {
+	from, okA := was.([]any)
+	to, okB := is.([]any)
+	return from, to, okA && okB && slices.ContainsFunc(slices.Concat(from, to), func(v any) bool {
+		_, object := v.(map[string]any)
+		return object
+	})
 }
 
 func isList(v any) bool { _, ok := v.([]any); return ok }

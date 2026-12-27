@@ -143,24 +143,28 @@ func changeTable(all []fleet.SpecChange, values bool) ui.Table {
 	if values {
 		out.Columns = append(out.Columns, "FROM", "TO")
 	}
-	say := func(v any) string {
-		if v == nil {
-			return ""
-		}
-		return fmt.Sprint(v)
-	}
-	add := func(from, to any, row ...string) {
+	add := func(from, to string, row ...string) {
 		if values {
-			row = append(row, say(from), say(to))
+			row = append(row, from, to)
 		}
 		out.Rows = append(out.Rows, row)
 	}
+	// say is a value of a field, which none is where the kind of change is that there was none before, or is none now.
+	say := func(v any, kind, none string) string {
+		switch {
+		case v != nil:
+			return fmt.Sprint(v)
+		case kind == none:
+			return ""
+		}
+		return "(long)"
+	}
 	for _, c := range all {
 		if len(c.Fields) == 0 {
-			add(nil, nil, c.Section, c.Name, c.Kind, "")
+			add("", "", c.Section, c.Name, c.Kind, "")
 		}
 		for _, f := range c.Fields {
-			add(f.From, f.To, c.Section, c.Name, f.Kind, f.Path)
+			add(say(f.From, f.Kind, "added"), say(f.To, f.Kind, "removed"), c.Section, c.Name, f.Kind, f.Path)
 		}
 	}
 	return out
@@ -191,7 +195,7 @@ func (c specCommands) versions(rows func(ctx context.Context, r *fleetRun, name 
 func (c specCommands) diff() *cobra.Command {
 	cmd := c.verb("diff [name]", fmt.Sprintf("Show what publishing a %s would change.", c.kind),
 		"Show what has changed since the newest version, or between two versions. What a value was and is now is left out, since it can "+
-			"be a password: --values shows them, to whoever may change the "+string(c.kind)+".",
+			"be a password: --values shows them, to whoever may change the "+string(c.kind)+", with (long) for one that does not fit a line.",
 		fmt.Sprintf("vela %[1]s diff net\nvela %[1]s diff net --from 1.0.0 --to 1.1.0 --values", c.kind))
 	from := cmd.Flags().String("from", "", "the version to compare; the newest if left out")
 	to := cmd.Flags().String("to", "", "the version to compare it with; what is written now if left out")
@@ -291,16 +295,15 @@ func (r *fleetRun) editFrom(ctx context.Context, of fleet.Kind, args []string, f
 
 // askToSave shows what to changes, once KubeVela would take it, and saves it if that is agreed to.
 func (r *fleetRun) askToSave(ctx context.Context, of fleet.Kind, name string, was *fleet.Spec, to any, question, says string) error {
-	now := fleet.Spec{Spec: to, Published: was.Spec}
-	if now.AsPublished() {
+	kept, err := fleet.SetSpec(ctx, r.hub, of, r.ns, name, was.State, to, client.DryRunAll)
+	if err != nil {
+		return err
+	}
+	if (&fleet.Spec{Spec: kept, Published: was.Spec}).AsPublished() {
 		r.Notef("Nothing to change.")
 		return nil
 	}
-	set := func(any) (any, error) { return to, nil }
-	if _, err := fleet.EditSpec(ctx, r.hub, of, r.ns, name, was.State, set, client.DryRunAll); err != nil {
-		return err
-	}
-	if err := r.showChanges("It changes", fleet.SpecChanges(was.Spec, to, false)); err != nil {
+	if err := r.showChanges("It changes", fleet.SpecChanges(was.Spec, kept, false)); err != nil {
 		return err
 	}
 	if err := r.Confirm(ctx, question, ""); err != nil {
@@ -310,17 +313,18 @@ func (r *fleetRun) askToSave(ctx context.Context, of fleet.Kind, name string, wa
 }
 
 func (r *fleetRun) saveSpec(ctx context.Context, of fleet.Kind, name string, was *fleet.Spec, to any, says string) error {
-	if _, err := fleet.EditSpec(ctx, r.hub, of, r.ns, name, was.State, func(any) (any, error) { return to, nil }); err != nil {
+	kept, err := fleet.SetSpec(ctx, r.hub, of, r.ns, name, was.State, to)
+	if err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintln(r.Out, says)
-	now := fleet.Spec{Spec: to, Published: was.Published}
+	now := fleet.Spec{Spec: kept, Published: was.Published}
 	if now.AsPublished() {
 		r.Notef("It is as version %s again.", was.Newest)
 		return nil
 	}
 	if was.Published != nil {
-		if err := r.showChanges("Publishing it would change, since "+was.Newest, fleet.SpecChanges(was.Published, to, false)); err != nil {
+		if err := r.showChanges("Publishing it would change, since "+was.Newest, fleet.SpecChanges(was.Published, kept, false)); err != nil {
 			return err
 		}
 	}
