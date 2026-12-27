@@ -872,6 +872,15 @@ The template's `name`, `namespace` and `generation` are recorded alongside its s
 
 **The snapshot covers what the template can dispatch.** Every child template the workflow can name is resolved at admission and copied with it, and a child runs from the copy its parent hands it. Without that, the coordinating template would be frozen while the `promote-replica` underneath it moved. Step definitions are pinned by revision at the same moment, and so are the `SourceDefinition`s the template names.
 
+#### The definitions are kept too
+
+A pin on its own isn't enough. Uninstalling a crate or an addon takes its `DefinitionRevision`s with it, and an Operation that was waiting for approval would then fail for want of a step it had already been promised. So the Operation keeps **a copy of every step and source definition it pinned**, its own and those of the templates it can dispatch, in `status.definitions`, and it runs from those.
+
+- **They are compressed**, as nobody reads them there: `status.template.stepDefinitions` has the names and revisions in the clear, and whether each step is safe to run again. The ones tried so far came to 1.5 to 3 KB.
+- **They are in the status** because the webhook already keeps everybody but KubeVela from writing it, and they go when the `Operation` goes. A separate object would need both of those again.
+- **They are written once**, when the Operation starts. A child gets the ones it needs from its parent's copy, not from the cluster.
+- **What a definition calls isn't copied.** An external CueX `Package` or a controller it relies on is used as it is when the step runs.
+
 **Editing a template does not affect operations already running, by design.** To run a changed template, create a new `Operation`, `restart` replays what this run was, which is the only thing that makes its attempt history meaningful.
 
 ### Resolution timing by root
@@ -1092,7 +1101,7 @@ That is not a gap to be filled later. It is the same fact that makes an [applica
 
 It is also the right thing for a runbook to read. A backup that should not run against a degraded database can say `if: context.status.healthy`, and a step that needs to know *why* has the author's own structured diagnostics in `context.status.details` rather than having to interpret a raw workload status it does not understand. Re-deriving health from `context.output` would mean a template guessing at what the definition already states.
 
-**The component is read as it is in the cluster, not as the Application's latest revision has it.** Two things follow. A component that the rollout under way hasn't come to yet is still read, from what an earlier revision applied. And an object that has gone, because a step removed it for instance, is left out of `context.output` or `context.outputs` while the rest is there to read: `context.status.healthy` is then `false`, and the message names it (`ConfigMap assets-endpoint is gone`). A step that needs an object which may have gone tests for it. Failing to read an object for any other reason is an error, since that says nothing about whether it is there.
+**The component's objects are read as they are in the cluster; its type and properties, as the Application last deployed them.** The definitions that read it come from the Application's latest revision too, so an upgrade or removal of a definition doesn't change how a running Operation sees its target. For the objects, two things follow. A component that the rollout under way hasn't come to yet is still read, from what an earlier revision applied. And an object that has gone, because a step removed it for instance, is left out of `context.output` or `context.outputs` while the rest is there to read: `context.status.healthy` is then `false`, and the message names it (`ConfigMap assets-endpoint is gone`). A step that needs an object which may have gone tests for it. Failing to read an object for any other reason is an error, since that says nothing about whether it is there.
 
 **`details` must be the typed form, not the stringified one.** `getStatusMap` (`pkg/cue/definition/health/health.go`) produces both from a single evaluation: `detailsMap map[string]interface{}`, decoded so an int stays an int, and `status map[string]string`, formatted for display. The typed map is the one already placed in the template context (`statusContext["details"] = detailsMap`); the stringified map is what surfaces on `ApplicationComponentStatus` for `vela status` to print.
 
@@ -1936,7 +1945,7 @@ It works as a [Tenant's](#removing-a-tenant-or-a-project) does: nothing goes bef
 
 **In use comes first.** `vela addon disable` still refuses while something uses the addon, and so will the guard of KEP-2.34, so the hook never clears the data of an addon that is staying. `--force` skips those checks and not the hook: "I know it's in use" isn't "leave the data behind". Going on without the hook is `vela op skip`, as for any other.
 
-**The platform or the addon may supply it.** One the addon ships is installed, and removed, with it. A second for the same addon is refused, whoever wrote it, and if both are there all the same, the removal is held until one is deleted. An addon's own has one limit: **whatever follows `remove-target` can't be the addon's.** Its step definitions and its account went in that step, so a later one needs both to be the platform's, or the run ends `Failed`, though the addon is gone.
+**The platform or the addon may supply it.** One the addon ships is installed, and removed, with it. A second for the same addon is refused, whoever wrote it, and if both are there all the same, the removal is held until one is deleted. An addon's own has one limit: **a step that follows `remove-target` can't run as the addon's account.** The account went in that step, so a later one needs the platform's, or the run ends `Failed`, though the addon is gone. The addon's step definitions are fine there, as [the Operation keeps its own copy](#the-definitions-are-kept-too).
 
 **KubeVela can't be uninstalled from under one.** `vela uninstall --force` removes every addon and then KubeVela, which would leave nothing to run a hook. So it stops, names the addons that have one, and says what to do: disable each first, or delete its template to go without it.
 
@@ -2009,6 +2018,92 @@ While it is held, the Application has the condition `UpgradeHeld`, with [those r
 - **An addon whose versions can't be compared**, with a hook there for it, is held and says why: KubeVela can't tell whether the hook applies.
 - **Drift isn't corrected while it is held.** Nothing about the addon is applied, the old version included.
 - **An addon with no finished revision left**, or installed under another Application name, is taken for a first install and goes as it always has.
+
+## Operations a Crate Ships
+
+The people who write a component type know how to back it up, so the operations belong in the same crate (KEP-2.13). Each line of a crate may have an `operations/` folder beside its `definitions/`:
+
+```
+ops-pg/
+  v1/
+    definitions/
+      database.cue        # the component type ops-pg/v1/database
+      dump.cue            # a step type, ops-pg/v1/dump
+    operations/
+      backup.yaml         # an OperationTemplate named backup
+  v2/
+    definitions/
+      database.cue
+      load.cue
+    operations/
+      from-v1.yaml        # moves a component from v1 to v2
+```
+
+Files are YAML or CUE, and one may hold several templates. The folder holds nothing but `OperationTemplate`s, two in a line may not share a name, and sub-folders aren't read (packaging warns about one). An `OperationTemplate` in `definitions/` or `auxiliary/` is refused, with a message saying where it goes. A line still needs at least one definition: operations alone don't make one.
+
+### Naming
+
+A crate's template is named as its component types are. `backup` in line `v1` of `ops-pg` is `ops-pg/v1/backup` wherever a template is named: `Operation.spec.template`, `dispatch-operations`, and the CLI.
+
+```bash
+vela op run ops-pg/v1/backup --app shop --component orders
+```
+
+The object in the cluster is `ops-pg-v1-backup`, again as for a definition. Grants name that object, since RBAC knows nothing of crates.
+
+With the access model on (KEP-2.37), `vela:operations:module:ops-pg` covers everything the crate ships, and what a later version adds. A project's or a Tenant's `spec.operations` names it. Whether that is needed depends on the hub's `defaultOperations`:
+
+| Hub | `defaultOperations` | A crate's operations, once it is installed |
+|---|---|---|
+| New install | `vela:operations:module:workflow` | nobody's until they are granted |
+| Upgraded, with no `access-roles` Config yet | `vela:operations:all` | project members', each up to the impact their role allows |
+
+### The order they install in
+
+**Operations go in after the definitions**, because the webhook checks that a template's step types exist and that its author may use them. Were they in `auxiliary/`, which goes first, a crate's first install would wait on itself.
+
+**A template goes in after any template it dispatches**, in the same line or another, for the same reason. Templates that dispatch each other in a circle are refused before anything is installed, with the circle spelled out: *operation s3/v1/one dispatches s3/v1/two, which dispatches s3/v1/one again, which would never end*.
+
+**They are installed on the hub only**, whatever clusters the crate's definitions go to, because that is where Operations run. A placement annotation on one is ignored, with a warning.
+
+A line that is kept because something still uses it keeps its operations. A KubeVela from before this feature doesn't read the folder, so the same crate installs there without them. With Operations turned off they are installed all the same, and nothing runs.
+
+### A migration to a new line
+
+The template for a [move between lines](#stretch-goal-component-migrations) ships in the line being moved to, since that is the version that knows both:
+
+```yaml
+# ops-pg/v2/operations/from-v1.yaml
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata:
+  name: from-v1
+spec:
+  attach:
+    scope: Component
+    hook:
+      migrate: {from: ops-pg/v1/database, to: ops-pg/v2/database, leftovers: Delete}
+  workflow:
+    steps:
+      - name: dump
+        type: ops-pg/v1/dump
+        properties:
+          name: $(context.componentName)-moving
+          rows: $(context.output.data.rows)
+      - name: switch
+        type: migrate-component
+      - name: load
+        type: ops-pg/v2/load
+        properties:
+          name: $(context.output.metadata.name)
+          from: $(context.componentName)-moving
+```
+
+Its steps come from both lines, so the crate still ships `v1`. Upgrading the crate changes no component. One moves when somebody edits its type from `ops-pg/v1/database` to `ops-pg/v2/database`, and KubeVela runs this then.
+
+### Upgrading or uninstalling the crate during a run
+
+A run isn't affected. It has [its own copy](#the-definitions-are-kept-too) of the template and of the definitions its steps use, so an Operation that is suspended while the crate is upgraded, or uninstalled, still ends on what it began with. What it doesn't keep is anything else the crate installed: a step that needs the crate's account or its controller fails without it.
 
 ## Stretch Goal: Component Migrations
 
@@ -2191,6 +2286,8 @@ The Application's rollout is running for as long as the migration is, and steps 
 
 **Drift stays uncorrected after a failure too.** v1 may be half moved, and putting it back is a decision for a person.
 
+**A fix to the template or its steps needs a new Operation.** A restart runs the [copies the Operation keeps](#the-template-is-snapshotted-not-referenced), faults included. Once the fix is installed, delete the failed Operation: the Application still asks for the move, so KubeVela starts another from what is installed now.
+
 A restart checks first that the Application still asks for v2, and runs nothing if it doesn't.
 
 There is no automatic rollback, for the reason [Partial failure](#partial-failure) gives: whether undoing is safe is a property of the procedure. The component's status on the Application says how it stands, `Migrating` while the Operation is under way and `MigrationFailed` once one ends without succeeding, and `vela status` shows it. It goes once the component has moved, or has gone back:
@@ -2306,6 +2403,9 @@ status:
     namespace: payments-prod  # the tier it resolved from
     generation: 7
     spec: {...}
+
+  # the step and source definitions it started with, compressed: see The definitions are kept too
+  definitions: {type: zstd, data: KLUv/QBY...}
 
   # fixed for the life of the Operation
   resolved:
@@ -2444,7 +2544,7 @@ Values are checked against the template's schema at admission, not in the CLI. A
 
 ### Generated names
 
-An `Operation` made by `vela op run` or VelaUX is named `<template>-<target or op>-<yyyymmdd>-<4 hex>`, for example `s3-backup-payments-db-20260806-8f2a`, with `op` standing in where there is no target. One rule means a name says what ran, on what and when, wherever it was started from. Dispatched children follow [their own rule](#child-status-and-lifecycle), because theirs must come out the same every time.
+An `Operation` made by `vela op run` or VelaUX is named `<template>-<target or op>-<yyyymmdd>-<4 hex>`, for example `s3-backup-payments-db-20260806-8f2a`, with `op` standing in where there is no target. A crate's template has its slashes turned to dashes there: `ops-pg-v1-backup-orders-20261227-7c7e`. One rule means a name says what ran, on what and when, wherever it was started from. Dispatched children follow [their own rule](#child-status-and-lifecycle), because theirs must come out the same every time.
 
 ### Running across clusters
 
@@ -2892,6 +2992,8 @@ Deleting an `Operation` deletes what it created *as records*, and does not undo 
 Owner references alone would not be enough. They give cascade deletion, but in the default background propagation the parent disappears immediately and the children are collected whenever the garbage collector gets to them. For an operation that is mid-promotion, "the record is gone but the work is still happening" is the worst available state.
 
 **Deletion is not rollback.** Resources a step created are [untracked](#resource-ownership-and-cleanup), so they persist. Deleting a failover does not fail back, and deleting a restore does not un-restore. This is the same property that makes an operation's effects durable, seen from the other side, and it belongs in author-facing documentation because "delete the Operation" is exactly what someone will try when a run goes wrong.
+
+**It works with Operations turned off.** KubeVela then still ends, cleans up and lets go of an `Operation` that is being deleted, and does nothing else with any of them. Otherwise the finalizer would hold the `Operation`, and the namespace it is in, until somebody turned the feature back on.
 
 **The record outlives its target.** An `Operation` references its Application, it is not owned by it, so deleting the Application does not delete the history of what was done to it. An operation whose target is deleted mid-run fails its running step with reason `TargetDeleted` and ends `Failed`, rather than failing obscurely on a context it can no longer build, and `onFailure` decides how long it is kept. A `Suspended` operation watches its target too and ends the same way.
 
@@ -3398,7 +3500,7 @@ It also gives the better operational shape: a template published once uses one a
 
 ### Templates resolve two-tier, identity does not
 
-An `Operation` finds its template the way everything else in KubeVela finds a definition: the `Operation`'s own namespace first, then `vela-system`. A team can publish or shadow a template locally, and the platform's copy is the fallback. Nothing surprising, and it is what an author will expect.
+An `Operation` finds its template the way everything else in KubeVela finds a definition: the `Operation`'s own namespace first, then `vela-system`. A team can publish or shadow a template locally, and the platform's copy is the fallback. Nothing surprising, and it is what an author will expect. A template a crate ships is [named as the crate's component types are](#naming), and found the same way.
 
 **Service accounts deliberately do not work that way**, and the difference is worth being explicit about because the inconsistency will look like an oversight otherwise.
 
