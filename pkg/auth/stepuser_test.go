@@ -17,9 +17,11 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,6 +34,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
+
+type answering func(*http.Request) (*http.Response, error)
+
+func (f answering) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 const gateways = "/apis/cluster.core.oam.dev/v1alpha1/clustergateways/"
 
@@ -153,4 +159,70 @@ func TestARefusalReadsAsTheAPIServers(t *testing.T) {
 		}
 		require.True(t, body.closed, "%s: a round tripper closes the body it was given", name)
 	}
+}
+
+// A cluster's refusal says who the Operation acts as there and what to do, and is still the API server's refusal.
+func TestARefusalOfAJoinedClusterSaysWhoTheStepActsAs(t *testing.T) {
+	project := &user.DefaultInfo{Name: "system:serviceaccount:vela-system:vela-project"}
+	role := &user.DefaultInfo{Name: "system:serviceaccount:vela-system:vela-role-clusters-view"}
+	ann := &user.DefaultInfo{Name: "ann"}
+	const (
+		joined = "/apis/cluster.core.oam.dev/v1alpha1/clustergateways/edge/proxy/apis/apps/v1/namespaces/kube-system/deployments/coredns"
+		hub    = "/apis/apps/v1/namespaces/kube-system/deployments/coredns"
+		theirs = `deployments.apps "coredns" is forbidden: no RBAC rule allows it`
+	)
+	said, err := json.Marshal(metav1.Status{TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}, Status: metav1.StatusFailure, Message: theirs,
+		Reason: metav1.StatusReasonForbidden, Code: http.StatusForbidden, Details: &metav1.StatusDetails{Group: "apps", Kind: "deployments", Name: "coredns"}})
+	require.NoError(t, err)
+	for name, c := range map[string]struct {
+		path  string
+		who   user.Info
+		away  user.Info
+		code  int
+		body  string
+		wants string
+	}{
+		"a project's account": {joined, ann, project, 403, string(said), theirs + `: the Operation acts as system:serviceaccount:vela-system:vela-project in cluster edge, which has no such access there: ` +
+			`give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it`},
+		"a role": {joined, role, role, 403, string(said), theirs + `: the Operation acts as system:serviceaccount:vela-system:vela-role-clusters-view in cluster edge, which has no such access there: ` +
+			`start it again from a role that has it`},
+		"a person":                     {joined, ann, ann, 403, string(said), theirs + `: the Operation acts as ann in cluster edge, which has no such access there: start it again from a role that has it`},
+		"KubeVela":                     {joined, ann, nil, 403, string(said), theirs},
+		"the hub":                      {hub, ann, project, 403, string(said), theirs},
+		"another error, not a refusal": {joined, ann, project, 404, strings.ReplaceAll(strings.ReplaceAll(string(said), "403", "404"), "Forbidden", "NotFound"), theirs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := NewImpersonatingRoundTripper(answering(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: c.code, Header: http.Header{"Content-Type": []string{"application/json"}, "Content-Length": []string{strconv.Itoa(len(c.body))}},
+					Body: io.NopCloser(strings.NewReader(c.body)), ContentLength: int64(len(c.body)), Request: req}, nil
+			}))
+			ctx := ContextAsStepUser(WithHubStepUser(context.Background(), c.who, c.away))
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://hub"+c.path, nil)
+			require.NoError(t, err)
+			resp, err := rt.RoundTrip(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, c.code, resp.StatusCode)
+			got := metav1.Status{}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
+			require.Equal(t, c.wants, got.Message)
+			require.Equal(t, "coredns", got.Details.Name)
+			if c.wants != theirs {
+				require.Equal(t, strconv.FormatInt(resp.ContentLength, 10), resp.Header.Get("Content-Length"))
+			}
+		})
+	}
+	t.Run("a body that is no Status is left as it is", func(t *testing.T) {
+		rt := NewImpersonatingRoundTripper(answering(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 403, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("no")), ContentLength: 2, Request: req}, nil
+		}))
+		req, err := http.NewRequestWithContext(ContextAsStepUser(WithHubStepUser(context.Background(), ann, project)), http.MethodGet, "https://hub"+joined, nil)
+		require.NoError(t, err)
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, "no", string(body))
+	})
 }

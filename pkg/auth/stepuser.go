@@ -26,8 +26,11 @@ import (
 	clustergatewayconfig "github.com/oam-dev/cluster-gateway/pkg/config"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
+
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 )
 
 type (
@@ -123,4 +126,19 @@ func userFor(ctx context.Context, p string) (user.Info, bool) {
 		return away.Info, away.Info != nil
 	}
 	return u, named
+}
+
+// awayRefusal is what a step's author or runner needs to know when a joined cluster refuses a request to p with ctx: who
+// the step acts as there, and what would let it. It is "" for any other request.
+func awayRefusal(ctx context.Context, p string) string {
+	away, ok := ctx.Value(awayStepUserKey{}).(awayStepUser)
+	if !ok || away.Info == nil || !leavesHub(p) {
+		return ""
+	}
+	advice := "start it again from a role that has it"
+	name := away.GetName()
+	if _, _, role := sessions.RoleOf(name); !role && strings.HasPrefix(name, serviceaccount.ServiceAccountUsernamePrefix) {
+		advice = "give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it"
+	}
+	return fmt.Sprintf("the Operation acts as %s in cluster %s, which has no such access there: %s", name, clusterAt(p), advice)
 }

@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/kubevela/pkg/util/net"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -74,7 +75,42 @@ func (rt *impersonatingRoundTripper) RoundTrip(req *http.Request) (*http.Respons
 		q.Add(impersonateKey, "true")
 		req.URL.RawQuery = q.Encode()
 	}
-	return rt.rt.RoundTrip(req)
+	resp, err := rt.rt.RoundTrip(req)
+	if err != nil || resp == nil || resp.StatusCode != http.StatusForbidden || !named {
+		return resp, err
+	}
+	if why := awayRefusal(ctx, req.URL.Path); why != "" {
+		return explain(resp, why)
+	}
+	return resp, nil
+}
+
+// maxRefusal is the longest refusal that is read to be explained: the API server's are a few lines.
+const maxRefusal = 1 << 20
+
+// explain adds why to the message of the refusal that resp is. One that is not a Status in JSON stays as it is.
+func explain(resp *http.Response, why string) (*http.Response, error) {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRefusal))
+	if err != nil {
+		_ = resp.Body.Close()
+		return nil, err
+	}
+	rest, status := resp.Body, metav1.Status{}
+	if json.Unmarshal(body, &status) != nil || status.Message == "" {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), rest), rest}
+		return resp, nil
+	}
+	_ = rest.Close()
+	status.Message += ": " + why
+	if body, err = json.Marshal(status); err != nil {
+		return nil, err
+	}
+	resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	return resp, nil
 }
 
 // answer is the response the API server would give req with refused, so that clients read it as one of its refusals.
