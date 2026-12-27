@@ -93,7 +93,8 @@ func pinnedDefinitions(op *v2alpha1.Operation, defs map[string]*v1beta1.Workflow
 }
 
 // stepContext is ctx as op's steps run with it: acting as the identity of the template, and confined, as an
-// Application's steps are, to the Operation's namespace and what the target's placements add.
+// Application's steps are, to the Operation's namespace and what the target's placements add, and to the clusters that
+// clusterCheck lets them reach.
 func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition) (context.Context, error) {
 	tmpl := op.Status.Template
 	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
@@ -107,6 +108,12 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 		ctx = target.handler.ContextWithRenderScope(ctx, target.appFile)
 	} else {
 		ctx = renderscope.WithAppNamespace(ctx, op.Namespace)
+		// Its namespace is its own in each cluster it runs in, as an Application's is where its topology places it.
+		placements := make(map[string][]string, len(op.Spec.Clusters))
+		for _, cluster := range op.Spec.Clusters {
+			placements[cluster] = []string{op.Namespace}
+		}
+		ctx = renderscope.WithPlacements(ctx, placements)
 		if op.Spec.Removal != nil {
 			ctx = tenancyctx.With(ctx, opoperation.RemovedInfo(op))
 		} else if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
@@ -121,7 +128,7 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 	if err != nil {
 		return nil, errors.Wrap(err, "find who the steps run as in other clusters")
 	}
-	ctx = auth.WithHubStepUser(ctx, who, away)
+	ctx = auth.WithClusterCheck(auth.WithHubStepUser(ctx, who, away), r.clusterCheck(op))
 	ctx = oamprovidertypes.WithRuntimeParams(ctx, oamprovidertypes.RuntimeParams{
 		KubeClient:    r.StepClient,
 		KubeConfig:    r.StepConfig,

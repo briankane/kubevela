@@ -243,9 +243,9 @@ func TestStepsReachOtherClustersAsComponentsDo(t *testing.T) {
 			auth.ProjectIdentity = func(_ context.Context, ns string) (user.Info, bool) {
 				return &user.DefaultInfo{Name: "system:serviceaccount:" + ns + ":vela-project"}, c.project
 			}
-			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1"}}
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "run-1"}, Spec: v2alpha1.OperationSpec{Clusters: []string{"east"}, Invoker: &v2alpha1.OperationInvoker{User: "ann"}}}
 			op.Status.Template = &v2alpha1.OperationTemplateSnapshot{Namespace: oam.SystemDefinitionNamespace}
-			ctx, err := (&Reconciler{Client: h}).stepContext(context.Background(), op, nil, nil)
+			ctx, err := (&Reconciler{Client: h, Decider: &roster{may: map[string][]string{"ann": {"east"}}}}).stepContext(context.Background(), op, nil, nil)
 			require.NoError(t, err)
 			for path, want := range map[string]string{away: c.want, "/api/v1/namespaces/team/configmaps": "system:serviceaccount:vela-system:vela-operations"} {
 				req, err := http.NewRequestWithContext(auth.ContextAsStepUser(ctx), http.MethodGet, "https://hub"+path, nil)

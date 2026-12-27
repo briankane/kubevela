@@ -19,9 +19,14 @@
 package auth
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/kubevela/pkg/util/net"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/transport"
 	"k8s.io/klog/v2"
@@ -38,7 +43,8 @@ type impersonatingRoundTripper struct {
 }
 
 // NewImpersonatingRoundTripper will add an ImpersonateUser header to a request
-// if the context has a specific user whom to act-as, there (WithHubStepUser).
+// if the context has a specific user whom to act-as, there (WithHubStepUser), and
+// refuse one to a cluster its step may not reach (WithClusterCheck).
 func NewImpersonatingRoundTripper(rt http.RoundTripper) http.RoundTripper {
 	return &impersonatingRoundTripper{
 		rt: rt,
@@ -47,6 +53,15 @@ func NewImpersonatingRoundTripper(rt http.RoundTripper) http.RoundTripper {
 
 func (rt *impersonatingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
+	if refused, err := refusedAt(ctx, req.URL.Path); err != nil || refused != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		return answer(req, refused)
+	}
 	req = req.Clone(ctx)
 	userInfo, named := userFor(ctx, req.URL.Path)
 	klog.V(7).Infof("impersonation request log. path: %s method: %s user info: %+v", req.URL.String(), req.Method, userInfo)
@@ -60,6 +75,22 @@ func (rt *impersonatingRoundTripper) RoundTrip(req *http.Request) (*http.Respons
 		req.URL.RawQuery = q.Encode()
 	}
 	return rt.rt.RoundTrip(req)
+}
+
+// answer is the response the API server would give req with refused, so that clients read it as one of its refusals.
+func answer(req *http.Request, refused *kerrors.StatusError) (*http.Response, error) {
+	status := refused.Status()
+	status.TypeMeta = metav1.TypeMeta{Kind: "Status", APIVersion: "v1"}
+	body, err := json.Marshal(status)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{
+		Status: http.StatusText(int(status.Code)), StatusCode: int(status.Code),
+		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body:   io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Request: req,
+	}, nil
 }
 
 func (rt *impersonatingRoundTripper) CancelRequest(req *http.Request) {

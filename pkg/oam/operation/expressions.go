@@ -34,10 +34,14 @@ func holdsExpression(s string) bool { return strings.Contains(s, "$(") }
 // ClusterGiven is the cluster d names, in an Operation given params. It is "" when d names none, and when that depends on
 // more than params, so cannot be told before the step starts.
 func (d Dispatch) ClusterGiven(params map[string]interface{}) string {
-	if !holdsExpression(d.Cluster) {
-		return d.Cluster
+	return clusterGiven(d.Cluster, params)
+}
+
+func clusterGiven(name string, params map[string]interface{}) string {
+	if !holdsExpression(name) {
+		return name
 	}
-	raw, err := json.Marshal(d.Cluster)
+	raw, err := json.Marshal(name)
 	if err != nil {
 		return ""
 	}

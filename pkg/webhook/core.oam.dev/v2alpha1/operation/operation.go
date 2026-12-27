@@ -339,30 +339,13 @@ func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		strings.Join(not, ", "), what, metav1.FormatLabelSelector(selector))}, nil
 }
 
-// asker asks what one person may do in the namespace of an Operation.
-type asker func(verb, resource, name string) (bool, error)
-
-func askerFor(ctx context.Context, cli client.Client, decider access.Decider, ns string, who access.Subject) (asker, error) {
-	// Without the gate the hub need not serve the CRDs the default grant is read through.
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
-		var err error
-		if who, err = tenancy.WithHubDefault(ctx, cli, ns, who); err != nil {
-			return nil, err
-		}
-	}
-	return func(verb, resource, name string) (bool, error) {
-		d, err := decider.Decide(ctx, access.Request{Subject: who, Verb: verb, Group: groupOf(resource), Resource: resource, Name: name, Namespace: ns})
-		return d.Allowed, err
-	}, nil
-}
-
-func (v *Validator) asker(ctx context.Context, req admission.Request) (asker, error) {
-	return askerFor(ctx, v.Client, v.Decider, req.Namespace, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
+func (v *Validator) asker(ctx context.Context, req admission.Request) (oamoperation.Asker, error) {
+	return oamoperation.AskerFor(ctx, v.Client, v.Decider, req.Namespace, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
 }
 
 // mayUse is why whoever made req does not hold verb on tmpl, or nil. In a project under a ceiling, a template from
 // outside it is answered as one that is not there, and the reason logged.
-func (v *Validator) mayUse(ctx context.Context, req admission.Request, ask asker, verb string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (*field.Error, error) {
+func (v *Validator) mayUse(ctx context.Context, req admission.Request, ask oamoperation.Asker, verb string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate) (*field.Error, error) {
 	ns, qualified := req.Namespace, access.QualifiedName(tmpl.GetNamespace(), tmpl.GetName())
 	ok, err := ask(verb, "operationtemplates", qualified)
 	if err != nil || ok {
@@ -444,12 +427,12 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		}
 	}
 	for i, c := range op.Spec.Clusters {
-		ok, err := ask(access.VerbOperate, "virtualclusters", c)
+		ok, err := ask(access.VerbOperate, oamoperation.ClusterResource, c)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), fmt.Sprintf("%s may not operate on cluster %s for %s", who, c, ns)))
+			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), oamoperation.NotOnCluster(who, c, ns)))
 		}
 	}
 	if tmpl.Spec.Attach.RunOnce && op.Spec.Target != nil {
@@ -458,7 +441,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			return nil, err
 		}
 		for _, c := range away {
-			ok, err := ask(access.VerbOperate, "virtualclusters", c)
+			ok, err := ask(access.VerbOperate, oamoperation.ClusterResource, c)
 			if err != nil {
 				return nil, err
 			}
@@ -488,12 +471,23 @@ func (v *Validator) unasked(ctx context.Context, ns string, op *v2alpha1.Operati
 	return slices.DeleteFunc(oamoperation.ClusterNames(placements), func(c string) bool { return slices.Contains(op.Spec.Clusters, c) }), nil
 }
 
-// childRefusals are why who may not have op dispatch what it may: a template that takes a grant of its own, or a cluster
-// its steps name. It is asked before op starts, so that none of it is refused half way.
-func childRefusals(ask asker, ns, who string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
+// childRefusals are why who may not have op do what its steps say: dispatch a template that takes a grant of its own, or go
+// to a cluster they name. It is asked before op starts, so that as little as can be is refused half way.
+func childRefusals(ask oamoperation.Asker, ns, who string, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
 	at := field.NewPath("spec", "template")
 	var errs field.ErrorList
 	asked := map[string]bool{}
+	mayReach := func(step, does, cluster string) error {
+		if cluster == "" || asked[cluster] || slices.Contains(op.Spec.Clusters, cluster) {
+			return nil
+		}
+		asked[cluster] = true
+		ok, err := ask(access.VerbOperate, oamoperation.ClusterResource, cluster)
+		if err == nil && !ok {
+			errs = append(errs, field.Forbidden(at, fmt.Sprintf("its step %s %s cluster %s, and %s may not operate on it for %s", step, does, cluster, who, ns)))
+		}
+		return err
+	}
 	// Parameters that do not fit are refused elsewhere.
 	params, _ := oamoperation.ResolveParameters(tmpl.Spec.Parameters, op.Spec.Parameters)
 	for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
@@ -508,29 +502,25 @@ func childRefusals(ask asker, ns, who string, op *v2alpha1.Operation, tmpl *v2al
 					t.Namespace, t.Name, who, qualified, ns)))
 			}
 		}
+		// What a dispatched template is given is not known yet. A cluster that cannot be told now is asked about when its
+		// Operation is created, or when a step gets to it.
+		var given map[string]interface{}
+		if t == tmpl {
+			given = params
+		}
+		for _, s := range oamoperation.ClustersNamed(&t.Spec, given) {
+			if err := mayReach(s.Step, "goes to", s.Cluster); err != nil {
+				return nil, err
+			}
+		}
 		dispatches, err := oamoperation.Dispatches(&t.Spec)
 		if err != nil {
 			// Whoever may run it is told why it cannot be.
 			continue
 		}
 		for _, d := range dispatches {
-			// What a dispatched template is given is not known yet. A cluster that cannot be told now is asked about when
-			// its Operation is created.
-			var given map[string]interface{}
-			if t == tmpl {
-				given = params
-			}
-			cluster := d.ClusterGiven(given)
-			if cluster == "" || asked[cluster] || slices.Contains(op.Spec.Clusters, cluster) {
-				continue
-			}
-			asked[cluster] = true
-			ok, err := ask(access.VerbOperate, "virtualclusters", cluster)
-			if err != nil {
+			if err := mayReach(d.Step, "runs in", d.ClusterGiven(given)); err != nil {
 				return nil, err
-			}
-			if !ok {
-				errs = append(errs, field.Forbidden(at, fmt.Sprintf("its step %s runs in cluster %s, and %s may not operate on it for %s", d.Step, cluster, who, ns)))
 			}
 		}
 	}
@@ -549,11 +539,4 @@ func untold(ctx context.Context, cli client.Client, ns string, tmpl *v2alpha1.Op
 	}
 	m, err := tenancy.Lookup(ctx, cli, ns)
 	return tenancy.Limited(m.Chain), err
-}
-
-func groupOf(resource string) string {
-	if resource == "virtualclusters" {
-		return "cluster.core.oam.dev"
-	}
-	return "core.oam.dev"
 }

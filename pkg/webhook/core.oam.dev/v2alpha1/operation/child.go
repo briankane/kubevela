@@ -156,16 +156,16 @@ func (v *Validator) newClusters(ctx context.Context, ns string, op, parent *v2al
 			continue
 		}
 		who := op.Spec.Invoker
-		ask, err := askerFor(ctx, v.Client, v.Decider, ns, access.Subject{User: who.User, Groups: who.Groups})
+		ask, err := oamoperation.AskerFor(ctx, v.Client, v.Decider, ns, access.Subject{User: who.User, Groups: who.Groups})
 		if err != nil {
 			return nil, err
 		}
-		ok, err := ask(access.VerbOperate, "virtualclusters", c)
+		ok, err := ask(access.VerbOperate, oamoperation.ClusterResource, c)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(field.NewPath("spec", "clusters").Index(i), fmt.Sprintf("%s may not operate on cluster %s for %s", who.User, c, ns)))
+			errs = append(errs, field.Forbidden(field.NewPath("spec", "clusters").Index(i), oamoperation.NotOnCluster(who.User, c, ns)))
 		}
 	}
 	return errs, nil

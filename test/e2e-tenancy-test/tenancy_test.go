@@ -1099,6 +1099,88 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(out).Should(And(ContainSubstring("rounds-round-1-stock-"+spokeName), Not(ContainSubstring("rounds-round-0"))))
 	})
 
+	It("lets a step reach another cluster if whoever runs the Operation may operate there", func() {
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-reach.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		applyFile("testdata/operation-reach.yaml")
+		Expect(hub.Create(ctx, app(webNS, "till", "e2e-db", topology("local", webNS)))).Should(Succeed())
+		Eventually(func() error {
+			return hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "till"}, &corev1.ConfigMap{})
+		}, 2*time.Minute).Should(Succeed())
+
+		mayOperateOn := func(clusters ...string) []rbacv1.PolicyRule {
+			return []rbacv1.PolicyRule{
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations"}, Verbs: []string{"create", "get"}},
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.e2e-reach", "vela-system.e2e-mark", "vela-system.e2e-look", "vela-system.e2e-look-later"}, Verbs: []string{access.VerbInvoke}},
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"till"}, Verbs: []string{access.VerbOperate}},
+				{APIGroups: []string{"cluster.core.oam.dev"}, Resources: []string{"virtualclusters"}, ResourceNames: clusters, Verbs: []string{access.VerbOperate}},
+			}
+		}
+		role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "e2e-oncall"}, Rules: mayOperateOn("local")}
+		Expect(hub.Create(ctx, role)).Should(Succeed())
+		Expect(hub.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "e2e-oncall"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "e2e-oncall"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "e2e-ann"}}})).Should(Succeed())
+		ann := as("e2e-ann", "system:authenticated")
+		run := func(name string, spec v2alpha1.OperationSpec) *v2alpha1.Operation {
+			GinkgoHelper()
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: spec}
+			Eventually(func() error { return ann.Create(ctx, op) }, time.Minute).Should(Succeed())
+			return op
+		}
+		over := func(op *v2alpha1.Operation, phase v2alpha1.OperationPhase) string {
+			GinkgoHelper()
+			var raw []byte
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ = json.Marshal(op.Status.Workflows)
+				g.Expect(op.Status.Phase).Should(Equal(phase), "%s %s", op.Status.Message, raw)
+			}, 4*time.Minute).Should(Succeed())
+			return string(raw)
+		}
+		onSpoke := func(name string) map[string]string {
+			cm := &corev1.ConfigMap{}
+			if err := spoke.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, cm); err != nil {
+				return map[string]string{"error": string(apierrors.ReasonForError(err))}
+			}
+			return cm.Data
+		}
+		reach := v2alpha1.OperationSpec{Template: "e2e-reach", Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "till", Name: "till"}}
+
+		op := run("reach-refused", *reach.DeepCopy())
+		Expect(op.Spec.Clusters).Should(Equal([]string{"local"}))
+		Expect(over(op, v2alpha1.OperationPhaseFailed)).Should(ContainSubstring("e2e-ann may not operate on cluster " + spokeName + " for " + webNS))
+		Expect(onSpoke("reach-refused")).Should(Equal(map[string]string{"error": "NotFound"}))
+
+		By("before it starts, where a step of KubeVela's own names the cluster")
+		mark := *reach.DeepCopy()
+		mark.Template = "e2e-mark"
+		Expect(ann.Create(ctx, &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "mark-refused"}, Spec: mark})).Should(
+			MatchError(ContainSubstring("its step mark goes to cluster " + spokeName + ", and e2e-ann may not operate on it for " + webNS)))
+
+		By("once they are given it")
+		edit(role, client.ObjectKeyFromObject(role), func() { role.Rules = mayOperateOn("local", spokeName) })
+		Eventually(func() bool {
+			return allowed(access.Subject{User: "e2e-ann", Groups: []string{"system:authenticated"}}, webNS, access.VerbOperate, "cluster.core.oam.dev", "virtualclusters", spokeName)
+		}, time.Minute).Should(BeTrue())
+		over(run("reach-allowed", *reach.DeepCopy()), v2alpha1.OperationPhaseSucceeded)
+		Expect(onSpoke("reach-allowed")).Should(Equal(map[string]string{"from": "local"}))
+
+		By("an Operation of no target reads in the cluster it runs in")
+		Expect(spoke.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "seen"}, Data: map[string]string{"says": "hello"}})).Should(Succeed())
+		over(run("look-on-spoke", v2alpha1.OperationSpec{Template: "e2e-look", Clusters: []string{spokeName}}), v2alpha1.OperationPhaseSucceeded)
+		Expect(onSpoke("look-on-spoke")).Should(Equal(map[string]string{"said": "hello"}))
+
+		By("and stops there once the role is taken away")
+		op = run("look-too-late", v2alpha1.OperationSpec{Template: "e2e-look-later", Clusters: []string{spokeName}})
+		edit(role, client.ObjectKeyFromObject(role), func() { role.Rules = mayOperateOn("local") })
+		over(op, v2alpha1.OperationPhaseFailed)
+		Expect(onSpoke("look-too-late")).Should(Equal(map[string]string{"error": "NotFound"}))
+	})
+
 	It("fails over from one cluster to another once two people approve, and back once somebody says so", func() {
 		DeferCleanup(func() {
 			for _, obj := range readFile("testdata/operation-failover.yaml") {

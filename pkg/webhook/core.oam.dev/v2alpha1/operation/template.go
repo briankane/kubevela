@@ -219,7 +219,7 @@ func (v *TemplateValidator) dispatches(ctx context.Context, author authnv1.UserI
 	if slices.ContainsFunc(reached, func(t *v2alpha1.OperationTemplate) bool { return t.Namespace == tmpl.Namespace && t.Name == tmpl.Name }) {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec", "workflow", "steps"), "a template that it dispatches dispatches this one again, which would never end")}, nil, nil
 	}
-	ask, err := askerFor(ctx, v.Client, v.Decider, tmpl.Namespace, access.Subject{User: author.Username, Groups: author.Groups})
+	ask, err := oamoperation.AskerFor(ctx, v.Client, v.Decider, tmpl.Namespace, access.Subject{User: author.Username, Groups: author.Groups})
 	if err != nil {
 		return nil, nil, err
 	}

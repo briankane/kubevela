@@ -17,11 +17,15 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path"
 	"strings"
 
 	"github.com/kubevela/pkg/multicluster"
 	clustergatewayconfig "github.com/oam-dev/cluster-gateway/pkg/config"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
 )
@@ -61,15 +65,55 @@ func ContextAsStepUser(ctx context.Context) context.Context {
 // gatewayPath is what the path of every request to a joined cluster starts with.
 var gatewayPath = "/" + path.Join("apis", clustergatewayconfig.MetaApiGroupName, clustergatewayconfig.MetaApiVersionName, clustergatewayconfig.MetaApiResourceName) + "/"
 
-// leavesHub reports whether a request to p goes to a joined cluster. It goes by the path rather than the cluster on the
-// context, which a step chooses and which may name one while the request stays on the hub.
-func leavesHub(p string) bool {
+// clusterAt is the joined cluster a request to p, a clean path, goes to, or "" for one that stays on the hub. It goes by
+// the path rather than the cluster on the context, which a step chooses and which may name one while the request stays.
+func clusterAt(p string) string {
 	rest, ok := strings.CutPrefix(p, gatewayPath)
-	if !ok || path.Clean(p) != p {
-		return false
+	if !ok {
+		return ""
 	}
 	cluster, rest, _ := strings.Cut(rest, "/")
-	return !multicluster.IsLocal(cluster) && (rest == "proxy" || strings.HasPrefix(rest, "proxy/"))
+	if multicluster.IsLocal(cluster) || (rest != "proxy" && !strings.HasPrefix(rest, "proxy/")) {
+		return ""
+	}
+	return cluster
+}
+
+// leavesHub reports whether a request to p goes to a joined cluster. One whose path is not clean counts as the hub's.
+func leavesHub(p string) bool {
+	return path.Clean(p) == p && clusterAt(p) != ""
+}
+
+// ClusterCheck is why a step may not reach cluster, or "". An error is about finding out. What it requests with ctx goes to
+// the hub as KubeVela, whoever the step acts as and wherever it does.
+type ClusterCheck func(ctx context.Context, cluster string) (refusal string, err error)
+
+type clusterCheckKey struct{}
+
+// WithClusterCheck has check asked before each request that a step makes to a joined cluster, whether it reads or writes.
+// What KubeVela itself requests with ctx is not asked about.
+func WithClusterCheck(ctx context.Context, check ClusterCheck) context.Context {
+	return context.WithValue(ctx, clusterCheckKey{}, check)
+}
+
+// refusedAt is the API error that a request to p with ctx is answered with in place of being sent, or nil.
+func refusedAt(ctx context.Context, p string) (*kerrors.StatusError, error) {
+	check, ok := ctx.Value(clusterCheckKey{}).(ClusterCheck)
+	if _, named := NamedUserFrom(ctx); !ok || !named {
+		return nil, nil
+	}
+	cluster := clusterAt(path.Clean(p))
+	if cluster == "" {
+		return nil, nil
+	}
+	refusal, err := check(multicluster.WithCluster(request.WithUser(ctx, nil), multicluster.Local), cluster)
+	if err != nil {
+		return nil, fmt.Errorf("ask whether the step may reach cluster %s: %w", cluster, err)
+	}
+	if refusal == "" {
+		return nil, nil
+	}
+	return kerrors.NewForbidden(schema.GroupResource{Group: clustergatewayconfig.MetaApiGroupName, Resource: "virtualclusters"}, cluster, errors.New(refusal)), nil
 }
 
 // userFor is who a request to p with ctx is made as, and false for one made with KubeVela's own access.

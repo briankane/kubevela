@@ -51,6 +51,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -73,6 +74,8 @@ type Reconciler struct {
 	// request is made, and authorized, as the identity the steps run as.
 	StepClient client.Client
 	StepConfig *rest.Config
+	// Decider says which joined clusters the steps may reach for whoever invoked an Operation (clusterCheck).
+	Decider access.Decider
 	// DefaultOperationTTL is how long a terminal Operation is kept before
 	// being deleted, when the Operation itself sets no
 	// spec.ttlSecondsAfterFinished. Zero disables the default (no automatic
@@ -657,6 +660,7 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 	r := Reconciler{
 		StepClient:          velacache.WithoutIndexes(stepClient),
 		StepConfig:          mgr.GetConfig(),
+		Decider:             access.Logged(access.Review{Client: mgr.GetClient()}),
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),
 		Scheme:              mgr.GetScheme(),
