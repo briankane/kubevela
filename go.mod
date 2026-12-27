@@ -42,6 +42,7 @@ require (
 	github.com/imdario/mergo v0.3.16
 	github.com/jeremywohl/flatten/v2 v2.0.0-20211013061545-07e4a09fb8e4
 	github.com/klauspost/compress v1.20.5
+	github.com/kubevela/kube-trigger v0.1.2-0.20261009024712-394932042ab6
 	github.com/kubevela/pkg v1.12.0
 	github.com/kubevela/workflow v0.8.0
 	github.com/kyokomi/emoji v2.2.4+incompatible
@@ -328,3 +329,5 @@ replace (
 )
 
 replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261222213508-36426b680b53
+
+replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261224075101-e1578c551de7

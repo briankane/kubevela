@@ -1,0 +1,170 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package clusterplane holds whoever writes a ClusterPlane with triggers to what they may start themselves.
+package clusterplane
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	admissionv1 "k8s.io/api/admission/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
+)
+
+// ValidatingPath is where the API server sends ClusterPlanes and ClusterPlaneRevisions.
+const ValidatingPath = "/validating-core-oam-dev-v1beta1-clusterplanes"
+
+const revisionKind = "ClusterPlaneRevision"
+
+// Register serves ValidatingPath.
+func Register(mgr manager.Manager) {
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: New(mgr.GetClient())})
+}
+
+// New is a Validator that reads with cli.
+func New(cli client.Client) *Validator {
+	return &Validator{Client: cli, Self: &operation.Self{Client: cli}, Decider: access.Logged(access.Review{Client: cli})}
+}
+
+// Validator refuses triggers from somebody who may not use the ServiceAccount each names or invoke its template, since those
+// decide what is done and as whom. A plane is checked where its triggers or the version it is published at change, and a
+// revision that KubeVela did not write as it is made.
+type Validator struct {
+	Client  client.Client
+	Decider access.Decider
+	Self    *operation.Self
+}
+
+// Handle implements admission.Handler.
+func (v *Validator) Handle(ctx context.Context, req admission.Request) admission.Response {
+	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
+		return admission.Allowed("")
+	}
+	triggers, err := v.changed(ctx, req)
+	if err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+	return v.Triggers(ctx, req, field.NewPath("spec", "triggers"), triggers)
+}
+
+// Triggers refuses those of triggers, which are at path, that whoever made req may not have.
+func (v *Validator) Triggers(ctx context.Context, req admission.Request, path *field.Path, triggers []v1beta1.ClusterPlaneTrigger) admission.Response {
+	var errs field.ErrorList
+	var warnings []string
+	for i, t := range triggers {
+		at := path.Index(i).Child("operation")
+		ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{
+			Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: req.Namespace, Name: t.Operation.ServiceAccountName})
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if !ok {
+			errs = append(errs, field.Forbidden(at.Child("serviceAccountName"),
+				fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", req.UserInfo.Username, req.Namespace, t.Operation.ServiceAccountName)))
+		}
+		refused, err := v.template(ctx, req, at.Child("template"), t.Operation.Template)
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if refused != nil && refused.Type == field.ErrorTypeForbidden && access.AccessMode == access.ModeAudit {
+			warnings = append(warnings, "--access-mode=enforce would refuse "+refused.Error())
+		} else if refused != nil {
+			errs = append(errs, refused)
+		}
+	}
+	if len(errs) > 0 {
+		return admission.Denied(errs.ToAggregate().Error()).WithWarnings(warnings...)
+	}
+	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// changed are the triggers that req has to be checked for.
+func (v *Validator) changed(ctx context.Context, req admission.Request) ([]v1beta1.ClusterPlaneTrigger, error) {
+	if req.Kind.Kind == revisionKind {
+		rev := &v1beta1.ClusterPlaneRevision{}
+		if err := json.Unmarshal(req.Object.Raw, rev); err != nil || req.Operation != admissionv1.Create || len(rev.Spec.Plane.Triggers) == 0 {
+			return nil, err
+		}
+		if self, err := v.Self.Is(ctx, req.UserInfo); err != nil || self {
+			return nil, err
+		}
+		return rev.Spec.Plane.Triggers, nil
+	}
+	next, was := &v1beta1.ClusterPlane{}, &v1beta1.ClusterPlane{}
+	if err := json.Unmarshal(req.Object.Raw, next); err != nil {
+		return nil, err
+	}
+	if req.Operation == admissionv1.Update {
+		if err := json.Unmarshal(req.OldObject.Raw, was); err != nil {
+			return nil, err
+		}
+		version := v1alpha1.AnnotationPlaneVersion
+		if equality.Semantic.DeepEqual(was.Spec.Triggers, next.Spec.Triggers) && was.Annotations[version] == next.Annotations[version] {
+			return nil, nil
+		}
+	}
+	return next.Spec.Triggers, nil
+}
+
+// template is why whoever made req may not have a trigger start name, or why no trigger can.
+func (v *Validator) template(ctx context.Context, req admission.Request, at *field.Path, name string) (*field.Error, error) {
+	tmpl, err := oamoperation.FindTemplate(ctx, v.Client, req.Namespace, name)
+	if apierrors.IsNotFound(err) {
+		return field.NotFound(at, name), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	who := access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		if who, err = tenancy.WithHubDefault(ctx, v.Client, req.Namespace, who); err != nil {
+			return nil, err
+		}
+	}
+	d, err := v.Decider.Decide(ctx, access.Request{Subject: who, Verb: access.VerbInvoke, Group: v2alpha1.SchemeGroupVersion.Group, Resource: "operationtemplates",
+		Name: access.QualifiedName(tmpl.Namespace, tmpl.Name), Namespace: req.Namespace})
+	if err != nil {
+		return nil, err
+	}
+	if !d.Allowed {
+		return field.Forbidden(at, fmt.Sprintf("%s may not invoke OperationTemplate %s/%s", req.UserInfo.Username, tmpl.Namespace, tmpl.Name)), nil
+	}
+	if tmpl.Spec.Attach.Hook != nil || oamoperation.Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeNone {
+		return field.Invalid(at, name, "a trigger has no target: its template needs attach.scope None, and no hook"), nil
+	}
+	return nil, nil
+}

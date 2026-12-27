@@ -283,6 +283,11 @@ type ApplicationSourceStatus struct {
 	// binding asked for true, Message says which of them won.
 	// +optional
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
+	// UpdateAvailable says that a component read another value than the one it
+	// runs with, and keeps, since AutoUpdate is false. The next run of the
+	// workflow takes it. It is worked out once the workflow has succeeded.
+	// +optional
+	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 	// Message explains a result about the binding as a whole - most often why
 	// AutoUpdate is false on a binding that asked for true. A failure to resolve
 	// belongs to the entry that failed, and is reported on that Resolution.

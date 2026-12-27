@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
@@ -44,7 +45,7 @@ func (r *Reconciler) statusWriter(own context.Context, op *v2alpha1.Operation, c
 		}
 		err := workflowoperation.RecordStatus(own, r.APIReader, r.Client,
 			client.ObjectKey{Namespace: op.Namespace, Name: target.ApplicationName()}, component, cluster, op.Name, patch)
-		if err != nil && (passing(err) || kerrors.IsConflict(err)) {
+		if err != nil && (opoperation.Passing(err) || kerrors.IsConflict(err)) {
 			return oamprovidertypes.Outcome{}, err
 		}
 		if err != nil {

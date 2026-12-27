@@ -61,6 +61,9 @@ var BuiltinEffects = map[string]map[string]string{
 	"vela/metrics":    effect(cuexruntime.EffectRead, "#PromCheck"),
 	"vela/multicluster": merged(effect(cuexruntime.EffectRead, "#GetPlacementsFromTopologyPolicies"),
 		effect(cuexruntime.EffectList, "#ListClusters")),
+	// What it starts, moves, scales and replaces are writes, whether or not the function then waits.
+	"vela/fleet": merged(effect(cuexruntime.EffectRead, "#GetCluster", "#GetBlueprint", "#CurrentRollout", "#WaitClusters", "#GetRollout", "#WaitRollout",
+		"#GetPool", "#WaitPool"), effect(cuexruntime.EffectList, "#ListClusters", "#ListPools")),
 	"vela/oam": effect(cuexruntime.EffectRead, "#LoadComponets", "#LoadComponetsInOrder", "#LoadPolicies", "#RenderComponent"),
 	// Renders read a chart, an addon or a crate and write nothing.
 	"vela/helm":  effect(cuexruntime.EffectRead, "#Render"),
@@ -101,8 +104,11 @@ var groupsByFunction = map[string]string{
 
 // builtinGroup is the group of a built-in function, or "" for one that reaches nothing.
 func builtinGroup(path, name string) string {
-	if path == "vela/velaconfig" {
+	switch path {
+	case "vela/velaconfig":
 		return "configs"
+	case "vela/fleet":
+		return "clusters"
 	}
 	return groupsByFunction[name]
 }

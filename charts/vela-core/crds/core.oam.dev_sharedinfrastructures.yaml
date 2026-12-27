@@ -1,0 +1,1689 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: sharedinfrastructures.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: SharedInfrastructure
+    listKind: SharedInfrastructureList
+    plural: sharedinfrastructures
+    singular: sharedinfrastructure
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.health.status
+      name: HEALTH
+      type: string
+    - jsonPath: .status.health.message
+      name: MESSAGE
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          SharedInfrastructure is infrastructure that several clusters use and none of them owns, such as a region's VPC. Its plane is
+          set up once, on the hub. Clusters and ClusterPools name it in spec.shared, and it can't be deleted while any does.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: SharedInfrastructureSpec is one piece of infrastructure that
+              several clusters use.
+            properties:
+              deletionPolicy:
+                default: delete
+                description: DeletionPolicy is delete unless it is set.
+                enum:
+                - delete
+                - orphan
+                type: string
+              plane:
+                description: Plane is what it is made of. A change is applied at once,
+                  as to an Application.
+                properties:
+                  components:
+                    description: |-
+                      Components are set up in dependsOn order. Their properties may read $(context.infrastructure.name),
+                      $(context.infrastructure.labels.<label>) and $(context.shared.<name>.<output>), of what spec.shared names.
+                    items:
+                      description: ApplicationComponent describe the component of
+                        application
+                      properties:
+                        dependsOn:
+                          items:
+                            type: string
+                          type: array
+                        externalRevision:
+                          description: ExternalRevision specified the component revisionName
+                          type: string
+                        inputs:
+                          description: StepInputs defines variable input of WorkflowStep
+                          items:
+                            description: InputItem defines an input variable of WorkflowStep
+                            properties:
+                              from:
+                                type: string
+                              parameterKey:
+                                type: string
+                            required:
+                            - from
+                            type: object
+                          type: array
+                        name:
+                          type: string
+                        outputs:
+                          description: StepOutputs defines output variable of WorkflowStep
+                          items:
+                            description: OutputItem defines an output variable of
+                              WorkflowStep
+                            properties:
+                              name:
+                                type: string
+                              valueFrom:
+                                type: string
+                            required:
+                            - name
+                            - valueFrom
+                            type: object
+                          type: array
+                        properties:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        scopes:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            scopes in ApplicationComponent defines the component-level scopes
+                            the format is <scope-type:scope-instance-name> pairs, the key represents type of `ScopeDefinition` while the value represent the name of scope instance.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        traits:
+                          description: Traits define the trait of one component, the
+                            type must be array to keep the order.
+                          items:
+                            description: ApplicationTrait defines the trait of application
+                            properties:
+                              properties:
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              type:
+                                type: string
+                            required:
+                            - type
+                            type: object
+                          type: array
+                        type:
+                          type: string
+                      required:
+                      - name
+                      - type
+                      type: object
+                    minItems: 1
+                    type: array
+                  namespace:
+                    default: vela-system
+                    description: Namespace is where what names no namespace goes.
+                      It is made on the hub if it is not there.
+                    type: string
+                  outputs:
+                    description: Outputs are what clusters read as $(context.shared.<name>.<output>).
+                      One that is read can't be taken away.
+                    items:
+                      description: ClusterPlaneOutput is a value read from what a
+                        plane made on a cluster, once the plane is healthy there.
+                      properties:
+                        name:
+                          maxLength: 63
+                          pattern: ^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$
+                          type: string
+                        valueFrom:
+                          description: |-
+                            ClusterPlaneOutputFrom is where an output is read. It is never a Secret: outputs are kept in status, for anyone who may
+                            read the SpokeCluster.
+                          properties:
+                            component:
+                              type: string
+                            fieldPath:
+                              description: FieldPath is a JSONPath in the object,
+                                such as status.loadBalancer.ingress[0].ip.
+                              minLength: 1
+                              type: string
+                            kind:
+                              description: Kind picks one of the component's objects.
+                                Without it the output is read from its workload.
+                              type: string
+                              x-kubernetes-validations:
+                              - message: an output is kept in status, so it cannot
+                                  come from a Secret
+                                rule: self != 'Secret'
+                          required:
+                          - component
+                          - fieldPath
+                          type: object
+                      required:
+                      - name
+                      - valueFrom
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  policies:
+                    description: 'Policies are an Application''s. A topology is refused:
+                      it is all on the hub.'
+                    items:
+                      description: AppPolicy defines a global policy for all components
+                        in the app.
+                      properties:
+                        name:
+                          description: Name is the unique name of the policy.
+                          type: string
+                        properties:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type:
+                          description: Type is the type of the policy
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    type: array
+                  sources:
+                    description: Sources are read with KubeVela's own access. Components
+                      read them as $(source.<name>.<field>).
+                    items:
+                      description: ClusterPlaneSource is something outside the plane
+                        that it reads, through a SourceDefinition.
+                      properties:
+                        autoUpdate:
+                          description: |-
+                            AutoUpdate applies a changed value to each cluster as soon as it is seen. Without it a cluster keeps the value it read
+                            when what it is sent last changed, until that changes again.
+                          type: boolean
+                        name:
+                          description: Name is what it is read by, so it has no hyphen,
+                            which an expression takes for a minus.
+                          maxLength: 63
+                          pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                          type: string
+                        properties:
+                          description: Properties may read what a component's may,
+                            and $(source.<name>.<field>) of another source.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type:
+                          description: Type is the SourceDefinition. Publishing the
+                            plane keeps the version that it has then, where it has
+                            one.
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  triggers:
+                    description: Triggers start Operations on the hub.
+                    items:
+                      description: |-
+                        ClusterPlaneTrigger starts an Operation on a cluster when its source fires, unless the last one it started there has still
+                        to finish.
+                      properties:
+                        cooldown:
+                          description: Cooldown is how long after it fired the trigger
+                            ignores events.
+                          type: string
+                        filter:
+                          description: |-
+                            Filter is a CUE expression, or a CEL one written $( ), over the event, such as context.data.status.phase == "Ready".
+                            The trigger fires where it is true. Without one it fires on every event.
+                          type: string
+                        name:
+                          maxLength: 63
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        operation:
+                          description: Operation is what it starts.
+                          properties:
+                            parameters:
+                              description: |-
+                                Parameters are the template's. They may read what a component's properties may, other than sources, since the Operation
+                                keeps them as they are.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            serviceAccountName:
+                              description: |-
+                                ServiceAccountName is the ServiceAccount, in the plane's namespace, that creates the Operation and is its invoker. It
+                                needs what a person doing so would. Whoever publishes the plane has to hold use on it, and invoke on the template.
+                              minLength: 1
+                              type: string
+                            template:
+                              description: Template is an OperationTemplate with attach.scope
+                                None, in the plane's namespace or vela-system.
+                              minLength: 1
+                              type: string
+                          required:
+                          - serviceAccountName
+                          - template
+                          type: object
+                        source:
+                          description: ClusterPlaneTriggerSource is what fires a trigger.
+                          properties:
+                            properties:
+                              description: |-
+                                Properties are schedule and timeZone for a cronjob, and apiVersion, kind, name, matchingLabels and events for a
+                                resource-watcher, which can't watch Secrets and fires once an object has been quiet for 10 seconds. They may read what a
+                                component's may, other than sources.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            type:
+                              description: ClusterPlaneTriggerSourceType is what kind
+                                of thing fires a trigger.
+                              enum:
+                              - cronjob
+                              - resource-watcher
+                              type: string
+                          required:
+                          - properties
+                          - type
+                          type: object
+                      required:
+                      - name
+                      - operation
+                      - source
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  workflow:
+                    description: |-
+                      Workflow is an Application's, run when what is written here changes. Without one each component is set up as soon as
+                      those it depends on are healthy.
+                    properties:
+                      mode:
+                        description: WorkflowExecuteMode defines the mode of workflow
+                          execution
+                        properties:
+                          steps:
+                            description: Steps is the mode of workflow steps execution
+                            type: string
+                          subSteps:
+                            description: SubSteps is the mode of workflow sub steps
+                              execution
+                            type: string
+                        type: object
+                      ref:
+                        description: |-
+                          Ref names a Workflow object to run in place of Steps: the one in the Application's
+                          namespace, else a shared one of that name in the system definition namespace
+                          (vela-system unless set otherwise).
+                          The author needs get on it where definition permissions or AuthenticateApplication
+                          are enforced.
+                        type: string
+                      steps:
+                        items:
+                          description: WorkflowStep defines how to execute a workflow
+                            step.
+                          properties:
+                            dependsOn:
+                              description: DependsOn is the dependency of the step
+                              items:
+                                type: string
+                              type: array
+                            forEach:
+                              description: |-
+                                ForEach runs the step once per item. On a step-group, the whole group runs once
+                                per item.
+                              properties:
+                                from:
+                                  description: |-
+                                    From reads the list from a workflow variable, with the same path syntax as
+                                    inputs[].from.
+                                  type: string
+                                items:
+                                  description: |-
+                                    Items is the list itself. It is any JSON value rather than a list so that a
+                                    KubeVela Application can give a single $( ) expression, resolved to the list
+                                    before the workflow runs.
+                                  x-kubernetes-preserve-unknown-fields: true
+                                key:
+                                  description: |-
+                                    Key names each item's steps by its value instead of its index: paths into the
+                                    item whose values, joined with "-", replace the index in the step names. Each
+                                    value must be a string or an integer, and the joined keys unique in the list.
+                                  items:
+                                    type: string
+                                  maxItems: 8
+                                  minItems: 1
+                                  type: array
+                                mode:
+                                  description: 'Mode is StepByStep (the default: one
+                                    item at a time) or DAG (every item at once).'
+                                  enum:
+                                  - StepByStep
+                                  - DAG
+                                  type: string
+                              type: object
+                            if:
+                              description: If is the if condition of the step
+                              type: string
+                            inputs:
+                              description: Inputs is the inputs of the step
+                              items:
+                                description: InputItem defines an input variable of
+                                  WorkflowStep
+                                properties:
+                                  from:
+                                    type: string
+                                  parameterKey:
+                                    type: string
+                                required:
+                                - from
+                                type: object
+                              type: array
+                            meta:
+                              description: Meta is the meta data of the workflow step.
+                              properties:
+                                alias:
+                                  type: string
+                                description:
+                                  description: Description says what the step is for,
+                                    to people reading a run.
+                                  type: string
+                                impact:
+                                  description: Impact is what the step does to what
+                                    it acts on. Unset reads as Safe.
+                                  enum:
+                                  - Safe
+                                  - Disruptive
+                                  - Irreversible
+                                  type: string
+                              type: object
+                            mode:
+                              description: Mode is only valid for sub steps, it defines
+                                the mode of the sub steps
+                              nullable: true
+                              type: string
+                            name:
+                              description: Name is the unique name of the workflow
+                                step.
+                              type: string
+                            outputs:
+                              description: Outputs is the outputs of the step
+                              items:
+                                description: OutputItem defines an output variable
+                                  of WorkflowStep
+                                properties:
+                                  name:
+                                    type: string
+                                  valueFrom:
+                                    type: string
+                                required:
+                                - name
+                                - valueFrom
+                                type: object
+                              type: array
+                            properties:
+                              description: Properties is the properties of the step
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            subSteps:
+                              items:
+                                description: WorkflowStepBase defines the workflow
+                                  step base
+                                properties:
+                                  dependsOn:
+                                    description: DependsOn is the dependency of the
+                                      step
+                                    items:
+                                      type: string
+                                    type: array
+                                  if:
+                                    description: If is the if condition of the step
+                                    type: string
+                                  inputs:
+                                    description: Inputs is the inputs of the step
+                                    items:
+                                      description: InputItem defines an input variable
+                                        of WorkflowStep
+                                      properties:
+                                        from:
+                                          type: string
+                                        parameterKey:
+                                          type: string
+                                      required:
+                                      - from
+                                      type: object
+                                    type: array
+                                  meta:
+                                    description: Meta is the meta data of the workflow
+                                      step.
+                                    properties:
+                                      alias:
+                                        type: string
+                                      description:
+                                        description: Description says what the step
+                                          is for, to people reading a run.
+                                        type: string
+                                      impact:
+                                        description: Impact is what the step does
+                                          to what it acts on. Unset reads as Safe.
+                                        enum:
+                                        - Safe
+                                        - Disruptive
+                                        - Irreversible
+                                        type: string
+                                    type: object
+                                  name:
+                                    description: Name is the unique name of the workflow
+                                      step.
+                                    type: string
+                                  outputs:
+                                    description: Outputs is the outputs of the step
+                                    items:
+                                      description: OutputItem defines an output variable
+                                        of WorkflowStep
+                                      properties:
+                                        name:
+                                          type: string
+                                        valueFrom:
+                                          type: string
+                                      required:
+                                      - name
+                                      - valueFrom
+                                      type: object
+                                    type: array
+                                  properties:
+                                    description: Properties is the properties of the
+                                      step
+                                    type: object
+                                    x-kubernetes-preserve-unknown-fields: true
+                                  timeout:
+                                    description: Timeout is the timeout of the step
+                                    type: string
+                                  type:
+                                    description: Type is the type of the workflow
+                                      step.
+                                    type: string
+                                required:
+                                - type
+                                type: object
+                              type: array
+                            timeout:
+                              description: Timeout is the timeout of the step
+                              type: string
+                            type:
+                              description: Type is the type of the workflow step.
+                              type: string
+                          required:
+                          - type
+                          type: object
+                        type: array
+                    type: object
+                required:
+                - components
+                type: object
+              shared:
+                additionalProperties:
+                  description: SharedInfrastructureReference names a SharedInfrastructure
+                    in the same namespace.
+                  properties:
+                    name:
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                description: Shared is other shared infrastructure that this uses,
+                  by the name its plane reads it by.
+                type: object
+            required:
+            - plane
+            type: object
+          status:
+            description: SharedInfrastructureStatus is how the plane is, as status.planes[]
+              of a SpokeCluster says it.
+            properties:
+              components:
+                items:
+                  description: SpokeClusterPlaneComponent is how a component of a
+                    plane is on a cluster.
+                  properties:
+                    message:
+                      description: Message is what its definition says of it.
+                      type: string
+                    name:
+                      type: string
+                    phase:
+                      description: SpokePlanePhase is where a plane is on a spoke.
+                      enum:
+                      - Waiting
+                      - Progressing
+                      - Healthy
+                      - Degraded
+                      - Failed
+                      - Held
+                      - Removing
+                      type: string
+                  required:
+                  - name
+                  - phase
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              health:
+                description: |-
+                  SpokeClusterHealth is the blueprint health the hub reads from the spoke. It
+                  summarizes how many of the dispatched blueprint's planes are healthy at the
+                  time of the last pull.
+                properties:
+                  lastPulledAt:
+                    description: LastPulledAt is when the hub last pulled health from
+                      the spoke.
+                    format: date-time
+                    type: string
+                  message:
+                    description: Message says why it is not Healthy.
+                    type: string
+                  planesHealthy:
+                    description: PlanesHealthy is the number of blueprint planes reporting
+                      healthy.
+                    type: integer
+                  planesTotal:
+                    description: PlanesTotal is the total number of blueprint planes
+                      on the spoke.
+                    type: integer
+                  status:
+                    description: |-
+                      Status is the aggregate blueprint health of the spoke: Healthy, Progressing,
+                      Degraded or Unknown.
+                    type: string
+                type: object
+              outputs:
+                additionalProperties:
+                  type: string
+                description: Outputs are what clusters read, as they were when it
+                  was last healthy.
+                type: object
+              phase:
+                description: Phase is the plane's.
+                enum:
+                - Waiting
+                - Progressing
+                - Healthy
+                - Degraded
+                - Failed
+                - Held
+                - Removing
+                type: string
+              run:
+                description: Run is how far the plane has got.
+                properties:
+                  generation:
+                    description: Generation counts the versions there have been.
+                    format: int64
+                    type: integer
+                  name:
+                    description: |-
+                      Name is what the ResourceTrackers, ApplicationRevisions and objects of the plane are labelled with, as
+                      app.oam.dev/name.
+                    type: string
+                  order:
+                    description: 'Order is the plane''s place among those the spoke
+                      was sent: a later one is removed before an earlier.'
+                    format: int64
+                    type: integer
+                  status:
+                    description: Status is as an Application's.
+                    properties:
+                      applicationPoliciesConfigMap:
+                        description: |-
+                          ApplicationPoliciesConfigMap references the ConfigMap containing rendered policy outputs
+                          Format: "application-policies-{namespace}-{name}"
+                        type: string
+                      appliedApplicationPolicies:
+                        description: |-
+                          AppliedApplicationPolicies lists Application-scoped policies (both global and explicit)
+                          that were discovered and applied (or skipped) during reconciliation.
+                        items:
+                          description: |-
+                            AppliedApplicationPolicy records minimal status information about an Application-scoped policy.
+                            This covers both global (auto-discovered) and explicit (spec-referenced) policies.
+                            Full details (transforms, labels, annotations, etc.) are stored in the ConfigMap referenced
+                            by ApplicationPoliciesConfigMap for persistent storage and observability.
+                          properties:
+                            annotationsCount:
+                              type: integer
+                            applied:
+                              type: boolean
+                            definitionRevisionName:
+                              description: |-
+                                Version tracking
+                                DefinitionRevisionName is the DefinitionRevision resource name if a versioned policy was used (e.g., "my-policy-v3")
+                                Empty if the policy wasn't versioned (used latest PolicyDefinition)
+                              type: string
+                            error:
+                              type: boolean
+                            hasContext:
+                              type: boolean
+                            labelsCount:
+                              type: integer
+                            message:
+                              type: string
+                            name:
+                              type: string
+                            namespace:
+                              type: string
+                            revision:
+                              description: Revision is the revision number from the
+                                DefinitionRevision (e.g. 3)
+                              format: int64
+                              type: integer
+                            revisionHash:
+                              description: |-
+                                RevisionHash is the hash of the PolicyDefinition template from the DefinitionRevision
+                                This is the definitive proof of exactly what template was used
+                              type: string
+                            source:
+                              type: string
+                            specModified:
+                              type: boolean
+                            type:
+                              type: string
+                          required:
+                          - applied
+                          - name
+                          - namespace
+                          type: object
+                        type: array
+                      appliedResources:
+                        description: AppliedResources record the resources that the  workflow
+                          step apply.
+                        items:
+                          description: ClusterObjectReference defines the object reference
+                            with cluster.
+                          properties:
+                            apiVersion:
+                              description: API version of the referent.
+                              type: string
+                            cluster:
+                              type: string
+                            creator:
+                              type: string
+                            fieldPath:
+                              description: |-
+                                If referring to a piece of an object instead of an entire object, this string
+                                should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                                For example, if the object reference is to a container within a pod, this would take on a value like:
+                                "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                                the event) or if no container name is specified "spec.containers[2]" (container with
+                                index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                                referencing a part of an object.
+                              type: string
+                            kind:
+                              description: |-
+                                Kind of the referent.
+                                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                              type: string
+                            name:
+                              description: |-
+                                Name of the referent.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                            namespace:
+                              description: |-
+                                Namespace of the referent.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                              type: string
+                            resourceVersion:
+                              description: |-
+                                Specific resourceVersion to which this reference is made, if any.
+                                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                              type: string
+                            uid:
+                              description: |-
+                                UID of the referent.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                              type: string
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        type: array
+                      components:
+                        description: Components record the related Components created
+                          by Application Controller
+                        items:
+                          description: ObjectReference contains enough information
+                            to let you inspect or modify the referred object.
+                          properties:
+                            apiVersion:
+                              description: API version of the referent.
+                              type: string
+                            fieldPath:
+                              description: |-
+                                If referring to a piece of an object instead of an entire object, this string
+                                should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                                For example, if the object reference is to a container within a pod, this would take on a value like:
+                                "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                                the event) or if no container name is specified "spec.containers[2]" (container with
+                                index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                                referencing a part of an object.
+                              type: string
+                            kind:
+                              description: |-
+                                Kind of the referent.
+                                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                              type: string
+                            name:
+                              description: |-
+                                Name of the referent.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                              type: string
+                            namespace:
+                              description: |-
+                                Namespace of the referent.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                              type: string
+                            resourceVersion:
+                              description: |-
+                                Specific resourceVersion to which this reference is made, if any.
+                                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                              type: string
+                            uid:
+                              description: |-
+                                UID of the referent.
+                                More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                              type: string
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        type: array
+                      conditions:
+                        description: Conditions of the resource.
+                        items:
+                          description: A Condition that may apply to a resource.
+                          properties:
+                            lastTransitionTime:
+                              description: |-
+                                LastTransitionTime is the last time this condition transitioned from one
+                                status to another.
+                              format: date-time
+                              type: string
+                            message:
+                              description: |-
+                                A Message containing details about this condition's last transition from
+                                one status to another, if any.
+                              type: string
+                            reason:
+                              description: A Reason for this condition's last transition
+                                from one status to another.
+                              type: string
+                            status:
+                              description: Status of this condition; is it currently
+                                True, False, or Unknown?
+                              type: string
+                            type:
+                              description: |-
+                                Type of this condition. At most one of each condition type may apply to
+                                a resource at any point in time.
+                              type: string
+                          required:
+                          - lastTransitionTime
+                          - reason
+                          - status
+                          - type
+                          type: object
+                        type: array
+                      dependencies:
+                        description: |-
+                          Dependencies is what each component depends on: the components named in
+                          its dependsOn, those whose outputs its inputs read, and those its property
+                          expressions read.
+                        items:
+                          description: |-
+                            ComponentDependency is one component another depends on. A dependency on a
+                            component beside the dependent, in its own cluster and namespace, orders the
+                            dependent after it. One from an expression that names a cluster or namespace
+                            is read there, and is ordered by the workflow instead.
+                          properties:
+                            cluster:
+                              description: Cluster is the cluster an expression reads
+                                the component in, when it names one.
+                              type: string
+                            component:
+                              description: Component is the component that depends.
+                              type: string
+                            dependsOn:
+                              description: DependsOn is the component depended on.
+                              type: string
+                            namespace:
+                              description: Namespace is the namespace an expression
+                                reads the component in, when it names one.
+                              type: string
+                            source:
+                              description: Source is where the dependency is declared.
+                              type: string
+                          required:
+                          - component
+                          - dependsOn
+                          - source
+                          type: object
+                        type: array
+                      latestRevision:
+                        description: LatestRevision of the application configuration
+                          it generates
+                        properties:
+                          name:
+                            type: string
+                          revision:
+                            format: int64
+                            type: integer
+                          revisionHash:
+                            description: RevisionHash record the hash value of the
+                              spec of ApplicationRevision object.
+                            type: string
+                        required:
+                        - name
+                        - revision
+                        type: object
+                      observedGeneration:
+                        description: The generation observed by the application controller.
+                        format: int64
+                        type: integer
+                      operationStatus:
+                        description: |-
+                          OperationStatus is what Operations recorded about the Application and its components with a
+                          write-status step, such as when each was last backed up. The Application controller never writes it.
+                        items:
+                          description: ApplicationOperationStatus is what Operations
+                            recorded about a component, or the Application as a whole,
+                            in a cluster.
+                          properties:
+                            cluster:
+                              description: |-
+                                Cluster is the cluster it is about, the hub being "local". Empty for what an Operation that runs once
+                                for the whole Application recorded.
+                              type: string
+                            component:
+                              description: Component is the component it is about.
+                                Empty for the Application as a whole.
+                              type: string
+                            operation:
+                              description: Operation is the last Operation to write
+                                it.
+                              type: string
+                            time:
+                              description: Time is when that was.
+                              format: date-time
+                              type: string
+                            values:
+                              description: Values is what they recorded, each merged
+                                into what was there.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                          required:
+                          - operation
+                          - time
+                          type: object
+                        type: array
+                      policy:
+                        description: |-
+                          PolicyStatus records the status of policy
+                          Deprecated This field is only used by EnvBinding Policy which is deprecated.
+                        items:
+                          description: |-
+                            PolicyStatus records the status of policy
+                            Deprecated
+                          properties:
+                            name:
+                              type: string
+                            status:
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            type:
+                              type: string
+                          required:
+                          - name
+                          - type
+                          type: object
+                        type: array
+                      services:
+                        description: Services record the status of the application
+                          services
+                        items:
+                          description: ApplicationComponentStatus record the health
+                            status of App component
+                          properties:
+                            cluster:
+                              type: string
+                            details:
+                              additionalProperties:
+                                type: string
+                              type: object
+                            env:
+                              type: string
+                            healthy:
+                              type: boolean
+                            message:
+                              type: string
+                            migration:
+                              description: |-
+                                Migration is the change of type the component is part way through, while an Operation migrates it and after one that
+                                did not succeed.
+                              properties:
+                                from:
+                                  description: From is the type the component had.
+                                  type: string
+                                operation:
+                                  description: Operation is the name of the Operation,
+                                    in the Application's namespace.
+                                  type: string
+                                state:
+                                  description: ComponentMigrationState is how a component's
+                                    migration stands.
+                                  enum:
+                                  - Migrating
+                                  - MigrationFailed
+                                  type: string
+                                to:
+                                  description: To is the type it changes to.
+                                  type: string
+                              required:
+                              - from
+                              - operation
+                              - state
+                              - to
+                              type: object
+                            name:
+                              type: string
+                            namespace:
+                              type: string
+                            scopes:
+                              items:
+                                description: ObjectReference contains enough information
+                                  to let you inspect or modify the referred object.
+                                properties:
+                                  apiVersion:
+                                    description: API version of the referent.
+                                    type: string
+                                  fieldPath:
+                                    description: |-
+                                      If referring to a piece of an object instead of an entire object, this string
+                                      should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                                      For example, if the object reference is to a container within a pod, this would take on a value like:
+                                      "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                                      the event) or if no container name is specified "spec.containers[2]" (container with
+                                      index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                                      referencing a part of an object.
+                                    type: string
+                                  kind:
+                                    description: |-
+                                      Kind of the referent.
+                                      More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                                    type: string
+                                  name:
+                                    description: |-
+                                      Name of the referent.
+                                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                    type: string
+                                  namespace:
+                                    description: |-
+                                      Namespace of the referent.
+                                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                                    type: string
+                                  resourceVersion:
+                                    description: |-
+                                      Specific resourceVersion to which this reference is made, if any.
+                                      More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                                    type: string
+                                  uid:
+                                    description: |-
+                                      UID of the referent.
+                                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                                    type: string
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              type: array
+                            traits:
+                              items:
+                                description: ApplicationTraitStatus records the trait
+                                  health status
+                                properties:
+                                  details:
+                                    additionalProperties:
+                                      type: string
+                                    type: object
+                                  healthy:
+                                    type: boolean
+                                  message:
+                                    type: string
+                                  pending:
+                                    type: boolean
+                                  type:
+                                    type: string
+                                required:
+                                - healthy
+                                - type
+                                type: object
+                              type: array
+                            workloadDefinition:
+                              description: WorkloadDefinition is the definition of
+                                a WorkloadDefinition, such as deployments/apps.v1
+                              properties:
+                                apiVersion:
+                                  type: string
+                                kind:
+                                  type: string
+                              required:
+                              - apiVersion
+                              - kind
+                              type: object
+                            workloadHealthy:
+                              description: WorkloadHealthy indicates the workload
+                                health without considering trait health.
+                              type: boolean
+                          required:
+                          - healthy
+                          - name
+                          type: object
+                        type: array
+                      sources:
+                        description: |-
+                          Sources reports each spec.sources[] binding: whether it resolved, what
+                          backs it, when that expires, whether it auto-updates, and who read it.
+
+                          Application-level because a binding is declared once for the whole
+                          Application. The per-component list under Services says only what that
+                          component consumed.
+                        items:
+                          description: ApplicationSourceStatus records source resolution
+                            status.
+                          properties:
+                            autoUpdate:
+                              description: |-
+                                AutoUpdate reports whether a change to this binding re-dispatches the
+                                components reading it, after the feature gate, the binding's own setting and
+                                any publishVersion pin have all been resolved. When it is false and the
+                                binding asked for true, Message says which of them won.
+                              type: boolean
+                            consumedBy:
+                              description: |-
+                                ConsumedBy records who read this source and what each of them got.
+
+                                Consumption hangs off the source rather than off each consumer because the
+                                consumers do not all have somewhere to put it: a workflow step's status is
+                                workflowv1alpha1.WorkflowStepStatus, owned by the workflow repo, which
+                                resolves a step's expressions through KubeVela's resolvers without knowing
+                                what a source is.
+                              items:
+                                description: SourceConsumer records one reader of
+                                  a source and the values it received.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      Cluster and Namespace place the read. The same binding resolves separately
+                                      per cluster when its cache key varies by one, so two entries here may
+                                      legitimately hold different values, and an override policy can put the same
+                                      component in two namespaces of one cluster.
+                                    type: string
+                                  definitionKind:
+                                    description: |-
+                                      DefinitionKind is the kind of definition that read it: component, trait,
+                                      workflowstep or policy.
+                                    type: string
+                                  name:
+                                    description: |-
+                                      Name identifies the reader within its kind - the component, the step, the
+                                      policy. A trait is named "<component>/<trait>", since a trait has no
+                                      identity apart from the component it is attached to.
+                                    type: string
+                                  namespace:
+                                    type: string
+                                  type:
+                                    description: |-
+                                      Type is the reader's own definition type, e.g. "webservice", so a reader can
+                                      be understood without cross-referencing the spec.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      Values are what this reader took, each saying which source attribute was
+                                      read and which of the reader's properties received it. A list rather than a
+                                      map because one source attribute can feed several properties, and one
+                                      property can be assembled from several attributes -
+                                      "host: $(source.db.addr):$(source.db.port)" is two values into one
+                                      property, which a map cannot express.
+
+                                      Attributes the definition marks sensitive, and any the binding's
+                                      statusPolicy masks, are redacted here exactly as they are elsewhere.
+                                    items:
+                                      description: 'SourceValue is one value taken
+                                        from a source: what was read and where it
+                                        went.'
+                                      properties:
+                                        property:
+                                          description: |-
+                                            Property is the reader's property that received it, e.g. "image" or
+                                            "env[0].value".
+                                          type: string
+                                        sourceAttr:
+                                          description: SourceAttr is the attribute
+                                            of the source that was read, e.g. "data.image".
+                                          type: string
+                                        value:
+                                          description: |-
+                                            Value is what was read, redacted where the attribute is sensitive or masked.
+
+                                            Schemaless because a source value is whatever the source returns - a string,
+                                            a number, a list, a struct. RawExtension alone generates "type: object",
+                                            which rejects every scalar and takes the whole status write down with it.
+                                          x-kubernetes-preserve-unknown-fields: true
+                                      required:
+                                      - sourceAttr
+                                      type: object
+                                    type: array
+                                required:
+                                - definitionKind
+                                - name
+                                type: object
+                              type: array
+                            message:
+                              description: |-
+                                Message explains a result about the binding as a whole - most often why
+                                AutoUpdate is false on a binding that asked for true. A failure to resolve
+                                belongs to the entry that failed, and is reported on that Resolution.
+                              type: string
+                            name:
+                              description: Name is the spec.sources[] binding this
+                                reports on.
+                              type: string
+                            phase:
+                              description: |-
+                                Phase is Resolved, Stale, Failed or Unused. Stale means a refresh failed and
+                                the previous value is still being served, which is a working Application
+                                with data that has stopped moving - the case a bare healthy/unhealthy cannot
+                                express.
+                              type: string
+                            resolutions:
+                              description: |-
+                                Resolutions are the cache entries backing this binding.
+
+                                More than one when the binding's cache key varies by something that varies -
+                                most often the cluster, since a source keying on context.cluster resolves
+                                separately in each. Collapsing them into a single config and expiry meant
+                                status named one entry when there were three, and named it arbitrarily.
+                              items:
+                                description: |-
+                                  SourceResolution is one stored entry backing a binding, and the state of it.
+
+                                  Keyed by the storage key rather than by cluster because the key is what a
+                                  resolution is. A source keyed on the cluster has an entry per cluster; one
+                                  keyed on the component has an entry per component within a single cluster; one
+                                  keyed on nothing has a single entry serving everything. Cluster is only ever
+                                  one of the things a key may vary by.
+                                properties:
+                                  clusters:
+                                    description: |-
+                                      Clusters this entry served, as context. Not the identity: a cache key may
+                                      vary by namespace, appName, componentName or a label just as readily as by
+                                      cluster, so two entries can serve one cluster and one entry can serve
+                                      several.
+                                    items:
+                                      type: string
+                                    type: array
+                                  expiresAt:
+                                    description: ExpiresAt is the RFC3339 timestamp
+                                      when this entry's value expires.
+                                    type: string
+                                  message:
+                                    description: Message carries the failure when
+                                      this entry is Failed or Stale.
+                                    type: string
+                                  phase:
+                                    description: |-
+                                      Phase is Resolved, Stale or Failed for this entry specifically. The binding's
+                                      own Phase is the worst of these.
+                                    type: string
+                                  storageKey:
+                                    description: |-
+                                      StorageKey identifies the entry, and is the name of the object holding it -
+                                      inspect that directly to see when it last synced. Named for the storage.key
+                                      a SourceDefinition author writes and vela def show reports, rather than for
+                                      the store it happens to live in.
+                                    type: string
+                                type: object
+                              type: array
+                            type:
+                              description: |-
+                                Type is the SourceDefinition that resolved it, carrying the pinned revision
+                                where one was requested, e.g. "configmap@v2".
+                              type: string
+                            updateAvailable:
+                              description: |-
+                                UpdateAvailable says that a component read another value than the one it
+                                runs with, and keeps, since AutoUpdate is false. The next run of the
+                                workflow takes it. It is worked out once the workflow has succeeded.
+                              type: boolean
+                          required:
+                          - name
+                          type: object
+                        type: array
+                      status:
+                        description: ApplicationPhase is a label for the condition
+                          of an application at the current time
+                        type: string
+                      workflow:
+                        description: Workflow record the status of workflow
+                        properties:
+                          appRevision:
+                            type: string
+                          contextBackend:
+                            description: ObjectReference contains enough information
+                              to let you inspect or modify the referred object.
+                            properties:
+                              apiVersion:
+                                description: API version of the referent.
+                                type: string
+                              fieldPath:
+                                description: |-
+                                  If referring to a piece of an object instead of an entire object, this string
+                                  should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                                  For example, if the object reference is to a container within a pod, this would take on a value like:
+                                  "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                                  the event) or if no container name is specified "spec.containers[2]" (container with
+                                  index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                                  referencing a part of an object.
+                                type: string
+                              kind:
+                                description: |-
+                                  Kind of the referent.
+                                  More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                                type: string
+                              name:
+                                description: |-
+                                  Name of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                type: string
+                              namespace:
+                                description: |-
+                                  Namespace of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                                type: string
+                              resourceVersion:
+                                description: |-
+                                  Specific resourceVersion to which this reference is made, if any.
+                                  More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                                type: string
+                              uid:
+                                description: |-
+                                  UID of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                                type: string
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          dependencies:
+                            description: |-
+                              Dependencies is what each workflow step waits on before it starts, whether
+                              named in its dependsOn or read by its expressions.
+                            items:
+                              description: |-
+                                WorkflowStepDependency is one step a workflow step waits on before it starts,
+                                and why. Its own type rather than the workflow engine's, so that this API does
+                                not change with the engine's version.
+                              properties:
+                                dependsOn:
+                                  type: string
+                                source:
+                                  description: |-
+                                    Source says why the step waits on DependsOn: dependsOn when the step names
+                                    it in its dependsOn, expression when one of the step's expressions reads it.
+                                  type: string
+                                step:
+                                  type: string
+                              required:
+                              - dependsOn
+                              - source
+                              - step
+                              type: object
+                            type: array
+                          endTime:
+                            format: date-time
+                            nullable: true
+                            type: string
+                          finished:
+                            type: boolean
+                          message:
+                            type: string
+                          mode:
+                            type: string
+                          ref:
+                            description: |-
+                              Ref is the Workflow spec.workflow.ref resolved to: the one in the Application's namespace,
+                              else the shared one in the system namespace.
+                            properties:
+                              apiVersion:
+                                description: API version of the referent.
+                                type: string
+                              fieldPath:
+                                description: |-
+                                  If referring to a piece of an object instead of an entire object, this string
+                                  should contain a valid JSON/Go field access statement, such as desiredState.manifest.containers[2].
+                                  For example, if the object reference is to a container within a pod, this would take on a value like:
+                                  "spec.containers{name}" (where "name" refers to the name of the container that triggered
+                                  the event) or if no container name is specified "spec.containers[2]" (container with
+                                  index 2 in this pod). This syntax is chosen only to have some well-defined way of
+                                  referencing a part of an object.
+                                type: string
+                              kind:
+                                description: |-
+                                  Kind of the referent.
+                                  More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                                type: string
+                              name:
+                                description: |-
+                                  Name of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                                type: string
+                              namespace:
+                                description: |-
+                                  Namespace of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+                                type: string
+                              resourceVersion:
+                                description: |-
+                                  Specific resourceVersion to which this reference is made, if any.
+                                  More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#concurrency-control-and-consistency
+                                type: string
+                              uid:
+                                description: |-
+                                  UID of the referent.
+                                  More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#uids
+                                type: string
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          startTime:
+                            format: date-time
+                            type: string
+                          status:
+                            description: WorkflowRunPhase is a label for the condition
+                              of a WorkflowRun at the current time
+                            type: string
+                          steps:
+                            items:
+                              description: WorkflowStepStatus record the status of
+                                a workflow step, include step status and subStep status
+                              properties:
+                                firstExecuteTime:
+                                  description: FirstExecuteTime is the first time
+                                    this step execution.
+                                  format: date-time
+                                  type: string
+                                id:
+                                  type: string
+                                lastExecuteTime:
+                                  description: LastExecuteTime is the last time this
+                                    step execution.
+                                  format: date-time
+                                  type: string
+                                message:
+                                  description: A human readable message indicating
+                                    details about why the workflowStep is in this
+                                    state.
+                                  type: string
+                                name:
+                                  type: string
+                                phase:
+                                  description: WorkflowStepPhase describes the phase
+                                    of a workflow step.
+                                  type: string
+                                reason:
+                                  description: A brief CamelCase message indicating
+                                    details about why the workflowStep is in this
+                                    state.
+                                  type: string
+                                subSteps:
+                                  items:
+                                    description: StepStatus record the base status
+                                      of workflow step, which could be workflow step
+                                      or subStep
+                                    properties:
+                                      firstExecuteTime:
+                                        description: FirstExecuteTime is the first
+                                          time this step execution.
+                                        format: date-time
+                                        type: string
+                                      id:
+                                        type: string
+                                      lastExecuteTime:
+                                        description: LastExecuteTime is the last time
+                                          this step execution.
+                                        format: date-time
+                                        type: string
+                                      message:
+                                        description: A human readable message indicating
+                                          details about why the workflowStep is in
+                                          this state.
+                                        type: string
+                                      name:
+                                        type: string
+                                      phase:
+                                        description: WorkflowStepPhase describes the
+                                          phase of a workflow step.
+                                        type: string
+                                      reason:
+                                        description: A brief CamelCase message indicating
+                                          details about why the workflowStep is in
+                                          this state.
+                                        type: string
+                                      type:
+                                        type: string
+                                    required:
+                                    - id
+                                    type: object
+                                  type: array
+                                type:
+                                  type: string
+                              required:
+                              - id
+                              type: object
+                            type: array
+                          suspend:
+                            type: boolean
+                          suspendState:
+                            type: string
+                          terminated:
+                            type: boolean
+                        required:
+                        - finished
+                        - mode
+                        - suspend
+                        - terminated
+                        type: object
+                      workflowRestartScheduledAt:
+                        description: |-
+                          WorkflowRestartScheduledAt schedules a workflow restart at the specified time.
+                          This field is automatically set when the app.oam.dev/restart-workflow annotation is present,
+                          and is cleared after the restart is triggered. Use RFC3339 format or set to current time for immediate restart.
+                        format: date-time
+                        type: string
+                    type: object
+                  version:
+                    description: Version stands for what is deployed. The workflow
+                      runs again when it changes.
+                    type: string
+                required:
+                - generation
+                - name
+                - order
+                - version
+                type: object
+              shared:
+                description: Shared is what spec.shared came to.
+                items:
+                  description: SharedInfrastructureUse is what one entry of spec.shared
+                    came to.
+                  properties:
+                    infrastructure:
+                      description: Infrastructure is the SharedInfrastructure it names.
+                      type: string
+                    message:
+                      description: Message says what is wrong with it now.
+                      type: string
+                    name:
+                      description: Name is the entry's.
+                      type: string
+                    outputs:
+                      additionalProperties:
+                        type: string
+                      description: Outputs are as they were when it was last healthy.
+                      type: object
+                    ready:
+                      description: Ready is whether it has been healthy since it was
+                        named. What it gave then stays, whatever becomes of it.
+                      type: boolean
+                  required:
+                  - infrastructure
+                  - name
+                  - ready
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              sources:
+                items:
+                  description: SpokeClusterPlaneSource is how a source of a plane
+                    was last read for a cluster.
+                  properties:
+                    message:
+                      description: Message says why it could not be read again. The
+                        value in use stays.
+                      type: string
+                    name:
+                      type: string
+                    readAt:
+                      description: |-
+                        ReadAt is when the value in use was read. Left out for one that is
+                        updated automatically.
+                      format: date-time
+                      type: string
+                    updateAvailable:
+                      description: |-
+                        UpdateAvailable says that the source has another value now, which the
+                        cluster gets when the plane's workflow next runs. Never so for one that is
+                        updated automatically.
+                      type: boolean
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              triggers:
+                description: Triggers are the plane's, and when they fired last.
+                items:
+                  description: SpokeClusterTrigger is a trigger of a plane that a
+                    spoke was sent.
+                  properties:
+                    history:
+                      description: History is the last five times it fired, the latest
+                        first.
+                      items:
+                        description: SpokeClusterTriggerFiring is one time a trigger
+                          fired.
+                        properties:
+                          message:
+                            description: Message says why it started none.
+                            type: string
+                          operation:
+                            description: Operation is the one it started, or the one
+                              still running, in the SpokeCluster's namespace.
+                            type: string
+                          result:
+                            description: SpokeTriggerResult is what came of a trigger
+                              firing.
+                            enum:
+                            - Started
+                            - Skipped
+                            - Failed
+                            type: string
+                          time:
+                            format: date-time
+                            type: string
+                        required:
+                        - result
+                        - time
+                        type: object
+                      maxItems: 5
+                      type: array
+                    message:
+                      description: Message says why it can't fire.
+                      type: string
+                    name:
+                      type: string
+                    nextFire:
+                      description: NextFire is when a schedule fires next.
+                      format: date-time
+                      type: string
+                    plane:
+                      description: Plane is the plane's name in the blueprint.
+                      type: string
+                    schedule:
+                      description: Schedule is when it fires, as cron, and TimeZone
+                        whose time that is in. A trigger that watches an object has
+                        none.
+                      type: string
+                    template:
+                      description: Template is the OperationTemplate it starts.
+                      type: string
+                    timeZone:
+                      type: string
+                    watches:
+                      description: Watches is the kind, and the name where there is
+                        one, of what it watches.
+                      type: string
+                  required:
+                  - name
+                  - plane
+                  - template
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - plane
+                - name
+                x-kubernetes-list-type: map
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

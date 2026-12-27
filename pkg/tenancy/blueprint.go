@@ -375,11 +375,14 @@ func valueError(err error) error {
 
 var expr = regexp.MustCompile(`\$\(((?:context|parameter)(?:\.[A-Za-z0-9_-]+)+)\)`)
 
-func resolve(v any, vars map[string]any) (any, error) {
+func resolve(v any, vars map[string]any) (any, error) { return resolveExpr(expr, v, vars) }
+
+// resolveExpr looks the paths that re finds in v up in vars.
+func resolveExpr(re *regexp.Regexp, v any, vars map[string]any) (any, error) {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, e := range x {
-			r, err := resolve(e, vars)
+			r, err := resolveExpr(re, e, vars)
 			if err != nil {
 				return nil, err
 			}
@@ -388,7 +391,7 @@ func resolve(v any, vars map[string]any) (any, error) {
 		return x, nil
 	case []any:
 		for i, e := range x {
-			r, err := resolve(e, vars)
+			r, err := resolveExpr(re, e, vars)
 			if err != nil {
 				return nil, err
 			}
@@ -396,12 +399,12 @@ func resolve(v any, vars map[string]any) (any, error) {
 		}
 		return x, nil
 	case string:
-		if m := expr.FindStringSubmatch(x); m != nil && m[0] == x {
+		if m := re.FindStringSubmatch(x); m != nil && m[0] == x {
 			return lookupPath(vars, m[1])
 		}
 		var firstErr error
-		out := expr.ReplaceAllStringFunc(x, func(s string) string {
-			val, err := lookupPath(vars, expr.FindStringSubmatch(s)[1])
+		out := re.ReplaceAllStringFunc(x, func(s string) string {
+			val, err := lookupPath(vars, re.FindStringSubmatch(s)[1])
 			if err != nil {
 				firstErr = err
 				return s
@@ -416,6 +419,9 @@ func resolve(v any, vars map[string]any) (any, error) {
 	}
 	return v, nil
 }
+
+// ReadPath is what path, as in $(path), reads of vars.
+func ReadPath(vars map[string]any, path string) (any, error) { return lookupPath(vars, path) }
 
 func lookupPath(vars map[string]any, path string) (any, error) {
 	var cur any = vars

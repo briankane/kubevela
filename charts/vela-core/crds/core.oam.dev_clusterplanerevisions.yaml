@@ -1,0 +1,616 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: clusterplanerevisions.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: ClusterPlaneRevision
+    listKind: ClusterPlaneRevisionList
+    plural: clusterplanerevisions
+    singular: clusterplanerevision
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.version
+      name: VERSION
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: ClusterPlaneRevision is a published version of a ClusterPlane,
+          which never changes.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              ClusterPlaneRevisionSpec is a plane as published, each component, trait and source type at the version its
+              definition had then, where it has one.
+            properties:
+              hash:
+                description: Hash is of the plane as it was written, to tell another
+                  spec under the same version.
+                type: string
+              plane:
+                description: ClusterPlaneSpec is one team's piece of what a cluster
+                  is made of.
+                properties:
+                  components:
+                    description: |-
+                      Components are set up in dependsOn order. Their properties may read $(parameter.<name>), $(context.cluster.name),
+                      $(context.cluster.labels.<label>), $(context.planes.<plane>.<output>), of a plane this one depends on, and
+                      $(context.requires.<name>.planes.<plane>.<output>), of what the blueprint requires. What a cluster
+                      shares with others comes in by a parameter.
+                      A TenantPlane among a k8s-objects component's objects goes to the hub instead, once, when this plane is published, for
+                      TenantBlueprints to name. It is taken as it is written.
+                    items:
+                      description: ApplicationComponent describe the component of
+                        application
+                      properties:
+                        dependsOn:
+                          items:
+                            type: string
+                          type: array
+                        externalRevision:
+                          description: ExternalRevision specified the component revisionName
+                          type: string
+                        inputs:
+                          description: StepInputs defines variable input of WorkflowStep
+                          items:
+                            description: InputItem defines an input variable of WorkflowStep
+                            properties:
+                              from:
+                                type: string
+                              parameterKey:
+                                type: string
+                            required:
+                            - from
+                            type: object
+                          type: array
+                        name:
+                          type: string
+                        outputs:
+                          description: StepOutputs defines output variable of WorkflowStep
+                          items:
+                            description: OutputItem defines an output variable of
+                              WorkflowStep
+                            properties:
+                              name:
+                                type: string
+                              valueFrom:
+                                type: string
+                            required:
+                            - name
+                            - valueFrom
+                            type: object
+                          type: array
+                        properties:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        scopes:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            scopes in ApplicationComponent defines the component-level scopes
+                            the format is <scope-type:scope-instance-name> pairs, the key represents type of `ScopeDefinition` while the value represent the name of scope instance.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        traits:
+                          description: Traits define the trait of one component, the
+                            type must be array to keep the order.
+                          items:
+                            description: ApplicationTrait defines the trait of application
+                            properties:
+                              properties:
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              type:
+                                type: string
+                            required:
+                            - type
+                            type: object
+                          type: array
+                        type:
+                          type: string
+                      required:
+                      - name
+                      - type
+                      type: object
+                    minItems: 1
+                    type: array
+                  description:
+                    type: string
+                  inPlace:
+                    description: |-
+                      InPlace says which changes to a Provision plane an existing cluster can take. Any other needs a new cluster. It can't be
+                      set on a Deploy plane, whose changes are always made on the cluster.
+                    properties:
+                      from:
+                        description: From are the versions of the plane, as a semver
+                          range such as ^1.2, that a cluster can be moved from to
+                          this one.
+                        type: string
+                      parameters:
+                        description: Parameters are those that can be given another
+                          value.
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: set
+                    type: object
+                  namespace:
+                    default: vela-system
+                    description: Namespace is where what names no namespace goes.
+                      It is made on the cluster if it is not there.
+                    type: string
+                  outputs:
+                    items:
+                      description: ClusterPlaneOutput is a value read from what a
+                        plane made on a cluster, once the plane is healthy there.
+                      properties:
+                        name:
+                          maxLength: 63
+                          pattern: ^[A-Za-z0-9]([-_A-Za-z0-9]*[A-Za-z0-9])?$
+                          type: string
+                        valueFrom:
+                          description: |-
+                            ClusterPlaneOutputFrom is where an output is read. It is never a Secret: outputs are kept in status, for anyone who may
+                            read the SpokeCluster.
+                          properties:
+                            component:
+                              type: string
+                            fieldPath:
+                              description: FieldPath is a JSONPath in the object,
+                                such as status.loadBalancer.ingress[0].ip.
+                              minLength: 1
+                              type: string
+                            kind:
+                              description: Kind picks one of the component's objects.
+                                Without it the output is read from its workload.
+                              type: string
+                              x-kubernetes-validations:
+                              - message: an output is kept in status, so it cannot
+                                  come from a Secret
+                                rule: self != 'Secret'
+                          required:
+                          - component
+                          - fieldPath
+                          type: object
+                      required:
+                      - name
+                      - valueFrom
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  parameter:
+                    description: Parameter is CUE, as a definition's parameter, and
+                      all that a blueprint's values may set.
+                    type: string
+                  policies:
+                    description: |-
+                      Policies are an Application's, for all of the plane's components. A topology is refused: a plane goes where its
+                      blueprint is used.
+                    items:
+                      description: AppPolicy defines a global policy for all components
+                        in the app.
+                      properties:
+                        name:
+                          description: Name is the unique name of the policy.
+                          type: string
+                        properties:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type:
+                          description: Type is the type of the policy
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    type: array
+                  requirements:
+                    description: Requirements are what the cluster has to be for the
+                      plane, or the hub for a Provision plane.
+                    properties:
+                      kubernetes:
+                        description: KubernetesRequirement is the Kubernetes that
+                          is needed.
+                        properties:
+                          minVersion:
+                            description: MinVersion is the lowest that will do, such
+                              as 1.33.
+                            pattern: ^v?\d+\.\d+(\.\d+)?$
+                            type: string
+                        required:
+                        - minVersion
+                        type: object
+                    type: object
+                  sources:
+                    description: |-
+                      Sources are read on the hub, with KubeVela's own access, for each cluster. Components read them as
+                      $(source.<name>.<field>).
+                    items:
+                      description: ClusterPlaneSource is something outside the plane
+                        that it reads, through a SourceDefinition.
+                      properties:
+                        autoUpdate:
+                          description: |-
+                            AutoUpdate applies a changed value to each cluster as soon as it is seen. Without it a cluster keeps the value it read
+                            when what it is sent last changed, until that changes again.
+                          type: boolean
+                        name:
+                          description: Name is what it is read by, so it has no hyphen,
+                            which an expression takes for a minus.
+                          maxLength: 63
+                          pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                          type: string
+                        properties:
+                          description: Properties may read what a component's may,
+                            and $(source.<name>.<field>) of another source.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type:
+                          description: Type is the SourceDefinition. Publishing the
+                            plane keeps the version that it has then, where it has
+                            one.
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  stage:
+                    description: |-
+                      Stage is where the components go, and when. With provision that is the hub, before there is a cluster, to make it. With
+                      deploy, or none, it is the cluster, once that is connected. It is the same in every version of a plane.
+                    enum:
+                    - provision
+                    - deploy
+                    type: string
+                  triggers:
+                    description: Triggers start Operations on each cluster that was
+                      sent the plane, for as long as it has it.
+                    items:
+                      description: |-
+                        ClusterPlaneTrigger starts an Operation on a cluster when its source fires, unless the last one it started there has still
+                        to finish.
+                      properties:
+                        cooldown:
+                          description: Cooldown is how long after it fired the trigger
+                            ignores events.
+                          type: string
+                        filter:
+                          description: |-
+                            Filter is a CUE expression, or a CEL one written $( ), over the event, such as context.data.status.phase == "Ready".
+                            The trigger fires where it is true. Without one it fires on every event.
+                          type: string
+                        name:
+                          maxLength: 63
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        operation:
+                          description: Operation is what it starts.
+                          properties:
+                            parameters:
+                              description: |-
+                                Parameters are the template's. They may read what a component's properties may, other than sources, since the Operation
+                                keeps them as they are.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            serviceAccountName:
+                              description: |-
+                                ServiceAccountName is the ServiceAccount, in the plane's namespace, that creates the Operation and is its invoker. It
+                                needs what a person doing so would. Whoever publishes the plane has to hold use on it, and invoke on the template.
+                              minLength: 1
+                              type: string
+                            template:
+                              description: Template is an OperationTemplate with attach.scope
+                                None, in the plane's namespace or vela-system.
+                              minLength: 1
+                              type: string
+                          required:
+                          - serviceAccountName
+                          - template
+                          type: object
+                        source:
+                          description: ClusterPlaneTriggerSource is what fires a trigger.
+                          properties:
+                            properties:
+                              description: |-
+                                Properties are schedule and timeZone for a cronjob, and apiVersion, kind, name, matchingLabels and events for a
+                                resource-watcher, which can't watch Secrets and fires once an object has been quiet for 10 seconds. They may read what a
+                                component's may, other than sources.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            type:
+                              description: ClusterPlaneTriggerSourceType is what kind
+                                of thing fires a trigger.
+                              enum:
+                              - cronjob
+                              - resource-watcher
+                              type: string
+                          required:
+                          - properties
+                          - type
+                          type: object
+                      required:
+                      - name
+                      - operation
+                      - source
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  workflow:
+                    description: |-
+                      Workflow is an Application's, run for each cluster when what it is sent changes. A deploy or apply-component step goes
+                      to the cluster. Without a workflow each component is set up as soon as those it depends on are healthy.
+                    properties:
+                      mode:
+                        description: WorkflowExecuteMode defines the mode of workflow
+                          execution
+                        properties:
+                          steps:
+                            description: Steps is the mode of workflow steps execution
+                            type: string
+                          subSteps:
+                            description: SubSteps is the mode of workflow sub steps
+                              execution
+                            type: string
+                        type: object
+                      ref:
+                        description: |-
+                          Ref names a Workflow object to run in place of Steps: the one in the Application's
+                          namespace, else a shared one of that name in the system definition namespace
+                          (vela-system unless set otherwise).
+                          The author needs get on it where definition permissions or AuthenticateApplication
+                          are enforced.
+                        type: string
+                      steps:
+                        items:
+                          description: WorkflowStep defines how to execute a workflow
+                            step.
+                          properties:
+                            dependsOn:
+                              description: DependsOn is the dependency of the step
+                              items:
+                                type: string
+                              type: array
+                            forEach:
+                              description: |-
+                                ForEach runs the step once per item. On a step-group, the whole group runs once
+                                per item.
+                              properties:
+                                from:
+                                  description: |-
+                                    From reads the list from a workflow variable, with the same path syntax as
+                                    inputs[].from.
+                                  type: string
+                                items:
+                                  description: |-
+                                    Items is the list itself. It is any JSON value rather than a list so that a
+                                    KubeVela Application can give a single $( ) expression, resolved to the list
+                                    before the workflow runs.
+                                  x-kubernetes-preserve-unknown-fields: true
+                                key:
+                                  description: |-
+                                    Key names each item's steps by its value instead of its index: paths into the
+                                    item whose values, joined with "-", replace the index in the step names. Each
+                                    value must be a string or an integer, and the joined keys unique in the list.
+                                  items:
+                                    type: string
+                                  maxItems: 8
+                                  minItems: 1
+                                  type: array
+                                mode:
+                                  description: 'Mode is StepByStep (the default: one
+                                    item at a time) or DAG (every item at once).'
+                                  enum:
+                                  - StepByStep
+                                  - DAG
+                                  type: string
+                              type: object
+                            if:
+                              description: If is the if condition of the step
+                              type: string
+                            inputs:
+                              description: Inputs is the inputs of the step
+                              items:
+                                description: InputItem defines an input variable of
+                                  WorkflowStep
+                                properties:
+                                  from:
+                                    type: string
+                                  parameterKey:
+                                    type: string
+                                required:
+                                - from
+                                type: object
+                              type: array
+                            meta:
+                              description: Meta is the meta data of the workflow step.
+                              properties:
+                                alias:
+                                  type: string
+                                description:
+                                  description: Description says what the step is for,
+                                    to people reading a run.
+                                  type: string
+                                impact:
+                                  description: Impact is what the step does to what
+                                    it acts on. Unset reads as Safe.
+                                  enum:
+                                  - Safe
+                                  - Disruptive
+                                  - Irreversible
+                                  type: string
+                              type: object
+                            mode:
+                              description: Mode is only valid for sub steps, it defines
+                                the mode of the sub steps
+                              nullable: true
+                              type: string
+                            name:
+                              description: Name is the unique name of the workflow
+                                step.
+                              type: string
+                            outputs:
+                              description: Outputs is the outputs of the step
+                              items:
+                                description: OutputItem defines an output variable
+                                  of WorkflowStep
+                                properties:
+                                  name:
+                                    type: string
+                                  valueFrom:
+                                    type: string
+                                required:
+                                - name
+                                - valueFrom
+                                type: object
+                              type: array
+                            properties:
+                              description: Properties is the properties of the step
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            subSteps:
+                              items:
+                                description: WorkflowStepBase defines the workflow
+                                  step base
+                                properties:
+                                  dependsOn:
+                                    description: DependsOn is the dependency of the
+                                      step
+                                    items:
+                                      type: string
+                                    type: array
+                                  if:
+                                    description: If is the if condition of the step
+                                    type: string
+                                  inputs:
+                                    description: Inputs is the inputs of the step
+                                    items:
+                                      description: InputItem defines an input variable
+                                        of WorkflowStep
+                                      properties:
+                                        from:
+                                          type: string
+                                        parameterKey:
+                                          type: string
+                                      required:
+                                      - from
+                                      type: object
+                                    type: array
+                                  meta:
+                                    description: Meta is the meta data of the workflow
+                                      step.
+                                    properties:
+                                      alias:
+                                        type: string
+                                      description:
+                                        description: Description says what the step
+                                          is for, to people reading a run.
+                                        type: string
+                                      impact:
+                                        description: Impact is what the step does
+                                          to what it acts on. Unset reads as Safe.
+                                        enum:
+                                        - Safe
+                                        - Disruptive
+                                        - Irreversible
+                                        type: string
+                                    type: object
+                                  name:
+                                    description: Name is the unique name of the workflow
+                                      step.
+                                    type: string
+                                  outputs:
+                                    description: Outputs is the outputs of the step
+                                    items:
+                                      description: OutputItem defines an output variable
+                                        of WorkflowStep
+                                      properties:
+                                        name:
+                                          type: string
+                                        valueFrom:
+                                          type: string
+                                      required:
+                                      - name
+                                      - valueFrom
+                                      type: object
+                                    type: array
+                                  properties:
+                                    description: Properties is the properties of the
+                                      step
+                                    type: object
+                                    x-kubernetes-preserve-unknown-fields: true
+                                  timeout:
+                                    description: Timeout is the timeout of the step
+                                    type: string
+                                  type:
+                                    description: Type is the type of the workflow
+                                      step.
+                                    type: string
+                                required:
+                                - type
+                                type: object
+                              type: array
+                            timeout:
+                              description: Timeout is the timeout of the step
+                              type: string
+                            type:
+                              description: Type is the type of the workflow step.
+                              type: string
+                          required:
+                          - type
+                          type: object
+                        type: array
+                    type: object
+                required:
+                - components
+                type: object
+              version:
+                type: string
+            required:
+            - hash
+            - plane
+            - version
+            type: object
+        type: object
+        x-kubernetes-validations:
+        - message: 'a published revision never changes: publish another version'
+          rule: self.spec == oldSelf.spec
+    served: true
+    storage: true
+    subresources: {}

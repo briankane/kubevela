@@ -233,7 +233,7 @@ func (p *Parser) isLatestPublishVersion(ctx context.Context, app *v1beta1.Applic
 	// controlled by core.oam.dev's Application with its UID and labelled with its name, as
 	// FinalizeAndApplyAppRevision writes it. Otherwise, under --legacy-pinned-revision-owner=off,
 	// fail rather than fall back to the live spec, which would quietly move a pinned Application on.
-	if !controlledByApplication(appRev, app) || appRev.GetLabels()[oam.LabelAppName] != app.GetName() {
+	if !controlledByApplication(ctx, appRev, app) || appRev.GetLabels()[oam.LabelAppName] != app.GetName() {
 		detail := fmt.Sprintf("application revision %s was not created by the controller for Application %s/%s, so the pinned publishVersion %q cannot be rendered from it",
 			appRev.Name, app.GetNamespace(), app.GetName(), app.GetAnnotations()[oam.AnnotationPublishVersion])
 		if err := LegacyPinnedRevisionOwner.Check(ctx, nil, nil, FlagPinnedRevisionOwner, detail); err != nil {
@@ -243,11 +243,12 @@ func (p *Parser) isLatestPublishVersion(ctx context.Context, app *v1beta1.Applic
 	return true, appRev, nil
 }
 
-// controlledByApplication reports whether rev's controller reference names app: its UID, the
-// core.oam.dev group and the Application kind.
-func controlledByApplication(rev *v1beta1.ApplicationRevision, app *v1beta1.Application) bool {
+// controlledByApplication reports whether rev's controller reference names app, or what ctx says controls app's records: its
+// UID, the core.oam.dev group and the kind.
+func controlledByApplication(ctx context.Context, rev *v1beta1.ApplicationRevision, app *v1beta1.Application) bool {
 	c := metav1.GetControllerOf(rev)
-	if c == nil || c.UID != app.GetUID() || c.Kind != v1beta1.ApplicationKind {
+	owner := oam.RecordOwner(ctx, metav1.OwnerReference{Kind: v1beta1.ApplicationKind, UID: app.GetUID()})
+	if c == nil || c.UID != owner.UID || c.Kind != owner.Kind {
 		return false
 	}
 	gv, err := schema.ParseGroupVersion(c.APIVersion)
