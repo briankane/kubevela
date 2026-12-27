@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -69,13 +70,24 @@ type triggerListOutput struct {
 	Triggers []triggerView `json:"triggers"`
 }
 
-// triggerViews pairs each of app's spec.triggers with its status, in spec order.
+// triggerViews pairs each of app's spec.triggers with its status, in spec order. Those a template makes are known by
+// their status alone, and come first.
 func triggerViews(app *v1beta1.Application) []triggerView {
 	byName := map[string]common.ApplicationTriggerStatus{}
 	for _, st := range app.Status.Triggers {
 		byName[st.Name] = st
 	}
 	out := make([]triggerView, 0, len(app.Spec.Triggers))
+	if ref := app.Spec.Template; ref != nil {
+		for _, st := range app.Status.Triggers {
+			if slices.ContainsFunc(app.Spec.Triggers, func(t v1beta1.ApplicationTrigger) bool { return t.Name == st.Name }) {
+				continue
+			}
+			t := v1beta1.ApplicationTrigger{Name: st.Name, Suspend: st.Suspended, FromTemplate: true}
+			out = append(out, triggerView{Name: st.Name, Source: "template", When: ref.Name + " " + ref.Version, Does: "-",
+				Spec: t, Status: &st, State: triggerState(t, &st)})
+		}
+	}
 	for _, t := range app.Spec.Triggers {
 		v := triggerView{
 			Name:   t.Name,

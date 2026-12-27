@@ -489,7 +489,8 @@ func (h *ValidatingHandler) ValidateDefinitionPermissions(ctx context.Context, a
 	}
 
 	if app.Spec.Template != nil {
-		return nil // the template is what the user needs, checked before it is rendered
+		// The template is what the user needs, checked before it is rendered, and what the triggers they add use.
+		return h.validateTriggerPermissions(ctx, app, req)
 	}
 	var errs field.ErrorList
 	// Only the types the Application names are checked, never what they extend.
@@ -1198,10 +1199,13 @@ func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.A
 	return errs, nil
 }
 
-// validateTriggerPermissions refuses a trigger whose ActionDefinition the requester cannot get.
+// validateTriggerPermissions refuses a trigger whose ActionDefinition the requester cannot get, but for a template's own.
 func (h *ValidatingHandler) validateTriggerPermissions(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {
 	var errs field.ErrorList
 	for i, at := range app.Spec.Triggers {
+		if at.FromTemplate {
+			continue
+		}
 		path := field.NewPath("spec", "triggers").Index(i).Child("action", "type")
 		allowed, err := auth.UserCan(ctx, h.Client, req.UserInfo, authv1.ResourceAttributes{Verb: "get",
 			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "actiondefinitions",

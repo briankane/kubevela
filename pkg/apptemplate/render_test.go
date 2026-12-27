@@ -18,6 +18,7 @@ package apptemplate
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -61,6 +62,26 @@ func component(name string) v1alpha1.RequiredDefinition {
 func redis() v1alpha1.ApplicationTemplateSpec {
 	return template(map[string]string{"parameter.cue": redisParameter, "template.cue": redisTemplate, "README.md": "# Redis",
 		"redis_test.cue": "not cue {"}, component("redis-cluster"))
+}
+
+// nightly makes one trigger, on a schedule it takes, unless refresh is false.
+func nightly() v1alpha1.ApplicationTemplateSpec {
+	return template(map[string]string{"template.cue": `
+parameter: {
+	schedule: *"0 2 * * *" | string
+	refresh: *true | bool
+}
+output: {
+	components: [{name: "redis", type: "redis-cluster"}]
+	if parameter.refresh {
+		triggers: [{
+			name: "nightly"
+			source: {type: "cronjob", properties: schedule: parameter.schedule}
+			action: type: "restart-workflow"
+			cooldown: "1h"
+		}]
+	}
+}`}, component("redis-cluster"), v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionKindAction, Name: "restart-workflow"})
 }
 
 func TestRender(t *testing.T) {
@@ -118,16 +139,18 @@ func TestRenderRefuses(t *testing.T) {
 	for name, c := range map[string]struct{ cue, want string }{
 		"no output":           {`x: 1`, "no output"},
 		"no components":       {`output: components: []`, "no components"},
-		"an unknown field":    {ok + `output: triggers: []`, "triggers"},
+		"an unknown field":    {ok + `output: plugins: []`, "plugins"},
 		"an addon":            {`output: components: [{name: "a", type: "addon"}]`, "extends the Platform"},
 		"a crate":             {`output: components: [{name: "a", type: "crate"}]`, "extends the Platform"},
 		"a topology":          {ok + `output: policies: [{name: "p", type: "topology", properties: clusters: ["prod"]}]`, "whoever installs it"},
 		"an env-binding":      {ok + `output: policies: [{name: "p", type: "env-binding", properties: {}}]`, "whoever installs it"},
 		"an override's type":  {ok + `output: policies: [{name: "p", type: "override", properties: components: [{name: "a", type: "k8s-objects"}]}]`, "overrides a type"},
 		"an override's trait": {ok + `output: policies: [{name: "p", type: "override", properties: components: [{name: "a", traits: [{type: "x"}]}]}]`, "overrides a type"},
-		"a trait not listed":  {`output: components: [{name: "a", type: "web", traits: [{type: "scaler"}]}]`, "as a trait"},
+		"a trait not listed":  {`output: components: [{name: "a", type: "web", traits: [{type: "scaler"}]}]`, "with kind trait"},
 		"a sub-step":          {ok + `output: workflow: steps: [{name: "g", type: "step-group", subSteps: [{name: "s", type: "request"}]}]`, "step s is of type request"},
-		"a source":            {ok + `output: sources: [{name: "s", type: "http"}]`, "as a source"},
+		"a source":            {ok + `output: sources: [{name: "s", type: "http"}]`, "with kind source"},
+		"a trigger's action":  {ok + `output: triggers: [{name: "t", source: type: "cronjob", action: type: "page-us"}]`, "the action of trigger t is of type page-us"},
+		"a trigger's source":  {ok + `output: triggers: [{name: "t", source: type: "helm-chart", action: type: "x"}]`, "with kind trigger"},
 		"another's workflow":  {ok + `output: workflow: ref: "shared"`, "workflow.ref"},
 		"a provider":          {`import "vela/kube"` + "\n" + ok, "standard packages only"},
 		"a module":            {`import "example.com/x"` + "\n" + ok, "standard packages only"},
@@ -138,6 +161,23 @@ func TestRenderRefuses(t *testing.T) {
 			require.ErrorContains(t, err, c.want)
 		})
 	}
+}
+
+func TestRenderMakesTriggers(t *testing.T) {
+	out, err := Render(nightly(), Install{Name: "cache", Parameters: []byte(`{"schedule":"0 5 * * *"}`)})
+	require.NoError(t, err)
+	require.Len(t, out.Triggers, 1)
+	require.JSONEq(t, `{"schedule":"0 5 * * *"}`, string(out.Triggers[0].Source.Properties.Raw))
+	require.Equal(t, time.Hour, out.Triggers[0].Cooldown.Duration)
+
+	out, err = Render(nightly(), Install{Name: "cache", Parameters: []byte(`{"refresh":false}`)})
+	require.NoError(t, err)
+	require.Empty(t, out.Triggers, "a parameter of the template's turns it off")
+}
+
+func TestTriggerDefinitionsHaveNoVersions(t *testing.T) {
+	require.ErrorContains(t, CheckRanges(v1alpha1.TemplateRequires{Definitions: []v1alpha1.RequiredDefinition{
+		{Kind: v1alpha1.DefinitionKindAction, Name: "restart-workflow", Version: ">=1"}}}), "has no version")
 }
 
 func TestPin(t *testing.T) {

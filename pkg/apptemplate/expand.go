@@ -47,7 +47,7 @@ func (e NotPublished) Error() string {
 	return fmt.Sprintf("no template %s %s is published on this hub", e.Name, e.Version)
 }
 
-// Expand sets app's spec, in memory, to what its template makes, with the topology policies app brings. It changes nothing
+// Expand sets app's spec, in memory, to what its template makes, with the topology policies and triggers app brings. It changes nothing
 // of an Application that names no template, and may be called again on one already expanded.
 func Expand(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
 	ref := app.Spec.Template
@@ -91,9 +91,20 @@ func Expand(ctx context.Context, cli client.Client, app *v1beta1.Application) er
 			return fmt.Errorf("policy %s has the name of one in the template: give it another", p.Name)
 		}
 	}
+	clear(taken)
+	for i := range out.Triggers {
+		out.Triggers[i].FromTemplate = true
+		taken[out.Triggers[i].Name] = true
+	}
+	for _, t := range written.Triggers {
+		if taken[t.Name] {
+			return fmt.Errorf("trigger %s has the name of one in the template: give it another", t.Name)
+		}
+	}
 	spec := out.Spec()
 	spec.Template, spec.Parameters = written.Template, written.Parameters
 	spec.Policies = append(spec.Policies, written.Policies...)
+	spec.Triggers = append(spec.Triggers, written.Triggers...)
 	app.Spec = spec
 	return nil
 }
@@ -124,7 +135,8 @@ func (o *Output) unhidden(ctx context.Context, cli client.Client, namespace stri
 		used[string(u.kind)+"/"+*u.typ] = true
 	}
 	for _, d := range pinned {
-		if !used[string(d.Kind)+"/"+d.Type] {
+		// A trigger reads its definitions from vela-system alone, so nothing hides them.
+		if ofTrigger(d.Kind) || !used[string(d.Kind)+"/"+d.Type] {
 			continue
 		}
 		def, kind, err := definitionOf(d.Kind)

@@ -23,7 +23,9 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -31,6 +33,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	velaversion "github.com/oam-dev/kubevela/version"
@@ -58,6 +62,9 @@ func CheckRanges(r v1alpha1.TemplateRequires) error {
 	for _, d := range r.Definitions {
 		if strings.Contains(d.Name, "@") {
 			return fmt.Errorf("requires: %s names a revision, which means something on one hub only: give a version range", d.Name)
+		}
+		if ofTrigger(d.Kind) && d.Version != "" {
+			return fmt.Errorf("requires: %s %s has a version range, and a definition of that kind has no version", d.Kind, d.Name)
 		}
 		if err := check(string(d.Kind)+" "+d.Name, d.Version); err != nil {
 			return err
@@ -137,6 +144,12 @@ func Resolve(ctx context.Context, cli client.Client, r v1alpha1.TemplateRequires
 func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) (v1alpha1.PinnedDefinition, string, error) {
 	what := ranged(string(d.Kind)+" "+d.Name, d.Version)
 	out := v1alpha1.PinnedDefinition{Kind: d.Kind, Name: d.Name}
+	if ofTrigger(d.Kind) {
+		// These have no revisions, so an install uses them as they are.
+		out.Type = d.Name
+		missing, err := missingOfTrigger(ctx, cli, d)
+		return out, missing, err
+	}
 	def, kind, err := definitionOf(d.Kind)
 	if err != nil {
 		return out, "", err
@@ -177,6 +190,34 @@ func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) 
 		out.Type = resolved.Name + "@" + strings.TrimPrefix(latest.Name, resolved.Name+"-")
 	}
 	return out, "", nil
+}
+
+// ofTrigger is whether a kind is one that triggers use, found in vela-system by name alone.
+func ofTrigger(kind v1alpha1.DefinitionKind) bool {
+	return kind == v1alpha1.DefinitionKindTrigger || kind == v1alpha1.DefinitionKindAction
+}
+
+// missingOfTrigger says why a trigger here could not use d, or nothing where it could.
+func missingOfTrigger(ctx context.Context, cli client.Reader, d v1alpha1.RequiredDefinition) (string, error) {
+	what := string(d.Kind) + " " + d.Name
+	if !utilfeature.DefaultFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		return what + ", and triggers are off on this hub: turn on the EnableApplicationTriggers feature gate", nil
+	}
+	load := apptrigger.LoadAction
+	if d.Kind == v1alpha1.DefinitionKindTrigger {
+		if apptrigger.IsBuiltinSource(d.Name) {
+			return "", nil
+		}
+		load = apptrigger.LoadTrigger
+	}
+	_, err := load(ctx, cli, d.Name)
+	switch {
+	case err == nil:
+		return "", nil
+	case kerrors.ReasonForError(err) != metav1.StatusReasonUnknown:
+		return "", err
+	}
+	return what + ": " + err.Error(), nil
 }
 
 // definitionOf is an empty definition of a kind, and what the rest of KubeVela calls the kind.
