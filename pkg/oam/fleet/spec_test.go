@@ -235,3 +235,30 @@ func TestWhatDiffersIsSaidWithoutValues(t *testing.T) {
 	turned.Workflow.Steps[0], turned.Workflow.Steps[1] = turned.Workflow.Steps[1], turned.Workflow.Steps[0]
 	require.Equal(t, []SpecChange{{Section: "workflow", Kind: "moved"}}, SpecChanges(p.Spec, *turned, false))
 }
+
+func TestVersionsAreCompared(t *testing.T) {
+	p, r := anIngress()
+	later := r.DeepCopy()
+	later.Name, later.Spec.Version = "ingress-v1.1.0", "1.1.0"
+	wrote, err := bumped(*p.Spec.DeepCopy())
+	require.NoError(t, err)
+	later.Spec.Hash, later.Spec.Plane.Components[0].Properties = tenancy.SpecHash(wrote), wrote.(v1beta1.ClusterPlaneSpec).Components[0].Properties
+	p.Spec.Description = "Gateways"
+	cli := hub(nil, p, r, later)
+	diff := func(from, to string, values bool) []SpecChange {
+		t.Helper()
+		got, err := DiffSpec(ctx, cli, KindPlane, ns, "ingress", from, to, values)
+		require.NoError(t, err)
+		return got
+	}
+	require.Equal(t, []FieldChange{{Path: "properties.version", Kind: "changed", From: "1.5.0", To: "1.6.0"}}, diff("1.0.0", "v1.1.0", true)[0].Fields)
+	require.Equal(t, []FieldChange{{Path: "properties.version", Kind: "changed"}}, diff("1.0.0", "1.1.0", false)[0].Fields)
+	require.Equal(t, "details", diff("1.0.0", "", false)[0].Section, "what is written now")
+	require.Equal(t, []FieldChange{{Path: "properties.version", Kind: "changed", From: "1.6.0", To: "1.5.0"}}, diff("", "1.0.0", true)[0].Fields, "from the newest")
+	_, err = DiffSpec(ctx, cli, KindPlane, ns, "ingress", "3.0.0", "", false)
+	require.EqualError(t, err, "plane ingress has no version 3.0.0: it has 1.1.0, 1.0.0")
+	_, err = DiffSpec(ctx, hub(nil, &v1beta1.ClusterPlane{ObjectMeta: named("new")}), KindPlane, ns, "new", "", "", false)
+	require.EqualError(t, err, "plane new has no published version")
+	_, err = DiffSpec(ctx, hub(refuse("patch"), p.DeepCopy(), r.DeepCopy()), KindPlane, ns, "ingress", "", "", true)
+	require.True(t, apierrors.IsForbidden(err))
+}

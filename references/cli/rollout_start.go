@@ -36,7 +36,7 @@ const blueprintArgs = "A blueprint is named with its version, as in gpu@1.4.0, o
 const severalNeedOne = "a rollout of several blueprints goes by one, name it with --strategy"
 
 // checkTargets are the checks of what a preview or a start is asked for.
-func (c rolloutCommands) checkTargets(cmd *cobra.Command, verb string) []func([]string) error {
+func (c fleetCommands) checkTargets(cmd *cobra.Command, verb string) []func([]string) error {
 	return []func([]string) error{notEmpty(cmd, "to"), c.needs("blueprint", "vela rollout "+verb+" <blueprint>"), func(args []string) error {
 		_, err := targetsOf(cmd, args)
 		return err
@@ -71,7 +71,7 @@ func targetsOf(cmd *cobra.Command, args []string) ([]v1beta1.ClusterRolloutTarge
 }
 
 // settle has each target name the revision that is its version, or the newest of its blueprint.
-func (r *rollouts) settle(f *fleet.Fleet, targets []v1beta1.ClusterRolloutTarget) error {
+func (r *fleetRun) settle(f *fleet.Fleet, targets []v1beta1.ClusterRolloutTarget) error {
 	for i, t := range targets {
 		if t.Revision == "" {
 			continue
@@ -99,7 +99,7 @@ func versionsIn(all []*v1beta1.ClusterBlueprintRevision) []string {
 }
 
 // pickBlueprint asks for a blueprint that has a version to roll out.
-func (r *rollouts) pickBlueprint(ctx context.Context, f *fleet.Fleet, verb string) (string, error) {
+func (r *fleetRun) pickBlueprint(ctx context.Context, f *fleet.Fleet, verb string) (string, error) {
 	var of []ui.Option
 	for _, b := range f.Blueprints {
 		if b.Namespace != r.ns {
@@ -113,7 +113,7 @@ func (r *rollouts) pickBlueprint(ctx context.Context, f *fleet.Fleet, verb strin
 	return r.Pick(ctx, "blueprint", "vela rollout "+verb+" <blueprint>", of)
 }
 
-func (c rolloutCommands) preview() *cobra.Command {
+func (c fleetCommands) preview() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "preview [blueprint[@version]]...",
 		Short:   "Show what a rollout would do to each cluster.",
@@ -122,7 +122,7 @@ func (c rolloutCommands) preview() *cobra.Command {
 	}
 	addToFlag(cmd)
 	addOutputFlag(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		_, does, err := r.previewOf(ctx, cmd, args, "preview", nil)
 		if err != nil {
 			return err
@@ -135,7 +135,7 @@ func (c rolloutCommands) preview() *cobra.Command {
 }
 
 // previewOf is what a rollout to what args name would do. ask is run, with the fleet, for a blueprint that was picked.
-func (r *rollouts) previewOf(ctx context.Context, cmd *cobra.Command, args []string, verb string, ask func(*fleet.Fleet, *v1beta1.ClusterRolloutTarget) error) ([]v1beta1.ClusterRolloutTarget, *fleet.Preview, error) {
+func (r *fleetRun) previewOf(ctx context.Context, cmd *cobra.Command, args []string, verb string, ask func(*fleet.Fleet, *v1beta1.ClusterRolloutTarget) error) ([]v1beta1.ClusterRolloutTarget, *fleet.Preview, error) {
 	targets, err := targetsOf(cmd, args)
 	if err != nil {
 		return nil, nil, err
@@ -169,7 +169,7 @@ func (r *rollouts) previewOf(ctx context.Context, cmd *cobra.Command, args []str
 }
 
 // showPreview writes what a rollout would do to out.
-func (r *rollouts) showPreview(out io.Writer, does *fleet.Preview) error {
+func (r *fleetRun) showPreview(out io.Writer, does *fleet.Preview) error {
 	to := *r
 	to.UI = &ui.UI{}
 	*to.UI = *r.UI
@@ -252,7 +252,7 @@ func changes(does *fleet.Preview) string {
 	return strings.Join(out, " ")
 }
 
-func (c rolloutCommands) start() *cobra.Command {
+func (c fleetCommands) start() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "start [blueprint[@version]]...",
 		Short: "Roll out a version of a blueprint to the clusters that follow it.",
@@ -266,7 +266,7 @@ func (c rolloutCommands) start() *cobra.Command {
 	breaks := cmd.Flags().Bool("break-requirements", false, "go ahead though other clusters or Applications lose what they require")
 	addOutputFlag(cmd)
 	wait := addWaitFlags(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		if len(args) > 1 && *strategy == "" {
 			of, err := r.strategies(ctx)
 			if err != nil {
@@ -327,7 +327,7 @@ func (c rolloutCommands) start() *cobra.Command {
 }
 
 // askHow asks for the version and the strategy that were not given.
-func (r *rollouts) askHow(ctx context.Context, f *fleet.Fleet, t *v1beta1.ClusterRolloutTarget, strategy *string) error {
+func (r *fleetRun) askHow(ctx context.Context, f *fleet.Fleet, t *v1beta1.ClusterRolloutTarget, strategy *string) error {
 	var fields []ui.Field
 	if t.Revision == "" {
 		all := versionsIn(f.VersionsOf(r.ns, t.Name))
@@ -360,7 +360,7 @@ func (r *rollouts) askHow(ctx context.Context, f *fleet.Fleet, t *v1beta1.Cluste
 }
 
 // repeats are the arguments that start the same rollout again.
-func (r *rollouts) repeats(request fleet.StartRequest, targets []v1beta1.ClusterRolloutTarget, wait *waitFlags) []ui.Arg {
+func (r *fleetRun) repeats(request fleet.StartRequest, targets []v1beta1.ClusterRolloutTarget, wait *waitFlags) []ui.Arg {
 	var out []ui.Arg
 	if len(targets) == 1 {
 		out = append(out, ui.Arg{Value: targets[0].Name}, ui.Arg{Flag: "--to", Value: versionOf(targets[0].Name, targets[0].Revision)})

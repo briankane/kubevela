@@ -68,7 +68,7 @@ func (w *waitFlags) check([]string) error {
 	return nil
 }
 
-func (c rolloutCommands) watch() *cobra.Command {
+func (c fleetCommands) watch() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "watch [name]",
 		Short: "Follow a rollout until it is over.",
@@ -78,7 +78,7 @@ func (c rolloutCommands) watch() *cobra.Command {
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 	}
 	timeout := cmd.Flags().Duration("timeout", 0, "how long to follow it, such as 30m; no limit if left out")
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		name, err := r.pick(ctx, args, "watch", underWay)
 		if err != nil {
 			return err
@@ -93,7 +93,7 @@ func (c rolloutCommands) watch() *cobra.Command {
 }
 
 // waitFor waits for a rollout where w says to. ending is that it was asked to end.
-func (r *rollouts) waitFor(ctx context.Context, w *waitFlags, name string, ending bool) error {
+func (r *fleetRun) waitFor(ctx context.Context, w *waitFlags, name string, ending bool) error {
 	if !w.on {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (r *rollouts) waitFor(ctx context.Context, w *waitFlags, name string, endin
 
 // follow shows how a rollout goes until it is over, or stop has an error for how it stands. With ending, being over is all that
 // was asked of it.
-func (r *rollouts) follow(ctx context.Context, name string, timeout time.Duration, stop func(*fleet.Rollout) error, ending bool) error {
+func (r *fleetRun) follow(ctx context.Context, name string, timeout time.Duration, stop func(*fleet.Rollout) error, ending bool) error {
 	ctx, leave := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer leave()
 	within := ctx
@@ -146,7 +146,7 @@ func (r *rollouts) follow(ctx context.Context, name string, timeout time.Duratio
 }
 
 // ended says what a rollout came to.
-func (r *rollouts) ended(ro *fleet.Rollout, ending bool) error {
+func (r *fleetRun) ended(ro *fleet.Rollout, ending bool) error {
 	what := map[v1beta1.ClusterRolloutPhase]string{v1beta1.RolloutSucceeded: "succeeded", v1beta1.RolloutFailed: "failed", v1beta1.RolloutRolledBack: "was rolled back"}[ro.Status.Phase]
 	if ending {
 		what = "is over"
@@ -168,7 +168,7 @@ func (r *rollouts) ended(ro *fleet.Rollout, ending bool) error {
 }
 
 // held is an error where ro, or one it started, waits for somebody. What was asked and not yet done is on its way.
-func (r *rollouts) held(ro *fleet.Rollout) error {
+func (r *fleetRun) held(ro *fleet.Rollout) error {
 	for _, one := range append([]*fleet.Rollout{ro}, ro.Children...) {
 		if one.Over() || one.Status.Request != nil {
 			continue
@@ -185,7 +185,7 @@ func (r *rollouts) held(ro *fleet.Rollout) error {
 }
 
 // progress is a line for a rollout, and one for each of its steps, clusters and the rollouts it started.
-func (r *rollouts) progress(ro *fleet.Rollout) []ui.Line {
+func (r *fleetRun) progress(ro *fleet.Rollout) []ui.Line {
 	out := []ui.Line{rolloutLine(ro)}
 	if ro.Status.Workflow != nil {
 		for _, s := range ro.Status.Workflow.Steps {

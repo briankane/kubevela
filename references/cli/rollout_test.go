@@ -654,7 +654,7 @@ func TestRolloutIsACommandOfVela(t *testing.T) {
 }
 
 func TestAPreviewSaysWhatIsLost(t *testing.T) {
-	r := &rollouts{UI: NewUI(util.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}), ns: "vela-system"}
+	r := &fleetRun{UI: NewUI(util.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}), ns: "vela-system"}
 	var out bytes.Buffer
 	require.NoError(t, r.showPreview(&out, &fleet.Preview{Targets: []v1beta1.ClusterRolloutTarget{{Name: "gpu", Revision: "gpu-v2.0.0"}, {Name: "llm", Revision: "llm-v1.0.0"}},
 		Changes: []fleet.Change{{Name: "eu", Kind: fleet.PoolKind, Blueprint: "gpu", Clusters: 2, From: "1.0.0", What: fleet.Replaces, Why: "the region changes"},
@@ -675,13 +675,13 @@ func TestManyClustersFitTheScreen(t *testing.T) {
 		ro.Status.Clusters = append(ro.Status.Clusters, v1beta1.ClusterRolloutCluster{Name: fmt.Sprint(i), Status: v1beta1.RolloutClusterWaiting})
 	}
 	ro.Status.Clusters[38].Status, ro.Status.Clusters[39].Status = v1beta1.RolloutClusterMoving, v1beta1.RolloutClusterFailed
-	require.Len(t, (&rollouts{UI: NewUI(util.IOStreams{})}).progress(ro), 41, "a script has them all")
+	require.Len(t, (&fleetRun{UI: NewUI(util.IOStreams{})}).progress(ro), 41, "a script has them all")
 
 	t.Setenv("CI", "")
 	console, err := expect.NewConsole()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = console.Close() })
-	lines := (&rollouts{UI: NewUI(util.IOStreams{In: console.Tty(), ErrOut: console.Tty()})}).progress(ro)
+	lines := (&fleetRun{UI: NewUI(util.IOStreams{In: console.Tty(), ErrOut: console.Tty()})}).progress(ro)
 	require.Len(t, lines, 17)
 	require.Equal(t, []string{"cluster 39", "cluster 38", "cluster 0"}, []string{lines[1].Name, lines[2].Name, lines[3].Name})
 	require.Equal(t, "and 25 more clusters", lines[16].State)

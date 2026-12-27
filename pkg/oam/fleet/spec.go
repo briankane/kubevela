@@ -80,7 +80,8 @@ type versionsOf struct {
 	spec   any
 	newest string
 	hash   string
-	has    map[string]bool
+	// has gives what each version was written as.
+	has map[string]func() any
 }
 
 type writtenPlane struct{ *v1beta1.ClusterPlane }
@@ -104,13 +105,13 @@ func (w writtenPlane) versions(ctx context.Context, cli client.Reader) (*version
 	if err := cli.List(ctx, &all, client.InNamespace(w.Namespace)); err != nil {
 		return nil, err
 	}
-	out := &versionsOf{has: map[string]bool{}}
+	out := &versionsOf{has: map[string]func() any{}}
 	for i := range all.Items {
 		r := &all.Items[i]
 		if !IsPlaneRevisionOf(r, w.Name) {
 			continue
 		}
-		out.has[r.Spec.Version] = true
+		out.has[r.Spec.Version] = func() any { return PlaneAsWritten(r) }
 		if out.spec == nil || CompareVersions(r.Spec.Version, out.newest) > 0 {
 			out.spec, out.newest, out.hash = PlaneAsWritten(r), r.Spec.Version, r.Spec.Hash
 		}
@@ -139,13 +140,13 @@ func (w writtenBlueprint) versions(ctx context.Context, cli client.Reader) (*ver
 	if err := cli.List(ctx, &all, client.InNamespace(w.Namespace)); err != nil {
 		return nil, err
 	}
-	out := &versionsOf{has: map[string]bool{}}
+	out := &versionsOf{has: map[string]func() any{}}
 	for i := range all.Items {
 		r := &all.Items[i]
 		if !IsRevisionOf(r, w.Name) {
 			continue
 		}
-		out.has[r.Spec.Version] = true
+		out.has[r.Spec.Version] = func() any { return BlueprintAsWritten(r, w.Spec) }
 		if out.spec == nil || CompareVersions(r.Spec.Version, out.newest) > 0 {
 			out.spec, out.newest, out.hash = BlueprintAsWritten(r, w.Spec), r.Spec.Version, r.Spec.Hash
 		}
@@ -241,6 +242,44 @@ func GetSpec(ctx context.Context, cli client.Client, of Kind, namespace, name st
 	return out, nil
 }
 
+// DiffSpec is what differs from one version of a plane or a blueprint to another. Without from that is the newest, and without to
+// what is written now. values has it say what each is set to, for whoever may change it.
+func DiffSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, from, to string, values bool) ([]SpecChange, error) {
+	w, err := readWritten(ctx, cli, of, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	if values {
+		if err := Changeable(ctx, cli, w.object()); err != nil {
+			return nil, err
+		}
+	}
+	has, err := w.versions(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	at := func(version string, or any) (any, error) {
+		if version == "" && or != nil {
+			return or, nil
+		}
+		if spec := has.has[strings.TrimPrefix(version, "v")]; spec != nil {
+			return spec(), nil
+		}
+		all := slices.Collect(maps.Keys(has.has))
+		slices.SortFunc(all, func(a, b string) int { return CompareVersions(b, a) })
+		return nil, &NoVersionError{Kind: of, Name: name, Version: version, Has: all}
+	}
+	was, err := at(from, has.spec)
+	if err != nil {
+		return nil, err
+	}
+	is, err := at(to, w.spec())
+	if err != nil {
+		return nil, err
+	}
+	return SpecChanges(was, is, values), nil
+}
+
 // CreateSpec makes a plane or a blueprint with no version. No cluster has it.
 func CreateSpec(ctx context.Context, cli client.Client, of Kind, at metav1.ObjectMeta, spec any, opts ...client.CreateOption) error {
 	w, err := blank(of, at.Namespace, at.Name)
@@ -304,7 +343,7 @@ func PublishSpec(ctx context.Context, cli client.Client, of Kind, namespace, nam
 		return "", err
 	}
 	return changeSpec(ctx, cli, of, namespace, name, state, func(_ written, has *versionsOf) (string, error) {
-		if has.has[version] {
+		if has.has[version] != nil {
 			return "", ErrVersionPublished
 		}
 		return version, nil
@@ -449,7 +488,7 @@ func Publishing(ctx context.Context, cli client.Reader, of Kind, namespace, name
 		return false, "", err
 	}
 	version = strings.TrimPrefix(version, "v")
-	if has.has[version] {
+	if has.has[version] != nil {
 		return true, "", nil
 	}
 	return false, publication(w, nil, map[string]bool{}).Problem, nil
