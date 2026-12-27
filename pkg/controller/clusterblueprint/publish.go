@@ -140,6 +140,11 @@ type Publisher struct {
 
 // Reconcile implements reconcile.Reconciler.
 func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconcile.Result, error) {
+	// Read before the planes, so that a blueprint is never newer than the planes it is given.
+	var blueprints v1beta1.ClusterBlueprintList
+	if err := r.Client.List(ctx, &blueprints); err != nil {
+		return reconcile.Result{}, err
+	}
 	pub, err := loadPublished(ctx, r.Client)
 	if err != nil {
 		return reconcile.Result{}, err
@@ -205,10 +210,6 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 			return reconcile.Result{}, err
 		}
 		waiting = waiting || wait
-	}
-	var blueprints v1beta1.ClusterBlueprintList
-	if err := r.Client.List(ctx, &blueprints); err != nil {
-		return reconcile.Result{}, err
 	}
 	for i := range blueprints.Items {
 		b := &blueprints.Items[i]

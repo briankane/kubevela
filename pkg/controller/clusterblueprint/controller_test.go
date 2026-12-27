@@ -757,6 +757,41 @@ func TestPublish(t *testing.T) {
 	require.Contains(t, said(p, &p.Status), "VersionChanged: ")
 }
 
+// afterList has then called once, after planes are first listed.
+type afterList struct {
+	client.Client
+	then func()
+}
+
+func (c *afterList) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	err := c.Client.List(ctx, list, opts...)
+	if _, ok := list.(*v1beta1.ClusterPlaneList); ok && c.then != nil {
+		then := c.then
+		c.then = nil
+		then()
+	}
+	return err
+}
+
+// A blueprint that is published along with a plane has that version of the plane, whenever a pass reads them.
+func TestPublishedWithItsPlane(t *testing.T) {
+	e := start(t)
+	net := e.plane("net", "1.0.0", "", cm("cni", `{}`))
+	bp := e.blueprint("1.0.0", in("net", ""))
+	e.create(net, bp)
+	e.published()
+	pass := &Publisher{Client: &afterList{Client: e.Client, then: func() {
+		e.republish(net, v1alpha1.AnnotationPlaneVersion, "1.1.0", func() { net.Spec.Components[0] = cm("cni", `{"data":{"a":"b"}}`) })
+		e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Description = "next" })
+	}}}
+	_, err := pass.Reconcile(context.Background(), everything)
+	require.True(t, err == nil || apierrors.IsConflict(err) || apierrors.IsNotFound(err), "%v", err)
+	e.published()
+	rev := &v1beta1.ClusterBlueprintRevision{}
+	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std-v1.1.0"}, rev))
+	require.Equal(t, "net-v1.1.0", rev.Spec.Blueprint.Planes[0].Ref.Revision)
+}
+
 // A revision that turns up between the read and the create is the latest one, and is read again.
 func TestPublishRevisionExists(t *testing.T) {
 	e := start(t)
