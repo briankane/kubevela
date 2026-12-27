@@ -264,18 +264,66 @@ func (c *Configs) Create(ctx context.Context, obj runtime.Object, validate rest.
 	if !ok {
 		return nil, apierrors.NewBadRequest(fmt.Sprintf("not a Config: %T", obj))
 	}
-	who, ok := genericrequest.UserFrom(ctx)
-	if !ok {
-		return nil, apierrors.NewUnauthorized("the hub did not say who is asking")
+	user, err := caller(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if validate != nil {
 		if err := validate(ctx, obj); err != nil {
 			return nil, err
 		}
 	}
+	return c.Write(ctx, ns, in, user, opts != nil && len(opts.DryRun) > 0)
+}
+
+func caller(ctx context.Context) (authenticationv1.UserInfo, error) {
+	who, ok := genericrequest.UserFrom(ctx)
+	if !ok {
+		return authenticationv1.UserInfo{}, apierrors.NewUnauthorized("the hub did not say who is asking")
+	}
 	user := authenticationv1.UserInfo{Username: who.GetName(), UID: who.GetUID(), Groups: who.GetGroups(), Extra: map[string]authenticationv1.ExtraValue{}}
 	for k, v := range who.GetExtra() {
 		user.Extra[k] = v
 	}
-	return c.Write(ctx, ns, in, user, opts != nil && len(opts.DryRun) > 0)
+	return user, nil
+}
+
+// RoleOptions is create-only: the body is what somebody needs to do, the result the roles they may assume to do it.
+type RoleOptions struct {
+	Find func(ctx context.Context, ns string, o *views.RoleOptions, user authenticationv1.UserInfo) (*views.RoleOptions, error)
+}
+
+var (
+	_ rest.Creater              = &RoleOptions{}
+	_ rest.Scoper               = &RoleOptions{}
+	_ rest.SingularNameProvider = &RoleOptions{}
+)
+
+// New implements rest.Storage.
+func (r *RoleOptions) New() runtime.Object { return &views.RoleOptions{} }
+
+// Destroy implements rest.Storage.
+func (r *RoleOptions) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (r *RoleOptions) NamespaceScoped() bool { return true }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (r *RoleOptions) GetSingularName() string { return "roleoptions" }
+
+// Create implements rest.Creater. Nothing is stored, so dry run and a real create are the same.
+func (r *RoleOptions) Create(ctx context.Context, obj runtime.Object, _ rest.ValidateObjectFunc, _ *metav1.CreateOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, ok := obj.(*views.RoleOptions)
+	if !ok {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf("not RoleOptions: %T", obj))
+	}
+	user, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Find(ctx, ns, in, user)
 }

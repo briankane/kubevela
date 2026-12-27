@@ -272,6 +272,47 @@ type RenderedObject struct {
 	Object runtime.RawExtension `json:"object"`
 }
 
+// RoleOptions asks which roles the caller may assume that would let them do something in a namespace. Nothing is
+// written, and it names no role that they could not find out about by assuming it.
+type RoleOptions struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              RoleOptionsSpec   `json:"spec"`
+	Status            RoleOptionsStatus `json:"status,omitempty"`
+}
+
+// RoleOptionsSpec is what somebody needs to do, all of it.
+type RoleOptionsSpec struct {
+	Needs []RoleNeed `json:"needs"`
+}
+
+// RoleNeed is one thing to do, in the namespace asked about unless the object is cluster-scoped.
+type RoleNeed struct {
+	Verb          string `json:"verb"`
+	Group         string `json:"group,omitempty"`
+	Resource      string `json:"resource"`
+	Subresource   string `json:"subresource,omitempty"`
+	Name          string `json:"name,omitempty"`
+	ClusterScoped bool   `json:"clusterScoped,omitempty"`
+}
+
+// RoleOptionsStatus is the roles that allow everything asked, the nearest first.
+type RoleOptionsStatus struct {
+	Roles []RoleOption `json:"roles,omitempty"`
+}
+
+// RoleOption is a role the caller may assume, and what a session in it takes.
+type RoleOption struct {
+	Namespace       string          `json:"namespace"`
+	Name            string          `json:"name"`
+	MaxDuration     metav1.Duration `json:"maxDuration,omitempty"`
+	RequireReason   bool            `json:"requireReason,omitempty"`
+	RequireApproval bool            `json:"requireApproval,omitempty"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *RoleOptions) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
 func deepCopy[T any](in *T) *T {
 	if in == nil {
 		return nil
