@@ -78,9 +78,6 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 		}
 		return nil, apierrors.NewBadRequest("render: " + err.Error())
 	}
-	if errs := as.Refuse(nil); len(errs) > 0 {
-		return nil, apierrors.NewBadRequest("render: " + errs.ToAggregate().Error())
-	}
 	out := r.DeepCopyObject().(*views.Render)
 	out.Namespace = ns
 	out.Name = app.Name

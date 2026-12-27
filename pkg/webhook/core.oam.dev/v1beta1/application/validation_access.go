@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
@@ -31,6 +32,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -40,6 +42,7 @@ import (
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/workflow/step"
 )
 
 // definitionKinds pairs each definition kind with its local definition kind (KEP-2.36) and how the Application
@@ -84,16 +87,6 @@ type Access struct {
 	Warnings []string
 	// As validates the Application as its project is to be answered: reading no definition the project is not told of.
 	As *ValidatingHandler
-	// unsaid refuses for those definitions, where nothing else has.
-	unsaid field.ErrorList
-}
-
-// Refuse is errs, what As went on to find, or where that is nothing, a refusal for what the project is not told of.
-func (a Access) Refuse(errs field.ErrorList) field.ErrorList {
-	if len(errs) > 0 {
-		return errs
-	}
-	return a.unsaid
 }
 
 // Client reads as As does.
@@ -104,8 +97,8 @@ func (a Access) Client() client.Client { return a.As.Client }
 // under --project-mode, every destination its topology resolves to is one of the project's destinations. Under
 // --access-mode=audit the definition refusals are warnings.
 //
-// A project under a ceiling is not told of a definition it may not use: that refusal is logged, and the caller goes on
-// with As, for which the definition is missing.
+// A project under a ceiling is not told whether a definition it may not use is there: that refusal is logged, and it is
+// answered as for one that is not, saying whose it is to grant.
 func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.Application) Access {
 	a := Access{As: h}
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
@@ -132,9 +125,12 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 	if access.AccessMode != access.ModeOff {
 		refusals, hidden := h.definitionRefusals(ctx, app, m, checker)
 		if access.AccessMode == access.ModeEnforce {
-			if tenancy.Limited(m.Chain) && len(hidden) > 0 {
-				a.As = h.without(hidden)
-				refusals = a.leaveUnsaid(app, refusals)
+			if tenancy.Limited(m.Chain) {
+				if len(hidden) > 0 {
+					a.As = h.without(hidden)
+				}
+				a.Errs = append(a.Errs, a.As.notTheirs(ctx, app, m, refusals)...)
+				refusals = told(app, refusals)
 			}
 			for _, r := range refusals {
 				a.Errs = append(a.Errs, r.err)
@@ -162,18 +158,53 @@ type accessRefusal struct {
 	failed     bool
 }
 
-// leaveUnsaid keeps, of refusals, those a project under a ceiling is told, and logs the rest.
-func (a *Access) leaveUnsaid(app *v1beta1.Application, refusals []accessRefusal) []accessRefusal {
-	var told []accessRefusal
+// told keeps, of refusals, those a project under a ceiling is told, and logs the rest.
+func told(app *v1beta1.Application, refusals []accessRefusal) []accessRefusal {
+	var out []accessRefusal
 	for _, r := range refusals {
 		if r.typ == "" {
-			told = append(told, r)
+			out = append(out, r)
 			continue
 		}
 		klog.InfoS("definition refused, answered as not found", "app", klog.KObj(app), "field", r.err.Field, "reason", r.err.Detail)
-		a.unsaid = append(a.unsaid, field.NotFound(field.NewPath(r.err.Field), r.typ))
 	}
-	return told
+	return out
+}
+
+// notTheirs refuses each type of app that is not there for h, which reads no definition the project may not use, and each
+// refused for that: the same words for one that is not there at all. Built-in policy and step types have no definition.
+func (h *ValidatingHandler) notTheirs(ctx context.Context, app *v1beta1.Application, m tenancy.Membership, refusals []accessRefusal) field.ErrorList {
+	refused := map[string]bool{}
+	for _, r := range refusals {
+		if r.typ != "" {
+			refused[r.err.Field] = true
+		}
+	}
+	defCtx := oamutil.SetNamespaceInCtx(ctx, app.Namespace)
+	uses, _ := h.definitionsUsed(ctx, app)
+	var errs field.ErrorList
+	for _, kind := range definitionKinds {
+		capType := capTypeFromDefinitionType(kind.typ)
+		for _, typ := range sortedTypes(uses[kind.typ]) {
+			if capType == types.TypePolicy && appfile.IsBuiltinPolicyType(typ) || capType == types.TypeWorkflowStep && step.IsBuiltinWorkflowStepType(typ) {
+				continue
+			}
+			missing := false
+			if resolved, err := appfile.ResolveCrateType(defCtx, h.Client, typ, capType); err == nil {
+				def := reflect.New(kind.typ).Interface().(client.Object)
+				missing = apierrors.IsNotFound(oamutil.GetDefinition(defCtx, h.Client, def, baseDefinitionName(resolved)))
+			}
+			for _, p := range uses[kind.typ][typ] {
+				if missing || refused[p.String()] {
+					e := field.NotFound(p, typ)
+					e.Detail = fmt.Sprintf("project %s has no %s type of this name that it may use: Tenant %s's admins say what its projects may use",
+						tenancy.ProjectRef(m.Project), kindNames[kind.local], tenancy.ProjectTenant(m.Project))
+					errs = append(errs, e)
+				}
+			}
+		}
+	}
+	return errs
 }
 
 // without is h reading as if hidden were not there.
