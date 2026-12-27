@@ -105,7 +105,7 @@ type Catalogue struct {
 }
 
 // Load reads the generated roles.
-func Load(ctx context.Context, reader client.Reader) (*Catalogue, error) {
+func Load(ctx context.Context, reader client.Reader) (*Catalogue, error) { //nolint:gocyclo // a case for each kind of role
 	var list rbacv1.ClusterRoleList
 	if err := reader.List(ctx, &list, client.MatchingLabels{roles.LabelManaged: "true"}); err != nil {
 		return nil, err
