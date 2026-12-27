@@ -675,6 +675,8 @@ func (p *plainParts) render(ctx context.Context, c composition.PlainComponent) (
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// The health check reads through wl's own context, which carries the part's cluster only from here.
+	p.h.renderAsRequester(ctx, wl)
 	workload, traits, err := renderComponentsAndTraits(manifest, p.h.currentAppRev, c.Placement.Cluster, c.Placement.Namespace)
 	if err != nil {
 		return nil, nil, nil, err
