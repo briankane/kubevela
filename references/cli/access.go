@@ -58,7 +58,7 @@ func AccessCommandGroup(f clientFactory, order string, streams util.IOStreams) *
 	cmd.AddCommand(newAccessAssumeCommand(streams), newAccessTokenCommand(streams), newAccessKubeconfigCommand(streams), newAccessEndCommand(streams),
 		newAccessRequestsCommand(f, streams), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionApprove), newAccessDecideCommand(f, streams, accessv1alpha1.DecisionDeny),
 		newAccessCanICommand(f, streams), newAccessWhyCommand(f, streams), newAccessListCommand(f, streams), newAccessRolesCommand(f, streams),
-		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams))
+		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams), newAccessRenameCommand(f, streams))
 	return cmd
 }
 
@@ -105,7 +105,7 @@ func newAccessAssumeCommand(streams util.IOStreams) *cobra.Command {
 				streams.Info(cached.Token)
 				return nil
 			}
-			streams.Infof("Session %s/%s open as %s until %s.\n", cached.Namespace, cached.Session, sessions.RoleAccount(cached.Role), cached.ExpiresAt.Local().Format(time.Kitchen))
+			streams.Infof("Session %s/%s open as %s until %s.\n", cached.Namespace, cached.Session, sessions.RoleAccount(cached.Role), cached.ExpiresAt.Local().Format(time.Kitchen)) //nolint:gosmopolitan // the clock of whoever reads it
 			return nil
 		},
 	}
@@ -375,7 +375,7 @@ func assumeRole(ctx context.Context, role string, sf sessionFlags) (*assume.Save
 		}
 	}
 	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: ns, GenerateName: r + "-",
-		Annotations: map[string]string{sessions.AnnotationUser: h.who.Username, sessions.AnnotationGroups: sessions.JoinGroups(h.who.Groups)}},
+		Annotations: sessions.Requester(h.who)},
 		Spec: accessv1alpha1.AccessSessionSpec{Role: r, Duration: metav1.Duration{Duration: d}, Reason: sf.reason,
 			Exemption: sf.exemption, PublicKey: pub}}
 	if err := h.Create(ctx, s); err != nil {

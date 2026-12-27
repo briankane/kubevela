@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -156,6 +157,47 @@ func (p Published) For(rev *v1alpha1.TenantBlueprintRevision, f *Following) []Pl
 		out = append(out, pl)
 	}
 	return out
+}
+
+// Choose is the last Tenant of chain (root first) as it would be following ref, or with none the blueprint it gets from
+// above, with values of its own for that blueprint's planes, by their name in it. It says what is wrong with them where the
+// blueprint is not published, has no such plane, or a plane does not take them.
+func (p Published) Choose(chain []*v1alpha1.Tenant, def, ref *v1alpha1.BlueprintRef, values map[string]map[string]any) (*v1alpha1.Tenant, error) {
+	next := chain[len(chain)-1].DeepCopy()
+	next.Spec.BlueprintRef, next.Spec.Values = ref, nil
+	if len(values) > 0 {
+		raw, err := json.Marshal(values)
+		if err != nil {
+			return nil, err
+		}
+		next.Spec.Values = &runtime.RawExtension{Raw: raw}
+	}
+	level := append(slices.Clone(chain[:len(chain)-1]), next)
+	f := Follow(level, def)
+	if f == nil {
+		if len(values) > 0 {
+			return nil, errors.New("it follows no blueprint, so there is nothing to set")
+		}
+		return next, nil
+	}
+	rev, err := p.Blueprint(f.Ref)
+	if err != nil {
+		return nil, err
+	}
+	planes := map[string]Plane{}
+	for _, pl := range p.For(rev, f) {
+		planes[pl.Name] = pl
+	}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		pl, ok := planes[name]
+		if !ok {
+			return nil, fmt.Errorf("blueprint %s/%s has no plane %s", rev.Namespace, f.Ref.Name, name)
+		}
+		if pl.Err != nil {
+			return nil, fmt.Errorf("plane %s: %w", name, pl.Err)
+		}
+	}
+	return next, nil
 }
 
 // params are the plane's parameters: its defaults, then the blueprint's values, then each Tenant's.

@@ -59,6 +59,15 @@ type SessionLimit struct {
 	Scope LimitScope `json:"scope,omitempty"`
 }
 
+// GrantScope is where a hub role's grants are held.
+type GrantScope string
+
+// The scopes of a hub role's grants.
+const (
+	GrantScopeHub       GrantScope = "Hub"
+	GrantScopeNamespace GrantScope = "Namespace"
+)
+
 // AccessRoleSpec is a role people assume for a session.
 // +kubebuilder:validation:XValidation:rule="has(self.role) != has(self.grants)",message="exactly one of role and grants"
 type AccessRoleSpec struct {
@@ -70,6 +79,11 @@ type AccessRoleSpec struct {
 	// Grants are a hub role's grants, for an AccessRole in vela-system.
 	// +optional
 	Grants []string `json:"grants,omitempty"`
+	// GrantScope is where a hub role's grants are held: Hub, across the hub and so when unset, or Namespace, in the
+	// role's own namespace alone.
+	// +optional
+	// +kubebuilder:validation:Enum=Hub;Namespace
+	GrantScope GrantScope `json:"grantScope,omitempty"`
 	// MaxDuration is the longest session, at least the TokenRequest floor of 10 minutes.
 	// +kubebuilder:default="1h"
 	MaxDuration metav1.Duration `json:"maxDuration,omitempty"`

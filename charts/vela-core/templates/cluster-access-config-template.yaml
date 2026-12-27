@@ -1,0 +1,17 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata:
+  name: cluster-access
+  namespace: {{ include "systemDefinitionNamespace" . }}
+  labels:
+    # Kept from projects, where a Config made from it does nothing.
+    access.oam.dev/private: "true"
+spec:
+  scope: namespace
+  sensitive: false
+  alias: Cluster Access
+  description: What the Platform's people hold on joined clusters. Only the Config named cluster-access is read, and only hub admins write it.
+  template: |
+{{ .Files.Get "config-templates/cluster-access.cue" | indent 4 }}
+{{- end }}

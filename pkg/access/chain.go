@@ -26,6 +26,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
@@ -39,6 +40,25 @@ const (
 // LabelPrivate keeps a Config or ConfigTemplate in a Tenant namespace, or in vela-system, to its own namespace,
 // rather than shared with every project below.
 const LabelPrivate = "access.oam.dev/private"
+
+// The Configs in vela-system that are KubeVela's own settings: those it reads by name, and those of the templates its
+// access rules are written with.
+var (
+	settingsConfigs   = []string{"access-roles", "identity-links", "tenancy", "cluster-access"}
+	settingsTemplates = []string{"access-roles", "identity-links", "tenancy", "cluster-access", "namespace-access", "namespace-sharing", "cluster-scoped-access", "platform-namespace-access"}
+)
+
+// IsSettings reports whether the Config name in namespace, of template, is one of KubeVela's own settings. They name
+// Tenants, people and namespaces to whoever reads them, so they are never shared with projects by default.
+func IsSettings(namespace, name string, template *configv1alpha1.ConfigTemplateReference) bool {
+	if namespace != oam.SystemDefinitionNamespace {
+		return false
+	}
+	return slices.Contains(settingsConfigs, name) || template != nil && (template.Namespace == "" || template.Namespace == namespace) && IsSettingsTemplate(template.Name)
+}
+
+// IsSettingsTemplate reports whether template, in vela-system, is one KubeVela's own settings are made from.
+func IsSettingsTemplate(template string) bool { return slices.Contains(settingsTemplates, template) }
 
 // ProjectNamespaceIndex indexes Projects by the hub namespaces the Tenant controller claimed for them.
 const ProjectNamespaceIndex = "status.namespace"

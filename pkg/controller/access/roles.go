@@ -19,6 +19,7 @@ package access
 import (
 	"context"
 	"reflect"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -76,7 +77,7 @@ func (r *Roles) write(ctx context.Context, role *accessv1alpha1.AccessRole) erro
 	}
 	subject := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: role.Namespace, Name: account}
 
-	var hub []string
+	var hub, local []string
 	// A Tenant role, and tenant-admin, reach projects through the bindings the Tenant controller writes for them.
 	_, inTenantNS := tenancy.TenantOfNamespace(role.Namespace)
 	tenantRole := role.Spec.Role == tenancy.RoleTenantAdminName || (role.Namespace != r.SystemNamespace && inTenantNS)
@@ -91,9 +92,16 @@ func (r *Roles) write(ctx context.Context, role *accessv1alpha1.AccessRole) erro
 			return err
 		}
 	} else if role.Namespace == r.SystemNamespace {
-		// A hub role reaches every project, so its grants are bound cluster-wide.
+		// A hub role reaches every project unless it says otherwise, so its grants are bound cluster-wide.
 		for _, g := range role.Spec.Grants {
 			name := "vela-role:" + role.Namespace + "." + role.Name + ":" + g
+			if role.Spec.GrantScope == accessv1alpha1.GrantScopeNamespace {
+				local = append(local, name)
+				if err := r.bind(ctx, role, name, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: g}, []rbacv1.Subject{subject}); err != nil {
+					return err
+				}
+				continue
+			}
 			hub = append(hub, name)
 			crb := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}}
 			if err := r.createOrUpdateCRB(ctx, crb, lbl, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: g}, []rbacv1.Subject{subject}); err != nil {
@@ -102,6 +110,9 @@ func (r *Roles) write(ctx context.Context, role *accessv1alpha1.AccessRole) erro
 		}
 	}
 	if err := r.removeHubBindings(ctx, role.Namespace, role.Name, hub); err != nil {
+		return err
+	}
+	if err := r.removeLocalGrants(ctx, role, local); err != nil {
 		return err
 	}
 
@@ -196,6 +207,23 @@ func (r *Roles) removeHubBindings(ctx context.Context, namespace, name string, k
 			continue
 		}
 		if err := r.Client.Delete(ctx, &crbs.Items[i]); client.IgnoreNotFound(err) != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeLocalGrants deletes the RoleBindings that hold a role's grants in its own namespace, other than keep.
+func (r *Roles) removeLocalGrants(ctx context.Context, role *accessv1alpha1.AccessRole, keep []string) error {
+	var rbs rbacv1.RoleBindingList
+	if err := r.Client.List(ctx, &rbs, client.InNamespace(role.Namespace), client.MatchingLabels{sessions.LabelRole: role.Namespace + "." + role.Name}); err != nil {
+		return err
+	}
+	for i := range rbs.Items {
+		if !strings.HasPrefix(rbs.Items[i].Name, "vela-role:") || containsName(keep, rbs.Items[i].Name) {
+			continue
+		}
+		if err := r.Client.Delete(ctx, &rbs.Items[i]); client.IgnoreNotFound(err) != nil {
 			return err
 		}
 	}

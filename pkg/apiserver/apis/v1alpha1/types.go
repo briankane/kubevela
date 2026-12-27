@@ -348,6 +348,178 @@ type RenderedObject struct {
 	Object runtime.RawExtension `json:"object"`
 }
 
+// RoleOptions asks which roles the caller may assume that would let them do something in a namespace. Nothing is
+// written, and it names no role that they could not find out about by assuming it.
+type RoleOptions struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              RoleOptionsSpec   `json:"spec"`
+	Status            RoleOptionsStatus `json:"status,omitempty"`
+}
+
+// RoleOptionsSpec is what somebody needs to do, all of it.
+type RoleOptionsSpec struct {
+	Needs []RoleNeed `json:"needs"`
+}
+
+// RoleNeed is one thing to do, in the namespace asked about unless the object is cluster-scoped.
+type RoleNeed struct {
+	Verb          string `json:"verb"`
+	Group         string `json:"group,omitempty"`
+	Resource      string `json:"resource"`
+	Subresource   string `json:"subresource,omitempty"`
+	Name          string `json:"name,omitempty"`
+	ClusterScoped bool   `json:"clusterScoped,omitempty"`
+}
+
+// RoleOptionsStatus is the roles that allow everything asked, the nearest first.
+type RoleOptionsStatus struct {
+	Roles []RoleOption `json:"roles,omitempty"`
+}
+
+// RoleOption is a role the caller may assume, and what a session in it takes.
+type RoleOption struct {
+	Namespace       string          `json:"namespace"`
+	Name            string          `json:"name"`
+	MaxDuration     metav1.Duration `json:"maxDuration,omitempty"`
+	RequireReason   bool            `json:"requireReason,omitempty"`
+	RequireApproval bool            `json:"requireApproval,omitempty"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *RoleOptions) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// Membership is the Tenants and projects the caller belongs to. Nothing is asked and nothing is written: creating one
+// answers for whoever does.
+type Membership struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Status            MembershipStatus `json:"status,omitempty"`
+}
+
+// MembershipStatus is what they belong to: each Tenant before those below it.
+type MembershipStatus struct {
+	Tenants  []TenantMembership  `json:"tenants,omitempty"`
+	Projects []ProjectMembership `json:"projects,omitempty"`
+}
+
+// TenantMembership is a Tenant they are in. One above it, that they are not in, has a name, alias and parent only.
+type TenantMembership struct {
+	Name    string `json:"name"`
+	Alias   string `json:"alias,omitempty"`
+	Parent  string `json:"parent,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Projects are those of its own that they are in.
+	Projects []string `json:"projects,omitempty"`
+	// Roles they hold there, and Assumes those they may assume for a session: tenant-admin, or a role in every project below.
+	Roles   []string `json:"roles,omitempty"`
+	Assumes []string `json:"assumes,omitempty"`
+	// Connections are told to its own people, not to those only in a project of it.
+	Connections []TenantConnection `json:"connections,omitempty"`
+	// Operators are told to them too.
+	Operators []TenantOperator `json:"operators,omitempty"`
+}
+
+// TenantOperator is what a project role runs and approves in a Tenant, by impact.
+type TenantOperator struct {
+	Role     string   `json:"role"`
+	Runs     []string `json:"runs,omitempty"`
+	Approves []string `json:"approves,omitempty"`
+}
+
+// TenantConnection is one between a Tenant and another, and what it opens for sharing.
+type TenantConnection struct {
+	// To is a Tenant that this one may share with, or From one that may share with it.
+	To         string                 `json:"to,omitempty"`
+	From       string                 `json:"from,omitempty"`
+	Configs    bool                   `json:"configs,omitempty"`
+	ConfigMaps bool                   `json:"configMaps,omitempty"`
+	Secrets    bool                   `json:"secrets,omitempty"`
+	Rules      []TenantConnectionRule `json:"rules,omitempty"`
+}
+
+// TenantConnectionRule opens further kinds, as Kind.version[.group], with the verbs listed.
+type TenantConnectionRule struct {
+	Kinds []string `json:"kinds"`
+	Verbs []string `json:"verbs"`
+}
+
+// ProjectMembership is a project they are in.
+type ProjectMembership struct {
+	Tenant      string `json:"tenant"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias,omitempty"`
+	Description string `json:"description,omitempty"`
+	Namespace   string `json:"namespace"`
+	Status      string `json:"status,omitempty"`
+	Message     string `json:"message,omitempty"`
+	// Environments are its environments' namespaces, by name.
+	Environments map[string]string `json:"environments,omitempty"`
+	// Destinations are where it may deploy, as <cluster>/<env>.
+	Destinations []string `json:"destinations,omitempty"`
+	Roles        []string `json:"roles,omitempty"`
+	Assumes      []string `json:"assumes,omitempty"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *Membership) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// GrantOptions asks what may be granted in the namespace of a Tenant or a project, and what to write to change it. Nothing
+// is written.
+type GrantOptions struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              GrantOptionsSpec   `json:"spec,omitempty"`
+	Status            GrantOptionsStatus `json:"status,omitempty"`
+}
+
+// GrantOptionsSpec is what to change, by name or by role; empty only asks.
+type GrantOptionsSpec struct {
+	// Limit asks about the most the Tenant may be given, rather than what its projects are.
+	Limit  bool     `json:"limit,omitempty"`
+	Add    []string `json:"add,omitempty"`
+	Remove []string `json:"remove,omitempty"`
+}
+
+// GrantOptionsStatus is what there is to choose from.
+type GrantOptionsStatus struct {
+	Options []GrantOption `json:"options,omitempty"`
+	// Limited is, for a limit, whether there is one now.
+	Limited bool `json:"limited,omitempty"`
+	// Now is what is written, and Next what to write for the change asked.
+	Now  GrantLists `json:"now"`
+	Next GrantLists `json:"next"`
+}
+
+// GrantOption is something that may be granted: one thing, or a group of them that later ones join.
+type GrantOption struct {
+	Name string `json:"name"`
+	// Role grants it; one of the Platform's rules, cluster-rule/<name> or namespace-rule/<name>, has none.
+	Role string `json:"role,omitempty"`
+	// Title says what a rule is for.
+	Title string `json:"title,omitempty"`
+	// Granted is set where it is granted here, by itself.
+	Granted bool `json:"granted,omitempty"`
+	// From are those above who give it already: the hub, or a Tenant's alias.
+	From []string `json:"from,omitempty"`
+	// Deprecated is "true", or what to use instead.
+	Deprecated string `json:"deprecated,omitempty"`
+}
+
+// GrantLists are a Tenant's or a project's fields of these names, or a Tenant's ceiling for a limit.
+type GrantLists struct {
+	Grants     []string `json:"grants,omitempty"`
+	Operations []string `json:"operations,omitempty"`
+	Ceiling    []string `json:"ceiling,omitempty"`
+
+	ClusterScopedRules     []string `json:"clusterScopedRules,omitempty"`
+	PlatformNamespaceRules []string `json:"platformNamespaceRules,omitempty"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *GrantOptions) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
 func deepCopy[T any](in *T) *T {
 	if in == nil {
 		return nil

@@ -67,7 +67,7 @@ func newFleet(objs map[string][]client.Object) *fleet {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.stores[name] == nil {
-			f.stores[name] = fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs[name]...).Build()
+			f.stores[name] = fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs[name]...).WithStatusSubresource(newSpokeCluster()).Build()
 		}
 		return f.stores[name], nil
 	}
@@ -113,6 +113,13 @@ func newFleet(objs map[string][]client.Object) *fleet {
 				return err
 			}
 			return c.Delete(ctx, o, opts...)
+		},
+		SubResourceUpdate: func(ctx context.Context, _ client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
+			c, err := at(ctx)
+			if err != nil {
+				return err
+			}
+			return c.SubResource(sub).Update(ctx, o, opts...)
 		},
 	}).Build()
 	return f

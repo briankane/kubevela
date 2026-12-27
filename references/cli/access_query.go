@@ -209,14 +209,15 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 					return err
 				}
 			}
-			if sf.jsonOut {
+			switch {
+			case sf.jsonOut:
 				b, _ := json.Marshal(map[string]interface{}{"allowed": ok, "reason": reason, "explanation": why, "request": req.String()})
 				streams.Info(string(b))
-			} else if ok {
+			case ok:
 				streams.Info("yes")
-			} else if why != "" {
+			case why != "":
 				streams.Info("no: " + why)
-			} else {
+			default:
 				streams.Info("no")
 			}
 			if !ok {
@@ -761,7 +762,7 @@ func newAccessDecideCommand(f clientFactory, streams util.IOStreams, d accessv1a
 				return fmt.Errorf("you may not %s in %s", what, s.Namespace)
 			}
 			a := &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, GenerateName: key.Name + "-" + verb + "-",
-				Annotations: map[string]string{sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
+				Annotations: sessions.Requester(who.Status.UserInfo)},
 				Spec: accessv1alpha1.AccessApprovalSpec{Session: key.Name, Decision: d}}
 			if err := c.Create(cmd.Context(), a); err != nil {
 				return err

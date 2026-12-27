@@ -102,7 +102,9 @@ type ProjectResult struct {
 
 // TenantResult is a tenant's status as the plan resolves it.
 type TenantResult struct {
-	Projects       []string
+	Projects []string
+	// Tenants are those directly below it.
+	Tenants        []string
 	OutsideCeiling []v1alpha1.ObjectProblem
 	Problems       []string
 }
@@ -125,6 +127,11 @@ func Compute(s State) Plan {
 		p: Plan{EnvBindings: map[string][]rbacv1.RoleBinding{}, Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
 	for _, name := range sortedKeys(s.Tenants) {
 		pl.p.Tenants[name] = &TenantResult{}
+	}
+	for _, name := range sortedKeys(s.Tenants) {
+		if above, ok := pl.p.Tenants[s.Tenants[name].Spec.Parent]; ok {
+			above.Tenants = append(above.Tenants, name)
+		}
 	}
 	for _, name := range sortedKeys(s.Projects) {
 		if t, ok := pl.p.Tenants[ProjectTenant(s.Projects[name])]; ok {
@@ -329,6 +336,8 @@ func saSubject(project string) rbacv1.Subject {
 	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: access.ProjectServiceAccount, Namespace: project}
 }
 
+//
+//nolint:gocyclo // one flat pass over what a project is given
 func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	res := &ProjectResult{}
 	tenant, ns := ProjectTenant(p), ProjectNamespace(p)
@@ -379,12 +388,8 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			}
 		}
 	}
-	var projectAdmins []rbacv1.Subject
 	for _, m := range p.Spec.Members {
 		member(m)
-		if m.Role == v1alpha1.ProjectRoleAdmin {
-			projectAdmins = append(projectAdmins, m.Subject)
-		}
 	}
 	for role, subjects := range people {
 		if len(subjects) > 0 {
@@ -433,14 +438,12 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		pl.p.AccessRoles = append(pl.p.AccessRoles, accessv1alpha1.AccessRole{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: string(role), Labels: managed(lbl)}, Spec: spec})
 	}
-	// Project admins edit their own Project's description and members through a Role in the Tenant namespace.
+	// Whoever is the project's admin, standing or in a session, edits its description, members and environments through a
+	// Role in the Tenant namespace.
 	edit := ProjectEditRole(p.Name)
 	pl.p.Roles = append(pl.p.Roles, rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{Namespace: p.Namespace, Name: edit, Labels: managed(lbl)},
 		Rules:      []rbacv1.PolicyRule{{Verbs: []string{"get", "update", "patch"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"projects"}, ResourceNames: []string{p.Name}}}})
-	if len(projectAdmins) > 0 {
-		pl.bindRole(p.Namespace, edit, edit, lbl, projectAdmins...)
-	}
 
 	// Authors get the definition kinds the chain and the project allow.
 	if authors := people[v1alpha1.ProjectRoleAuthor]; len(authors) > 0 {
@@ -561,6 +564,9 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 				operating[role] = append(operating[role], who)
 			}
 		}
+	}
+	if who := operating[v1alpha1.ProjectRoleAdmin]; len(who) > 0 {
+		pl.bindRole(p.Namespace, edit, edit, lbl, who...)
 	}
 	pl.operations(p, chain, operating, res.Destinations, lbl, problem)
 	pl.destinationAccess(p, chain, operating, res.Destinations)
@@ -829,9 +835,18 @@ func SelectorGrants(chain []*v1alpha1.Tenant, ns string, nsLabels map[string]str
 // one), a reason if any asks for one, every Tenant's limits, and approval if any asks for it, from the most
 // approvers any asks for, lapsing at the shortest wait. Approvers are the caller's to resolve.
 func sessionSpec(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) accessv1alpha1.AccessRoleSpec {
-	var spec accessv1alpha1.AccessRoleSpec
+	each := make([]*v1alpha1.SessionLimits, 0, len(chain))
 	for _, t := range chain {
-		addLimits(&spec, t.Spec.ProjectRoles[role].Sessions)
+		each = append(each, t.Spec.ProjectRoles[role].Sessions)
+	}
+	return strictest(each...)
+}
+
+// strictest is every one of each together, approvers aside.
+func strictest(each ...*v1alpha1.SessionLimits) accessv1alpha1.AccessRoleSpec {
+	var spec accessv1alpha1.AccessRoleSpec
+	for _, l := range each {
+		addLimits(&spec, l)
 	}
 	return withDefaults(spec)
 }

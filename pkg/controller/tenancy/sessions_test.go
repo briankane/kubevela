@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
@@ -35,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
@@ -365,6 +367,103 @@ func TestAssumedRoles(t *testing.T) {
 		refused(t, "the requester deleting their session", "ended, not deleted", func() error {
 			return e.as("ann", "api-devs").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-lim-2"}})
 		})
+	})
+
+	t.Run("a role is whoever opened the session, by its credential", func(t *testing.T) {
+		now = time.Now()
+		peer := &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "peer"},
+			Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", MaxDuration: metav1.Duration{Duration: time.Hour}, AssumableBy: []rbacv1.Subject{group("api-devs")},
+				RequireApproval: &accessv1alpha1.Approval{Count: 1, Approvers: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "payments-api", Name: "vela-role-developer"}}}}}
+		eventually(t, "a tenant admin writing peer", func() error { return e.as("lee", "payments-leads").Create(ctx, peer.DeepCopy()) })
+		if _, err := roles.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(peer)}); err != nil {
+			t.Fatal(err)
+		}
+		// in is a client in the session with token, and what the API server says of it.
+		in := func(token string) (client.Client, authnv1.UserInfo) {
+			cfg := rest.AnonymousClientConfig(e.cfg)
+			cfg.BearerToken = token
+			c, err := client.New(cfg, client.Options{Scheme: e.scheme})
+			if err != nil {
+				t.Fatal(err)
+			}
+			me := &authnv1.SelfSubjectReview{}
+			if err := c.Create(ctx, me); err != nil {
+				t.Fatal(err)
+			}
+			return c, me.Status.UserInfo
+		}
+		_, anns := open(t, "ann-role", "developer", "ann", []string{"api-devs"}, 30*time.Minute, "")
+		_, cals := open(t, "cal-role", "developer", "cal", []string{"api-devs"}, 30*time.Minute, "")
+		ann, annIs := in(anns)
+		cal, calIs := in(cals)
+		answer := func(name string, by map[string]string) *accessv1alpha1.AccessApproval {
+			return &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: name, Annotations: by},
+				Spec: accessv1alpha1.AccessApprovalSpec{Session: "ann-peer", Decision: accessv1alpha1.DecisionApprove}}
+		}
+		refused(t, "a role giving no credential", "vela access", func() error {
+			by := sessions.Requester(annIs)
+			delete(by, sessions.AnnotationCredential)
+			return ann.Create(ctx, answer("bare", by), client.DryRunAll)
+		})
+		refused(t, "a role giving somebody else's credential", "vela access", func() error {
+			return ann.Create(ctx, answer("borrowed", sessions.Requester(calIs)), client.DryRunAll)
+		})
+		refused(t, "a person giving a credential", "vela access", func() error {
+			by := sessions.Requester(authnv1.UserInfo{Username: "bob", Groups: []string{"strangers", "system:authenticated"}})
+			by[sessions.AnnotationCredential] = "JTI=x"
+			return e.as("bob", "strangers").Create(ctx, answer("made-up", by), client.DryRunAll)
+		})
+
+		open(t, "ann-peer", "peer", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		eventually(t, "ann answering as the role", func() error { return ann.Create(ctx, answer("anns-own", sessions.Requester(annIs))) })
+		if got := reconcileSession(t, "ann-peer"); got.Status.Phase != accessv1alpha1.SessionPending || !strings.Contains(got.Status.Message, "their own") {
+			t.Errorf("ann approving herself in a role: %s %q", got.Status.Phase, got.Status.Message)
+		}
+		eventually(t, "cal answering as the same role", func() error { return cal.Create(ctx, answer("cals", sessions.Requester(calIs))) })
+		if got := reconcileSession(t, "ann-peer"); got.Status.Phase != accessv1alpha1.SessionOpen || !strings.Contains(got.Status.Message, "approved by cal as vela-role-developer") {
+			t.Errorf("cal approving in the same role: %s %q", got.Status.Phase, got.Status.Message)
+		}
+
+		refused(t, "a project writer saying whose credential it is", "written by KubeVela", func() error {
+			var s accessv1alpha1.AccessSession
+			_ = e.admin.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: "cal-role"}, &s)
+			s.Status.CredentialID = "JTI=mine"
+			return e.as("pat").Status().Update(ctx, &s, client.DryRunAll)
+		})
+	})
+
+	t.Run("only a hub admin says which names are one person", func(t *testing.T) {
+		links := func(name string) *configv1alpha1.Config {
+			return &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name},
+				Spec: configv1alpha1.ConfigSpec{Properties: &runtime.RawExtension{Raw: []byte(`{"people":[{"names":["ann","oidc:ann"]}]}`)}}}
+		}
+		e.create(&rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "pat-writes"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tenancy.RoleProjectUser},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "pat"}}})
+		refused(t, "somebody who writes in vela-system", "only a hub admin", func() error {
+			return e.as("pat").Create(ctx, links("identity-links"), client.DryRunAll)
+		})
+		eventually(t, "their other Configs", func() error { return e.as("pat").Create(ctx, links("other"), client.DryRunAll) })
+		eventually(t, "a hub admin", func() error { return e.admin.Create(ctx, links("identity-links")) })
+		refused(t, "removing them", "only a hub admin", func() error {
+			return e.as("pat").Delete(ctx, links("identity-links"), client.DryRunAll)
+		})
+		if err := e.admin.Delete(ctx, links("identity-links")); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("only a hub admin says who holds what on joined clusters", func(t *testing.T) {
+		refused(t, "somebody who writes in vela-system", "only a hub admin", func() error {
+			return e.as("pat").Create(ctx, clusterAccess(samReads), client.DryRunAll)
+		})
+		eventually(t, "a hub admin", func() error { return e.admin.Create(ctx, clusterAccess(samReads)) })
+		refused(t, "removing it", "only a hub admin", func() error {
+			return e.as("pat").Delete(ctx, clusterAccess(samReads), client.DryRunAll)
+		})
+		if err := e.admin.Delete(ctx, clusterAccess(samReads)); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	t.Run("admission holds the requester and the minter", func(t *testing.T) {

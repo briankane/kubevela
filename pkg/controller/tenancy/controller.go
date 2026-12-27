@@ -54,6 +54,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/onclusters"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -742,11 +743,20 @@ func (r *Reconciler) ensureShipped(ctx context.Context) error {
 }
 
 // ensurePlatform writes the Platform Tenant and its Project when they are missing, and never overwrites them: its
-// people are hub admins' to change.
+// people are hub admins' to change. What the install's admins hold on joined clusters is written with it, once.
 func (r *Reconciler) ensurePlatform(ctx context.Context) error {
 	t, p := tenancy.PlatformObjects()
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.PlatformTenant()}}
-	for _, obj := range []client.Object{ns, t, p} {
+	objs := []client.Object{&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.PlatformTenant()}}}
+	switch err := r.Client.Get(ctx, client.ObjectKeyFromObject(t), &v1alpha1.Tenant{}); {
+	case apierrors.IsNotFound(err):
+		// Before the Tenant, whose being there says this was done.
+		if role, cfg := onclusters.Defaults(tenancy.PlatformAdmins); role != nil {
+			objs = append(objs, role, cfg)
+		}
+	case err != nil:
+		return err
+	}
+	for _, obj := range append(objs, t, p) {
 		if err := r.Client.Create(ctx, obj); err != nil && !apierrors.IsAlreadyExists(err) {
 			return fmt.Errorf("writing the Platform's %s: %w", obj.GetName(), err)
 		}
@@ -1103,7 +1113,7 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 		}
 		next := t.Status.DeepCopy()
 		next.ObservedGeneration = t.Generation
-		next.Projects = res.Projects
+		next.Projects, next.Tenants = res.Projects, res.Tenants
 		next.Namespace = shared[name]
 		sharedConditions(t, &next.Conditions, shared[name], unclaimed[name], st.projects[shared[name]])
 		next.Retired = slices.DeleteFunc(slices.Clone(next.Retired), func(ns string) bool {
