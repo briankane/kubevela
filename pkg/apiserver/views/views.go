@@ -21,8 +21,12 @@ package views
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
+
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+	"k8s.io/apimachinery/pkg/api/meta"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -135,6 +139,10 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 	if ns != oam.SystemDefinitionNamespace {
 		homes = append(homes, ns)
 	}
+	v2, err := v.v2Definitions(ctx, homes)
+	if err != nil {
+		return nil, err
+	}
 	var out []views.Definition
 	for i, kind := range roles.DefinitionKinds {
 		short := strings.TrimSuffix(kind.Label, "definition")
@@ -146,6 +154,11 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 			items, err := metaItems(list)
 			if err != nil {
 				return nil, err
+			}
+			for _, d := range v2[home] {
+				if d.Spec.Role == roles.V2Role(kind.Resource) {
+					items = append(items, d)
+				}
 			}
 			for _, o := range items {
 				if !nsrestrict.Allows(nsrestrict.Of(o), ns, s.labels) {
@@ -171,6 +184,9 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 				if err != nil {
 					return nil, err
 				}
+				if v2d, ok := o.(*defv2alpha1.Definition); ok && d.Spec.Description == "" {
+					d.Spec.Description = v2Description(v2d)
+				}
 				out = append(out, d)
 			}
 		}
@@ -183,6 +199,37 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// v2Definitions are the Definitions 2.0 Definitions in each home; none where
+// their CRD is absent.
+func (v *Views) v2Definitions(ctx context.Context, homes []string) (map[string][]*defv2alpha1.Definition, error) {
+	out := map[string][]*defv2alpha1.Definition{}
+	for _, home := range homes {
+		list := &defv2alpha1.DefinitionList{}
+		if err := v.Client.List(hub(ctx), list, client.InNamespace(home), client.UnsafeDisableDeepCopy); err != nil {
+			if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+				return out, nil
+			}
+			return nil, err
+		}
+		for i := range list.Items {
+			out[home] = append(out[home], &list.Items[i])
+		}
+	}
+	return out, nil
+}
+
+// v2Description is a Definition's description, as its header has it.
+func v2Description(d *defv2alpha1.Definition) string {
+	if d.Spec.Header == nil {
+		return ""
+	}
+	var h struct {
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(d.Spec.Header.Raw, &h)
+	return h.Description
 }
 
 // shownAnnotations are the annotations a view carries. Any other could hold the definition whole, as kubectl's
