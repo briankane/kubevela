@@ -3212,6 +3212,7 @@ virtualclusters.cluster.core.oam.dev "eu-west" is forbidden: ann may not operate
 - **A child counts as its parent's.** One that a person's run dispatched goes by that person, and one that a migration dispatched by the migration, wherever the child itself runs.
 - **It applies inside a project and out.** In a project the step still acts as the project there, so it needs both.
 - **`--access-mode=audit` only logs it**, as it only warns at admission.
+- **A cluster's own refusal says who was refused.** Where the step gets past this check and the cluster's RBAC refuses it, KubeVela adds to the message who the Operation acts as there and what would let it: a role that has the access, or, for an account, the access itself or `runAs.mode: Invoker`.
 - **A source is not a step.** KubeVela reads [sources](#source-resolution) with its own access, confined to the Operation's namespace, whichever cluster they name.
 
 #### A step that asks first
