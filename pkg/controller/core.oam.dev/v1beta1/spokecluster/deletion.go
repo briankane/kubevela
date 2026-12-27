@@ -36,6 +36,13 @@ import (
 // inUseRetry is how soon a SpokeCluster that is being deleted, and that others require, is looked at again.
 const inUseRetry = 10 * time.Second
 
+// accessRetry is how soon a SpokeCluster whose access is being taken off the spoke is looked at again, and accessWait how long
+// after its deletion that is waited for.
+const (
+	accessRetry = 5 * time.Second
+	accessWait  = time.Minute
+)
+
 // finalizerBlueprint is vela-core's, which it removes once the planes are gone.
 const finalizerBlueprint = "cluster.oam.dev/blueprint"
 
@@ -56,6 +63,12 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 	if sc.TakesDown() && controllerutil.ContainsFinalizer(sc, FinalizerName) && controllerutil.ContainsFinalizer(sc, finalizerBlueprint) {
 		// vela-core reaches the cluster through its registration, to take down what is there.
 		return r.reconcileConnect(ctx, sc)
+	}
+
+	if controllerutil.ContainsFinalizer(sc, FinalizerName) && controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterAccessFinalizer) &&
+		time.Since(sc.DeletionTimestamp.Time) < accessWait {
+		// It is reached through the registration too.
+		return ctrl.Result{RequeueAfter: accessRetry}, nil
 	}
 
 	// Unconditional, and before anything else. A SpokeCluster whose finalizer was already

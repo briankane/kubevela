@@ -128,9 +128,12 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 		r := providerReconciler(GinkgoT(), sc, nil)
 		mine := sc.Status.DeepCopy() // read before the blueprint's controller wrote
 		mine.Connection = v1beta1.ConnectionStateConnected
+		mine.Conditions = []metav1.Condition{{Type: v1beta1.SpokeClusterConditionConnected, Status: metav1.ConditionTrue, Reason: "Yes", LastTransitionTime: metav1.Now()},
+			{Type: v1beta1.SpokeClusterConditionPlatformAccessReady, Status: metav1.ConditionTrue, Reason: "Before", LastTransitionTime: metav1.Now()}}
 		live := &v1beta1.SpokeCluster{}
 		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
 		live.Status.DispatchedRevision = "std-v1.0.0"
+		live.Status.Conditions = []metav1.Condition{{Type: v1beta1.SpokeClusterConditionPlatformAccessReady, Status: metav1.ConditionFalse, Reason: "NotYet", LastTransitionTime: metav1.Now()}}
 		live.Status.AssignedBlueprint = &v1beta1.BlueprintReference{Name: "std", Revision: "std-v1.1.0"}
 		live.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
 		live.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: "net", Phase: v1beta1.SpokePlaneHealthy}}
@@ -144,6 +147,9 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 		Expect(r.updateStatus(context.Background(), sc, mine)).To(Succeed())
 		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
 		Expect(live.Status.Connection).To(Equal(v1beta1.ConnectionStateConnected))
+		Expect(live.Status.Conditions).To(HaveLen(2))
+		Expect(live.Status.Conditions[0].Reason).To(Equal("Yes"))
+		Expect(live.Status.Conditions[1].Reason).To(Equal("NotYet"))
 		Expect(live.Status.DispatchedRevision).To(Equal("std-v1.0.0"))
 		Expect(live.Status.AssignedBlueprint).To(Equal(&v1beta1.BlueprintReference{Name: "std", Revision: "std-v1.1.0"}))
 		Expect(live.Status.Health).NotTo(BeNil())

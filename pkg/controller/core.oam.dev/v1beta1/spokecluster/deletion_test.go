@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	. "github.com/onsi/ginkgo/v2"
@@ -277,6 +278,33 @@ var _ = It("ReconcileDeleteDetachEmitsDetached", func() {
 	}
 	if len(rec.events) != 1 || rec.events[0].Reason != reasonDetached {
 		t.Fatalf("detach deletion events = %#v, want one Detached", rec.events)
+	}
+})
+
+// The access KubeVela keeps on the spoke is taken off through the registration, which is waited for but not for ever.
+var _ = It("ReconcileDeleteWaitsForAccessToGo", func() {
+	t := GinkgoT()
+	for _, tc := range []struct {
+		held  bool
+		since time.Duration
+		stays bool
+	}{{held: true, since: time.Second, stays: true}, {held: false, since: time.Second}, {held: true, since: 2 * accessWait}} {
+		sc := deletingSpoke("spoke", v1beta1.SpokeDeletionPolicyDetach)
+		sc.DeletionTimestamp = &metav1.Time{Time: time.Now().Add(-tc.since)}
+		if tc.held {
+			sc.Finalizers = append(sc.Finalizers, v1beta1.SpokeClusterAccessFinalizer)
+		}
+		r := newTestReconciler(t, sc, gatewaySecret(sc.Name))
+		res, err := r.reconcileDelete(context.Background(), sc)
+		if err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if got := secretExists(t, r.Client, sc.Name); got != tc.stays {
+			t.Errorf("%+v: registered = %v", tc, got)
+		}
+		if (res.RequeueAfter == accessRetry) != tc.stays {
+			t.Errorf("%+v: looked at again after %s", tc, res.RequeueAfter)
+		}
 	}
 })
 

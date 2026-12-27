@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	recorder "github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -630,10 +631,22 @@ func (r *Reconciler) updateStatus(ctx context.Context, sc *v1beta1.SpokeCluster,
 		latest.Status.AssignedBlueprint, latest.Status.DispatchedRevision, latest.Status.Health, latest.Status.Planes, latest.Status.Rollout =
 			was.AssignedBlueprint, was.DispatchedRevision, was.Health, was.Planes, was.Rollout
 		latest.Status.Requirements, latest.Status.Shared, latest.Status.Triggers = was.Requirements, was.Shared, was.Triggers
+		latest.Status.Conditions = othersConditions(was.Conditions, status.Conditions)
 		latest.Status.PlaneRequest, latest.Status.PlaneRequests, latest.Status.NeedsReplacement = was.PlaneRequest, was.PlaneRequests, was.NeedsReplacement
 		return r.Status().Update(ctx, latest)
 	})
 }
+
+// othersConditions is mine, with those of was that are not this controller's as they are now.
+func othersConditions(was, mine []metav1.Condition) []metav1.Condition {
+	own := func(c metav1.Condition) bool { return slices.Contains(ownConditions, c.Type) }
+	out := slices.DeleteFunc(slices.Clone(mine), func(c metav1.Condition) bool { return !own(c) })
+	return append(out, slices.DeleteFunc(slices.Clone(was), own)...)
+}
+
+// ownConditions are the conditions that this controller sets.
+var ownConditions = []string{v1beta1.SpokeClusterConditionRegistered, v1beta1.SpokeClusterConditionCredentialValid,
+	v1beta1.SpokeClusterConditionConnected, v1beta1.SpokeClusterConditionInfoSynced}
 
 // statusNeedsWrite reports whether next differs from prev in any operator-facing
 // field. latencyMillis still moves on every healthy pass and is stripped from the

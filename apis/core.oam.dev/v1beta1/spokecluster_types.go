@@ -72,7 +72,7 @@ const (
 	SpokeDeletionPolicyOrphan SpokeDeletionPolicy = "orphan"
 )
 
-// SpokeCluster status condition types. The reconcile loop sets all four; the constants live
+// SpokeCluster status condition types. Its own controller sets all but PlatformAccessReady; the constants live
 // here so every consumer, controller, CLI and test alike, shares one spelling.
 const (
 	// SpokeClusterConditionRegistered is true once the hub-side registration exists.
@@ -83,7 +83,13 @@ const (
 	SpokeClusterConditionConnected = "Connected"
 	// SpokeClusterConditionInfoSynced is true once cluster inventory was discovered.
 	SpokeClusterConditionInfoSynced = "InfoSynced"
+	// SpokeClusterConditionPlatformAccessReady is true once the platform's people have on the spoke what the hub says they do.
+	SpokeClusterConditionPlatformAccessReady = "PlatformAccessReady"
 )
+
+// SpokeClusterAccessFinalizer is on a SpokeCluster while KubeVela keeps access for the platform's people on the spoke. What
+// keeps it there takes it off again and then lets go. The spoke is detached a minute after its deletion even if it has not.
+const SpokeClusterAccessFinalizer = "access.oam.dev/cluster-access"
 
 // SpokeClusterSpec is the desired state of a managed cluster on the hub.
 type SpokeClusterSpec struct {
