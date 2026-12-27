@@ -835,9 +835,18 @@ func SelectorGrants(chain []*v1alpha1.Tenant, ns string, nsLabels map[string]str
 // one), a reason if any asks for one, every Tenant's limits, and approval if any asks for it, from the most
 // approvers any asks for, lapsing at the shortest wait. Approvers are the caller's to resolve.
 func sessionSpec(chain []*v1alpha1.Tenant, role v1alpha1.ProjectRole) accessv1alpha1.AccessRoleSpec {
-	var spec accessv1alpha1.AccessRoleSpec
+	each := make([]*v1alpha1.SessionLimits, 0, len(chain))
 	for _, t := range chain {
-		addLimits(&spec, t.Spec.ProjectRoles[role].Sessions)
+		each = append(each, t.Spec.ProjectRoles[role].Sessions)
+	}
+	return strictest(each...)
+}
+
+// strictest is every one of each together, approvers aside.
+func strictest(each ...*v1alpha1.SessionLimits) accessv1alpha1.AccessRoleSpec {
+	var spec accessv1alpha1.AccessRoleSpec
+	for _, l := range each {
+		addLimits(&spec, l)
 	}
 	return withDefaults(spec)
 }
