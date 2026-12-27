@@ -64,6 +64,8 @@ type RolloutSpec struct {
 // Invoker is who started a rollout.
 type Invoker struct {
 	User string `json:"user"`
+	// Person is who was in the role that User is.
+	Person string `json:"person,omitempty"`
 }
 
 // RolloutWorkflow is the steps of a rollout.
@@ -232,7 +234,7 @@ func show(ro *v1beta1.ClusterRollout) *Rollout {
 		out.Spec.Workflow = &RolloutWorkflow{Steps: showSteps(spec.Workflow.Steps)}
 	}
 	if spec.Invoker != nil {
-		out.Spec.Invoker = &Invoker{User: spec.Invoker.User}
+		out.Spec.Invoker = &Invoker{User: spec.Invoker.User, Person: spec.Invoker.Person}
 	}
 	if st.Workflow != nil {
 		out.Status.Workflow = &Progress{Suspend: st.Workflow.Suspend, Steps: st.Workflow.Steps}

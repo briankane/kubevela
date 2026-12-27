@@ -19,22 +19,24 @@ limitations under the License.
 package planerequest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
-	authnv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
@@ -49,12 +51,16 @@ const (
 // Register serves MutatingPath and ValidatingPath.
 func Register(mgr manager.Manager) {
 	self := &operation.Self{Client: mgr.GetClient()}
-	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Self: self}})
-	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Self: self}})
+	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Self: self, Reader: mgr.GetAPIReader()}})
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Self: self, Reader: mgr.GetAPIReader()}})
 }
 
 // Stamper records who asks something of a plane in status.planeRequest.
-type Stamper struct{ Self *operation.Self }
+type Stamper struct {
+	Self *operation.Self
+	// Reader reads past the cache.
+	Reader client.Reader
+}
 
 // Handle implements admission.Handler.
 func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Response {
@@ -74,13 +80,24 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 	if asked.By != "" && asked.By != req.UserInfo.Username {
 		return admission.Denied(fmt.Sprintf("status.planeRequest.by: Forbidden: set by KubeVela from the request (%s); leave it out", req.UserInfo.Username))
 	}
+	person, err := people.Behind(ctx, h.Reader, req.UserInfo)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if asked.Person != "" && asked.Person != person {
+		return admission.Denied("status.planeRequest.person: Forbidden: set by KubeVela, to who is behind a role; leave it out")
+	}
 	stamped := asked.DeepCopy()
-	stamped.By, stamped.Time = req.UserInfo.Username, &metav1.Time{Time: time.Now()}
+	stamped.By, stamped.Person, stamped.Time = req.UserInfo.Username, person, &metav1.Time{Time: time.Now()}
 	return patched(req, stamped)
 }
 
 // Validator refuses a status that KubeVela did not write, but for a request that can be done.
-type Validator struct{ Self *operation.Self }
+type Validator struct {
+	Self *operation.Self
+	// Reader reads past the cache.
+	Reader client.Reader
+}
 
 // Handle implements admission.Handler.
 func (h Validator) Handle(ctx context.Context, req admission.Request) admission.Response {
@@ -93,14 +110,18 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 	} else if self {
 		return admission.Allowed("")
 	}
-	if why := refused(sc, old, req.UserInfo); why != "" {
+	person, err := people.Behind(ctx, h.Reader, req.UserInfo)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if why := refused(sc, old, req.UserInfo.Username, person); why != "" {
 		return admission.Denied(why)
 	}
 	return admission.Allowed("")
 }
 
-// refused is why who, which is not KubeVela, may not write sc's status, or "".
-func refused(sc, old *v1beta1.SpokeCluster, who authnv1.UserInfo) string {
+// refused is why user, which is not KubeVela and has person behind it where it is a role, may not write sc's status, or "".
+func refused(sc, old *v1beta1.SpokeCluster, user, person string) string {
 	was, is := old.Status.DeepCopy(), sc.Status.DeepCopy()
 	was.PlaneRequest, is.PlaneRequest = nil, nil
 	now, pending := sc.Status.PlaneRequest, old.Status.PlaneRequest
@@ -111,10 +132,10 @@ func refused(sc, old *v1beta1.SpokeCluster, who authnv1.UserInfo) string {
 		return ""
 	case now == nil:
 		return "status.planeRequest: Forbidden: KubeVela clears it once done"
-	case now.By != who.Username || now.Time == nil:
+	case now.By != user || now.Person != person || now.Time == nil:
 		return "status.planeRequest: Forbidden: KubeVela's mutating webhook did not record who asked"
 	case pending != nil && !replaces(old, now, pending):
-		return fmt.Sprintf("status.planeRequest: Forbidden: %s asked for %s and KubeVela has not done it yet", pending.By, pending.Action)
+		return fmt.Sprintf("status.planeRequest: Forbidden: %s asked for %s and KubeVela has not done it yet", cmp.Or(pending.Person, pending.By), pending.Action)
 	}
 	if err := clusterplane.CheckRequest(old, now); err != nil {
 		return "status.planeRequest: Forbidden: " + err.Error()

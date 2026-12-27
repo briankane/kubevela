@@ -34,8 +34,10 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
 
@@ -102,6 +104,31 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 	require.NotEmpty(t, got["/status/planeRequest/time"])
 	require.False(t, stamp("bob", "ann").Allowed)
 	require.Empty(t, stamp(kubevela, "ann").Patches)
+}
+
+func TestWhoeverIsBehindARoleIsRecorded(t *testing.T) {
+	const operator = "system:serviceaccount:ops:vela-role-operator"
+	ctx, scheme := context.Background(), runtime.NewScheme()
+	require.NoError(t, accessv1alpha1.AddToScheme(scheme))
+	hub := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&accessv1alpha1.AccessSession{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ops", Name: "s", Annotations: map[string]string{sessions.AnnotationUser: "bea"}},
+		Spec:       accessv1alpha1.AccessSessionSpec{Role: "operator"}, Status: accessv1alpha1.AccessSessionStatus{CredentialID: "JTI=1"}}).Build()
+	stamp, check := Stamper{Self: self(), Reader: hub}, Validator{Self: self(), Reader: hub}
+	asked := func(by, person string) admission.Request {
+		r := ask(v1beta1.ClusterPlaneTerminate, "net", "", by)
+		r.Person = person
+		req := request(t, operator, "spokeclusters", cluster(nil), cluster(func(s *v1beta1.SpokeClusterStatus) { s.PlaneRequest = r }))
+		req.UserInfo.Extra = map[string]authnv1.ExtraValue{"authentication.kubernetes.io/credential-id": {"JTI=1"}}
+		return req
+	}
+	got := map[string]any{}
+	for _, p := range stamp.Handle(ctx, asked("", "")).Patches {
+		got[p.Path] = p.Value
+	}
+	require.Equal(t, "bea", got["/status/planeRequest/person"])
+	require.Contains(t, stamp.Handle(ctx, asked("", "ann")).Result.Message, "status.planeRequest.person: Forbidden")
+	require.True(t, check.Handle(ctx, asked(operator, "bea")).Allowed)
+	require.Contains(t, check.Handle(ctx, asked(operator, "ann")).Result.Message, "did not record who asked")
 }
 
 func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {

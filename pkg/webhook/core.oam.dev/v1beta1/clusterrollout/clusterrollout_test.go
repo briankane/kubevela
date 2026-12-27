@@ -37,8 +37,10 @@ import (
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
 
@@ -173,6 +175,46 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 	require.Empty(t, resp.Patches)
 }
 
+const operator = "system:serviceaccount:ops:vela-role-operator"
+
+// inRole is req made in the operator role, in the session credential belongs to.
+func inRole(req admission.Request, credential string) admission.Request {
+	req.UserInfo.Username, req.UserInfo.Extra = operator, map[string]authnv1.ExtraValue{"authentication.kubernetes.io/credential-id": {credential}}
+	return req
+}
+
+func TestWhoeverIsBehindARoleIsRecorded(t *testing.T) {
+	ctx, at := context.Background(), &metav1.Time{Time: time.Now().Truncate(time.Second)}
+	stamp, check := Stamper{Self: self(), Reader: hub(t)}, Validator{Self: self(), Reader: hub(t)}
+	created := func(credential string, ro *v1beta1.ClusterRollout) admission.Request {
+		return inRole(request(t, "", admissionv1.Create, "", nil, ro), credential)
+	}
+	for credential, want := range map[string]map[string]any{
+		"JTI=1": {"user": operator, "person": "bea", "groups": []any{"platform"}},
+		"JTI=9": {"user": operator, "groups": []any{"platform"}},
+	} {
+		require.Equal(t, want, values(stamp.Handle(ctx, created(credential, rollout())))["/spec/invoker"].Value, credential)
+	}
+	started := func(person string) *v1beta1.ClusterRollout {
+		return rollout(by(operator, "platform"), func(ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.Person = person })
+	}
+	require.True(t, check.Handle(ctx, created("JTI=1", started("bea"))).Allowed)
+	for _, person := range []string{"", "ann"} {
+		require.Contains(t, check.Handle(ctx, created("JTI=1", started(person))).Result.Message, "spec.invoker: Forbidden", person)
+	}
+
+	asked := func(r v1beta1.ClusterRolloutRequest) admission.Request {
+		return inRole(request(t, "", admissionv1.Update, "status", rollout(), rollout(func(ro *v1beta1.ClusterRollout) { ro.Status.Request = &r })), "JTI=1")
+	}
+	end := v1beta1.ClusterRolloutRequest{Action: v1beta1.RolloutTerminate}
+	require.Equal(t, "bea", values(stamp.Handle(ctx, asked(end)))["/status/request/person"].Value)
+	end.By, end.Time, end.Person = operator, at, "bea"
+	require.True(t, check.Handle(ctx, asked(end)).Allowed)
+	end.Person = "ann"
+	require.Contains(t, stamp.Handle(ctx, asked(end)).Result.Message, "status.request.person: Forbidden")
+	require.Contains(t, check.Handle(ctx, asked(end)).Result.Message, "did not record who asked")
+}
+
 func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 	now := &metav1.Time{Time: time.Now().Truncate(time.Second)}
 	resume := func(step string) *v1beta1.ClusterRolloutRequest {
@@ -231,6 +273,7 @@ func hub(t *testing.T) client.Client {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, accessv1alpha1.AddToScheme(s))
 	at := func(name string) metav1.ObjectMeta {
 		return metav1.ObjectMeta{Namespace: "infra", Name: name, UID: types.UID(name)}
 	}
@@ -245,6 +288,8 @@ func hub(t *testing.T) client.Client {
 	moves := parent.DeepCopy()
 	moves.Name, moves.UID, moves.Spec.TargetBlueprint = "moves", "moves", &v1beta1.ClusterRolloutTarget{Name: "data"}
 	return fake.NewClientBuilder().WithScheme(s).WithObjects(db, app, parent, one, moves,
+		&accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "ops", Name: "s", Annotations: map[string]string{sessions.AnnotationUser: "bea"}},
+			Spec: accessv1alpha1.AccessSessionSpec{Role: "operator"}, Status: accessv1alpha1.AccessSessionStatus{CredentialID: "JTI=1"}},
 		&v1beta1.ClusterBlueprint{ObjectMeta: at("data"), Status: v1alpha1.PublishedStatus{LatestRevision: "data-v2.0.0"}}).Build()
 }
 

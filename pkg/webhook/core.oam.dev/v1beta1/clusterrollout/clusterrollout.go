@@ -19,6 +19,7 @@ limitations under the License.
 package clusterrollout
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -42,6 +43,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/oam/rolloutchild"
@@ -59,12 +61,16 @@ const statusSubresource = "status"
 // Register serves MutatingPath and ValidatingPath.
 func Register(mgr manager.Manager) {
 	self := &operation.Self{Client: mgr.GetClient()}
-	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Self: self}})
+	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Self: self, Reader: mgr.GetAPIReader()}})
 	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Self: self, Reader: mgr.GetAPIReader()}})
 }
 
 // Stamper records who creates a ClusterRollout in spec.invoker, and who asks something of one in status.request.
-type Stamper struct{ Self *operation.Self }
+type Stamper struct {
+	Self *operation.Self
+	// Reader reads past the cache.
+	Reader client.Reader
+}
 
 // Handle implements admission.Handler.
 func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Response {
@@ -77,7 +83,11 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 			// The validating webhook refuses anybody but the requester.
 			return admission.Allowed("")
 		}
-		return patched(req, &v1beta1.ClusterRolloutInvoker{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}, "spec", "invoker")
+		person, err := people.Behind(ctx, h.Reader, req.UserInfo)
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		return patched(req, &v1beta1.ClusterRolloutInvoker{User: req.UserInfo.Username, Groups: req.UserInfo.Groups, Person: person}, "spec", "invoker")
 	}
 	asked := ro.Status.Request
 	if req.Operation != admissionv1.Update || req.SubResource != statusSubresource || asked == nil || equality.Semantic.DeepEqual(asked, old.Status.Request) {
@@ -91,7 +101,14 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 	if asked.By != "" && asked.By != req.UserInfo.Username {
 		return admission.Denied(fmt.Sprintf("status.request.by: Forbidden: set by KubeVela from the request (%s); leave it out", req.UserInfo.Username))
 	}
-	return patched(req, &v1beta1.ClusterRolloutRequest{Action: asked.Action, Step: asked.Step, By: req.UserInfo.Username, Time: &metav1.Time{Time: time.Now()}}, "status", "request")
+	person, err := people.Behind(ctx, h.Reader, req.UserInfo)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if asked.Person != "" && asked.Person != person {
+		return admission.Denied("status.request.person: Forbidden: set by KubeVela, to who is behind a role; leave it out")
+	}
+	return patched(req, &v1beta1.ClusterRolloutRequest{Action: asked.Action, Step: asked.Step, By: req.UserInfo.Username, Person: person, Time: &metav1.Time{Time: time.Now()}}, "status", "request")
 }
 
 // Validator refuses a ClusterRollout in somebody else's name, one that would break what
@@ -125,7 +142,11 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 		if !self {
-			why = asked(ro, old, req.UserInfo)
+			person, err := people.Behind(ctx, h.Reader, req.UserInfo)
+			if err != nil {
+				return admission.Errored(http.StatusInternalServerError, err)
+			}
+			why = asked(ro, old, req.UserInfo.Username, person)
 		}
 	}
 	if why != "" {
@@ -139,7 +160,11 @@ func (h Validator) created(ctx context.Context, ro *v1beta1.ClusterRollout, who 
 	if err != nil || why != "" {
 		return why, err
 	}
-	if by := ro.Spec.Invoker; !child && (by == nil || by.User != who.Username || !slices.Equal(by.Groups, who.Groups)) {
+	person, err := people.Behind(ctx, h.Reader, who)
+	if err != nil {
+		return "", err
+	}
+	if by := ro.Spec.Invoker; !child && (by == nil || by.User != who.Username || by.Person != person || !slices.Equal(by.Groups, who.Groups)) {
 		return fmt.Sprintf("spec.invoker: Forbidden: set by KubeVela from the request (%s); leave it out", who.Username), nil
 	}
 	if _, err := metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
@@ -240,8 +265,8 @@ func changed(ro, old *v1beta1.ClusterRollout) string {
 	return ""
 }
 
-// asked checks what who, which is not KubeVela, wrote to ro's status.
-func asked(ro, old *v1beta1.ClusterRollout, who authnv1.UserInfo) string {
+// asked checks what user, which is not KubeVela and has person behind it where it is a role, wrote to ro's status.
+func asked(ro, old *v1beta1.ClusterRollout, user, person string) string {
 	was, is := old.Status.DeepCopy(), ro.Status.DeepCopy()
 	was.Request, is.Request = nil, nil
 	now, pending := ro.Status.Request, old.Status.Request
@@ -252,12 +277,12 @@ func asked(ro, old *v1beta1.ClusterRollout, who authnv1.UserInfo) string {
 		return ""
 	case now == nil:
 		return "status.request: Forbidden: KubeVela clears it once done"
-	case now.By != who.Username || now.Time == nil:
+	case now.By != user || now.Person != person || now.Time == nil:
 		return "status.request: Forbidden: KubeVela's mutating webhook did not record who asked"
 	case old.Over():
 		return "status.request: Forbidden: the rollout is over"
 	case pending != nil && (pending.Action == v1beta1.RolloutTerminate || now.Action != v1beta1.RolloutTerminate):
-		return fmt.Sprintf("status.request: Forbidden: %s asked for %s and KubeVela has not done it yet", pending.By, pending.Action)
+		return fmt.Sprintf("status.request: Forbidden: %s asked for %s and KubeVela has not done it yet", cmp.Or(pending.Person, pending.By), pending.Action)
 	case now.Action == v1beta1.RolloutResume && !waits(old.Status.Workflow, now.Step):
 		if now.Step == "" {
 			return "status.request: Forbidden: no step waits to be resumed"

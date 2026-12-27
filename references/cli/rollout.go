@@ -175,7 +175,7 @@ func (r *fleetRun) showRollout(ctx context.Context, name string) error {
 	}
 	started := timeSince(cmp.Or(ro.Status.StartTime, ro.Metadata.CreationTimestamp)) + " ago"
 	if ro.Spec.Invoker != nil {
-		started += " by " + ro.Spec.Invoker.User
+		started += " by " + cmp.Or(ro.Spec.Invoker.Person, ro.Spec.Invoker.User)
 	}
 	paused := ""
 	if ro.Spec.Paused {

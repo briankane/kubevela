@@ -568,6 +568,9 @@ type ClusterPlaneRequest struct {
 	// By is who asked. KubeVela writes it.
 	// +optional
 	By string `json:"by,omitempty"`
+	// Person is who opened the session, where By is a role they assumed, whose holders share it. KubeVela writes it.
+	// +optional
+	Person string `json:"person,omitempty"`
 	// Time is when they did. KubeVela writes it.
 	// +optional
 	Time *metav1.Time `json:"time,omitempty"`

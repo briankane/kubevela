@@ -59,7 +59,7 @@ func (f *Fleet) History(sc *v1beta1.SpokeCluster) []HistoryEntry {
 			e.Rollout.StartTime = &ro.CreationTimestamp
 		}
 		if ro.Spec.Invoker != nil {
-			e.Rollout.By = ro.Spec.Invoker.User
+			e.Rollout.By = cmp.Or(ro.Spec.Invoker.Person, ro.Spec.Invoker.User)
 		}
 		out = append(out, e)
 	}

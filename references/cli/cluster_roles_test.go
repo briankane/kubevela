@@ -64,10 +64,12 @@ func lends(t *testing.T, h *rolloutHub, verbs string, roles ...map[string]interf
 
 const allWrites = "create update patch delete"
 
+const euKubeconfig = "apiVersion: v1\nkind: Config\ncurrent-context: it\ncontexts: [{name: it, context: {cluster: it, user: it}}]\nclusters: [{name: it, cluster: {server: 'https://it'}}]\nusers: [{name: it, user: {token: t}}]\n"
+
 func TestAFleetCommandThatWritesNamesTheRoleItNeeds(t *testing.T) {
 	setGlobal(t, &assumeYes, true)
 	kubeconfig := filepath.Join(t.TempDir(), "eu.yaml")
-	require.NoError(t, os.WriteFile(kubeconfig, []byte("apiVersion: v1\nkind: Config\ncurrent-context: it\ncontexts: [{name: it, context: {cluster: it, user: it}}]\nclusters: [{name: it, cluster: {server: 'https://it'}}]\nusers: [{name: it, user: {token: t}}]\n"), 0o600))
+	require.NoError(t, os.WriteFile(kubeconfig, []byte(euKubeconfig), 0o600))
 	for _, c := range []struct {
 		make newCommand
 		args string
@@ -115,6 +117,19 @@ func TestAFleetCommandReadsInTheRoleToo(t *testing.T) {
 	require.Equal(t, 1, strings.Count(errOut, "Using "), errOut)
 	require.True(t, h.rollout(t, "going").Spec.Paused)
 	require.Len(t, s.sessions, 1)
+}
+
+// A kubeconfig is kept in a Secret, which those who may make clusters may not be let write.
+func TestMakingAClusterSaysWhereASecretIsWhatStopsIt(t *testing.T) {
+	setGlobal(t, &assumeYes, true)
+	kubeconfig := filepath.Join(t.TempDir(), "eu.yaml")
+	require.NoError(t, os.WriteFile(kubeconfig, []byte(euKubeconfig), 0o600))
+	h := infraHub()
+	lends(t, h, allWrites)
+	_, _, err := asScript(t, h, newClusterCommand, "", "create", "new", "--mode", "connect", "--kubeconfig", kubeconfig)
+	exits(t, ui.CodeNotPermitted, err, "there is no role you may assume that would let you. --kubeconfig also needs you to read and create Secrets in vela-system: if one has the kubeconfig already, name it with --secret instead")
+	_, _, err = asScript(t, h, newClusterCommand, "", "create", "new", "--mode", "connect", "--secret", "at")
+	require.NotContains(t, err.Error(), "--kubeconfig")
 }
 
 func TestAPersonIsOfferedTheRoleAndToldHowToDoItAgain(t *testing.T) {

@@ -666,6 +666,10 @@ func (r *fleetRun) makeCluster(ctx context.Context, sc *v1beta1.SpokeCluster, s 
 		needs = append(needs, assume.Need{Verb: "get", Resource: "secrets", Namespace: sc.Namespace, Name: s.SecretName}, assume.Need{Verb: "create", Resource: "secrets", Namespace: sc.Namespace})
 	}
 	if err := r.may(append(needs, fleetNeed("create", "spokeclusters", sc.Namespace, ""))...); err != nil {
+		var no *assume.NotPermitted
+		if s.KubeconfigPath != "" && errors.As(err, &no) && len(no.Candidates) == 0 {
+			return fmt.Errorf("%w. --kubeconfig also needs you to read and create Secrets in %s: if one has the kubeconfig already, name it with --secret instead", err, sc.Namespace)
+		}
 		return err
 	}
 	if err := r.hub.Create(ctx, sc.DeepCopy(), client.DryRunAll); err != nil {

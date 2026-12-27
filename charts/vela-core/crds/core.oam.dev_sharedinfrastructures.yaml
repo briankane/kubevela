@@ -662,6 +662,10 @@ spec:
                   by:
                     description: By is who asked. KubeVela writes it.
                     type: string
+                  person:
+                    description: Person is who opened the session, where By is a role
+                      they assumed, whose holders share it. KubeVela writes it.
+                    type: string
                   plane:
                     description: Plane is its name in the blueprint. Left out for
                       a SharedInfrastructure, which has one.
@@ -693,6 +697,11 @@ spec:
                       type: string
                     by:
                       description: By is who asked. KubeVela writes it.
+                      type: string
+                    person:
+                      description: Person is who opened the session, where By is a
+                        role they assumed, whose holders share it. KubeVela writes
+                        it.
                       type: string
                     plane:
                       description: Plane is its name in the blueprint. Left out for

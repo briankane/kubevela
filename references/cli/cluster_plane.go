@@ -17,6 +17,7 @@ limitations under the License.
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -370,7 +371,7 @@ func (c clusterPlaneCommands) show() *cobra.Command {
 		requested := ""
 		if asked := p.sc.Status.PlaneRequest; asked != nil && (asked.Plane == p.plane.Name || clusterrequires.IsShared(p.sc)) {
 			shown.Requested = asked
-			requested = strings.TrimSpace(string(asked.Action)+" "+asked.Step) + " by " + asked.By
+			requested = strings.TrimSpace(string(asked.Action)+" "+asked.Step) + " by " + cmp.Or(asked.Person, asked.By)
 		}
 		if p.output != ui.FormatTable {
 			return p.Print(p.output, shown, ui.Table{})

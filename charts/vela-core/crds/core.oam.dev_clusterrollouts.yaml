@@ -126,6 +126,10 @@ spec:
                     items:
                       type: string
                     type: array
+                  person:
+                    description: Person is who opened the session, where User is a
+                      role they assumed, whose holders share it. KubeVela writes it.
+                    type: string
                   user:
                     type: string
                 required:
@@ -705,6 +709,10 @@ spec:
                   by:
                     description: By is who asked. KubeVela writes it.
                     type: string
+                  person:
+                    description: Person is who opened the session, where By is a role
+                      they assumed, whose holders share it. KubeVela writes it.
+                    type: string
                   step:
                     description: Step to resume. Left out, it is every one that is
                       suspended.
@@ -730,6 +738,11 @@ spec:
                       type: string
                     by:
                       description: By is who asked. KubeVela writes it.
+                      type: string
+                    person:
+                      description: Person is who opened the session, where By is a
+                        role they assumed, whose holders share it. KubeVela writes
+                        it.
                       type: string
                     step:
                       description: Step to resume. Left out, it is every one that

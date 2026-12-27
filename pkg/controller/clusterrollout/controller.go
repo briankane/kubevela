@@ -19,6 +19,7 @@ limitations under the License.
 package clusterrollout
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -574,7 +575,7 @@ func answer(ro *v1beta1.ClusterRollout) {
 				}
 			})
 		}
-		finish(ro, v1beta1.RolloutFailed, asked.By+" terminated the rollout. Clusters keep their current version")
+		finish(ro, v1beta1.RolloutFailed, cmp.Or(asked.Person, asked.By)+" terminated the rollout. Clusters keep their current version")
 	}
 }
 

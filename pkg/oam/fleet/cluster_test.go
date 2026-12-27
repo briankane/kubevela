@@ -175,12 +175,15 @@ func TestHistoryIsOfTheClusterAndNotOfItsName(t *testing.T) {
 		}
 	}
 	sc := cluster("eu", "llm", "")
-	f, err := Load(ctx, hub(nil, sc, rollout("first", moved("eu", 100)), rollout("second", moved("eu", 200)), rollout("before", moved("another", 300))), ns)
+	inRole := rollout("second", moved("eu", 200))
+	inRole.Spec.Invoker.Person = "bea"
+	f, err := Load(ctx, hub(nil, sc, rollout("first", moved("eu", 100)), inRole, rollout("before", moved("another", 300))), ns)
 	require.NoError(t, err)
 	got := f.History(sc)
 	require.Len(t, got, 2)
 	require.Equal(t, "second", got[0].Rollout.Name)
-	require.Equal(t, "cormac", got[0].Rollout.By)
+	require.Equal(t, "bea", got[0].Rollout.By, "whoever was in the role")
+	require.Equal(t, "cormac", got[1].Rollout.By)
 	require.NotContains(t, shown(t, got), neverShown)
 }
 
