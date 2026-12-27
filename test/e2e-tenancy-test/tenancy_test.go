@@ -1054,10 +1054,12 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		By("the logs of a pass, in the cluster it ran in")
 		Eventually(func(g Gomega) {
 			for name, says := range map[string]string{"local": "copied a in local", spokeName: "copied a in " + spokeName} {
-				short, cancel := context.WithTimeout(ctx, 5*time.Second)
+				short, cancel := context.WithTimeout(ctx, 30*time.Second)
 				out, err := velaFor(short, "op", "logs", "copying", "-n", webNS, "--cluster", name, "--step", "copy-0", "-o", "raw")
+				ended := short.Err() == nil
 				cancel()
 				g.Expect(err).Should(Succeed())
+				g.Expect(ended).Should(BeTrue(), "it ends once it has shown the logs of a step that is over")
 				g.Expect(out).Should(ContainSubstring(says))
 			}
 		}, 2*time.Minute).Should(Succeed())

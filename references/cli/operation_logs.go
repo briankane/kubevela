@@ -22,13 +22,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfTypes "github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -43,7 +47,7 @@ func NewOperationLogsCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 		Use:   "logs <name>",
 		Short: "Show the logs of a step of an Operation.",
 		Long: "Show the logs of a step of an Operation. A step has logs if its definition says where they are, with util.#Log. " +
-			"--step can be left out where only one step has any. A pod's logs are followed until the command is interrupted.",
+			"--step can be left out where only one step has any. A pod's logs are followed until the step is over.",
 		Example: "vela operation logs backup-abc123\nvela operation logs backup-abc123 --step snapshot --cluster eu-central-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,7 +75,8 @@ func NewOperationLogsCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 				}
 				config.Wrap(pkgmulticluster.NewTransportWrapper())
 			}
-			w := &WorkflowArgs{Args: c, Output: output, ControllerLabels: map[string]string{"app.kubernetes.io/name": "vela-core"}}
+			w := &WorkflowArgs{Args: c, Output: output, ControllerLabels: map[string]string{"app.kubernetes.io/name": "vela-core"},
+				Over: whenStepOver(ctx, k8sClient, client.ObjectKeyFromObject(op), id)}
 			return w.printLogs(ctx, k8sClient, ioStreams, logs, []string{fmt.Sprintf("stepSessionID=%q", id)})
 		},
 	}
@@ -80,6 +85,43 @@ func NewOperationLogsCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.
 	cmd.Flags().StringVarP(&output, "output", "o", defaultLogOutputFormat, "output format for logs, support: [default, raw, json]")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
+}
+
+// stepPollInterval is how often a followed step is looked at.
+const stepPollInterval = 2 * time.Second
+
+// whenStepOver gets the time once the run of a step with the given ID is over.
+func whenStepOver(ctx context.Context, k8sClient client.Client, op client.ObjectKey, id string) <-chan time.Time {
+	over := make(chan time.Time, 1)
+	go func() {
+		_ = wait.PollUntilContextCancel(ctx, stepPollInterval, true, func(ctx context.Context) (bool, error) {
+			return stepOver(ctx, k8sClient, op, id), nil
+		})
+		over <- time.Now()
+	}()
+	return over
+}
+
+// stepOver reports whether the run of a step with the given ID is over: it has ended, another has replaced it, or its
+// Operation has ended or is gone.
+func stepOver(ctx context.Context, k8sClient client.Client, key client.ObjectKey, id string) bool {
+	op := &v2alpha1.Operation{}
+	if err := k8sClient.Get(ctx, key, op); err != nil {
+		return apierrors.IsNotFound(err)
+	}
+	if op.IsTerminal() {
+		return true
+	}
+	for _, ws := range op.Status.Workflows {
+		for _, s := range ws.Steps {
+			for _, run := range append([]workflowv1alpha1.StepStatus{s.StepStatus}, s.SubStepsStatus...) {
+				if run.ID == id {
+					return wfTypes.IsStepFinish(run.Phase, run.Reason)
+				}
+			}
+		}
+	}
+	return true
 }
 
 // operationStepLogs is where the logs of step are, and the ID of its latest run. Without a step it is the only one with logs.

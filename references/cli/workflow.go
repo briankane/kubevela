@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/gosuri/uitable"
@@ -345,6 +346,8 @@ type WorkflowArgs struct {
 	App              *v1beta1.Application
 	WorkflowRun      *workflowv1alpha1.WorkflowRun
 	WorkflowInstance *wfTypes.WorkflowInstance
+	// Over is the same as in Args, for the logs of a step.
+	Over <-chan time.Time
 }
 
 const (
@@ -609,6 +612,7 @@ func (w *WorkflowArgs) printResourceLogs(ctx context.Context, cli client.Client,
 	l := Args{
 		Args:   w.Args,
 		Output: w.Output,
+		Over:   w.Over,
 	}
 	if selectPod.Cluster != "" {
 		ctx = pkgmulticluster.WithCluster(ctx, selectPod.Cluster)

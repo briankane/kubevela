@@ -317,6 +317,44 @@ func TestLogsAreOfTheStepAskedFor(t *testing.T) {
 	require.Equal(t, "id-two", id)
 }
 
+func TestLogsAreFollowedUntilTheirStepIsOver(t *testing.T) {
+	running := func(change func(*v2alpha1.Operation)) *v2alpha1.Operation {
+		op := looping("running")
+		op.Namespace, op.Status.Phase = "payments", v2alpha1.OperationPhaseRunning
+		op.Status.Workflows[0].Steps[1].SubStepsStatus[1].Phase = workflowv1alpha1.WorkflowStepPhaseRunning
+		change(op)
+		return op
+	}
+	two := func(op *v2alpha1.Operation) *workflowv1alpha1.StepStatus {
+		return &op.Status.Workflows[0].Steps[1].SubStepsStatus[1]
+	}
+	for name, tc := range map[string]struct {
+		op   *v2alpha1.Operation
+		over bool
+	}{
+		"it runs":                         {op: running(func(*v2alpha1.Operation) {})},
+		"it is to be tried again":         {op: running(func(op *v2alpha1.Operation) { two(op).Phase, two(op).Reason = "failed", wfTypes.StatusReasonExecute })},
+		"it succeeded, and others run on": {op: running(func(op *v2alpha1.Operation) { two(op).Phase = "succeeded" }), over: true},
+		"it ran again since":              {op: running(func(op *v2alpha1.Operation) { two(op).ID = "another" }), over: true},
+		"the Operation was cancelled":     {op: running(func(op *v2alpha1.Operation) { op.Status.Phase = v2alpha1.OperationPhaseCancelled }), over: true},
+		"the Operation was deleted":       {over: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := fake.NewClientBuilder().WithScheme(velaargs.Scheme)
+			if tc.op != nil {
+				b = b.WithObjects(tc.op)
+			}
+			got := stepOver(context.Background(), b.Build(), client.ObjectKey{Namespace: "payments", Name: "nightly"}, "id-two")
+			require.Equal(t, tc.over, got)
+		})
+	}
+	away := interceptor.NewClient(fake.NewClientBuilder().WithScheme(velaargs.Scheme).Build(), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return fmt.Errorf("try again")
+		}})
+	require.False(t, stepOver(context.Background(), away, client.ObjectKey{Namespace: "payments", Name: "nightly"}, "id-two"), "an error says nothing of the step")
+}
+
 func TestLogsAreReadInTheClusterTheirPodIsIn(t *testing.T) {
 	in := map[string][]string{"": {"hub-pod"}, "eu": {"eu-pod"}, "us": nil}
 	c := interceptor.NewClient(fake.NewClientBuilder().WithScheme(velaargs.Scheme).Build(), interceptor.Funcs{

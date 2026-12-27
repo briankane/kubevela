@@ -23,6 +23,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -101,6 +102,8 @@ type Args struct {
 	ComponentName string
 	StepName      string
 	App           *v1beta1.Application
+	// Over gets the time that what the logs are of was over. They are followed until interrupted without it.
+	Over <-chan time.Time
 }
 
 // logsOutIsTerminal reports whether log output goes to a terminal.
@@ -144,23 +147,60 @@ func (l *Args) printPodLogs(ctx context.Context, ioStreams util.IOStreams, selec
 	case "json":
 		t = "{{json .}}\n"
 	}
-	go l.writeLogLines(ctx, ioStreams, logC, filters)
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		defer stop()
+		l.writeLogLines(ctx, ioStreams, logC, filters)
+	}()
 
 	err = utils.GetPodsLogs(ctx, config, l.ContainerName, []*querytypes.PodBase{selectPod}, t, logC, nil)
 	if err != nil {
 		return err
 	}
-
+	<-written
 	return nil
 }
 
-// writeLogLines prints the lines that contain every filter, until logC is closed or ctx ends.
+const (
+	// logQuietPeriod is how long no line must come after another, once what is followed is over, for there to be no more.
+	logQuietPeriod = 2 * time.Second
+	// logFirstLine is how long the first line may take.
+	logFirstLine = 10 * time.Second
+)
+
+// logTime is the time the API server puts before each line.
+var logTime = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S*`)
+
+// loggedAfter reports whether line was logged after t.
+func loggedAfter(line string, t time.Time) bool {
+	at, err := time.Parse(time.RFC3339Nano, logTime.FindString(line))
+	return err == nil && at.After(t)
+}
+
+// writeLogLines prints the lines that contain every filter, until logC is closed or ctx ends. Once l.Over is, it prints
+// what was logged until then: up to the first later line, or to when no more come.
 func (l *Args) writeLogLines(ctx context.Context, ioStreams util.IOStreams, logC <-chan string, filters []string) {
+	over, quiet, last := l.Over, (<-chan time.Time)(nil), time.Time{}
+	wait := logFirstLine
 	for {
 		select {
+		case last = <-over:
+			over, quiet = nil, time.After(wait)
+		case <-quiet:
+			return
 		case str, open := <-logC:
 			if !open {
 				return
+			}
+			wait = logQuietPeriod
+			if quiet != nil {
+				if loggedAfter(str, last) {
+					return
+				}
+				quiet = time.After(wait)
 			}
 			show := true
 			for _, filter := range filters {
