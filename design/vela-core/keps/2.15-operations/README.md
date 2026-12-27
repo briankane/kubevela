@@ -2741,6 +2741,14 @@ spec:
 
 **Only `idempotent: true` is safe.** A step that says nothing is treated as unsafe, so a forgotten declaration costs a confirmation and never a second promotion. The declaration decides two things: whether a re-run needs `--force`, and whether [KubeVela](#executing-the-workflow) may run the step again on its own, after a restart or an error. Every built-in step definition declares it explicitly, `true` or `false`, each backed by a test.
 
+In CUE it goes under `attributes`, and in DefKit it is `Idempotent(true)` on the workflow step:
+
+```go
+defkit.NewWorkflowStep("notify-start").Idempotent(true)
+```
+
+A KubeVela release without Operations refuses a definition with the field, as with any other it does not know. An addon that has to install on such a release leaves it out, and its steps ask for `--force`.
+
 Re-running any other step requires `--force` and an interactive confirmation naming the step. This is deliberately more friction than `vela workflow restart --step`, because an Application workflow step re-runs against a convergent desired state, whereas an operation step re-runs against whatever the world looks like now.
 
 ### Scope of a re-run
