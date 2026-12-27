@@ -29,6 +29,7 @@ import (
 	"time"
 
 	expect "github.com/Netflix/go-expect"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -62,7 +63,7 @@ type rolloutHub struct {
 }
 
 func inPlatform(name string) metav1.ObjectMeta {
-	return metav1.ObjectMeta{Namespace: "vela-system", Name: name, UID: types.UID(name), CreationTimestamp: metav1.NewTime(time.Now().Add(-5 * time.Minute))}
+	return metav1.ObjectMeta{Namespace: "vela-system", Name: name, UID: types.UID(name), CreationTimestamp: metav1.NewTime(time.Now().Add(-5 * time.Hour))}
 }
 
 func aRollout(name string, change func(*v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
@@ -143,8 +144,26 @@ func newRolloutHub(objs ...client.Object) *rolloutHub {
 			if err := c.Create(ctx, o, opts...); err != nil {
 				return err
 			}
-			h.created = append(h.created, o.(*v1beta1.ClusterRollout).DeepCopy())
+			if ro, ok := o.(*v1beta1.ClusterRollout); ok {
+				h.created = append(h.created, ro.DeepCopy())
+			}
 			return nil
+		},
+		Update: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
+			if err := try("update", o); err != nil {
+				return err
+			}
+			if (&client.UpdateOptions{}).ApplyOptions(opts).DryRun != nil {
+				h.dryRuns++
+				return nil
+			}
+			return c.Update(ctx, o, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.DeleteOption) error {
+			if err := try("delete", o); err != nil {
+				return err
+			}
+			return c.Delete(ctx, o, opts...)
 		},
 		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
 			if err := try("patch", o); err != nil {
@@ -182,45 +201,64 @@ func setGlobal(t *testing.T, flag *bool, to bool) {
 	t.Cleanup(func() { *flag = was })
 }
 
-func runRolloutIn(h *rolloutHub, streams util.IOStreams, args ...string) error {
+type newCommand func(c velaargs.Args, order string, streams util.IOStreams) *cobra.Command
+
+func runIn(h *rolloutHub, make newCommand, streams util.IOStreams, args ...string) error {
 	c := velaargs.Args{}
 	c.SetClient(h)
-	cmd := NewRolloutCommand(c, "", streams)
+	cmd := make(c, "", streams)
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	cmd.SetArgs(args)
 	return cmd.Execute()
 }
 
-// runRollout runs `vela rollout` as a script does.
-func runRollout(t *testing.T, h *rolloutHub, args ...string) (out, errOut string, err error) {
+// asScript runs a command as a script does, with stdin to read.
+func asScript(t *testing.T, h *rolloutHub, make newCommand, stdin string, args ...string) (out, errOut string, err error) {
 	t.Helper()
 	var o, e bytes.Buffer
-	err = runRolloutIn(h, util.IOStreams{In: strings.NewReader(""), Out: &o, ErrOut: &e}, args...)
+	err = runIn(h, make, util.IOStreams{In: strings.NewReader(stdin), Out: &o, ErrOut: &e}, args...)
 	return o.String(), e.String(), err
 }
 
-// typeIntoRollout runs `vela rollout` in a terminal, typing answers one after another.
-func typeIntoRollout(t *testing.T, h *rolloutHub, answers []string, args ...string) (out, screen string, err error) {
+// asPerson runs a command in a terminal, typing answers one after another.
+func asPerson(t *testing.T, h *rolloutHub, make newCommand, answers []string, args ...string) (out, screen string, err error) {
 	t.Helper()
 	t.Setenv("CI", "")
 	t.Setenv("ACCESSIBLE", "1")
 	seen, o := &bytes.Buffer{}, &bytes.Buffer{}
 	console, err := expect.NewConsole(expect.WithStdout(seen))
 	require.NoError(t, err)
+	drained := newDrain(console)
+	for _, a := range answers {
+		_, err := console.SendLine(a)
+		require.NoError(t, err)
+	}
+	err = runIn(h, make, util.IOStreams{In: console.Tty(), Out: o, ErrOut: console.Tty()}, args...)
+	require.NoError(t, console.Tty().Close())
+	<-drained
+	_ = console.Close()
+	return o.String(), seen.String(), err
+}
+
+func newDrain(console *expect.Console) chan struct{} {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
 		_, _ = console.ExpectEOF()
 	}()
-	for _, a := range answers {
-		_, err := console.SendLine(a)
-		require.NoError(t, err)
-	}
-	err = runRolloutIn(h, util.IOStreams{In: console.Tty(), Out: o, ErrOut: console.Tty()}, args...)
-	require.NoError(t, console.Tty().Close())
-	<-drained
-	_ = console.Close()
-	return o.String(), seen.String(), err
+	return drained
+}
+
+// runRollout runs `vela rollout` as a script does.
+func runRollout(t *testing.T, h *rolloutHub, args ...string) (out, errOut string, err error) {
+	t.Helper()
+	return asScript(t, h, NewRolloutCommand, "", args...)
+}
+
+// typeIntoRollout runs `vela rollout` in a terminal.
+func typeIntoRollout(t *testing.T, h *rolloutHub, answers []string, args ...string) (out, screen string, err error) {
+	t.Helper()
+	return asPerson(t, h, NewRolloutCommand, answers, args...)
 }
 
 func quickly(t *testing.T) {
@@ -248,7 +286,7 @@ func TestRolloutsAreListed(t *testing.T) {
 	for _, verb := range []string{"list", "ls"} {
 		out, _, err := runRollout(t, h, verb)
 		require.NoError(t, err)
-		require.Equal(t, "NAME|TARGET|STATUS|UPDATED|STRATEGY|AGE|MESSAGE\ngpu-1|gpu 2.0.0|Progressing|1/3|-|5m|-\n", squeeze(out))
+		require.Equal(t, "NAME|TARGET|STATUS|UPDATED|STRATEGY|AGE|MESSAGE\ngpu-1|gpu 2.0.0|Progressing|1/3|-|5h|-\n", squeeze(out))
 	}
 	out, _, err := runRollout(t, h, "list", "-A")
 	require.NoError(t, err)
@@ -638,7 +676,7 @@ func TestRolloutStrategiesAreShown(t *testing.T) {
 	}))
 	out, _, err := runRollout(t, h, "strategy", "list")
 	require.NoError(t, err)
-	require.Equal(t, "NAME|DESCRIPTION|STEPS|ROLLOUTS|LAST USED\ncanary-first|One, then the rest|1|1|5m\n", squeeze(out))
+	require.Equal(t, "NAME|DESCRIPTION|STEPS|ROLLOUTS|LAST USED\ncanary-first|One, then the rest|1|1|5h\n", squeeze(out))
 	out, _, err = runRollout(t, h, "strategy", "show", "canary-first")
 	require.NoError(t, err)
 	require.Contains(t, squeeze(out), "canary|roll-clusters")

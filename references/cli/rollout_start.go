@@ -170,10 +170,7 @@ func (r *fleetRun) previewOf(ctx context.Context, cmd *cobra.Command, args []str
 
 // showPreview writes what a rollout would do to out.
 func (r *fleetRun) showPreview(out io.Writer, does *fleet.Preview) error {
-	to := *r
-	to.UI = &ui.UI{}
-	*to.UI = *r.UI
-	to.Out = out
+	to := r.writingTo(out)
 	at := map[string]string{}
 	for _, t := range does.Targets {
 		at[t.Name] = versionOf(t.Name, t.Revision)

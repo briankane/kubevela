@@ -164,6 +164,8 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		// Platform
 		NewTopCommand(commandArgs, "1", ioStream),
 		ClusterCommandGroup(f, "2", commandArgs, ioStream),
+		NewBlueprintCommand(commandArgs, "2", ioStream),
+		NewPlaneCommand(commandArgs, "2", ioStream),
 		NewRolloutCommand(commandArgs, "2", ioStream),
 		AuthCommandGroup(f, "3", ioStream),
 		withSpokeRBACGrant(AccessCommandGroup(f, "3", ioStream), f, ioStream),
