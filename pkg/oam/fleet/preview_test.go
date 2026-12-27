@@ -160,7 +160,7 @@ func TestARolloutThatBreaksWhatAnotherRequires(t *testing.T) {
 	cli := hub(nil, web, cluster("data-eu", "data", "data-v1.0.0"), version("web", "1.0.0", db), version("data", "1.0.0", nil), version("data", "1.1.0", nil), version("data", "2.0.0", nil))
 	got, err := preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "data"})
 	require.NoError(t, err)
-	require.Equal(t, []Break{{Cluster: "web-eu", Blueprint: "web", Version: "<2.0.0"}}, got.Breaks)
+	require.Equal(t, []Break{{Cluster: "web-eu", Blueprint: "web", Requires: "data", Version: "<2.0.0"}}, got.Breaks)
 	got, err = preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "data", Revision: "data-v1.1.0"})
 	require.NoError(t, err)
 	require.Empty(t, got.Breaks)

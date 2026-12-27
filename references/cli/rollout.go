@@ -20,47 +20,23 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/duration"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
-	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
-// rollouts is what each `vela rollout` command works with once it runs.
-type rollouts struct {
-	*ui.UI
-
-	hub client.Client
-	// ns is where it looks, "" for every namespace.
-	ns     string
-	output string
-}
-
-// rolloutCommands builds the commands, which share how they reach the hub and how they fail.
-type rolloutCommands struct {
-	args    common.Args
-	streams util.IOStreams
-}
-
 // NewRolloutCommand groups the commands for rolling a new version of a cluster blueprint out to its clusters.
 func NewRolloutCommand(c common.Args, order string, ioStreams util.IOStreams) *cobra.Command {
-	r := rolloutCommands{args: c, streams: ioStreams}
+	r := fleetCommands{args: c, streams: ioStreams}
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Roll out new versions of cluster blueprints to their clusters.",
@@ -80,112 +56,8 @@ func NewRolloutCommand(c common.Args, order string, ioStreams util.IOStreams) *c
 	return cmd
 }
 
-// usageArgs has a wrong number of arguments exit as wrong usage.
-func usageArgs(check cobra.PositionalArgs) cobra.PositionalArgs {
-	return func(cmd *cobra.Command, args []string) error {
-		if err := check(cmd, args); err != nil {
-			return ui.Usagef("%w", err)
-		}
-		return nil
-	}
-}
-
-// needs is an error where args name nothing, and there is nobody to ask for it.
-func (c rolloutCommands) needs(what, usage string) func([]string) error {
-	return func(args []string) error {
-		if r := NewUI(c.streams); len(args) == 0 && !r.Interactive() {
-			_, err := r.Pick(context.Background(), what, usage, nil)
-			return err
-		}
-		return nil
-	}
-}
-
-func (c rolloutCommands) needsRollout(verb string) func([]string) error {
+func (c fleetCommands) needsRollout(verb string) func([]string) error {
 	return c.needs("rollout", "vela rollout "+verb+" <name>")
-}
-
-// ready gives cmd its --namespace, and has it do run on the hub once checks find that it was asked for correctly.
-func (c rolloutCommands) ready(cmd *cobra.Command, run func(ctx context.Context, r *rollouts, args []string) error, checks ...func(args []string) error) *cobra.Command {
-	cmd.Flags().StringP(FlagNamespace, "n", types.DefaultKubeVelaNS, "the namespace of the clusters and their blueprints")
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		r := &rollouts{UI: NewUI(c.streams)}
-		var err error
-		if r.ns, err = cmd.Flags().GetString(FlagNamespace); err != nil {
-			return err
-		}
-		if r.ns == "" {
-			return ui.Usagef("--namespace must not be empty")
-		}
-		if all := cmd.Flags().Lookup("all-namespaces"); all != nil && all.Changed && all.Value.String() == "true" {
-			if cmd.Flags().Changed(FlagNamespace) {
-				return ui.Usagef("--namespace and --all-namespaces can't be used together")
-			}
-			r.ns = ""
-		}
-		if o := cmd.Flags().Lookup("output"); o != nil {
-			if r.output = o.Value.String(); !slices.Contains([]string{ui.FormatTable, ui.FormatJSON, ui.FormatYAML}, r.output) {
-				return ui.Usagef("-o %s is not one of table, json, yaml", r.output)
-			}
-		}
-		for _, check := range checks {
-			if err := check(args); err != nil {
-				return err
-			}
-		}
-		if r.hub, err = c.args.GetClient(); err != nil {
-			return errors.Wrap(err, "failed to get k8s client")
-		}
-		return rolloutError(run(cmd.Context(), r, args))
-	}
-	return cmd
-}
-
-// notEmpty is an error where a flag is given empty, as from a variable that is not set.
-func notEmpty(cmd *cobra.Command, flag string) func([]string) error {
-	return func([]string) error {
-		if f := cmd.Flags().Lookup(flag); f.Changed && f.Value.String() == "" {
-			return ui.Usagef("--%s must not be empty", flag)
-		}
-		return nil
-	}
-}
-
-func addOutputFlag(cmd *cobra.Command) {
-	cmd.Flags().StringP("output", "o", ui.FormatTable, "how to answer: table, json or yaml")
-}
-
-func addAllNamespacesFlag(cmd *cobra.Command) {
-	cmd.Flags().BoolP("all-namespaces", "A", false, "look in every namespace")
-}
-
-// refusal is what comes before the words of one of KubeVela's webhooks.
-var refusal = regexp.MustCompile(`(?s)^admission webhook ".*?" denied the request: (?:[\w.\[\]]+: Forbidden: )?`)
-
-// rolloutError is err in words for whoever ran the command, with the code to exit with.
-func rolloutError(err error) error {
-	var coded *ui.ExitError
-	var gone *fleet.NotFoundError
-	switch {
-	case err == nil, errors.As(err, &coded), errors.As(err, &gone):
-		return err
-	case meta.IsNoMatchError(err):
-		return errors.New("cluster rollouts are not installed on this hub: install or upgrade the vela-core chart, with the CRDs under its crds/")
-	case refusal.MatchString(err.Error()):
-		says := refusal.ReplaceAllString(err.Error(), "")
-		if to, ok := strings.CutSuffix(says, "Set spec.breakRequirements to override"); ok {
-			says = to + "To go ahead all the same, add --break-requirements"
-		}
-		return errors.New(says)
-	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
-		return ui.Exit(ui.CodeNotPermitted, "%w", err)
-	}
-	return err
-}
-
-// versionOf is the version that revision is of blueprint, or revision itself where its name does not say.
-func versionOf(blueprint, revision string) string {
-	return cmp.Or(clusterrequires.VersionOf(blueprint, revision), revision)
 }
 
 func targetNames(targets []v1beta1.ClusterRolloutTarget) string {
@@ -218,15 +90,8 @@ func strategyOf(ro *fleet.Rollout) string {
 	return ro.Spec.StrategyRef.Name
 }
 
-func ago(t *metav1.Time) string {
-	if t == nil || t.IsZero() {
-		return ""
-	}
-	return duration.HumanDuration(time.Since(t.Time))
-}
-
 // pick asks for the rollout that args leaves out, of those that fit.
-func (r *rollouts) pick(ctx context.Context, args []string, verb string, fits func(*fleet.Rollout) bool) (string, error) {
+func (r *fleetRun) pick(ctx context.Context, args []string, verb string, fits func(*fleet.Rollout) bool) (string, error) {
 	if len(args) > 0 {
 		return args[0], nil
 	}
@@ -250,7 +115,7 @@ func anyRollout(*fleet.Rollout) bool { return true }
 
 func underWay(ro *fleet.Rollout) bool { return !ro.Over() }
 
-func (c rolloutCommands) list() *cobra.Command {
+func (c fleetCommands) list() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
@@ -260,7 +125,7 @@ func (c rolloutCommands) list() *cobra.Command {
 	}
 	addOutputFlag(cmd)
 	addAllNamespacesFlag(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, _ []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, _ []string) error {
 		all, err := fleet.ListRollouts(ctx, r.hub, r.ns)
 		if err != nil {
 			return err
@@ -277,26 +142,7 @@ func (c rolloutCommands) list() *cobra.Command {
 	})
 }
 
-func (r *rollouts) none(what string) string {
-	if r.ns == "" {
-		return "There are no " + what + "."
-	}
-	return fmt.Sprintf("There are no %s in %s.", what, r.ns)
-}
-
-// withNamespaces has each row say its namespace, where they are of every one.
-func (r *rollouts) withNamespaces(table ui.Table, of func(row int) string) ui.Table {
-	if r.ns != "" {
-		return table
-	}
-	table.Columns = append([]string{"NAMESPACE"}, table.Columns...)
-	for i := range table.Rows {
-		table.Rows[i] = append([]string{of(i)}, table.Rows[i]...)
-	}
-	return table
-}
-
-func (c rolloutCommands) show() *cobra.Command {
+func (c fleetCommands) show() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "show [name]",
 		Short:   "Show how a rollout stands, with its steps and clusters.",
@@ -304,7 +150,7 @@ func (c rolloutCommands) show() *cobra.Command {
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 	}
 	addOutputFlag(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		name, err := r.pick(ctx, args, "show", anyRollout)
 		if err != nil {
 			return err
@@ -316,7 +162,7 @@ func (c rolloutCommands) show() *cobra.Command {
 // verbs are what the commands call what may be done to a rollout.
 var verbs = map[fleet.Act]string{fleet.ActPause: "pause", fleet.ActUnpause: "resume", fleet.ActResume: "approve", fleet.ActTerminate: "terminate"}
 
-func (r *rollouts) showRollout(ctx context.Context, name string) error {
+func (r *fleetRun) showRollout(ctx context.Context, name string) error {
 	ro, err := fleet.GetRollout(ctx, r.hub, r.ns, name, true)
 	if err != nil {
 		return err
@@ -357,37 +203,6 @@ func (r *rollouts) showRollout(ctx context.Context, name string) error {
 			string(k.Phase), countsOf(k.Counts), k.Message})
 	}
 	return r.section("Rollouts it started", children)
-}
-
-// facts says each that is known on a line of its own.
-func (r *rollouts) facts(of [][2]string) {
-	width := 0
-	for _, f := range of {
-		if f[1] != "" {
-			width = max(width, len(f[0]))
-		}
-	}
-	for _, f := range of {
-		if f[1] != "" {
-			_, _ = fmt.Fprintf(r.Out, "%-*s  %s\n", width+1, f[0]+":", util.SanitizeTerminalLine(f[1]))
-		}
-	}
-}
-
-func (r *rollouts) section(title string, table ui.Table) error {
-	if len(table.Rows) == 0 {
-		return nil
-	}
-	_, _ = fmt.Fprintf(r.Out, "\n%s\n", title)
-	return r.Print(ui.FormatTable, nil, table)
-}
-
-// inNamespace is the flag that a command to run next needs.
-func (r *rollouts) inNamespace() string {
-	if r.ns == types.DefaultKubeVelaNS {
-		return ""
-	}
-	return " -n " + r.ns
 }
 
 func countsOf(n *v1beta1.ClusterRolloutCounts) string {
@@ -456,7 +271,7 @@ func clusterStands(c v1beta1.ClusterRolloutCluster) string {
 	return out
 }
 
-func (c rolloutCommands) approve() *cobra.Command {
+func (c fleetCommands) approve() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approve [name]",
 		Short: "Approve a step that waits for it.",
@@ -467,7 +282,7 @@ func (c rolloutCommands) approve() *cobra.Command {
 	}
 	step := cmd.Flags().String(FlagStep, "", "the step to approve")
 	wait := addWaitFlags(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		// A list leaves out the steps, and one that waits for approval is Paused.
 		name, err := r.pick(ctx, args, "approve", func(ro *fleet.Rollout) bool { return ro.Status.Phase == v1beta1.RolloutPaused })
 		if err != nil {
@@ -489,7 +304,7 @@ func (c rolloutCommands) approve() *cobra.Command {
 	}, wait.check, notEmpty(cmd, FlagStep), c.needsRollout("approve"))
 }
 
-func (r *rollouts) stepToApprove(ctx context.Context, ro *fleet.Rollout, step string) (string, error) {
+func (r *fleetRun) stepToApprove(ctx context.Context, ro *fleet.Rollout, step string) (string, error) {
 	name, waiting := ro.Metadata.Name, ro.Waiting()
 	switch {
 	case ro.Over():
@@ -530,7 +345,7 @@ func overError(ro *fleet.Rollout) error {
 	return fmt.Errorf("rollout %s is over: %s", ro.Metadata.Name, ro.Status.Phase)
 }
 
-func (c rolloutCommands) pause() *cobra.Command {
+func (c fleetCommands) pause() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "pause [name]",
 		Short:   "Keep a rollout from doing more.",
@@ -538,7 +353,7 @@ func (c rolloutCommands) pause() *cobra.Command {
 		Example: "vela rollout pause gpu-v1-4-0-x7k2p",
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 	}
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		ro, err := r.chosen(ctx, args, "pause", func(ro *fleet.Rollout) bool {
 			return underWay(ro) && !ro.Spec.Paused && ro.Status.Phase != v1beta1.RolloutRollingBack
 		})
@@ -557,7 +372,7 @@ func (c rolloutCommands) pause() *cobra.Command {
 }
 
 // chosen is the rollout that args names, or that is picked, where it is not over.
-func (r *rollouts) chosen(ctx context.Context, args []string, verb string, fits func(*fleet.Rollout) bool) (*fleet.Rollout, error) {
+func (r *fleetRun) chosen(ctx context.Context, args []string, verb string, fits func(*fleet.Rollout) bool) (*fleet.Rollout, error) {
 	name, err := r.pick(ctx, args, verb, fits)
 	if err != nil {
 		return nil, err
@@ -572,7 +387,7 @@ func (r *rollouts) chosen(ctx context.Context, args []string, verb string, fits 
 	return ro, nil
 }
 
-func (c rolloutCommands) resume() *cobra.Command {
+func (c fleetCommands) resume() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "resume [name]",
 		Short:   "Let a paused rollout go on.",
@@ -581,7 +396,7 @@ func (c rolloutCommands) resume() *cobra.Command {
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 	}
 	wait := addWaitFlags(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		ro, err := r.chosen(ctx, args, "resume", func(ro *fleet.Rollout) bool { return underWay(ro) && ro.Spec.Paused })
 		if err != nil {
 			return err
@@ -605,7 +420,7 @@ func (c rolloutCommands) resume() *cobra.Command {
 	}, wait.check, c.needsRollout("resume"))
 }
 
-func (c rolloutCommands) terminate() *cobra.Command {
+func (c fleetCommands) terminate() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "terminate [name]",
 		Short:   "End a rollout, and leave each cluster on the version it is on.",
@@ -614,7 +429,7 @@ func (c rolloutCommands) terminate() *cobra.Command {
 		Args:    usageArgs(cobra.MaximumNArgs(1)),
 	}
 	wait := addWaitFlags(cmd)
-	return c.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		ro, err := r.chosen(ctx, args, "terminate", underWay)
 		if err != nil {
 			return err
@@ -631,7 +446,7 @@ func (c rolloutCommands) terminate() *cobra.Command {
 	}, wait.check, c.needsRollout("terminate"))
 }
 
-func (c rolloutCommands) strategy() *cobra.Command {
+func (c fleetCommands) strategy() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "strategy",
 		Short: "See the strategies that rollouts can go by.",
@@ -644,7 +459,7 @@ func (c rolloutCommands) strategy() *cobra.Command {
 	show := &cobra.Command{Use: "show [name]", Short: "Show a rollout strategy, with its steps and the rollouts that go by it.",
 		Example: "vela rollout strategy show canary", Args: usageArgs(cobra.MaximumNArgs(1))}
 	addOutputFlag(show)
-	cmd.AddCommand(c.ready(list, func(ctx context.Context, r *rollouts, _ []string) error {
+	cmd.AddCommand(c.ready(list, func(ctx context.Context, r *fleetRun, _ []string) error {
 		all, err := fleet.ListStrategies(ctx, r.hub, r.ns)
 		if err != nil {
 			return err
@@ -654,7 +469,7 @@ func (c rolloutCommands) strategy() *cobra.Command {
 			table.Rows = append(table.Rows, []string{s.Metadata.Name, s.Description, fmt.Sprint(len(s.Steps)), fmt.Sprint(s.Rollouts), ago(s.LastUsed)})
 		}
 		return r.Print(r.output, all, r.withNamespaces(table, func(i int) string { return all[i].Metadata.Namespace }))
-	}), c.ready(show, func(ctx context.Context, r *rollouts, args []string) error {
+	}), c.ready(show, func(ctx context.Context, r *fleetRun, args []string) error {
 		name := ""
 		if len(args) > 0 {
 			name = args[0]
@@ -689,7 +504,7 @@ func (c rolloutCommands) strategy() *cobra.Command {
 }
 
 // strategies are those to pick from.
-func (r *rollouts) strategies(ctx context.Context) ([]ui.Option, error) {
+func (r *fleetRun) strategies(ctx context.Context) ([]ui.Option, error) {
 	all, err := fleet.ListStrategies(ctx, r.hub, r.ns)
 	if err != nil {
 		return nil, err
