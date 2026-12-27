@@ -152,7 +152,7 @@ func TestAnswersAreLeftOnScreenWithoutSecrets(t *testing.T) {
 func TestAFormThatEndsEarlyLeavesNothingRequiredOut(t *testing.T) {
 	u, _, _ := answering("")
 	_, err := u.Fill(context.Background(), []Field{{Name: "region", Required: true}}, nil)
-	require.EqualError(t, err, "region is required")
+	require.ErrorIs(t, err, ErrCancelled)
 }
 
 func TestPrint(t *testing.T) {
@@ -254,6 +254,22 @@ func TestEachPromptReadsOnlyItsOwnAnswer(t *testing.T) {
 	agreed, err := u.Ask(ctx, "Another?")
 	require.NoError(t, err)
 	require.True(t, agreed, "Confirm must not have read the answer")
+}
+
+func TestEndOfInputCancels(t *testing.T) {
+	ctx := context.Background()
+	u, _, _ := answering("")
+	_, err := u.Pick(ctx, "role", "vela role assume <name>", []Option{{Value: "deployer"}, {Value: "admin"}})
+	require.ErrorIs(t, err, ErrCancelled)
+	_, err = u.Fill(ctx, []Field{{Name: "reason", Required: true}}, nil)
+	require.ErrorIs(t, err, ErrCancelled)
+	_, err = u.Ask(ctx, "Another?")
+	require.ErrorIs(t, err, ErrCancelled)
+
+	u, _, _ = answering("2")
+	role, err := u.Pick(ctx, "role", "vela role assume <name>", []Option{{Value: "deployer"}, {Value: "admin"}})
+	require.NoError(t, err, "an answer needs no newline")
+	require.Equal(t, "admin", role)
 }
 
 func TestAListIsOneItemALine(t *testing.T) {

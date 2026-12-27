@@ -75,15 +75,27 @@ func Answering(streams util.IOStreams, o ...Options) *UI {
 	return u
 }
 
-// unbuffered reads a byte at a time. Each of huh's plain prompts scans the input with a buffer of its own, which must not
-// hold what the next prompt is to read.
-type unbuffered struct{ io.Reader }
+// typed is the input of plain prompts. It gives a byte at a time, since each of huh's prompts scans it with a buffer of
+// its own, which must not hold what the next prompt is to read.
+type typed struct {
+	io.Reader
+	// midLine is set part way through a line, and ended once the input ends with no answer given.
+	midLine, ended bool
+}
 
-func (r unbuffered) Read(p []byte) (int, error) {
+func (r *typed) Read(p []byte) (int, error) {
 	if len(p) > 1 {
 		p = p[:1]
 	}
-	return r.Reader.Read(p)
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.midLine = p[0] != '\n'
+	}
+	if errors.Is(err, io.EOF) {
+		r.ended = r.ended || !r.midLine
+		r.midLine = false
+	}
+	return n, err
 }
 
 func isTerminal(stream any) bool {
@@ -223,16 +235,30 @@ func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
 }
 
 func (u *UI) runGroups(ctx context.Context, groups ...*huh.Group) error {
-	in := u.In
+	form := huh.NewForm(groups...).WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16))
+	var err error
 	if u.accessible {
-		in = unbuffered{in}
+		err = runPlain(ctx, form, &typed{Reader: u.In})
+	} else {
+		err = form.RunWithContext(ctx)
 	}
-	err := huh.NewForm(groups...).WithInput(in).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16)).
-		WithAccessible(u.accessible).RunWithContext(ctx)
 	if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, io.EOF) {
 		return ErrCancelled
 	}
 	return err
+}
+
+// runPlain runs a form as plain prompts. Input that ends before an answer is io.EOF, where huh's list panics and its
+// other prompts take their defaults.
+func runPlain(ctx context.Context, form *huh.Form, in *typed) (err error) {
+	defer func() {
+		if !in.ended {
+			return
+		}
+		_ = recover()
+		err = io.EOF
+	}()
+	return form.WithInput(in).WithAccessible(true).RunWithContext(ctx)
 }
 
 func titled(what string) string {
