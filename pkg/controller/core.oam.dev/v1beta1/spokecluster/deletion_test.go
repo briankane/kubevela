@@ -282,30 +282,78 @@ var _ = It("ReconcileDeleteDetachEmitsDetached", func() {
 })
 
 // The access KubeVela keeps on the spoke is taken off through the registration, which is waited for but not for ever.
-var _ = It("ReconcileDeleteWaitsForAccessToGo", func() {
-	t := GinkgoT()
-	for _, tc := range []struct {
-		held  bool
-		since time.Duration
-		stays bool
-	}{{held: true, since: time.Second, stays: true}, {held: false, since: time.Second}, {held: true, since: 2 * accessWait}} {
-		sc := deletingSpoke("spoke", v1beta1.SpokeDeletionPolicyDetach)
-		sc.DeletionTimestamp = &metav1.Time{Time: time.Now().Add(-tc.since)}
-		if tc.held {
-			sc.Finalizers = append(sc.Finalizers, v1beta1.SpokeClusterAccessFinalizer)
-		}
-		r := newTestReconciler(t, sc, gatewaySecret(sc.Name))
-		res, err := r.reconcileDelete(context.Background(), sc)
-		if err != nil {
-			t.Fatalf("%+v: %v", tc, err)
-		}
-		if got := secretExists(t, r.Client, sc.Name); got != tc.stays {
-			t.Errorf("%+v: registered = %v", tc, got)
-		}
-		if (res.RequeueAfter == accessRetry) != tc.stays {
-			t.Errorf("%+v: looked at again after %s", tc, res.RequeueAfter)
-		}
+var _ = Describe("Access on a spoke that is being detached", func() {
+	const name = "spoke"
+	setUp := func(policy v1beta1.SpokeDeletionPolicy, secrets ...client.Object) (*Reconciler, *v1beta1.SpokeCluster) {
+		sc := deletingSpoke(name, policy)
+		sc.UID = "one"
+		sc.Finalizers = append(sc.Finalizers, v1beta1.SpokeClusterAccessFinalizer)
+		return newTestReconciler(GinkgoT(), append(secrets, sc)...), sc
 	}
+	pass := func(r *Reconciler, sc *v1beta1.SpokeCluster) (waits, there bool, secret *corev1.Secret) {
+		now := &v1beta1.SpokeCluster{}
+		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), now)).To(Succeed())
+		res, err := r.reconcileDelete(context.Background(), now)
+		Expect(err).NotTo(HaveOccurred())
+		there = r.Get(context.Background(), client.ObjectKeyFromObject(sc), now) == nil
+		if secretExists(GinkgoT(), r.Client, name) {
+			secret = &corev1.Secret{}
+			Expect(r.Get(context.Background(), gatewayKey(name), secret)).To(Succeed())
+		}
+		return res.RequeueAfter == accessRetry, there, secret
+	}
+
+	It("is waited for, once the registration says that it is going", func() {
+		r, sc := setUp(v1beta1.SpokeDeletionPolicyDetach, gatewaySecret(name))
+		waits, _, secret := pass(r, sc)
+		Expect(waits).To(BeTrue())
+		Expect(secret.Annotations).To(HaveKeyWithValue(multicluster.AnnotationDetaching, "true"))
+		Expect(secret.Annotations).To(HaveKey(secretOwnerAnnotation))
+
+		By("detaching once it has gone")
+		now := &v1beta1.SpokeCluster{}
+		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), now)).To(Succeed())
+		now.Finalizers = []string{FinalizerName}
+		Expect(r.Update(context.Background(), now)).To(Succeed())
+		waits, there, secret := pass(r, sc)
+		Expect(waits).To(BeFalse())
+		Expect(there).To(BeFalse())
+		Expect(secret).To(BeNil())
+	})
+
+	It("holds nothing up when nobody takes it off", func() {
+		r, sc := setUp(v1beta1.SpokeDeletionPolicyDetach, gatewaySecret(name))
+		pass(r, sc)
+		r.accessAskedAt.Store(sc.UID, time.Now().Add(-accessWait))
+		_, there, secret := pass(r, sc)
+		Expect(there).To(BeFalse())
+		Expect(secret).To(BeNil())
+	})
+
+	It("stays on one that is orphaned", func() {
+		r, sc := setUp(v1beta1.SpokeDeletionPolicyOrphan, gatewaySecret(name))
+		waits, there, secret := pass(r, sc)
+		Expect(waits).To(BeFalse())
+		Expect(there).To(BeFalse())
+		Expect(secret.Annotations).NotTo(HaveKey(multicluster.AnnotationDetaching))
+	})
+
+	It("is not waited for where nothing reaches the spoke", func() {
+		r, sc := setUp(v1beta1.SpokeDeletionPolicyDetach)
+		_, there, _ := pass(r, sc)
+		Expect(there).To(BeFalse())
+	})
+
+	It("stays while others require the spoke", func() {
+		app := spokeIn("app", multicluster.ClusterGatewaySecretNamespace, v1beta1.SpokeDeletionPolicyDetach)
+		app.Status.Requirements = []v1beta1.SpokeClusterRequirement{{Name: "db", Revision: "app-v1.0.0", Blueprint: "data", Version: "^1.0", Met: true,
+			Use: v1beta1.RequireOne, Clusters: []v1beta1.SpokeRequiredCluster{{Name: name}}}}
+		r, sc := setUp(v1beta1.SpokeDeletionPolicyDetach, gatewaySecret(name), app)
+		waits, there, secret := pass(r, sc)
+		Expect(waits).To(BeFalse())
+		Expect(there).To(BeTrue())
+		Expect(secret.Annotations).NotTo(HaveKey(multicluster.AnnotationDetaching))
+	})
 })
 
 // A spoke that never finished registering has no gateway Secret. It owns nothing, so

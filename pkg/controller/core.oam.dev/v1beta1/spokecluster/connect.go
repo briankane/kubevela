@@ -323,6 +323,10 @@ type Reconciler struct {
 	// restart it starts from those that are, so that not every spoke is read at once.
 	provisionedAtRead sync.Map
 
+	// accessAskedAt holds, by UID, when a SpokeCluster that is going first had its access waited for. After a restart it is
+	// waited for afresh.
+	accessAskedAt sync.Map
+
 	// cloudReadAt holds, per provider spoke, when status.cloud was last read from the
 	// ClusterGateway object, so the reads follow the inventory interval (see syncCloud).
 	cloudReadAt sync.Map

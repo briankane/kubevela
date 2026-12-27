@@ -23,6 +23,8 @@ import (
 	"time"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -37,7 +39,7 @@ import (
 const inUseRetry = 10 * time.Second
 
 // accessRetry is how soon a SpokeCluster whose access is being taken off the spoke is looked at again, and accessWait how long
-// after its deletion that is waited for.
+// that is waited for.
 const (
 	accessRetry = 5 * time.Second
 	accessWait  = time.Minute
@@ -63,12 +65,6 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 	if sc.TakesDown() && controllerutil.ContainsFinalizer(sc, FinalizerName) && controllerutil.ContainsFinalizer(sc, finalizerBlueprint) {
 		// vela-core reaches the cluster through its registration, to take down what is there.
 		return r.reconcileConnect(ctx, sc)
-	}
-
-	if controllerutil.ContainsFinalizer(sc, FinalizerName) && controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterAccessFinalizer) &&
-		time.Since(sc.DeletionTimestamp.Time) < accessWait {
-		// It is reached through the registration too.
-		return ctrl.Result{RequeueAfter: accessRetry}, nil
 	}
 
 	// Unconditional, and before anything else. A SpokeCluster whose finalizer was already
@@ -106,6 +102,11 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 	// deletions still release the finalizer, but they are not a detach.
 	attemptedDetach := owned && sc.Spec.DeletionPolicy != v1beta1.SpokeDeletionPolicyOrphan
 	if attemptedDetach {
+		if waits, err := r.waitForAccess(ctx, sc); err != nil {
+			return ctrl.Result{}, err
+		} else if waits {
+			return ctrl.Result{RequeueAfter: accessRetry}, nil
+		}
 		if err := multicluster.DetachCluster(ctx, r.Client, sc.Name); err != nil {
 			if !isExpectedDetachFailure(err) {
 				// A ResourceTracker scrub failure, or any other unexpected error, must be
@@ -131,6 +132,8 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 	// it. Ordering makes that safe: cleanup here runs while the owner still exists, and the
 	// later garbage-collection pass finds nothing to do.
 	controllerutil.RemoveFinalizer(sc, FinalizerName)
+	// Nothing can be taken off a spoke that is detached, and what should have may not be running.
+	controllerutil.RemoveFinalizer(sc, v1beta1.SpokeClusterAccessFinalizer)
 	if err := r.Update(ctx, sc); err != nil {
 		if attemptedDetach {
 			spokeDetachTotal.WithLabelValues(sc.Namespace, sc.Name, metricResultError).Inc()
@@ -141,11 +144,33 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 		r.emit(sc, event.Normal(reasonDetached, "spoke cluster detached"))
 		spokeDetachTotal.WithLabelValues(sc.Namespace, sc.Name, metricResultSuccess).Inc()
 	}
+	r.accessAskedAt.Delete(sc.UID)
 	// After the finalizer is released, so a retried deletion cannot drop a live spoke's
 	// series, and for every deletion path: the series belong to the object, not to whether
 	// a detach was attempted.
 	forgetSpokeMetrics(sc)
 	return ctrl.Result{}, nil
+}
+
+// waitForAccess has the access that KubeVela keeps on the spoke be taken off, which goes through the registration, and is
+// whether to wait for that. This controller may only read from a spoke.
+func (r *Reconciler) waitForAccess(ctx context.Context, sc *v1beta1.SpokeCluster) (bool, error) {
+	if !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterAccessFinalizer) {
+		return false, nil
+	}
+	secret := &corev1.Secret{}
+	if err := r.Get(ctx, gatewaySecretKey(sc), secret); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if secret.Annotations[multicluster.AnnotationDetaching] == "" {
+		was := secret.DeepCopy()
+		metav1.SetMetaDataAnnotation(&secret.ObjectMeta, multicluster.AnnotationDetaching, "true")
+		if err := r.Patch(ctx, secret, client.MergeFrom(was)); err != nil {
+			return false, client.IgnoreNotFound(err)
+		}
+	}
+	asked, _ := r.accessAskedAt.LoadOrStore(sc.UID, time.Now())
+	return time.Since(asked.(time.Time)) < accessWait, nil
 }
 
 // isExpectedDetachFailure reports whether err from DetachCluster is one of the two benign

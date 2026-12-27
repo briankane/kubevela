@@ -87,8 +87,9 @@ const (
 	SpokeClusterConditionPlatformAccessReady = "PlatformAccessReady"
 )
 
-// SpokeClusterAccessFinalizer is on a SpokeCluster while KubeVela keeps access for the platform's people on the spoke. What
-// keeps it there takes it off again and then lets go. The spoke is detached a minute after its deletion even if it has not.
+// SpokeClusterAccessFinalizer is on a SpokeCluster while KubeVela keeps access for the platform's people on the spoke. Once the
+// spoke is about to be detached its credential Secret says so (access.oam.dev/detaching), and what keeps the access takes it
+// off and lets go of this. A minute later the spoke is detached whether it has or not. An orphaned spoke keeps the access.
 const SpokeClusterAccessFinalizer = "access.oam.dev/cluster-access"
 
 // SpokeClusterSpec is the desired state of a managed cluster on the hub.
