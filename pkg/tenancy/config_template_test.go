@@ -23,9 +23,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	rbacv1 "k8s.io/api/rbac/v1"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/onclusters"
 	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
@@ -75,8 +77,34 @@ func TestTheChartsTemplateTakesIdentityLinks(t *testing.T) {
 	require.Contains(t, form.Properties, "people", "the form has it")
 }
 
+func TestTheChartsTemplateTakesClusterAccess(t *testing.T) {
+	b, err := os.ReadFile("../../charts/vela-core/config-templates/cluster-access.cue")
+	require.NoError(t, err)
+	check := func(raw string) error {
+		props := map[string]any{}
+		require.NoError(t, json.Unmarshal([]byte(raw), &props))
+		return script.CUE(b).ValidatePropertiesWithCueX(context.Background(), props)
+	}
+	_, defaults := onclusters.Defaults([]rbacv1.Subject{{Kind: rbacv1.GroupKind, Name: "platform-team"}})
+	for _, raw := range []string{`{}`, string(defaults.Spec.Properties.Raw),
+		`{"rules":[{"name":"a","subjects":[{"kind":"User","name":"sam"}],"role":"view","clusters":["dev"]}]}`,
+		`{"rules":[{"name":"a","accessRoles":["clusters-full"],"role":"edit","clusterLabels":{"tier":"prod"}}]}`} {
+		require.NoError(t, check(raw), raw)
+		_, err := onclusters.Parse([]byte(raw))
+		require.NoError(t, err, raw)
+	}
+	for _, raw := range []string{`{"rule":[]}`, `{"rules":[{"name":"a","subjects":[{"kind":"User","name":"sam"}]}]}`,
+		`{"rules":[{"name":"a","subjects":[{"kind":"ServiceAccount","name":"sam"}],"role":"view"}]}`,
+		`{"rules":[{"name":"a","subjects":[{"kind":"User","name":"sam"}],"role":"view","cluster":["dev"]}]}`} {
+		require.Error(t, check(raw), raw)
+	}
+	form, err := script.CUE(b).ParsePropertiesToSchemaWithCueX(context.Background(), "template")
+	require.NoError(t, err)
+	require.Contains(t, form.Properties, "rules", "the form has it")
+}
+
 func TestEverySettingKubeVelaReadsIsKnownAsOne(t *testing.T) {
-	for _, name := range []string{roles.ConfigName, ConfigName, people.LinksConfig} {
+	for _, name := range []string{roles.ConfigName, ConfigName, people.LinksConfig, onclusters.ConfigName} {
 		require.True(t, access.IsSettings(PlatformTenant(), name, nil), name)
 	}
 	for _, template := range []string{accessrules.TemplateNamespaceAccess, accessrules.TemplateNamespaceSharing, accessrules.TemplateClusterScopedAccess, accessrules.TemplatePlatformNamespaceAccess} {

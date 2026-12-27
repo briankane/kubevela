@@ -219,12 +219,12 @@ func TestSettingsConfigsAreNotShared(t *testing.T) {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
 		template("namespace-sharing"), template("image-registry"),
 		cfg("vela-system", "links", "namespace-access"), cfg("vela-system", "crds", "cluster-scoped-access"), cfg("vela-system", "spaces", "platform-namespace-access"),
-		cfg("vela-system", "shares", "namespace-sharing"), cfg("vela-system", "access-roles", ""), cfg("vela-system", "identity-links", "identity-links"), cfg("vela-system", "tenancy", "tenancy"),
+		cfg("vela-system", "shares", "namespace-sharing"), cfg("vela-system", "access-roles", ""), cfg("vela-system", "identity-links", "identity-links"), cfg("vela-system", "tenancy", "tenancy"), cfg("vela-system", "cluster-access", "cluster-access"),
 		cfg("vela-system", "mirror", "image-registry"), cfg("vela-tenant-payments", "access-roles", ""),
 	).Build()
 	ctx := context.Background()
 	for _, from := range []string{"payments-api", "plain"} {
-		for _, name := range []string{"links", "crds", "spaces", "shares", "access-roles", "identity-links", "tenancy"} {
+		for _, name := range []string{"links", "crds", "spaces", "shares", "access-roles", "identity-links", "tenancy", "cluster-access"} {
 			require.Error(t, AllowConfigAccess(ctx, cli, "get", "vela-system", name, "", from), "%s reading %s", from, name)
 		}
 		require.Error(t, AllowConfigAccess(ctx, cli, "list", "vela-system", "", "namespace-sharing", from))

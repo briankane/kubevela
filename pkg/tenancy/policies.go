@@ -32,6 +32,7 @@ import (
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/onclusters"
 	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
@@ -313,6 +314,15 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				" && (object != null ? object : oldObject).metadata.?name.orValue('') == '" + people.LinksConfig + "'"}},
 			validations: []admissionv1.Validation{{Expression: isController + " || " + hubAdmin,
 				Message: "only a hub admin says which usernames are one person"}},
+		},
+		{
+			// It gives people access to whole clusters, cluster-admin included.
+			name:  "vela-access-cluster-access",
+			rules: []admissionv1.NamedRuleWithOperations{rule("config.oam.dev", "configs", cud)},
+			conditions: []admissionv1.MatchCondition{{Name: "cluster-access", Expression: "request.namespace == " + platform +
+				" && (object != null ? object : oldObject).metadata.?name.orValue('') == '" + onclusters.ConfigName + "'"}},
+			validations: []admissionv1.Validation{{Expression: isController + " || " + hubAdmin,
+				Message: "only a hub admin says who holds what on joined clusters"}},
 		},
 		{
 			// The minter counts an answer from whoever this names, so only the API server's word for the approver stands.
