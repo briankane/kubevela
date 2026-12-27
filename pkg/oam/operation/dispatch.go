@@ -39,6 +39,7 @@ import (
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -310,11 +311,12 @@ func Take(ctx context.Context, cli client.Client, tmpl *v2alpha1.OperationTempla
 	return &out[0], out[1:], nil
 }
 
-// TakenChild is the template that a step of from names, as from's Operation took it, or nil.
+// TakenChild is the template that a step of from names, by name or crate reference, as from's Operation took it, or nil.
 func TakenChild(from *v2alpha1.OperationTemplateSnapshot, taken []v2alpha1.OperationTemplateSnapshot, name string) *v2alpha1.OperationTemplateSnapshot {
 	if from == nil {
 		return nil
 	}
+	name = naming.DefinitionNameOf(name)
 	for _, ns := range []string{from.Namespace, oam.SystemDefinitionNamespace} {
 		if i := slices.IndexFunc(taken, func(s v2alpha1.OperationTemplateSnapshot) bool { return s.Namespace == ns && s.Name == name }); i >= 0 {
 			return &taken[i]

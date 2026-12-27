@@ -28,12 +28,15 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // FindTemplate reads the OperationTemplate name an Operation in namespace invokes: the namespace's own first, then
-// vela-system's. The error is NotFound when neither has it.
+// vela-system's. A crate reference (crate/v<N>/name) names the template the crate installed. The error is NotFound
+// when neither has it.
 func FindTemplate(ctx context.Context, c client.Reader, namespace, name string) (*v2alpha1.OperationTemplate, error) {
+	name = naming.DefinitionNameOf(name)
 	tmpl := &v2alpha1.OperationTemplate{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, tmpl)
 	if apierrors.IsNotFound(err) {
