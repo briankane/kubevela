@@ -78,6 +78,7 @@ func TestEditPublishAndDiscard(t *testing.T) {
 	p, r := anIngress()
 	cli := hub(nil, p, r)
 	was := specOf(t, cli, KindPlane, "ingress")
+	require.True(t, was.AsPublished())
 	require.Empty(t, was.Changes, "the versions that publishing puts on definitions are not changes")
 	require.Equal(t, "1.0.0", was.Newest)
 	require.Equal(t, r.Spec.Hash, tenancy.SpecHash(was.Published), "the version is given as it was written")
@@ -91,6 +92,7 @@ func TestEditPublishAndDiscard(t *testing.T) {
 	require.Empty(t, planeNow(t, cli, "ingress").Annotations, "nothing is published by an edit")
 	now := specOf(t, cli, KindPlane, "ingress")
 	require.Equal(t, state, now.State)
+	require.False(t, now.AsPublished())
 	require.Equal(t, []SpecChange{{Section: "components", Name: "gw", Kind: "changed", Fields: []FieldChange{{Path: "properties.version", Kind: "changed", From: "1.5.0", To: "1.6.0"}}}}, now.Changes)
 
 	_, err = EditSpec(ctx, cli, KindPlane, ns, "ingress", was.State, bumped)
@@ -132,6 +134,17 @@ func TestWhatIsPublishedIsToldOnceItIsThere(t *testing.T) {
 		there, _, err = Publishing(ctx, cli, KindPlane, ns, "ingress", "v1.0.0")
 		require.NoError(t, err)
 		require.True(t, there)
+	}
+}
+
+func TestWhyAnEarlierEditWasNotPublishedIsNotWhyThisOneIsNot(t *testing.T) {
+	p, r := anIngress()
+	p.Annotations[v1alpha1.AnnotationPlaneVersion], p.Generation = "2.0.0", 2
+	for seen, want := range map[int64]string{1: "", 2: "why"} {
+		p.Status.Conditions = []metav1.Condition{{Type: "Published", Status: metav1.ConditionFalse, Reason: "Invalid", Message: "why", ObservedGeneration: seen}}
+		_, problem, err := Publishing(ctx, hub(nil, p.DeepCopy(), r.DeepCopy()), KindPlane, ns, "ingress", "2.0.0")
+		require.NoError(t, err)
+		require.Equal(t, want, problem, seen)
 	}
 }
 
@@ -249,7 +262,7 @@ func TestVersionsAreCompared(t *testing.T) {
 		t.Helper()
 		got, err := DiffSpec(ctx, cli, KindPlane, ns, "ingress", from, to, values)
 		require.NoError(t, err)
-		return got
+		return got.Changes
 	}
 	require.Equal(t, []FieldChange{{Path: "properties.version", Kind: "changed", From: "1.5.0", To: "1.6.0"}}, diff("1.0.0", "v1.1.0", true)[0].Fields)
 	require.Equal(t, []FieldChange{{Path: "properties.version", Kind: "changed"}}, diff("1.0.0", "1.1.0", false)[0].Fields)

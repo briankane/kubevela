@@ -242,9 +242,16 @@ func GetSpec(ctx context.Context, cli client.Client, of Kind, namespace, name st
 	return out, nil
 }
 
-// DiffSpec is what differs from one version of a plane or a blueprint to another. Without from that is the newest, and without to
-// what is written now. values has it say what each is set to, for whoever may change it.
-func DiffSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, from, to string, values bool) ([]SpecChange, error) {
+// SpecDiff is what differs from one version of a plane or a blueprint to another.
+type SpecDiff struct {
+	// From and To are the versions. To is empty for what is written now.
+	From, To string
+	Changes  []SpecChange
+}
+
+// DiffSpec compares two versions of a plane or a blueprint. Without from that is the newest, and without to what is written now.
+// values has it say what each is set to, for whoever may change it.
+func DiffSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, from, to string, values bool) (*SpecDiff, error) {
 	w, err := readWritten(ctx, cli, of, namespace, name)
 	if err != nil {
 		return nil, err
@@ -258,10 +265,10 @@ func DiffSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, 
 	if err != nil {
 		return nil, err
 	}
-	at := func(version string, or any) (any, error) {
-		if version == "" && or != nil {
-			return or, nil
-		}
+	if from == "" {
+		from = has.newest
+	}
+	at := func(version string) (any, error) {
 		if spec := has.has[strings.TrimPrefix(version, "v")]; spec != nil {
 			return spec(), nil
 		}
@@ -269,15 +276,17 @@ func DiffSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, 
 		slices.SortFunc(all, func(a, b string) int { return CompareVersions(b, a) })
 		return nil, &NoVersionError{Kind: of, Name: name, Version: version, Has: all}
 	}
-	was, err := at(from, has.spec)
+	was, err := at(from)
 	if err != nil {
 		return nil, err
 	}
-	is, err := at(to, w.spec())
-	if err != nil {
-		return nil, err
+	is := w.spec()
+	if to != "" {
+		if is, err = at(to); err != nil {
+			return nil, err
+		}
 	}
-	return SpecChanges(was, is, values), nil
+	return &SpecDiff{From: strings.TrimPrefix(from, "v"), To: strings.TrimPrefix(to, "v"), Changes: SpecChanges(was, is, values)}, nil
 }
 
 // CreateSpec makes a plane or a blueprint with no version. No cluster has it.
@@ -366,6 +375,11 @@ func NextVersion(newest string) string {
 		return "1.0.0"
 	}
 	return strconv.FormatUint(v.Major(), 10) + "." + strconv.FormatUint(v.Minor()+1, 10) + ".0"
+}
+
+// AsPublished is whether what is written is what the newest version was written as.
+func (s *Spec) AsPublished() bool {
+	return s.Published != nil && tenancy.SpecHash(s.Spec) == tenancy.SpecHash(s.Published)
 }
 
 // ifWritten is the newest version where w is what it was written as, which leaves nothing to publish.
@@ -490,6 +504,10 @@ func Publishing(ctx context.Context, cli client.Reader, of Kind, namespace, name
 	version = strings.TrimPrefix(version, "v")
 	if has.has[version] != nil {
 		return true, "", nil
+	}
+	// KubeVela has yet to look at the edit that is to be published.
+	if c := meta.FindStatusCondition(w.status().Conditions, "Published"); c != nil && c.ObservedGeneration != 0 && c.ObservedGeneration < w.object().GetGeneration() {
+		return false, "", nil
 	}
 	return false, publication(w, nil, map[string]bool{}).Problem, nil
 }

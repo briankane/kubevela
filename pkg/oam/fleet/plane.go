@@ -90,9 +90,13 @@ type PlaneOutput struct {
 // PlaneTrigger is an Operation that a plane has started on each of its clusters.
 type PlaneTrigger struct {
 	Name string `json:"name"`
-	// Type is cronjob or resource-watcher.
-	Type     string `json:"type"`
-	Template string `json:"template"`
+	// Type is cronjob or resource-watcher, and Source what it is given, such as schedule.
+	Type     string         `json:"type"`
+	Source   map[string]any `json:"source,omitempty"`
+	Filter   string         `json:"filter,omitempty"`
+	Template string         `json:"template"`
+	// Sets names the template's parameters that it sets. A value can be a password, so none is here.
+	Sets []string `json:"sets,omitempty"`
 	// ServiceAccount is who starts it.
 	ServiceAccount string           `json:"serviceAccount"`
 	Cooldown       *metav1.Duration `json:"cooldown,omitempty"`
@@ -212,7 +216,35 @@ func showPlaneSpec(version string, p v1beta1.ClusterPlaneSpec) *PlaneSpec {
 
 // ShowTrigger is t without what its source and its Operation are given, which can be a password.
 func ShowTrigger(t v1beta1.ClusterPlaneTrigger) PlaneTrigger {
-	return PlaneTrigger{Name: t.Name, Type: string(t.Source.Type), Template: t.Operation.Template, ServiceAccount: t.Operation.ServiceAccountName, Cooldown: t.Cooldown}
+	out := PlaneTrigger{Name: t.Name, Type: string(t.Source.Type), Filter: t.Filter, Template: t.Operation.Template, ServiceAccount: t.Operation.ServiceAccountName, Cooldown: t.Cooldown}
+	if t.Source.Properties != nil {
+		out.Source, _ = decoded(t.Source.Properties.Raw).(map[string]any)
+	}
+	if t.Operation.Parameters != nil {
+		set, _ := decoded(t.Operation.Parameters.Raw).(map[string]any)
+		out.Sets = sortedKeys(set)
+	}
+	return out
+}
+
+// PlaneTriggers are the triggers of a version of a plane or, without one, of what is written now.
+func PlaneTriggers(ctx context.Context, cli client.Reader, namespace, name, version string) ([]PlaneTrigger, error) {
+	w, err := readWritten(ctx, cli, KindPlane, namespace, name)
+	if err != nil {
+		return nil, err
+	}
+	out, spec := []PlaneTrigger{}, w.(writtenPlane).Spec
+	if version != "" {
+		got, err := GetPlane(ctx, cli, namespace, name, version)
+		if err != nil {
+			return nil, err
+		}
+		return append(out, got.Spec.Triggers...), nil
+	}
+	for _, t := range spec.Triggers {
+		out = append(out, ShowTrigger(t))
+	}
+	return out, nil
 }
 
 // PlaneVersionsOf is the published revisions of a plane, the newest first.

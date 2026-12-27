@@ -85,12 +85,17 @@ func TestAPlaneIsShown(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []PlaneComponent{{Name: "gw", Type: "helmchart@v1.2.0", Traits: []string{"scaler@v1.0.0"}}}, got.Spec.Components)
 	require.Equal(t, []PlaneParameter{{Name: "replicas", Type: "int", Description: "How many"}, {Name: "domain", Type: "string", Required: true}}, got.Spec.Parameters, "a default can be a password")
-	require.Equal(t, []PlaneTrigger{{Name: "nightly", Type: "cronjob", Template: "backup", ServiceAccount: "ops"}}, got.Spec.Triggers)
+	require.Equal(t, []PlaneTrigger{{Name: "nightly", Type: "cronjob", Source: map[string]any{"schedule": "0 1 * * *"}, Template: "backup", Sets: []string{"token"}, ServiceAccount: "ops"}}, got.Spec.Triggers)
 	require.Equal(t, []PlaneUse{{Blueprint: "gpu", Revision: "gpu-v2.0.0", Newest: true, Plane: "ingress-v1.0.0"}, {Blueprint: "gpu", Revision: "gpu-v1.0.0", Plane: "ingress-v1.0.0"}}, got.UsedBy)
 	require.Equal(t, []PlaneCluster{{Name: "eu", Revision: "ingress-v1.0.0"}}, got.Clusters)
 	require.Equal(t, 1, got.Versions[0].Clusters)
 	require.False(t, got.Unpublished.Changed)
 	require.NotContains(t, shown(t, got), neverShown)
+	for _, version := range []string{"", "1.0.0"} {
+		triggers, err := PlaneTriggers(ctx, cli, ns, "ingress", version)
+		require.NoError(t, err)
+		require.Equal(t, got.Spec.Triggers, triggers)
+	}
 	objs := infrastructure("gpu-v1.0.0")
 	now := objs[0].(*v1beta1.ClusterPlane)
 	now.Spec.Components[0].Properties = given(`{"chart":"envoy","password":"` + neverShown + `!","version":"1.5.0"}`)
