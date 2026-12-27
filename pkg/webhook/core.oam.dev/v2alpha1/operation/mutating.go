@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/people"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
@@ -152,6 +153,9 @@ func invokerOf(req admission.Request, person string) map[string]interface{} {
 	if person != "" {
 		invoker["person"] = person
 	}
+	if credential := credentialOf(req.UserInfo); credential != "" {
+		invoker["credential"] = credential
+	}
 	if len(req.UserInfo.Groups) > 0 {
 		groups := make([]interface{}, len(req.UserInfo.Groups))
 		for i, g := range req.UserInfo.Groups {
@@ -162,13 +166,18 @@ func invokerOf(req admission.Request, person string) map[string]interface{} {
 	return invoker
 }
 
+// credentialOf is the ID of what who made the request with, where they are in a role.
+func credentialOf(who authnv1.UserInfo) string {
+	return sessions.Requester(who)[sessions.AnnotationCredential]
+}
+
 // checkInvoker allows only the invoker the webhook writes: it may be called again on what it wrote.
 func checkInvoker(ctx context.Context, live client.Reader, op *v2alpha1.Operation, who authnv1.UserInfo) admission.Response {
 	person, err := people.Behind(ctx, live, who)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if i := op.Spec.Invoker; i == nil || i.User != who.Username || i.Person != person || !slices.Equal(i.Groups, who.Groups) {
+	if i := op.Spec.Invoker; i == nil || i.User != who.Username || i.Person != person || i.Credential != credentialOf(who) || !slices.Equal(i.Groups, who.Groups) {
 		return admission.Denied(fmt.Sprintf("spec.invoker: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", who.Username))
 	}
 	return admission.Allowed("")

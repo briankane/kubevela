@@ -795,6 +795,10 @@ func (in *OperationStatus) DeepCopyInto(out *OperationStatus) {
 		}
 	}
 	in.StartTime.DeepCopyInto(&out.StartTime)
+	if in.FirstStepTime != nil {
+		in, out := &in.FirstStepTime, &out.FirstStepTime
+		*out = (*in).DeepCopy()
+	}
 	if in.CompletionTime != nil {
 		in, out := &in.CompletionTime, &out.CompletionTime
 		*out = (*in).DeepCopy()

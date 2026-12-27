@@ -145,6 +145,10 @@ func (r *Reconciler) starting(ctx context.Context, read *v2alpha1.Operation, clu
 
 // cutShort leaves op Suspended on the steps KubeVela stopped during.
 func (r *Reconciler) cutShort(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
+	if op.Status.FirstStepTime == nil {
+		now := metav1.Now()
+		op.Status.FirstStepTime = &now
+	}
 	op.Status.Phase = v2alpha1.OperationPhaseSuspended
 	op.Status.Message = fmt.Sprintf("KubeVela stopped while %s ran, and cannot tell whether it finished: look, then resume to run it again, or terminate",
 		opoperation.StepNames(op, op.Status.Starting))

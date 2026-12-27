@@ -96,6 +96,10 @@ type OperationInvoker struct {
 	// Person is who opened the session, where User is a role they assumed, whose holders share it. The webhook writes it.
 	// +optional
 	Person string `json:"person,omitempty"`
+	// Credential is the ID of what the request was made with, where User is a role: the session it belongs to has to be
+	// open when the first step runs. The webhook writes it.
+	// +optional
+	Credential string `json:"credential,omitempty"`
 }
 
 // OperationFailureRetention is what the TTL does to an Operation that did not succeed.
@@ -611,6 +615,11 @@ type OperationStatus struct {
 	// StartTime is when the Operation began running.
 	// +optional
 	StartTime metav1.Time `json:"startTime,omitempty"`
+
+	// FirstStepTime is when a step was first run in any cluster, which a restart does not change. Until then the Operation
+	// is refused once the access session it was started from ends.
+	// +optional
+	FirstStepTime *metav1.Time `json:"firstStepTime,omitempty"`
 
 	// CompletionTime is when the Operation reached a terminal phase.
 	// +optional

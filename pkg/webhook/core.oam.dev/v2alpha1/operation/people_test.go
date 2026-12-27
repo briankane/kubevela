@@ -156,3 +156,42 @@ func TestOnlyTheWebhookSaysWhoIsBehindARole(t *testing.T) {
 	require.False(t, resp.Allowed)
 	require.Contains(t, resp.Result.Message, "status.request.person: Forbidden")
 }
+
+func TestTheCredentialOfARoleIsRecorded(t *testing.T) {
+	enforced(t)
+	hub := childHub(t, inRole("a", "ann", "JTI=ann"))
+	stamper := Stamper{Client: hub, Live: hub, Self: &Self{name: vela}}
+	invoker := func(who somebody, written *v2alpha1.OperationInvoker) (*v2alpha1.OperationInvoker, string) {
+		op := above("run")
+		op.Spec.Invoker = written
+		req := created(who.user, op)
+		req.UserInfo = who.info()
+		resp := stamper.Handle(context.Background(), req)
+		if !resp.Allowed {
+			return nil, resp.Result.Message
+		}
+		ops, err := json.Marshal(resp.Patches)
+		require.NoError(t, err)
+		p, err := jsonpatch.DecodePatch(ops)
+		require.NoError(t, err)
+		out, err := p.Apply(req.Object.Raw)
+		require.NoError(t, err)
+		got := &v2alpha1.Operation{}
+		require.NoError(t, json.Unmarshal(out, got))
+		return got.Spec.Invoker, ""
+	}
+	inSession := somebody{roleAdmin, "JTI=ann"}
+	stamped, _ := invoker(inSession, nil)
+	require.Equal(t, &v2alpha1.OperationInvoker{User: roleAdmin, Groups: []string{"payments-oncall"}, Person: "ann", Credential: "JTI=ann"}, stamped)
+	again, refused := invoker(inSession, stamped)
+	require.Empty(t, refused, "the webhook may be called again on what it wrote")
+	require.Equal(t, stamped, again)
+
+	other := stamped.DeepCopy()
+	other.Credential = "JTI=bob"
+	_, refused = invoker(inSession, other)
+	require.Contains(t, refused, "spec.invoker: Forbidden")
+
+	own, _ := invoker(somebody{"ann", "JTI=hers"}, nil)
+	require.Empty(t, own.Credential, "a person's own request belongs to no session")
+}

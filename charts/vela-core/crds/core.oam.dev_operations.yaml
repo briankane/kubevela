@@ -83,6 +83,11 @@ spec:
                 description: Invoker is who created the Operation. The webhook writes
                   it from the request, and refuses any other value.
                 properties:
+                  credential:
+                    description: |-
+                      Credential is the ID of what the request was made with, where User is a role: the session it belongs to has to be
+                      open when the first step runs. The webhook writes it.
+                    type: string
                   groups:
                     items:
                       type: string
@@ -1295,6 +1300,12 @@ spec:
                   in Attempts.
                 format: int64
                 type: integer
+              firstStepTime:
+                description: |-
+                  FirstStepTime is when a step was first run in any cluster, which a restart does not change. Until then the Operation
+                  is refused once the access session it was started from ends.
+                format: date-time
+                type: string
               message:
                 description: |-
                   Message carries a human-readable explanation, mainly used when Phase

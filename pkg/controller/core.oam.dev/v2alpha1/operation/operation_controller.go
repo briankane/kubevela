@@ -150,6 +150,12 @@ func (r *Reconciler) advance(logCtx monitorContext.Context, op *v2alpha1.Operati
 		workflowoperation.Lapse(op)
 		return r.finish(logCtx, read, op)
 	}
+	if why, err := r.sessionOver(logCtx, op); err != nil {
+		return ctrl.Result{}, err
+	} else if why != "" {
+		workflowoperation.Cancel(op, why)
+		return r.finish(logCtx, read, op)
+	}
 
 	// The template comes first: its scope decides whether a target is required at all.
 	if op.Status.Template == nil {
@@ -262,6 +268,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 				workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateFailed, wfTypes.StatusReasonTerminate, err.Error())
 			}
 		}
+		noteFirstStep(op, ws, gate)
 		if failFast && ws.Phase != workflowv1alpha1.WorkflowStateSucceeded {
 			if opoperation.WorkflowOver(ws) {
 				stopRest(op, ws.Cluster)
