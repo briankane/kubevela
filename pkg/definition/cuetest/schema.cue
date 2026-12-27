@@ -504,3 +504,36 @@ _#statusExpect: {
 	#provider: "test"
 	$params: paths: [...string]
 }
+
+// #TemplateRender renders an Application template as installing it would,
+// into the parts of an Application: components, policies, sources and
+// triggers, each keyed by name, and the workflow. It stops there: what a
+// component makes is for its definition's own tests.
+//
+//	"two replicas in production": test.#TemplateRender & {
+//		context: project: attributes: tier: "production"
+//		parameter: image: "nginx:1.27"
+//		expect: components: test: properties: replicas: 2
+//	}
+#TemplateRender: {
+	$test: "template-render"
+	// template is the template's folder, relative to the test file, which
+	// is in it unless this says otherwise.
+	template: *"." | string
+	parameter?: {...}
+	// context is what the template sees of the install: its name, and the
+	// Tenant and project it is for, empty as they are outside a project.
+	context: {
+		install: name: *"test" | string
+		tenant?: {...}
+		project?: {...}
+	}
+	expect: {
+		components?: [string]: {...}
+		policies?: [string]: {...}
+		workflow?: {...}
+		sources?: [string]: {...}
+		triggers?: [string]: {...}
+		error?: _
+	}
+}

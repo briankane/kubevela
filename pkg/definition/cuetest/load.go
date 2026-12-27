@@ -81,6 +81,8 @@ const (
 	TestPolicyRender Test = "policy-render"
 	// TestApplicationPolicyRender is test.#ApplicationPolicyRender.
 	TestApplicationPolicyRender Test = "application-policy-render"
+	// TestTemplateRender is test.#TemplateRender.
+	TestTemplateRender Test = "template-render"
 )
 
 var tests = map[Test]struct {
@@ -99,6 +101,7 @@ var tests = map[Test]struct {
 	TestSourceExec:              {"#SourceExec", KindSource, "exec"},
 	TestPolicyRender:            {"#PolicyRender", KindPolicy, "render"},
 	TestApplicationPolicyRender: {"#ApplicationPolicyRender", KindApplicationPolicy, "render"},
+	TestTemplateRender:          {"#TemplateRender", KindTemplate, "render"},
 }
 
 // labelAttr is the attribute that labels a case, a whole file, or every case
@@ -184,6 +187,8 @@ type Case struct {
 	CRDs      []string
 	// Source is what a #SourceExec case resolves its source with.
 	Source *SourceInput
+	// Template is what a #TemplateRender case renders.
+	Template *TemplateInput
 
 	suite *Suite
 	// root is the whole test file, so a case's checks can run through it.
@@ -539,11 +544,8 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	if !ok {
 		return nil, fmt.Errorf("unknown test %q", kind)
 	}
-	if Test(kind) == TestAddonRender {
-		return l.addonCase(file, name, v, fileAttrs)
-	}
-	if Test(kind) == TestCrateRender {
-		return crateCase(file, name, v, fileAttrs)
+	if own, ok := l.withoutDefinition(Test(kind)); ok {
+		return own(file, name, v, fileAttrs)
 	}
 	ref, err := v.LookupPath(cue.ParsePath("definition")).String()
 	if err != nil {
@@ -641,6 +643,21 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 		return nil, err
 	}
 	return c, nil
+}
+
+// withoutDefinition loads the tests whose subject is not a definition file:
+// an addon, a crate or an Application template.
+func (l *loader) withoutDefinition(t Test) (func(file, name string, v cue.Value, fileAttrs []cue.Attribute) (*Case, error), bool) {
+	switch t {
+	case TestAddonRender:
+		return l.addonCase, true
+	case TestCrateRender:
+		return crateCase, true
+	case TestTemplateRender:
+		return templateCase, true
+	default:
+		return nil, false
+	}
 }
 
 // addonCase loads an #AddonRender case.
@@ -1199,6 +1216,9 @@ func errorResult(err error) map[string]any {
 
 // result is what the case's test produced, in the shape of its `expect`.
 func (c *Case) result() (map[string]any, error) {
+	if c.Test == TestTemplateRender {
+		return c.Template.render()
+	}
 	if c.Test == TestApplicationPolicyRender {
 		rendered, err := RenderApplicationPolicy(c.Subject, c.Input)
 		if err != nil {

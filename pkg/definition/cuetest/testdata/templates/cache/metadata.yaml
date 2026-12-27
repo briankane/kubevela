@@ -1,0 +1,6 @@
+name: cache
+version: 1.0.0
+requires:
+  definitions:
+    - {kind: component, name: redis-cluster}
+    - {kind: trait, name: expose}

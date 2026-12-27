@@ -64,6 +64,8 @@ const (
 	// KindApplicationPolicy is an Application-scoped policy, transforming the
 	// Application before it is parsed.
 	KindApplicationPolicy Kind = "application-policy"
+	// KindTemplate is an Application template, rendered as installing it would.
+	KindTemplate Kind = "template"
 )
 
 // Subject is the definition under test.
