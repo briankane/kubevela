@@ -37,12 +37,20 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
-func hubViews(f velacmd.Factory) (dynamic.Interface, common.Args, error) {
-	args := common.Args{}
+func factoryArgs(f velacmd.Factory) (common.Args, error) {
+	args := common.Args{Schema: common.Scheme}
 	if err := args.SetConfig(f.Config()); err != nil {
-		return nil, args, err
+		return args, err
 	}
 	args.SetClient(f.Client())
+	return args, nil
+}
+
+func hubViews(f velacmd.Factory) (dynamic.Interface, common.Args, error) {
+	args, err := factoryArgs(f)
+	if err != nil {
+		return nil, args, err
+	}
 	dc, err := openViews(args)
 	return dc, args, err
 }

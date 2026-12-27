@@ -238,7 +238,7 @@ func (r *appEditor) fill(ctx context.Context, of definitionPart, typ string, mod
 	}
 	out := given
 	if len(asks) > 0 {
-		if out, err = (params.Form{Schema: asks, Mode: mode, Stored: was}).Fill(ctx, r.UI, given); err != nil {
+		if out, err = (params.Form{Schema: asks, Mode: mode, Stored: was, Choices: formChoices(r.from, r.hub, r.ns)}).Fill(ctx, r.UI, given); err != nil {
 			return nil, err
 		}
 	} else if mode == form.ModeEdit {
@@ -253,13 +253,19 @@ func (r *appEditor) fill(ctx context.Context, of definitionPart, typ string, mod
 
 // remember keeps what a form was answered with, for the line that says how to do it again.
 func (r *appEditor) remember(asks uischema.UISchema, was, given, now map[string]any) {
-	r.asks, r.asked = asks, map[string]any{}
+	r.asks, r.asked = asks, answered(was, given, now)
+	r.picked = r.picked || len(r.asked) > 0
+}
+
+// answered are the values of now that are neither what was there nor given by a flag.
+func answered(was, given, now map[string]any) map[string]any {
+	out := map[string]any{}
 	for k, v := range now {
 		if _, flag := given[k]; !flag && !sameJSON(v, was[k]) {
-			r.asked[k] = v
+			out[k] = v
 		}
 	}
-	r.picked = r.picked || len(r.asked) > 0
+	return out
 }
 
 // over is a copy of was with each value of is put over it.

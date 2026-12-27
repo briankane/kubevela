@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,6 +63,7 @@ func ConfigCommandGroup(f velacmd.Factory, order string, streams util.IOStreams)
 	}
 	cmd.AddCommand(NewListConfigCommand(f, streams))
 	cmd.AddCommand(NewCreateConfigCommand(f, streams))
+	cmd.AddCommand(NewEditConfigCommand(f, streams))
 	cmd.AddCommand(NewDistributeConfigCommand(f, streams))
 	cmd.AddCommand(NewDeleteConfigCommand(f, streams))
 	cmd.AddCommand(NewConfigMigrateCommand(f, streams))
@@ -361,13 +363,15 @@ type CreateConfigCommandOptions struct {
 	Alias       string
 }
 
+var errDistributionDryRun = errors.New("can not set the distribution in dry-run mode")
+
 // Validate validate the options
 func (i CreateConfigCommandOptions) Validate() error {
 	if i.Name == "" {
 		return fmt.Errorf("the config name must be specified")
 	}
 	if len(i.Targets) > 0 && i.DryRun {
-		return fmt.Errorf("can not set the distribution in dry-run mode")
+		return errDistributionDryRun
 	}
 	return nil
 }
@@ -483,8 +487,12 @@ func NewListConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Comm
 // NewCreateConfigCommand command for creating the config
 func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	who := &acting{}
+	r := &configForm{who: who}
 	var options CreateConfigCommandOptions
 	createConfigExample := templates.Examples(i18n.T(`
+		# Pick a template and fill in its form
+		vela config create
+
 		# Generate a config with the args
 		vela config create test-registry --template=image-registry registry=index.docker.io auth.username=test auth.password=test
 		
@@ -496,7 +504,7 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 		`))
 
 	cmd := &cobra.Command{
-		Use:     "create",
+		Use:     "create [name] [property=value...]",
 		Aliases: []string{"c"},
 		Short:   i18n.T("Create a config."),
 		Example: createConfigExample,
@@ -504,17 +512,33 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			types.TagCommandType: types.TypeCD,
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			options.Name = args[0]
-			if err := options.Validate(); err != nil {
-				return err
-			}
-			ref := config.ParseTemplateRef(options.Template)
-			namespace, name := ref.Namespace, ref.Name
-			if err := options.parseProperties(args[1:]); err != nil {
+			r.UI, r.cmd, r.args, r.f, r.ns = NewUI(streams), cmd, slices.Clone(args), f, options.Namespace
+			guided, err := r.guided(&options)
+			if err != nil {
 				return err
 			}
 			f := f
-			if !options.DryRun {
+			if guided {
+				if len(options.Targets) > 0 && options.DryRun {
+					return errDistributionDryRun
+				}
+				who.repeat, who.ends = r.again, true
+				if err := r.create(cmd.Context(), &options); err != nil {
+					return err
+				}
+				f = r.f
+			} else {
+				options.Name = args[0]
+				if err := options.Validate(); err != nil {
+					return err
+				}
+				if err := options.parseProperties(args[1:]); err != nil {
+					return err
+				}
+			}
+			ref := config.ParseTemplateRef(options.Template)
+			namespace, name := ref.Namespace, ref.Name
+			if !options.DryRun && !guided {
 				var needs []assume.Need
 				if len(options.Targets) > 0 {
 					dist, err := distributing(cmd.Context(), f.Client(), options.Namespace, options.Name)
@@ -641,6 +665,9 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 				}
 			}
 			streams.Infof("the config %s applied successfully\n", options.Name)
+			if guided {
+				r.sayAgain()
+			}
 			if configItem.Template.ExpandedWriter.Nacos != nil {
 				streams.Infof("the controller publishes the content to Nacos; see the NacosSynced condition on the Config\n")
 			}
@@ -648,6 +675,7 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 		},
 	}
 	who.addFlags(cmd)
+	r.values.AddTo(cmd.Flags())
 	cmd.Flags().StringVarP(&options.Template, "template", "t", "", "specify the config template name and namespace")
 	cmd.Flags().StringVarP(&options.File, "file", "f", "", "specify the file name of the config properties")
 	cmd.Flags().StringArrayVarP(&options.Targets, "target", "", []string{}, "this config will be distributed if this flag is set")
