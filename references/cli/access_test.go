@@ -48,10 +48,14 @@ type sessionHub struct {
 	phase    accessv1alpha1.SessionPhase
 	broken   bool
 	sessions map[string]*accessv1alpha1.AccessSession
+	// roles are what RoleOptions answers with. Applications are written by whoever has a role's token, and deployed is by
+	// which token each was.
+	roles    []map[string]interface{}
+	deployed map[string]string
 }
 
 func newSessionHub(t *testing.T, name string, phase accessv1alpha1.SessionPhase) *sessionHub {
-	h := &sessionHub{name: name, phase: phase, sessions: map[string]*accessv1alpha1.AccessSession{}}
+	h := &sessionHub{name: name, phase: phase, sessions: map[string]*accessv1alpha1.AccessSession{}, deployed: map[string]string{}}
 	h.Server = httptest.NewTLSServer(h) // clientcmd sends no token without TLS
 	t.Cleanup(h.Close)
 	return h
@@ -109,21 +113,47 @@ func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v := metav1.GroupVersionForDiscovery{GroupVersion: name + "/" + version, Version: version}
 		return metav1.APIGroup{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIGroup"}, Name: name, Versions: []metav1.GroupVersionForDiscovery{v}, PreferredVersion: v}
 	}
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	inRole := strings.HasPrefix(token, "token-of-")
 	const items = "/apis/access.oam.dev/v1alpha1/namespaces/payments-api/accesssessions"
 	switch {
 	case r.URL.Path == "/api":
 		reply(http.StatusOK, metav1.APIVersions{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIVersions"}})
 	case r.URL.Path == "/apis":
 		reply(http.StatusOK, metav1.APIGroupList{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIGroupList"},
-			Groups: []metav1.APIGroup{group("access.oam.dev", "v1alpha1"), group("authentication.k8s.io", "v1")}})
+			Groups: []metav1.APIGroup{group("access.oam.dev", "v1alpha1"), group("authentication.k8s.io", "v1"), group("authorization.k8s.io", "v1"), group("vela.oam.dev", "v1alpha1"), group("core.oam.dev", "v1beta1")}})
 	case r.URL.Path == "/apis/access.oam.dev/v1alpha1":
 		resources("access.oam.dev/v1alpha1", metav1.APIResource{Name: "accesssessions", Kind: "AccessSession", Namespaced: true},
 			metav1.APIResource{Name: "accessroles", Kind: "AccessRole", Namespaced: true})
 	case r.URL.Path == "/apis/authentication.k8s.io/v1":
 		resources("authentication.k8s.io/v1", metav1.APIResource{Name: "selfsubjectreviews", Kind: "SelfSubjectReview"})
+	case r.URL.Path == "/apis/authorization.k8s.io/v1":
+		resources("authorization.k8s.io/v1", metav1.APIResource{Name: "selfsubjectaccessreviews", Kind: "SelfSubjectAccessReview"})
+	case r.URL.Path == "/apis/vela.oam.dev/v1alpha1":
+		resources("vela.oam.dev/v1alpha1", metav1.APIResource{Name: "roleoptions", Kind: "RoleOptions", Namespaced: true})
+	case r.URL.Path == "/apis/core.oam.dev/v1beta1":
+		resources("core.oam.dev/v1beta1", metav1.APIResource{Name: "applications", Kind: "Application", Namespaced: true})
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/namespaces/payments-api/accessroles/developer"):
+		reply(http.StatusOK, accessv1alpha1.AccessRole{TypeMeta: metav1.TypeMeta{APIVersion: "access.oam.dev/v1alpha1", Kind: "AccessRole"}, ObjectMeta: metav1.ObjectMeta{Name: "developer", Namespace: "payments-api"}})
+	case strings.HasSuffix(r.URL.Path, "/selfsubjectaccessreviews"):
+		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "status": map[string]interface{}{"allowed": inRole}})
+	case strings.HasSuffix(r.URL.Path, "/roleoptions"):
+		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "vela.oam.dev/v1alpha1", "kind": "RoleOptions", "status": map[string]interface{}{"roles": h.roles}})
+	case strings.Contains(r.URL.Path, "/applications"):
+		switch {
+		case !inRole:
+			fail(http.StatusForbidden, metav1.StatusReasonForbidden)
+		case r.Method == http.MethodPost:
+			app := map[string]interface{}{}
+			_ = json.NewDecoder(r.Body).Decode(&app)
+			h.deployed[app["metadata"].(map[string]interface{})["name"].(string)] = token
+			reply(http.StatusCreated, app)
+		default:
+			fail(http.StatusNotFound, metav1.StatusReasonNotFound)
+		}
 	case strings.HasSuffix(r.URL.Path, "/selfsubjectreviews"):
 		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "authentication.k8s.io/v1", "kind": "SelfSubjectReview",
-			"status": map[string]interface{}{"userInfo": map[string]interface{}{"username": strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")}}})
+			"status": map[string]interface{}{"userInfo": map[string]interface{}{"username": token}}})
 	case h.broken:
 		fail(http.StatusInternalServerError, metav1.StatusReasonInternalError)
 	case r.URL.Path == items && r.Method == http.MethodPost:
