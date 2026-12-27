@@ -266,3 +266,9 @@ func TestALongListKeepsItsTitle(t *testing.T) {
 		require.Contains(t, f.View(), "Package", "%d options", n)
 	}
 }
+
+func TestAConfirmationSaysWhatChangesWithPlainPrompts(t *testing.T) {
+	u, _, said := answering("y\n")
+	require.NoError(t, u.Confirm(context.Background(), "Delete cluster eu?", "Its data will be lost."))
+	require.Contains(t, said.String(), "Its data will be lost.")
+}

@@ -176,6 +176,10 @@ func (u *UI) Confirm(ctx context.Context, question, detail string) error {
 	if !u.interactive {
 		return Usagef("this needs --yes: %s", question)
 	}
+	if u.accessible && detail != "" {
+		// huh leaves a description out of its plain prompts.
+		u.Notef("%s", detail)
+	}
 	var agreed bool
 	if err := u.run(ctx, huh.NewConfirm().Title(util.SanitizeTerminalLine(question)).Description(util.SanitizeTerminal(detail)).
 		Affirmative("Yes").Negative("No").Value(&agreed)); err != nil {
