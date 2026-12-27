@@ -24,6 +24,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/people"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/cue/script"
 )
 
@@ -68,4 +73,13 @@ func TestTheChartsTemplateTakesIdentityLinks(t *testing.T) {
 	form, err := script.CUE(b).ParsePropertiesToSchemaWithCueX(context.Background(), "template")
 	require.NoError(t, err)
 	require.Contains(t, form.Properties, "people", "the form has it")
+}
+
+func TestEverySettingKubeVelaReadsIsKnownAsOne(t *testing.T) {
+	for _, name := range []string{roles.ConfigName, ConfigName, people.LinksConfig} {
+		require.True(t, access.IsSettings(PlatformTenant(), name, nil), name)
+	}
+	for _, template := range []string{accessrules.TemplateNamespaceAccess, accessrules.TemplateNamespaceSharing, accessrules.TemplateClusterScopedAccess, accessrules.TemplatePlatformNamespaceAccess} {
+		require.True(t, access.IsSettings(PlatformTenant(), "any", &configv1alpha1.ConfigTemplateReference{Name: template}), template)
+	}
 }
