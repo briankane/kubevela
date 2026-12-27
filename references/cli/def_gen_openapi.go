@@ -115,8 +115,7 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 			for _, w := range openapigen.Warnings(doc, cfg) {
 				streams.Infof("warning: %s\n", w)
 			}
-			streams.Infof("wrote %d definitions (components and sources), %d tests and the %s Package to %s; run vela def test %s\n",
-				len(defs), len(tests), cfg.Package.Path, outDir, outDir)
+			streams.Info(genOpenAPISummary(len(defs), len(tests), cfg.Package.Path, outDir))
 			return nil
 		},
 	}
@@ -128,4 +127,17 @@ func NewDefinitionGenOpenAPICommand(_ common.Args, streams util.IOStreams) *cobr
 	cmd.Flags().StringVarP(&namespace, "namespace", "n", "vela-system", "Namespace of the generated Package object")
 	_ = cmd.MarkFlagRequired("spec")
 	return cmd
+}
+
+// genOpenAPISummary reports what gen-openapi wrote, each count with its noun in the right number.
+func genOpenAPISummary(defs, tests int, pkg, dir string) string {
+	return fmt.Sprintf("wrote %s (components and sources), %s and the %s Package to %s; run vela def test %s\n",
+		counted(defs, "definition"), counted(tests, "test"), pkg, dir, dir)
+}
+
+func counted(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
