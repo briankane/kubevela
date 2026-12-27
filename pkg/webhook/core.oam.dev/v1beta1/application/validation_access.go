@@ -24,6 +24,9 @@ import (
 	"sort"
 	"strings"
 
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
@@ -31,6 +34,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -224,7 +228,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				continue // the content checks report a type that does not resolve
 			}
 			name := baseDefinitionName(resolution.Name)
-			home, privileged, found, err := h.definitionHome(ctx, kind.typ, app.Namespace, name)
+			home, privileged, found, err := h.definitionHome(ctx, kind.typ, info.GVR.Resource, app.Namespace, name)
 			if err != nil {
 				for _, p := range paths {
 					errs = append(errs, accessRefusal{err: field.InternalError(p, err), failed: true})
@@ -276,8 +280,9 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 }
 
 // definitionHome finds where a definition resolves: the Application's namespace, each Tenant namespace above it,
-// then vela-system; privileged is its access.oam.dev/privileged label.
-func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type, namespace, name string) (home string, privileged, found bool, err error) {
+// then vela-system; privileged is its access.oam.dev/privileged label. In each namespace a Definitions 2.0
+// Definition of the kind's role stands for the legacy kind.
+func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type, resource, namespace, name string) (home string, privileged, found bool, err error) {
 	above, err := access.TenantNamespacesAbove(ctx, h.Client, namespace)
 	if err != nil {
 		return "", false, false, err
@@ -290,6 +295,16 @@ func (h *ValidatingHandler) definitionHome(ctx context.Context, typ reflect.Type
 		}
 		if client.IgnoreNotFound(err) != nil {
 			return "", false, false, err
+		}
+		if role := roles.V2Role(resource); role != "" {
+			d := &defv2alpha1.Definition{}
+			err := h.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, d)
+			switch {
+			case err == nil && d.Spec.Role == role:
+				return ns, d.GetLabels()[roles.LabelPrivileged] == "true", true, nil
+			case err != nil && !kerrors.IsNotFound(err) && !meta.IsNoMatchError(err) && !runtime.IsNotRegisteredError(err):
+				return "", false, false, err
+			}
 		}
 	}
 	return "", false, false, nil

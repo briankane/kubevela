@@ -58,6 +58,12 @@ func Repeatable(ctx context.Context, cli client.Reader, taken *v2alpha1.Operatio
 			return nil, fmt.Errorf("step type %s: %w", pin.Type, err)
 		}
 		said := rev.Spec.WorkflowStepDefinition.Spec.Idempotent
+		if rev.Spec.Definition != nil {
+			var err error
+			if said, err = appfile.V2Idempotent(rev.Spec.Definition); err != nil {
+				return nil, fmt.Errorf("step type %s: %w", pin.Type, err)
+			}
+		}
 		out[pin.Type] = said != nil && *said
 	}
 	return out, nil

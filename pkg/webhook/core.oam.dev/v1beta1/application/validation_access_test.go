@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -112,6 +113,7 @@ func accessHub(t *testing.T) client.Client {
 	_ = clientgoscheme.AddToScheme(s)
 	_ = v1beta1.AddToScheme(s)
 	_ = v1alpha1.AddToScheme(s)
+	_ = defv2alpha1.AddToScheme(s)
 	platform, own := tenancy.PlatformObjects()
 	own.Status = v1alpha1.ProjectStatus{Namespace: "vela-system", Phase: v1alpha1.NamespaceReady}
 	objs = append(objs, &tenant, &project, platform, own,

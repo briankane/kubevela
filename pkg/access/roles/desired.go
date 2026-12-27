@@ -102,6 +102,30 @@ func KindByResource(resource string) (DefinitionKind, bool) {
 	return DefinitionKind{}, false
 }
 
+// v2Roles are the Definitions 2.0 roles that stand for each kind: a v2
+// Definition is granted and checked as the legacy kind its role is.
+var v2Roles = map[string]string{
+	"componentdefinitions":    "#Component",
+	"traitdefinitions":        "#Trait",
+	"policydefinitions":       "#Policy",
+	"workflowstepdefinitions": "#WorkflowStep",
+	"sourcedefinitions":       "#Source",
+}
+
+// V2Role is the Definitions 2.0 role a definition kind is, by its resource.
+func V2Role(resource string) string { return v2Roles[resource] }
+
+// KindOfV2Role is the definition kind a Definitions 2.0 role is granted as;
+// false for a role with no kind (triggers, actions).
+func KindOfV2Role(role string) (DefinitionKind, bool) {
+	for _, k := range DefinitionKinds {
+		if v2Roles[k.Resource] == role {
+			return k, true
+		}
+	}
+	return DefinitionKind{}, false
+}
+
 // ShippedPrivileged are definitions kept out of vela:definitions:standard on every hub.
 var ShippedPrivileged = []string{"componentdefinitions/k8s-objects", "componentdefinitions/ref-objects"}
 

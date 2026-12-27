@@ -282,6 +282,13 @@ func loadDefinition(ctx context.Context, cli client.Client, name, kind string, a
 	return &Template{Definition: d, CapabilityCategory: header.category(), Reference: header.Attributes.Workload}, nil
 }
 
+// V2Idempotent is what a Definitions 2.0 step's header says of running it
+// again: nil when it says nothing.
+func V2Idempotent(d *v2alpha1.Definition) (*bool, error) {
+	header, err := headerOf(d)
+	return header.Attributes.Idempotent, err
+}
+
 // V2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an
 // ApplicationRevision records: its prepared program as the template, and
 // whether it is safe to run again.

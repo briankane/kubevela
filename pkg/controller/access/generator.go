@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -43,6 +44,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
@@ -111,6 +113,19 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 				Deprecated: oam.LifecycleOf(o.GetLabels(), o.GetAnnotations()).Deprecated, Type: writtenAs(o.GetLabels()),
 				Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory]})
 		}
+	}
+	var v2 defv2alpha1.DefinitionList
+	if err := g.Client.List(ctx, &v2); err != nil && !meta.IsNoMatchError(err) && !runtime.IsNotRegisteredError(err) {
+		return in, err
+	}
+	for _, o := range v2.Items {
+		kind, ok := roles.KindOfV2Role(o.Spec.Role)
+		if !ok {
+			continue
+		}
+		in.Definitions = append(in.Definitions, roles.Definition{Kind: kind, Namespace: o.Namespace, Name: o.Name,
+			Deprecated: oam.LifecycleOf(o.Labels, o.Annotations).Deprecated, Type: writtenAs(o.Labels),
+			Module: o.Labels[velatypes.LabelDefinitionCrate], Category: o.Annotations[AnnotationCategory]})
 	}
 	in.Clusters = append(in.Clusters, roles.Cluster{Name: multicluster.ClusterLocalName})
 	var secrets corev1.SecretList
@@ -386,6 +401,7 @@ func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1beta1.PolicyDefinition{}, all).
 		Watches(&v1beta1.WorkflowStepDefinition{}, all).
 		Watches(&v1beta1.SourceDefinition{}, all).
+		Watches(&defv2alpha1.Definition{}, all).
 		Watches(&v1alpha1.Project{}, all).
 		Watches(&v1alpha1.Tenant{}, all).
 		Watches(&v1alpha1.TenantPlane{}, all).
