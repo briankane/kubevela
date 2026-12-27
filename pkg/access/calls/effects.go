@@ -56,9 +56,16 @@ var BuiltinEffects = map[string]map[string]string{
 	"vela/kube":       merged(effect(cuexruntime.EffectRead, "#Get", "#Read"), effect(cuexruntime.EffectList, "#List")),
 	"vela/config":     merged(effect(cuexruntime.EffectRead, "#ReadConfig"), effect(cuexruntime.EffectList, "#ListConfig")),
 	"vela/velaconfig": effect(cuexruntime.EffectRead, "#Read"),
-	"vela/registry":   effect(cuexruntime.EffectRead, "#ReadFile"),
-	"vela/terraform":  effect(cuexruntime.EffectRead, "#GetConnectionStatus"),
-	"vela/metrics":    effect(cuexruntime.EffectRead, "#PromCheck"),
+	"vela/semver":     effect(cuexruntime.EffectNone, "#Highest", "#Satisfies"),
+	"vela/registry": merged(effect(cuexruntime.EffectRead, "#ReadFile", "#Digest", "#PathCommit"),
+		effect(cuexruntime.EffectList, "#ChartVersions", "#Tags", "#Refs", "#CrateVersions", "#AddonVersions")),
+	"vela/application": merged(effect(cuexruntime.EffectRead, "#Get"), effect(cuexruntime.EffectList, "#List", "#Revisions")),
+	"vela/cluster":     merged(effect(cuexruntime.EffectRead, "#Get"), effect(cuexruntime.EffectList, "#List")),
+	"vela/platform": merged(effect(cuexruntime.EffectRead, "#Info", "#Definition", "#Addon"),
+		effect(cuexruntime.EffectList, "#Definitions", "#Addons", "#Crates")),
+	"vela/composition": effect(cuexruntime.EffectNone, "#Diff"),
+	"vela/terraform":   effect(cuexruntime.EffectRead, "#GetConnectionStatus"),
+	"vela/metrics":     effect(cuexruntime.EffectRead, "#PromCheck"),
 	"vela/multicluster": merged(effect(cuexruntime.EffectRead, "#GetPlacementsFromTopologyPolicies"),
 		effect(cuexruntime.EffectList, "#ListClusters")),
 	// What it starts, moves, scales and replaces are writes, whether or not the function then waits.
@@ -104,11 +111,8 @@ var groupsByFunction = map[string]string{
 
 // builtinGroup is the group of a built-in function, or "" for one that reaches nothing.
 func builtinGroup(path, name string) string {
-	switch path {
-	case "vela/velaconfig":
-		return "configs"
-	case "vela/fleet":
-		return "clusters"
+	if g, ok := groupsByPackage[path]; ok {
+		return g
 	}
 	return groupsByFunction[name]
 }

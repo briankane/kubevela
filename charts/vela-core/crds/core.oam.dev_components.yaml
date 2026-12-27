@@ -807,6 +807,34 @@ spec:
                     type: boolean
                   message:
                     type: string
+                  migration:
+                    description: |-
+                      Migration is the change of type the component is part way through, while an Operation migrates it and after one that
+                      did not succeed.
+                    properties:
+                      from:
+                        description: From is the type the component had.
+                        type: string
+                      operation:
+                        description: Operation is the name of the Operation, in the
+                          Application's namespace.
+                        type: string
+                      state:
+                        description: ComponentMigrationState is how a component's
+                          migration stands.
+                        enum:
+                        - Migrating
+                        - MigrationFailed
+                        type: string
+                      to:
+                        description: To is the type it changes to.
+                        type: string
+                    required:
+                    - from
+                    - operation
+                    - state
+                    - to
+                    type: object
                   name:
                     type: string
                   namespace:

@@ -82,6 +82,7 @@ func TestAClusterScopedObjectGoesThoughItsRequesterMayNoLongerReachIt(t *testing
 			rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "rt", Finalizers: []string{resourcetracker.Finalizer}}}
 			rt.Spec.ManagedResources = []v1beta1.ManagedResource{mr}
 			keeper := &resourceKeeper{Client: cli, owner: app, cache: newResourceCache(cli, app)}
+			keeper.opts.Requester = func(ctx context.Context) context.Context { return ctx }
 			keeper.cache.registerResourceTrackers(rt)
 			h := &gcHandler{resourceKeeper: keeper, cfg: newGCConfig()}
 			ctx := request.WithUser(context.Background(), &user.DefaultInfo{Name: "someone"})
