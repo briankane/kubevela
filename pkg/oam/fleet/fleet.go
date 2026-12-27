@@ -14,8 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package fleet reads the clusters on a hub and what moves them between blueprint versions, and starts and acts on rollouts. It
-// does each as whoever its client is, and leaves out of what it shows whatever can hold a password.
+// Package fleet reads the clusters on a hub and what moves them between blueprint versions, starts and acts on rollouts, and
+// writes planes and blueprints and publishes them. It does each as whoever its client is, and leaves out of what it shows whatever
+// can hold a password, other than to whoever may change it (GetSpec).
 package fleet
 
 import (
@@ -51,6 +52,7 @@ const (
 	KindBlueprint Kind = "blueprint"
 	// KindVersion is a version of a blueprint, by the name of its revision.
 	KindVersion Kind = "version"
+	KindPlane   Kind = "plane"
 )
 
 // NotFoundError is something named that is not there, or that the caller may not see.
@@ -179,6 +181,11 @@ func Follows(sc *v1beta1.SpokeCluster, blueprint string) bool {
 // IsRevisionOf is whether r is a version of blueprint, which its name says with its version.
 func IsRevisionOf(r *v1beta1.ClusterBlueprintRevision, blueprint string) bool {
 	return r.Name == tenancy.RevisionName(blueprint, r.Spec.Version)
+}
+
+// IsPlaneRevisionOf is whether r is a version of plane, which its name says with its version.
+func IsPlaneRevisionOf(r *v1beta1.ClusterPlaneRevision, plane string) bool {
+	return r.Name == tenancy.RevisionName(plane, r.Spec.Version)
 }
 
 // CompareVersions orders versions by semver, or as text where either is not one.
