@@ -668,7 +668,7 @@ parameter: {}
 		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespaceName, Name: "record"}, cm)).Should(Succeed())
 		Expect(cm.Data).Should(And(HaveKeyWithValue("name", "record-1"), HaveKeyWithValue("app", "operation-app"), HaveKeyWithValue("component", "webservice"),
 			HaveKeyWithValue("type", "webservice"), HaveKeyWithValue("live", "webservice"), HaveKeyWithValue("healthy", "true"), HaveKeyWithValue("scope", "Component")))
-		Expect(op.Status.Template.StepDefinitions).Should(ConsistOf(v2alpha1.OperationStepDefinition{Type: "record", Namespace: namespaceName, Revision: "record-v1"}))
+		Expect(op.Status.Template.StepDefinitions).Should(ConsistOf(v2alpha1.OperationStepDefinition{Type: "record", Namespace: namespaceName, Revision: "record-v1", Idempotent: true}))
 	})
 
 	It("waits before the step its template says, until somebody else approves it", func() {
