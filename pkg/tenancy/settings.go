@@ -121,7 +121,7 @@ func ChangeAttributes(t *v1alpha1.Tenant, above []*v1alpha1.Tenant, set map[stri
 	next := maps.Clone(t.Spec.Attributes)
 	for _, k := range remove {
 		if _, ok := next[k]; !ok {
-			return fmt.Errorf("Tenant %s has no attribute %s", t.Name, k) //nolint:staticcheck // Tenant is a proper noun
+			return fmt.Errorf("there is no attribute %s on Tenant %s", k, t.Name)
 		}
 		delete(next, k)
 	}
@@ -172,7 +172,7 @@ func AllowDestination(t *v1alpha1.Tenant, d v1alpha1.DestinationSelector) error 
 func DisallowDestination(t *v1alpha1.Tenant, d v1alpha1.DestinationSelector) error {
 	left := slices.DeleteFunc(slices.Clone(t.Spec.AllowedDestinations), func(x v1alpha1.DestinationSelector) bool { return sameDestination(x, d) })
 	if len(left) == len(t.Spec.AllowedDestinations) {
-		return fmt.Errorf("Tenant %s has no destination of exactly those clusters and namespaces", t.Name) //nolint:staticcheck // Tenant is a proper noun
+		return fmt.Errorf("no destination of Tenant %s is exactly those clusters and namespaces", t.Name)
 	}
 	if len(left) == 0 {
 		left = nil
