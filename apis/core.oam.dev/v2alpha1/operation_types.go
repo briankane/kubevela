@@ -93,6 +93,9 @@ type OperationInvoker struct {
 	User string `json:"user"`
 	// +optional
 	Groups []string `json:"groups,omitempty"`
+	// Person is who opened the session, where User is a role they assumed, whose holders share it. The webhook writes it.
+	// +optional
+	Person string `json:"person,omitempty"`
 }
 
 // OperationFailureRetention is what the TTL does to an Operation that did not succeed.
@@ -756,6 +759,10 @@ type OperationRequest struct {
 	// By is who asked. The webhook writes it from the request, and refuses any other value.
 	// +optional
 	By string `json:"by,omitempty"`
+
+	// Person is who opened the session, where By is a role they assumed. The webhook writes it.
+	// +optional
+	Person string `json:"person,omitempty"`
 
 	// Time of the request, written by the webhook.
 	// +optional

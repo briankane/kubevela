@@ -45,7 +45,7 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	} else if !self {
 		return refuse(field.Forbidden(at, "only KubeVela writes it, when a Tenant, a Project or an addon is deleted"))
 	}
-	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+	if resp := checkInvoker(ctx, v.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	if target == nil || !oamoperation.Removable(v2alpha1.OperationAttachScope(target.Kind)) || op.Spec.Migration != nil || oamoperation.IsChild(op) {

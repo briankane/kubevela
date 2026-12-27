@@ -35,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
@@ -67,7 +68,7 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 		} else if self {
 			return admission.Allowed("")
 		}
-		return stampRequest(req)
+		return h.stampRequest(ctx, req)
 	}
 	if req.Operation != admissionv1.Create {
 		return admission.Allowed("")
@@ -80,9 +81,13 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 		return h.child(ctx, req, op)
 	}
 	var edits []edit
+	person, err := people.Behind(ctx, h.Live, req.UserInfo)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
 	if op.Spec.Invoker == nil {
-		edits = append(edits, edit{invokerOf(req), []string{"spec", "invoker"}})
-	} else if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+		edits = append(edits, edit{invokerOf(req, person), []string{"spec", "invoker"}})
+	} else if resp := checkInvoker(ctx, h.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	if len(op.Spec.Clusters) == 0 {
@@ -142,8 +147,11 @@ func (h Stamper) clusters(ctx context.Context, ns string, op *v2alpha1.Operation
 	return out, err
 }
 
-func invokerOf(req admission.Request) map[string]interface{} {
+func invokerOf(req admission.Request, person string) map[string]interface{} {
 	invoker := map[string]interface{}{"user": req.UserInfo.Username}
+	if person != "" {
+		invoker["person"] = person
+	}
 	if len(req.UserInfo.Groups) > 0 {
 		groups := make([]interface{}, len(req.UserInfo.Groups))
 		for i, g := range req.UserInfo.Groups {
@@ -155,8 +163,12 @@ func invokerOf(req admission.Request) map[string]interface{} {
 }
 
 // checkInvoker allows only the invoker the webhook writes: it may be called again on what it wrote.
-func checkInvoker(op *v2alpha1.Operation, who authnv1.UserInfo) admission.Response {
-	if i := op.Spec.Invoker; i == nil || i.User != who.Username || !slices.Equal(i.Groups, who.Groups) {
+func checkInvoker(ctx context.Context, live client.Reader, op *v2alpha1.Operation, who authnv1.UserInfo) admission.Response {
+	person, err := people.Behind(ctx, live, who)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if i := op.Spec.Invoker; i == nil || i.User != who.Username || i.Person != person || !slices.Equal(i.Groups, who.Groups) {
 		return admission.Denied(fmt.Sprintf("spec.invoker: Forbidden: KubeVela writes it from the request, which is %s's; leave it out", who.Username))
 	}
 	return admission.Allowed("")

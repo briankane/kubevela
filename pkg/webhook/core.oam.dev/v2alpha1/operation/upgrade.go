@@ -43,7 +43,7 @@ func (v *Validator) upgrade(ctx context.Context, req admission.Request, op *v2al
 	} else if !self {
 		return refuse(field.Forbidden(at, "only KubeVela writes it, when an addon moves to a later version"))
 	}
-	if resp := checkInvoker(op, req.UserInfo); !resp.Allowed {
+	if resp := checkInvoker(ctx, v.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
 	if target == nil || target.Kind != v2alpha1.OperationTargetAddon || op.Spec.Migration != nil || op.Spec.Removal != nil || oamoperation.IsChild(op) {

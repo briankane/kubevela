@@ -36,6 +36,8 @@ import (
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -92,6 +94,8 @@ func childHub(t *testing.T, objs ...client.Object) client.Client {
 	require.NoError(t, v1alpha1.AddToScheme(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
 	require.NoError(t, v2alpha1.AddToScheme(s))
+	require.NoError(t, accessv1alpha1.AddToScheme(s))
+	require.NoError(t, configv1alpha1.AddToScheme(s))
 	return fake.NewClientBuilder().WithScheme(s).WithObjects(append(objs, payments(), dispatched("local", "prod-eu"))...).Build()
 }
 
