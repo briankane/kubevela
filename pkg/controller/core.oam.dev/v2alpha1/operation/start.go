@@ -55,7 +55,7 @@ func (r *Reconciler) settle(ctx context.Context, op *v2alpha1.Operation) error {
 		return errors.Wrap(err, "record the parameters")
 	}
 	op.Status.Template, op.Status.ChildTemplates, op.Status.Definitions = tmpl, below, defs
-	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
+	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.CurrentInvoker())
 	if err != nil {
 		return errors.Wrap(err, "find who the steps run as")
 	}
@@ -97,7 +97,7 @@ func pinnedDefinitions(op *v2alpha1.Operation, defs map[string]*v1beta1.Workflow
 // asking lets them reach.
 func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition) (context.Context, error) {
 	tmpl := op.Status.Template
-	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
+	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.CurrentInvoker())
 	if err != nil {
 		return nil, errors.Wrap(err, "find who the steps run as")
 	}

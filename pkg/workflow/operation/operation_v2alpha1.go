@@ -49,7 +49,7 @@ import (
 // Ask requests asked of op, for KubeVela to do once its webhook has checked that whoever cli acts as may.
 func Ask(ctx context.Context, cli client.Client, op *v2alpha1.Operation, asked v2alpha1.OperationRequest, opts ...client.SubResourcePatchOption) error {
 	// KubeVela writes these.
-	asked.StepSession, asked.By, asked.Person, asked.Time = "", "", "", nil
+	asked.StepSession, asked.By, asked.Person, asked.Invoker, asked.Time = "", "", "", nil, nil
 	given, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&asked)
 	if err != nil {
 		return err
@@ -493,10 +493,23 @@ func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alp
 		if op.Status.Resolved != nil {
 			op.Status.Resolved.Approval = nil
 		}
+		goOnFor(op, request)
 		if request.StepSession == "" || op.Status.Template != nil && oamoperation.NeedsDirectGrant(&op.Status.Template.Spec) {
 			op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: whoAsked(request)}
 		}
 		return nil
+	}
+}
+
+// goOnFor has op, restarted by request, go on for whoever asked. What KubeVela started for a change stays its own.
+func goOnFor(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
+	if request.Invoker == nil || oamoperation.OfAChange(op) {
+		return
+	}
+	op.Status.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: *request.Invoker.DeepCopy(), Time: metav1.Now().Rfc3339Copy(), StepSession: request.StepSession}
+	op.Status.FirstStepTime = nil
+	if tmpl := op.Status.Template; tmpl != nil && op.Status.Resolved != nil && oamoperation.AsInvoker(tmpl.Spec.RunAs) {
+		op.Status.Resolved.RunAs = request.Invoker.User
 	}
 }
 

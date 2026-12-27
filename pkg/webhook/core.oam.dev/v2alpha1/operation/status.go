@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,9 +89,15 @@ func (h Stamper) stampRequest(ctx context.Context, req admission.Request) admiss
 	if asked.Person != "" && asked.Person != person {
 		return admission.Denied("status.request.person: Forbidden: KubeVela writes who is behind a role; leave it out")
 	}
+	if asked.Invoker != nil && !equality.Semantic.DeepEqual(asked.Invoker, restarts(asked, req.UserInfo, person)) {
+		return admission.Denied("status.request.invoker: Forbidden: KubeVela writes who a restarted run goes on for; leave it out")
+	}
 	stamped := map[string]interface{}{"action": string(asked.Action), "by": req.UserInfo.Username, "time": time.Now().UTC().Format(time.RFC3339)}
 	if person != "" {
 		stamped["person"] = person
+	}
+	if asked.Action == v2alpha1.OperationActionRestart {
+		stamped["invoker"] = invokerOf(req, person)
 	}
 	if asked.Cluster != "" {
 		stamped["cluster"] = asked.Cluster
@@ -111,6 +118,14 @@ func (h Stamper) stampRequest(ctx context.Context, req admission.Request) admiss
 		stamped["refreshInputs"] = true
 	}
 	return patched(req, edit{stamped, []string{"status", "request"}})
+}
+
+// restarts is who a run goes on for once who, with person behind them, restarts it, or nil if asked is no restart.
+func restarts(asked *v2alpha1.OperationRequest, who authnv1.UserInfo, person string) *v2alpha1.OperationInvoker {
+	if asked.Action != v2alpha1.OperationActionRestart {
+		return nil
+	}
+	return &v2alpha1.OperationInvoker{User: who.Username, Groups: who.Groups, Person: person, Credential: credentialOf(who)}
 }
 
 func versions(req admission.Request) (op, old *v2alpha1.Operation, err error) {
@@ -153,6 +168,9 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	}
 	if asked.Person != person {
 		return admission.Denied(field.Forbidden(at, "KubeVela's mutating webhook did not record who is behind the role").Error())
+	}
+	if !equality.Semantic.DeepEqual(asked.Invoker, restarts(asked, req.UserInfo, person)) {
+		return admission.Denied(field.Forbidden(at, "KubeVela's mutating webhook did not record who the restarted run goes on for").Error())
 	}
 	if asked.StepSession != "" {
 		return admission.Denied(field.Forbidden(at.Child("stepSession"), "KubeVela writes it, when an Operation restarts one it dispatched").Error())
@@ -212,7 +230,9 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 					why, err = v.ledToBy(ctx, req.Namespace, op, asked, links)
 				}
 			case v2alpha1.OperationActionRestart:
-				why, err = v.abandoned(ctx, req.Namespace, op)
+				if why, err = v.abandoned(ctx, req.Namespace, op); err == nil && why == "" {
+					why, err = v.restarterLacks(ctx, req.Namespace, op, asked, tmpl)
+				}
 			}
 			if err != nil {
 				return admission.Errored(http.StatusInternalServerError, err)
@@ -226,6 +246,22 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		return denied(refusals, causes).WithWarnings(warnings...)
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// restarterLacks is what whoever restarts op may not do of what tmpl requires, where its steps run as them, or "".
+func (v *Validator) restarterLacks(ctx context.Context, ns string, op *v2alpha1.Operation, asked *v2alpha1.OperationRequest, tmpl *v2alpha1.OperationTemplate) (string, error) {
+	if !oamoperation.AsInvoker(tmpl.Spec.RunAs) || oamoperation.OfAChange(op) {
+		return "", nil
+	}
+	who, err := oamoperation.RunsAs(ctx, ns, tmpl.Namespace, tmpl.Spec.RunAs, asked.Invoker)
+	if err != nil {
+		return err.Error(), nil //nolint:nilerr // it is why the run could not go on
+	}
+	lacks, err := oamoperation.Lacks(ctx, v.Client, ns, who, tmpl.Spec.RunAs)
+	if err != nil || len(lacks) == 0 {
+		return "", err
+	}
+	return fmt.Sprintf("operation %s would go on as %s, which may not in %s: %s", op.Name, who.GetName(), ns, strings.Join(lacks, ", ")), nil
 }
 
 // abandoned is why op, which migrates a component, has nothing left to do, or "".

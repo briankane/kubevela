@@ -446,7 +446,7 @@ func NewChild(parent *v2alpha1.Operation, d *DispatchProperties, c v2alpha1.Oper
 	child.Spec = v2alpha1.OperationSpec{
 		Template: d.Template,
 		Target:   &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: parent.Spec.Target.ApplicationName(), Name: c.Component},
-		Invoker:  parent.Spec.Invoker.DeepCopy(), Clusters: []string{c.Cluster}, Retention: parent.Spec.Retention.DeepCopy(),
+		Invoker:  parent.CurrentInvoker().DeepCopy(), Clusters: []string{c.Cluster}, Retention: parent.Spec.Retention.DeepCopy(),
 	}
 	if d.Retention != nil {
 		child.Spec.Retention = d.Retention.DeepCopy()

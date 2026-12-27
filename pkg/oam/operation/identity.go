@@ -65,13 +65,18 @@ func CheckRunAs(runAs *v2alpha1.OperationRunAs) error {
 	return nil
 }
 
+// AsInvoker reports whether steps with runAs act as whoever the run is for.
+func AsInvoker(runAs *v2alpha1.OperationRunAs) bool {
+	return utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) || (runAs != nil && runAs.Mode == v2alpha1.OperationRunAsInvoker)
+}
+
 // RunsAs is who the steps of an Operation in namespace act as, for invoker, with a template in templateNamespace. It is
 // never KubeVela itself: with nobody to act as, it is an error.
 func RunsAs(ctx context.Context, namespace, templateNamespace string, runAs *v2alpha1.OperationRunAs, invoker *v2alpha1.OperationInvoker) (user.Info, error) {
 	if err := CheckRunAs(runAs); err != nil {
 		return nil, err
 	}
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) || (runAs != nil && runAs.Mode == v2alpha1.OperationRunAsInvoker) {
+	if AsInvoker(runAs) {
 		if invoker == nil || invoker.User == "" {
 			return nil, errors.New("the Operation names no invoker to run as")
 		}

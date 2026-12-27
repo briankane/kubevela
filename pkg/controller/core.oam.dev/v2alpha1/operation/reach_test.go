@@ -329,3 +329,15 @@ func TestAuditAnswersYes(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, why)
 }
+
+func TestWhoeverRestartedItIsAskedAbout(t *testing.T) {
+	op := runBy("ann", localCluster)
+	op.Status.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: v2alpha1.OperationInvoker{User: "bob"}}
+	ctx := newHub(t).steps(t, op, &roster{may: map[string][]string{"ann": {"west"}, "bob": {"east"}}})
+	why, err := reaches(t, ctx, http.MethodGet, "east")
+	require.NoError(t, err)
+	require.Empty(t, why)
+	why, err = reaches(t, ctx, http.MethodGet, "west")
+	require.NoError(t, err)
+	require.Contains(t, why, "bob may not operate on cluster west for team")
+}

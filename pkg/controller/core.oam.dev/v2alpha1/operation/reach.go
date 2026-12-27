@@ -79,7 +79,7 @@ func (r *Reconciler) mayNotUse(ctx context.Context, op *v2alpha1.Operation, what
 	if opoperation.OfAChange(first) {
 		return r.outsideChange(ctx, op, first, what)
 	}
-	who, ns := op.Spec.Invoker, op.Namespace
+	who, ns := op.CurrentInvoker(), op.Namespace
 	if who == nil {
 		return "the Operation names no invoker", nil
 	}

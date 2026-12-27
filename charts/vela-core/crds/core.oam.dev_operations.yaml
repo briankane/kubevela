@@ -428,6 +428,10 @@ spec:
                     only:
                       description: Only is whether no other step was to be restarted.
                       type: boolean
+                    person:
+                      description: Person is who opened the session, where By is a
+                        role they assumed.
+                      type: string
                     refreshInputs:
                       description: RefreshInputs is whether the sources were to be
                         read anew.
@@ -1302,8 +1306,8 @@ spec:
                 type: integer
               firstStepTime:
                 description: |-
-                  FirstStepTime is when a step was first run in any cluster, which a restart does not change. Until then the Operation
-                  is refused once the access session it was started from ends.
+                  FirstStepTime is when a step was first run in any cluster, since the last restart if there was one. Until then the
+                  run is refused once the access session it was asked for from ends.
                 format: date-time
                 type: string
               message:
@@ -1365,6 +1369,29 @@ spec:
                     description: Force restarts an Operation that Succeeded, or one
                       whose steps are not all declared safe to run again.
                     type: boolean
+                  invoker:
+                    description: Invoker is who a restarted run goes on for. The webhook
+                      writes it from the request, for a restart only.
+                    properties:
+                      credential:
+                        description: |-
+                          Credential is the ID of what the request was made with, where User is a role: the session it belongs to has to be
+                          open when the first step runs. The webhook writes it.
+                        type: string
+                      groups:
+                        items:
+                          type: string
+                        type: array
+                      person:
+                        description: Person is who opened the session, where User
+                          is a role they assumed, whose holders share it. The webhook
+                          writes it.
+                        type: string
+                      user:
+                        type: string
+                    required:
+                    - user
+                    type: object
                   only:
                     description: Only restarts Step and leaves the steps after it
                       as they are. All of them must be over already.
@@ -1434,6 +1461,39 @@ spec:
                     description: RunAs is the user the steps act as, throughout the
                       Operation.
                     type: string
+                type: object
+              restarted:
+                description: |-
+                  Restarted is who restarted the run last. It goes on for them rather than for spec.invoker, who stays on record as
+                  who created it. Unset where KubeVela started the Operation for a change that waits for it.
+                properties:
+                  credential:
+                    description: |-
+                      Credential is the ID of what the request was made with, where User is a role: the session it belongs to has to be
+                      open when the first step runs. The webhook writes it.
+                    type: string
+                  groups:
+                    items:
+                      type: string
+                    type: array
+                  person:
+                    description: Person is who opened the session, where User is a
+                      role they assumed, whose holders share it. The webhook writes
+                      it.
+                    type: string
+                  stepSession:
+                    description: StepSession is the run of the parent's step that
+                      restarted it, where the parent did.
+                    type: string
+                  time:
+                    description: Time KubeVela restarted it.
+                    format: date-time
+                    type: string
+                  user:
+                    type: string
+                required:
+                - time
+                - user
                 type: object
               skipped:
                 description: Skipped is set once the change that waited for the Operation

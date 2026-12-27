@@ -181,6 +181,9 @@ func TestARemovalIsAnsweredForByWhoeverMayDeleteTheTarget(t *testing.T) {
 		was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: taken(tmpl)}
 		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
 		is.Status.Request = &v2alpha1.OperationRequest{Action: action, By: "ann", Time: &now, Force: action == v2alpha1.OperationActionRestart}
+		if action == v2alpha1.OperationActionRestart {
+			is.Status.Request.Invoker = &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"payments-oncall"}}
+		}
 		req := created("ann", is)
 		req.Namespace, req.Operation, req.SubResource, req.OldObject = "vela-system", admissionv1.Update, "status", created("ann", was).Object
 		allow := map[string]bool{}

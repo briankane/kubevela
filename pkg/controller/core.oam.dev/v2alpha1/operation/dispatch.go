@@ -396,14 +396,23 @@ func (d *dispatcher) bringOn(c *v2alpha1.OperationChild, what *opoperation.Dispa
 	case child.DeletionTimestamp != nil || !child.IsTerminal():
 		// Of an earlier run, which ends first.
 		return nil
-	case !equality.Semantic.DeepEqual(child.Spec, want.Spec):
+	case !sameWork(child, want):
 		return client.IgnoreNotFound(d.Delete(d.ctx, child, client.Preconditions{UID: &child.UID}))
 	}
 	c.Phase, c.Message = v2alpha1.OperationPhasePending, "to be run again"
 	if r := child.Status.Request; r != nil && r.StepSession == run {
 		return nil
 	}
-	return d.ask(d.ctx, child, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true, By: askedBy(d.op, d.ws.Cluster), StepSession: run})
+	who := d.op.CurrentInvoker()
+	return d.ask(d.ctx, child, v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true, By: askedBy(d.op, d.ws.Cluster),
+		Person: who.Person, Invoker: who, StepSession: run})
+}
+
+// sameWork reports whether child does what want would, whoever either is for.
+func sameWork(child, want *v2alpha1.Operation) bool {
+	spec := child.Spec.DeepCopy()
+	spec.Invoker = want.Spec.Invoker
+	return equality.Semantic.DeepEqual(*spec, want.Spec)
 }
 
 // create creates want for c, under its other name where the first is taken, and returns what is there of it. It returns

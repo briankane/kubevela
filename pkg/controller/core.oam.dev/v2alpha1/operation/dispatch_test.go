@@ -558,7 +558,8 @@ func TestARestartRunsTheChildrenAgain(t *testing.T) {
 			was := s.child(t, users).UID
 
 			now := metav1.Now().Rfc3339Copy()
-			op.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "bob", Time: &now, FailedOnly: tc.failedOnly}
+			op.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "bob", Time: &now, FailedOnly: tc.failedOnly,
+				Invoker: &v2alpha1.OperationInvoker{User: "bob", Groups: []string{"crew"}}}
 			require.NoError(t, s.Client.Status().Update(context.Background(), op))
 			s.look(t, op, 2)
 			require.True(t, op.Status.Attempts[0].FailedOnly == tc.failedOnly)
@@ -573,6 +574,8 @@ func TestARestartRunsTheChildrenAgain(t *testing.T) {
 			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
 			require.Equal(t, was, s.child(t, users).UID, "in place")
 			require.Equal(t, "bob", s.child(t, users).Status.Attempts[0].By)
+			require.Equal(t, "ann", s.child(t, users).Spec.Invoker.User)
+			require.Equal(t, &v2alpha1.OperationInvoker{User: "bob", Groups: []string{"crew"}}, s.child(t, users).CurrentInvoker(), "it acts as its parent does")
 			require.Len(t, s.child(t, orders).Status.Workflows[0].Steps[0].Attempts, tc.runs)
 		})
 	}
@@ -763,4 +766,13 @@ func TestWhyAWorkflowFailed(t *testing.T) {
 	} {
 		require.Equal(t, want, whyFailed(ws))
 	}
+}
+
+func TestAChildStartedByARestartIsForWhoeverMadeIt(t *testing.T) {
+	parent := runBy("ann", localCluster)
+	parent.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "store"}
+	parent.Status.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: v2alpha1.OperationInvoker{User: "bob"}}
+	child, err := opoperation.NewChild(parent, &opoperation.DispatchProperties{Template: "save"}, v2alpha1.OperationChild{Name: "c", Component: "users", Cluster: localCluster}, "1")
+	require.NoError(t, err)
+	require.Equal(t, "bob", child.Spec.Invoker.User)
 }

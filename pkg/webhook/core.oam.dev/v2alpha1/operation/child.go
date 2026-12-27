@@ -120,7 +120,7 @@ func notOf(op, parent *v2alpha1.Operation) string {
 		return fmt.Sprintf("metadata.labels[%s]: Forbidden: KubeVela's mutating webhook did not record it", v2alpha1.LabelOperationDepth)
 	case depth > oamoperation.MaxDepth:
 		return fmt.Sprintf("metadata.labels[%s]: Forbidden: it would have %d Operations above it, and this hub allows %d (--operation-max-depth)", v2alpha1.LabelOperationDepth, depth, oamoperation.MaxDepth)
-	case op.Spec.Invoker == nil || !equality.Semantic.DeepEqual(op.Spec.Invoker, parent.Spec.Invoker):
+	case op.Spec.Invoker == nil || !equality.Semantic.DeepEqual(op.Spec.Invoker, parent.CurrentInvoker()):
 		return fmt.Sprintf("spec.invoker: Forbidden: it is not Operation %s's", parent.Name)
 	case parent.Spec.Target == nil || op.Spec.Target == nil || op.Spec.Target.ApplicationName() != parent.Spec.Target.ApplicationName():
 		return fmt.Sprintf("spec.target: Forbidden: it is not in the Application Operation %s runs against", parent.Name)

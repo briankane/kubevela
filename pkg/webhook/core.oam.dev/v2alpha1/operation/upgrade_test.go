@@ -119,7 +119,8 @@ func TestAnUpgradeIsAnsweredForByWhoeverMayUpgradeTheAddon(t *testing.T) {
 		tmpl.Spec.Workflow.Steps[0].Meta = &oamv1alpha1.WorkflowStepMeta{Impact: oamv1alpha1.StepImpactSafe}
 		was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: taken(tmpl)}
 		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
-		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, Force: true}
+		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, Force: true,
+			Invoker: &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"payments-oncall"}}}
 		req := created("ann", is)
 		req.Namespace, req.Operation, req.SubResource, req.OldObject = "vela-system", admissionv1.Update, "status", created("ann", was).Object
 		hub := authorClient(t, map[string]bool{may: true}, tmpl)

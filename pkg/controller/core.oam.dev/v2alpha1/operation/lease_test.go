@@ -124,6 +124,9 @@ func (h *hub) request(t *testing.T, op *v2alpha1.Operation, who string, action v
 	t.Helper()
 	now := metav1.Now().Rfc3339Copy()
 	op.Status.Request = &v2alpha1.OperationRequest{Action: action, By: who, Time: &now, Force: force}
+	if action == v2alpha1.OperationActionRestart {
+		op.Status.Request.Invoker = &v2alpha1.OperationInvoker{User: who}
+	}
 	require.NoError(t, h.Client.Status().Update(context.Background(), op))
 }
 

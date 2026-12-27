@@ -929,3 +929,22 @@ func TestAnUpgradeThatSucceededIsNotRunAgain(t *testing.T) {
 	op.Status.Phase = v2alpha1.OperationPhaseFailed
 	require.NoError(t, Check(op, force, nil))
 }
+
+// KubeVela started what a change waits for, and goes on with it itself whoever restarts it.
+func TestARestartOfAChangeStaysKubeVelas(t *testing.T) {
+	bob := &v2alpha1.OperationInvoker{User: "bob"}
+	for name, c := range map[string]struct {
+		spec v2alpha1.OperationSpec
+		want *v2alpha1.OperationInvoker
+	}{
+		"somebody's":  {v2alpha1.OperationSpec{}, bob},
+		"a migration": {v2alpha1.OperationSpec{Migration: &v2alpha1.OperationMove{}}, &v2alpha1.OperationInvoker{User: "vela"}},
+	} {
+		began := metav1.Now()
+		op := &v2alpha1.Operation{Spec: c.spec, Status: v2alpha1.OperationStatus{FirstStepTime: &began}}
+		op.Spec.Invoker = &v2alpha1.OperationInvoker{User: "vela"}
+		goOnFor(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Invoker: bob})
+		require.Equal(t, c.want, op.CurrentInvoker(), name)
+		require.Equal(t, c.want == bob, op.Status.FirstStepTime == nil, name)
+	}
+}

@@ -616,10 +616,15 @@ type OperationStatus struct {
 	// +optional
 	StartTime metav1.Time `json:"startTime,omitempty"`
 
-	// FirstStepTime is when a step was first run in any cluster, which a restart does not change. Until then the Operation
-	// is refused once the access session it was started from ends.
+	// FirstStepTime is when a step was first run in any cluster, since the last restart if there was one. Until then the
+	// run is refused once the access session it was asked for from ends.
 	// +optional
 	FirstStepTime *metav1.Time `json:"firstStepTime,omitempty"`
+
+	// Restarted is who restarted the run last. It goes on for them rather than for spec.invoker, who stays on record as
+	// who created it. Unset where KubeVela started the Operation for a change that waits for it.
+	// +optional
+	Restarted *OperationRestarted `json:"restarted,omitempty"`
 
 	// CompletionTime is when the Operation reached a terminal phase.
 	// +optional
@@ -688,6 +693,24 @@ type OperationStatus struct {
 	// DroppedAttempts is how many earlier attempts are no longer in Attempts.
 	// +optional
 	DroppedAttempts int64 `json:"droppedAttempts,omitempty"`
+}
+
+// OperationRestarted is who a run goes on for since it was restarted.
+type OperationRestarted struct {
+	OperationInvoker `json:",inline"`
+	// Time KubeVela restarted it.
+	Time metav1.Time `json:"time"`
+	// StepSession is the run of the parent's step that restarted it, where the parent did.
+	// +optional
+	StepSession string `json:"stepSession,omitempty"`
+}
+
+// CurrentInvoker is who the run is for: whoever restarted it last, or else whoever created it.
+func (in *Operation) CurrentInvoker() *OperationInvoker {
+	if in.Status.Restarted != nil {
+		return &in.Status.Restarted.OperationInvoker
+	}
+	return in.Spec.Invoker
 }
 
 // OperationSkipped is how a change came to go on without its Operation having Succeeded.
@@ -773,6 +796,10 @@ type OperationRequest struct {
 	// +optional
 	Person string `json:"person,omitempty"`
 
+	// Invoker is who a restarted run goes on for. The webhook writes it from the request, for a restart only.
+	// +optional
+	Invoker *OperationInvoker `json:"invoker,omitempty"`
+
 	// Time of the request, written by the webhook.
 	// +optional
 	Time *metav1.Time `json:"time,omitempty"`
@@ -819,6 +846,10 @@ type OperationAttempt struct {
 	// By is who asked.
 	// +optional
 	By string `json:"by,omitempty"`
+
+	// Person is who opened the session, where By is a role they assumed.
+	// +optional
+	Person string `json:"person,omitempty"`
 
 	// Cluster the request named.
 	// +optional

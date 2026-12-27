@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	admissionv1 "k8s.io/api/admission/v1"
 	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -32,6 +33,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
@@ -88,6 +90,9 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 	asks := func(st v2alpha1.OperationStatus, action v2alpha1.OperationAction, by string) v2alpha1.OperationStatus {
 		return with(st, func(st *v2alpha1.OperationStatus) {
 			st.Request = &v2alpha1.OperationRequest{Action: action, By: by, Time: &now}
+			if action == v2alpha1.OperationActionRestart {
+				st.Request.Invoker = &v2alpha1.OperationInvoker{User: by}
+			}
 		})
 	}
 	in := func(cluster string, st v2alpha1.OperationStatus) v2alpha1.OperationStatus {
@@ -126,21 +131,31 @@ func TestOnlyKubeVelaWritesTheStatusBeyondARequest(t *testing.T) {
 		"a cluster it does not run in":             {who: "ann", was: ran, is: in("prod-us", asks(ran, "restart", "ann")), may: allUS, refused: "does not run in cluster prod-us"},
 		"nothing but a restart names a cluster":    {who: "ann", was: ran, is: in("local", asks(ran, "terminate", "ann")), may: may, refused: "only a restart may name a cluster"},
 		"a request the mutating webhook never saw": {who: "ann", was: ran, is: asks(ran, "restart", ""), may: may, refused: "did not record who asked"},
-		"a request in another's name":              {who: "ann", was: ran, is: asks(ran, "restart", "bob"), may: may, refused: "did not record who asked"},
-		"what the phase does not allow":            {who: "ann", was: ran, is: asks(ran, "resume", "ann"), may: may, refused: "only a Suspended one can be resumed"},
-		"and one who may not run it is not told":   {who: "ann", was: ran, is: asks(ran, "resume", "ann"), refused: "may not invoke"},
-		"a second request waits":                   {who: "ann", was: asks(suspended, "restart", "bob"), is: asks(suspended, "resume", "ann"), may: may, refused: "bob asked to restart and KubeVela has not done it yet"},
-		"but a terminate goes ahead of it":         {who: "ann", was: asks(suspended, "resume", "bob"), is: asks(suspended, "terminate", "ann"), may: may},
-		"a terminate is not taken back":            {who: "ann", was: asks(suspended, "terminate", "bob"), is: asks(suspended, "resume", "ann"), may: may, refused: "bob asked to terminate"},
-		"an approval by one who may only approve":  {who: "bob", was: held, is: asks(held, "approve", "bob"), may: approver},
-		"an approval by one who may only run it":   {who: "bob", was: held, is: asks(held, "approve", "bob"), may: may, refused: "bob may not approve OperationTemplate vela-system/s3-backup"},
-		"an approval by whoever created it":        {who: "ann", was: held, is: asks(held, "approve", "ann"), may: approver, refused: "somebody else must approve it"},
-		"an approver may not resume it":            {who: "bob", was: held, is: asks(held, "resume", "bob"), may: approver, refused: "bob may not invoke"},
-		"nor lower how many it needs":              {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Approval.Needed = 0 }), may: both, refused: "status: Forbidden"},
-		"nor say it waits for nothing":             {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Approval = nil }), may: both, refused: "status: Forbidden"},
-		"nor choose who it runs as":                {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Resolved = &v2alpha1.OperationResolved{RunAs: "system:admin"} }), may: both, refused: "status: Forbidden"},
-		"nor change the template it took":          {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Template.Name = "other" }), may: both, refused: "status: Forbidden"},
-		"nor approve in another's name":            {who: "bob", was: held, is: asks(held, "approve", "carol"), may: both, refused: "did not record who asked"},
+		"a restart for another": {who: "ann", was: ran, is: with(asks(ran, "restart", "ann"), func(st *v2alpha1.OperationStatus) { st.Request.Invoker.User = "bob" }), may: may,
+			refused: "did not record who the restarted run goes on for"},
+		"a restart for nobody": {who: "ann", was: ran, is: with(asks(ran, "restart", "ann"), func(st *v2alpha1.OperationStatus) { st.Request.Invoker = nil }), may: may,
+			refused: "did not record who the restarted run goes on for"},
+		"a terminate for somebody": {who: "ann", was: suspended, is: with(asks(suspended, "terminate", "ann"), func(st *v2alpha1.OperationStatus) {
+			st.Request.Invoker = &v2alpha1.OperationInvoker{User: "ann"}
+		}), may: may, refused: "did not record who the restarted run goes on for"},
+		"nor says who it goes on for": {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) {
+			st.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: v2alpha1.OperationInvoker{User: "bob"}}
+		}), may: both, refused: "status: Forbidden"},
+		"a request in another's name":             {who: "ann", was: ran, is: asks(ran, "restart", "bob"), may: may, refused: "did not record who asked"},
+		"what the phase does not allow":           {who: "ann", was: ran, is: asks(ran, "resume", "ann"), may: may, refused: "only a Suspended one can be resumed"},
+		"and one who may not run it is not told":  {who: "ann", was: ran, is: asks(ran, "resume", "ann"), refused: "may not invoke"},
+		"a second request waits":                  {who: "ann", was: asks(suspended, "restart", "bob"), is: asks(suspended, "resume", "ann"), may: may, refused: "bob asked to restart and KubeVela has not done it yet"},
+		"but a terminate goes ahead of it":        {who: "ann", was: asks(suspended, "resume", "bob"), is: asks(suspended, "terminate", "ann"), may: may},
+		"a terminate is not taken back":           {who: "ann", was: asks(suspended, "terminate", "bob"), is: asks(suspended, "resume", "ann"), may: may, refused: "bob asked to terminate"},
+		"an approval by one who may only approve": {who: "bob", was: held, is: asks(held, "approve", "bob"), may: approver},
+		"an approval by one who may only run it":  {who: "bob", was: held, is: asks(held, "approve", "bob"), may: may, refused: "bob may not approve OperationTemplate vela-system/s3-backup"},
+		"an approval by whoever created it":       {who: "ann", was: held, is: asks(held, "approve", "ann"), may: approver, refused: "somebody else must approve it"},
+		"an approver may not resume it":           {who: "bob", was: held, is: asks(held, "resume", "bob"), may: approver, refused: "bob may not invoke"},
+		"nor lower how many it needs":             {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Approval.Needed = 0 }), may: both, refused: "status: Forbidden"},
+		"nor say it waits for nothing":            {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Approval = nil }), may: both, refused: "status: Forbidden"},
+		"nor choose who it runs as":               {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Resolved = &v2alpha1.OperationResolved{RunAs: "system:admin"} }), may: both, refused: "status: Forbidden"},
+		"nor change the template it took":         {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) { st.Template.Name = "other" }), may: both, refused: "status: Forbidden"},
+		"nor approve in another's name":           {who: "bob", was: held, is: asks(held, "approve", "carol"), may: both, refused: "did not record who asked"},
 		"nor write the approval by hand": {who: "bob", was: held, is: with(held, func(st *v2alpha1.OperationStatus) {
 			st.Approval.Approvals = []v2alpha1.OperationApprovalGiven{{By: "bob"}}
 		}), may: approver, refused: "status: Forbidden"},
@@ -246,7 +261,12 @@ func TestARequestIsStampedWithWhoeverMadeIt(t *testing.T) {
 	}
 	require.Equal(t, "ann", got["/status/request/by"])
 	require.NotEmpty(t, got["/status/request/time"], "the time given is not believed")
-	require.Len(t, got, 2)
+	require.Equal(t, map[string]interface{}{"user": "ann"}, got["/status/request/invoker"])
+	require.Len(t, got, 3)
+	resp = stamp("ann", v2alpha1.OperationRequest{Action: "restart", Invoker: &v2alpha1.OperationInvoker{User: "bob"}})
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "status.request.invoker: Forbidden")
+	require.True(t, stamp("ann", v2alpha1.OperationRequest{Action: "restart", Invoker: &v2alpha1.OperationInvoker{User: "ann"}}).Allowed, "the webhook may be called again on what it wrote")
 
 	resp = stamp("ann", v2alpha1.OperationRequest{Action: "restart", By: "bob"})
 	require.False(t, resp.Allowed)
@@ -306,7 +326,8 @@ func TestAFailedMigrationIsRestartedByWhoeverOperatesTheApplication(t *testing.T
 			was.Spec.Migration = &v2alpha1.OperationMove{From: "mysql", To: "postgres", Revision: "payments-v1", ChangedBy: "ann"}
 		}
 		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
-		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, Force: true}
+		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, Force: true,
+			Invoker: &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"payments-oncall"}}}
 		req := created("ann", is)
 		req.Operation, req.SubResource, req.OldObject = admissionv1.Update, "status", created("ann", was).Object
 		allow := map[string]bool{}
@@ -365,4 +386,38 @@ func TestASkipTakesAGrantOfItsOwn(t *testing.T) {
 	const tmpl = "operationtemplates/vela-system.to-postgres"
 	require.Contains(t, ask("operate applications/payments", "operate virtualclusters/local", "invoke "+tmpl, "approve "+tmpl), "ann may not skip OperationTemplate vela-system/to-postgres")
 	require.Empty(t, ask("skip "+tmpl), "whoever it is for: a platform admin answers for it, whether or not they may operate the Application")
+}
+
+// Where the steps would act as whoever restarts it, they must hold what the template requires, as whoever creates one must.
+func TestWhoeverRestartsAnOperationThatRunsAsThemMustHoldWhatItRequires(t *testing.T) {
+	enforced(t)
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, true)
+	hub := interceptor.NewClient(childHub(t).(client.WithWatch), interceptor.Funcs{
+		Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
+			r := obj.(*authzv1.SubjectAccessReview)
+			r.Status.Allowed = r.Spec.User == "bob"
+			return nil
+		}})
+	for _, tc := range []struct {
+		who, refused string
+		runAs        v2alpha1.OperationRunAs
+	}{
+		{who: "bob", runAs: v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}},
+		{who: "carol", runAs: v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}, refused: "operation run would go on as carol, which may not in payments-prod: get secrets"},
+		{who: "carol", runAs: v2alpha1.OperationRunAs{ServiceAccountName: "db-admin"}},
+	} {
+		was := above("run")
+		tc.runAs.Requires = []v2alpha1.OperationAccess{{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}}
+		was.Status.Phase, was.Status.Template.Spec.RunAs = v2alpha1.OperationPhaseFailed, &tc.runAs
+		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
+		req := created(tc.who, was)
+		is.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: tc.who, Time: &now, Force: true,
+			Invoker: &v2alpha1.OperationInvoker{User: tc.who, Groups: req.UserInfo.Groups}}
+		req.Operation, req.SubResource, req.OldObject, req.Object = admissionv1.Update, "status", req.Object, created(tc.who, is).Object
+		resp := (&Validator{Client: hub, Live: hub, Decider: everything{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+		require.Equal(t, tc.refused == "", resp.Allowed, "%+v", resp.Result)
+		if tc.refused != "" {
+			require.Contains(t, resp.Result.Message, tc.refused)
+		}
+	}
 }

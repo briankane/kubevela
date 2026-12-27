@@ -83,9 +83,6 @@ func TestAnOperationIsRefusedOnceItsSessionEnds(t *testing.T) {
 		"a resume": {startSuspended, v2alpha1.OperationPhaseSuspended, func(t *testing.T, h *hub, op *v2alpha1.Operation) {
 			h.request(t, op, "bob", v2alpha1.OperationActionResume, false)
 		}},
-		"a restart": {approvedBefore(""), v2alpha1.OperationPhaseSuspended, func(t *testing.T, h *hub, op *v2alpha1.Operation) {
-			h.request(t, op, "bob", v2alpha1.OperationActionRestart, true)
-		}},
 	} {
 		for _, ended := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: ", open", true: ", ended"}[ended], func(t *testing.T) {
@@ -102,10 +99,6 @@ func TestAnOperationIsRefusedOnceItsSessionEnds(t *testing.T) {
 				c.goOn(t, h, op)
 				h.look(t, op, 3)
 				if !ended {
-					if name == "a restart" {
-						require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
-						return
-					}
 					require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 					require.NotNil(t, op.Status.FirstStepTime)
 					return
@@ -117,8 +110,7 @@ func TestAnOperationIsRefusedOnceItsSessionEnds(t *testing.T) {
 
 				h.request(t, op, "bob", v2alpha1.OperationActionRestart, true)
 				h.look(t, op, 3)
-				require.Equal(t, sessionEnded, op.Status.Message, "a restart is no way round it")
-				require.Zero(t, h.wrote("note-stepa"))
+				require.NotEqual(t, v2alpha1.OperationPhaseCancelled, op.Status.Phase, "it is bob's to run now")
 			})
 		}
 	}
@@ -139,15 +131,14 @@ func TestOneThatWaitsForATargetIsRefusedOnceItsSessionEnds(t *testing.T) {
 	require.Equal(t, "first", h.holder(t))
 }
 
-// Once a step has run, the rest go on without the session, an approval among them included, and so does a restart.
+// Once a step has run, the rest go on without the session, an approval among them included.
 func TestARunOutlivesItsSession(t *testing.T) {
 	h := shopHub(t, approvedBefore("stepb"), "note", "note")
 	s := h.session(t, "first")
 	op := h.startIn(t, s, "run-1")
 	h.look(t, op, 3)
 	require.Equal(t, 1, h.wrote("note-stepa"))
-	began := op.Status.FirstStepTime.DeepCopy()
-	require.NotNil(t, began)
+	require.NotNil(t, op.Status.FirstStepTime)
 	h.endSession(t, s)
 	h.look(t, op, 2)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
@@ -159,7 +150,63 @@ func TestARunOutlivesItsSession(t *testing.T) {
 	h.look(t, op, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
 	require.Len(t, op.Status.Workflows[0].Steps[0].Attempts, 2)
-	require.True(t, began.Equal(op.Status.FirstStepTime))
+	require.NotNil(t, op.Status.FirstStepTime)
+}
+
+// restartIn has bob restart op in s, from step, as if its steps ran a while ago.
+func (h *hub) restartIn(t *testing.T, op *v2alpha1.Operation, s *accessv1alpha1.AccessSession, step string) {
+	t.Helper()
+	now, before := metav1.Now().Rfc3339Copy(), metav1.NewTime(time.Now().Add(-time.Minute))
+	for i := range op.Status.Workflows {
+		for j := range op.Status.Workflows[i].Steps {
+			at := &op.Status.Workflows[i].Steps[j]
+			at.FirstExecuteTime, at.LastExecuteTime = before, before
+		}
+	}
+	op.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: step, Force: true, By: onCall, Person: "bob", Time: &now,
+		Invoker: &v2alpha1.OperationInvoker{User: onCall, Person: "bob", Credential: s.Status.CredentialID}}
+	require.NoError(t, h.Client.Status().Update(context.Background(), op))
+}
+
+// A restart needs the session it was made from until the first step it runs, as a new Operation does.
+func TestARestartIsRefusedOnceItsSessionEnds(t *testing.T) {
+	const ended = "the session of role on-call that bob restarted it from has ended, so it was not run: assume the role again and restart it"
+	for _, step := range []string{"", "stepb"} {
+		for _, over := range []bool{false, true} {
+			t.Run("from "+step+map[bool]string{false: ", open", true: ", ended"}[over], func(t *testing.T) {
+				before := "stepb"
+				if step == "" {
+					before = ""
+				}
+				h := shopHub(t, approvedBefore(before), "note", "note")
+				op := h.start(t, "run-1")
+				h.look(t, op, 3)
+				h.request(t, op, "carol", v2alpha1.OperationActionApprove, false)
+				h.look(t, op, 3)
+				require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+
+				s := h.session(t, "bobs")
+				h.restartIn(t, op, s, step)
+				h.look(t, op, 3)
+				require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
+				require.Nil(t, op.Status.FirstStepTime, "the steps before it ran for the run it had")
+				require.Equal(t, "bob", op.Status.Attempts[len(op.Status.Attempts)-1].Person)
+				if over {
+					h.endSession(t, s)
+				}
+				h.request(t, op, "carol", v2alpha1.OperationActionApprove, false)
+				h.look(t, op, 3)
+				if over {
+					require.Equal(t, v2alpha1.OperationPhaseCancelled, op.Status.Phase)
+					require.Equal(t, ended, op.Status.Message)
+					require.Equal(t, 1, h.wrote("note-stepb"))
+					return
+				}
+				require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+				require.NotNil(t, op.Status.FirstStepTime)
+			})
+		}
+	}
 }
 
 // A step that KubeVela stopped during may have done its work, so what runs it again is no start.
@@ -204,6 +251,15 @@ func TestAChildNeedsNoSession(t *testing.T) {
 	why, err = r.sessionOver(context.Background(), op)
 	require.NoError(t, err)
 	require.Empty(t, why)
+
+	op.Status.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: *op.Spec.Invoker, StepSession: "1"}
+	why, err = r.sessionOver(context.Background(), op)
+	require.NoError(t, err)
+	require.Empty(t, why, "nor when its parent restarts it")
+	op.Status.Restarted.StepSession = ""
+	why, err = r.sessionOver(context.Background(), op)
+	require.NoError(t, err)
+	require.NotEmpty(t, why, "but one that a person restarts does")
 }
 
 // noSessions cannot say what sessions there are.

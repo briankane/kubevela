@@ -131,6 +131,13 @@ func TestAChildIsHeldToWhatItsParentTook(t *testing.T) {
 		"too deep": {change: func(p, c *v2alpha1.Operation) {
 			p.Labels, c.Labels[v2alpha1.LabelOperationDepth] = map[string]string{v2alpha1.LabelOperationDepth: "3"}, "4"
 		}, refused: "it would have 4 Operations above it, and this hub allows 3"},
+		"for whoever restarted its parent": {change: func(p, c *v2alpha1.Operation) {
+			c.Spec.Invoker = &v2alpha1.OperationInvoker{User: "bob"}
+			p.Status.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: *c.Spec.Invoker}
+		}},
+		"for whoever its parent was for before that": {change: func(p, _ *v2alpha1.Operation) {
+			p.Status.Restarted = &v2alpha1.OperationRestarted{OperationInvoker: v2alpha1.OperationInvoker{User: "bob"}}
+		}, refused: "spec.invoker: Forbidden"},
 		"for someone else":       {change: func(_, c *v2alpha1.Operation) { c.Spec.Invoker.User = "bob" }, refused: "spec.invoker: Forbidden"},
 		"with more groups":       {change: func(_, c *v2alpha1.Operation) { c.Spec.Invoker.Groups = append(c.Spec.Invoker.Groups, "admins") }, refused: "spec.invoker: Forbidden"},
 		"in another Application": {change: func(_, c *v2alpha1.Operation) { c.Spec.Target.Application = "billing" }, refused: "it is not in the Application Operation run runs against"},
@@ -306,7 +313,7 @@ func TestOnlyKubeVelaRestartsAChildForItsParent(t *testing.T) {
 	now := metav1.Now().Rfc3339Copy()
 	st := v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed}
 	is := st
-	is.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, StepSession: "s"}
+	is.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, By: "ann", Time: &now, StepSession: "s", Invoker: &v2alpha1.OperationInvoker{User: "ann"}}
 	resp := (&Validator{Decider: everything{}, Self: &Self{name: vela}}).Handle(context.Background(), statusWrite("ann", st, is))
 	require.False(t, resp.Allowed)
 	require.Contains(t, resp.Result.Message, "status.request.stepSession: Forbidden")

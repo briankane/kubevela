@@ -336,3 +336,36 @@ func TestTheTargetIsReadAgainAfterAStep(t *testing.T) {
 		require.Equal(t, want, reads, "after step %d", i+1)
 	}
 }
+
+// Whoever restarts an Operation is who it goes on for: its steps act as them where the template says Invoker, and nobody
+// else's access counts. Who created it stays on record.
+func TestARestartActsAsWhoeverMadeIt(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateOperation, true)
+	for name, c := range map[string]struct {
+		runAs       *v2alpha1.OperationRunAs
+		first, then string
+	}{
+		"as its invoker": {&v2alpha1.OperationRunAs{Mode: v2alpha1.OperationRunAsInvoker}, "ann", "bob"},
+		"as an account":  {&v2alpha1.OperationRunAs{ServiceAccountName: "db-admin"}, "system:serviceaccount:vela-system:db-admin", "system:serviceaccount:vela-system:db-admin"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tmpl := hubTemplate("record")
+			tmpl.Spec.RunAs = c.runAs
+			tmpl.Spec.Parameters = &v2alpha1.OperationTemplateParameters{CUE: "parameter: {size: *3 | int}"}
+			h := newHub(t, append(installed(oam.SystemDefinitionNamespace, "record", recordStep), tmpl)...)
+			op := h.run(t, "")
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
+			require.Contains(t, h.writes, request{c.first, "team/record-stepa"})
+			h.writes = nil
+			require.NoError(t, h.Client.Delete(context.Background(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "record-stepa"}}))
+
+			h.request(t, op, "bob", v2alpha1.OperationActionRestart, true)
+			h.settle(t, op)
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
+			require.Contains(t, h.writes, request{c.then, "team/record-stepa"})
+			require.Equal(t, c.then, op.Status.Resolved.RunAs)
+			require.Equal(t, "ann", op.Spec.Invoker.User)
+			require.Equal(t, "bob", op.CurrentInvoker().User)
+		})
+	}
+}
