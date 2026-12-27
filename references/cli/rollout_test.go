@@ -121,7 +121,7 @@ func newRolloutHub(objs ...client.Object) *rolloutHub {
 		}
 		return h.fail(verb, o)
 	}
-	h.Client = interceptor.NewClient(fake.NewClientBuilder().WithScheme(velaargs.Scheme).WithObjects(objs...).WithStatusSubresource(&v1beta1.ClusterRollout{}).Build(), interceptor.Funcs{
+	h.Client = interceptor.NewClient(fake.NewClientBuilder().WithScheme(velaargs.Scheme).WithObjects(objs...).WithStatusSubresource(&v1beta1.ClusterRollout{}, &v1beta1.Application{}).Build(), interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
 			if err := try("list", l); err != nil {
 				return err

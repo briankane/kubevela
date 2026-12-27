@@ -704,6 +704,19 @@ func movesOnByItself(op *v2alpha1.Operation) bool {
 	if op.Status.Template == nil {
 		return false
 	}
+	timed := timedSuspends(op.Status.Template.Spec.Workflow.Steps)
+	for i := range op.Status.Workflows {
+		for _, s := range op.Status.Workflows[i].Steps {
+			if waitsOutATime(timed, s.StepStatus, s.SubStepsStatus) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// timedSuspends are the steps that suspend a workflow for a duration, by name.
+func timedSuspends(steps []oamv1alpha1.WorkflowStep) map[string]bool {
 	timed := map[string]bool{}
 	note := func(s oamv1alpha1.WorkflowStepBase) {
 		var given struct {
@@ -713,20 +726,18 @@ func movesOnByItself(op *v2alpha1.Operation) bool {
 			timed[s.Name] = true
 		}
 	}
-	for _, s := range op.Status.Template.Spec.Workflow.Steps {
+	for _, s := range steps {
 		note(s.WorkflowStepBase)
 		for _, sub := range s.SubSteps {
 			note(sub)
 		}
 	}
-	for i := range op.Status.Workflows {
-		for _, s := range op.Status.Workflows[i].Steps {
-			for _, at := range append([]workflowv1alpha1.StepStatus{s.StepStatus}, s.SubStepsStatus...) {
-				if timed[at.Name] && (at.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending || at.Phase == workflowv1alpha1.WorkflowStepPhaseRunning) {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return timed
+}
+
+// waitsOutATime is whether a step, or one in it, is at one of timed.
+func waitsOutATime(timed map[string]bool, step workflowv1alpha1.StepStatus, in []workflowv1alpha1.StepStatus) bool {
+	return slices.ContainsFunc(append([]workflowv1alpha1.StepStatus{step}, in...), func(at workflowv1alpha1.StepStatus) bool {
+		return timed[at.Name] && (at.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending || at.Phase == workflowv1alpha1.WorkflowStepPhaseRunning)
+	})
 }

@@ -37,6 +37,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -353,7 +354,7 @@ func TestWorkflowResume(t *testing.T) {
 		expectedErr error
 	}{
 		"no app name specified": {
-			expectedErr: fmt.Errorf("please specify the name of application/workflow"),
+			expectedErr: ui.Usagef("please specify the name of application/workflow"),
 		},
 		"workflow not suspended": {
 			app: &v1beta1.Application{
@@ -493,7 +494,7 @@ func TestWorkflowTerminate(t *testing.T) {
 		expectedErr error
 	}{
 		"no app name specified": {
-			expectedErr: fmt.Errorf("please specify the name of application/workflow"),
+			expectedErr: ui.Usagef("please specify the name of application/workflow"),
 		},
 		"workflow not running": {
 			app: &v1beta1.Application{
@@ -620,7 +621,7 @@ func TestWorkflowRestart(t *testing.T) {
 		expectedErr error
 	}{
 		"no app name specified": {
-			expectedErr: fmt.Errorf("please specify the name of application/workflow"),
+			expectedErr: ui.Usagef("please specify the name of application/workflow"),
 		},
 		"workflow not running": {
 			app: &v1beta1.Application{
@@ -704,7 +705,7 @@ func TestWorkflowRollback(t *testing.T) {
 		expectedErr error
 	}{
 		"no app name specified": {
-			expectedErr: fmt.Errorf("please specify the name of application/workflow"),
+			expectedErr: ui.Usagef("please specify the name of application/workflow"),
 		},
 		"workflow running": {
 			app: &v1beta1.Application{
