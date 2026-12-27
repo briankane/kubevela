@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -33,6 +34,10 @@ type Members struct{ Client client.Client }
 // Of is what user belongs to.
 func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*views.Membership, error) {
 	tenants, projects, err := m.load(hub(ctx))
+	if err != nil {
+		return nil, err
+	}
+	conns, _, err := tenancy.PlatformConfigs(hub(ctx), m.Client)
 	if err != nil {
 		return nil, err
 	}
@@ -61,10 +66,28 @@ func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*view
 		v := views.TenantMembership{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Projects: own[t.Name], Roles: b.Holds, Assumes: b.Assumes}
 		if b.In() {
 			v.Status, v.Message = tenancy.Readiness(t, t.Status.Conditions)
+			for _, r := range tenancy.SharesWith(tenants, conns, t.Name) {
+				c := connection(r.Connection)
+				c.To = r.Tenant
+				v.Connections = append(v.Connections, c)
+			}
+			for _, x := range tenancy.SharedWithIt(tenants, conns, t.Name) {
+				c := connection(x)
+				c.From = x.From
+				v.Connections = append(v.Connections, c)
+			}
 		}
 		out.Status.Tenants = append(out.Status.Tenants, v)
 	}
 	return out, nil
+}
+
+func connection(c accessrules.Connection) views.TenantConnection {
+	out := views.TenantConnection{Configs: c.Configs, ConfigMaps: c.ConfigMaps, Secrets: c.Secrets}
+	for _, r := range c.Rules {
+		out.Rules = append(out.Rules, views.TenantConnectionRule{Kinds: r.Kinds, Verbs: r.Verbs})
+	}
+	return out
 }
 
 // load is every Tenant, by name, and every project.

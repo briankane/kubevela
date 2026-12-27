@@ -23,8 +23,10 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	api "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/apiserver/views"
@@ -53,4 +55,25 @@ func TestMembershipSaysNothingOfWhatSomebodyIsNotIn(t *testing.T) {
 	got, err = (&views.Members{Client: c}).Of(context.Background(), authenticationv1.UserInfo{Username: "eve"})
 	require.NoError(t, err)
 	require.Empty(t, got.Status)
+}
+
+func TestATenantsPeopleAreToldItsConnections(t *testing.T) {
+	user := func(n string) rbacv1.Subject {
+		return rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: n}
+	}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: user("lead")}}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "retail"}}, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "search"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: user("dev"), Role: "viewer"}}}},
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "links"}, Spec: configv1alpha1.ConfigSpec{TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: "namespace-access"},
+			Properties: &runtime.RawExtension{Raw: []byte(`{"connections":[{"name":"a","from":"payments","to":"retail","configs":true,"rules":[{"kinds":["Deployment.v1.apps"],"verbs":["get"]}]},{"name":"b","from":"search","to":"payments","secrets":true}]}`)}}},
+	).Build()
+	of := func(who string) []api.TenantConnection {
+		got, err := (&views.Members{Client: c}).Of(context.Background(), authenticationv1.UserInfo{Username: who})
+		require.NoError(t, err)
+		require.Equal(t, "payments", got.Status.Tenants[0].Name)
+		return got.Status.Tenants[0].Connections
+	}
+	require.Equal(t, []api.TenantConnection{{To: "retail", Configs: true, Rules: []api.TenantConnectionRule{{Kinds: []string{"Deployment.v1.apps"}, Verbs: []string{"get"}}}}, {From: "search", Secrets: true}}, of("lead"))
+	require.Empty(t, of("dev"), "somebody in one project shares nothing")
 }

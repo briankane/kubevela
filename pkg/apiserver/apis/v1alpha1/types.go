@@ -339,6 +339,25 @@ type TenantMembership struct {
 	// Roles they hold there, and Assumes those they may assume for a session: tenant-admin, or a role in every project below.
 	Roles   []string `json:"roles,omitempty"`
 	Assumes []string `json:"assumes,omitempty"`
+	// Connections are told to its own people, not to those only in a project of it.
+	Connections []TenantConnection `json:"connections,omitempty"`
+}
+
+// TenantConnection is one between a Tenant and another, and what it opens for sharing.
+type TenantConnection struct {
+	// To is a Tenant that this one may share with, or From one that may share with it.
+	To         string                 `json:"to,omitempty"`
+	From       string                 `json:"from,omitempty"`
+	Configs    bool                   `json:"configs,omitempty"`
+	ConfigMaps bool                   `json:"configMaps,omitempty"`
+	Secrets    bool                   `json:"secrets,omitempty"`
+	Rules      []TenantConnectionRule `json:"rules,omitempty"`
+}
+
+// TenantConnectionRule opens further kinds, as Kind.version[.group], with the verbs listed.
+type TenantConnectionRule struct {
+	Kinds []string `json:"kinds"`
+	Verbs []string `json:"verbs"`
 }
 
 // ProjectMembership is a project they are in.
