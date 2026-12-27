@@ -1034,12 +1034,23 @@ func (k *kubeConfigFactory) DeleteConfig(ctx context.Context, namespace, name st
 		return fmt.Errorf("fail to delete the config %s:%w", name, err)
 	}
 	if crBacked {
-		if err := k.cli.Delete(ctx, &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}); err != nil && !apierrors.IsNotFound(err) {
+		cfg := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}}
+		if err := k.cli.Get(ctx, client.ObjectKeyFromObject(cfg), cfg); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("fail to delete the config %s:%w", name, err)
+		}
+		if err := k.cli.Delete(ctx, cfg); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("fail to delete the config %s:%w", name, err)
 		}
 		// the Secret and outputs follow the Config through owner references; the companion
 		// properties Secret has none (it must exist before the Config), so it goes here
-		if err := DeletePropertiesSecretOf(ctx, k.cli, namespace, name); err != nil {
+		err := DeletePropertiesSecretOf(ctx, k.cli, namespace, name)
+		if apierrors.IsForbidden(err) {
+			if cfg.Spec.PropertiesFrom == nil || cfg.Annotations[AnnotationRequestedBy] != "" {
+				return nil // it has none, or the hub made one that the Config owns
+			}
+			return fmt.Errorf("%w (%s/%s)", ErrPropertiesSecretKept, namespace, PropertiesSecretName(name))
+		}
+		if err != nil {
 			return fmt.Errorf("fail to delete the properties secret of config %s:%w", name, err)
 		}
 		return nil
