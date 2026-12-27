@@ -341,6 +341,15 @@ type TenantMembership struct {
 	Assumes []string `json:"assumes,omitempty"`
 	// Connections are told to its own people, not to those only in a project of it.
 	Connections []TenantConnection `json:"connections,omitempty"`
+	// Operators are told to them too.
+	Operators []TenantOperator `json:"operators,omitempty"`
+}
+
+// TenantOperator is what a project role runs and approves in a Tenant, by impact.
+type TenantOperator struct {
+	Role     string   `json:"role"`
+	Runs     []string `json:"runs,omitempty"`
+	Approves []string `json:"approves,omitempty"`
 }
 
 // TenantConnection is one between a Tenant and another, and what it opens for sharing.
@@ -410,7 +419,10 @@ type GrantOptionsStatus struct {
 // GrantOption is something that may be granted: one thing, or a group of them that later ones join.
 type GrantOption struct {
 	Name string `json:"name"`
-	Role string `json:"role"`
+	// Role grants it; one of the Platform's rules, cluster-rule/<name> or namespace-rule/<name>, has none.
+	Role string `json:"role,omitempty"`
+	// Title says what a rule is for.
+	Title string `json:"title,omitempty"`
 	// Granted is set where it is granted here, by itself.
 	Granted bool `json:"granted,omitempty"`
 	// From are those above who give it already: the hub, or a Tenant's alias.
@@ -419,11 +431,14 @@ type GrantOption struct {
 	Deprecated string `json:"deprecated,omitempty"`
 }
 
-// GrantLists are the roles in a Tenant's or a project's grants and operations, or in a Tenant's ceiling for a limit.
+// GrantLists are a Tenant's or a project's fields of these names, or a Tenant's ceiling for a limit.
 type GrantLists struct {
 	Grants     []string `json:"grants,omitempty"`
 	Operations []string `json:"operations,omitempty"`
 	Ceiling    []string `json:"ceiling,omitempty"`
+
+	ClusterScopedRules     []string `json:"clusterScopedRules,omitempty"`
+	PlatformNamespaceRules []string `json:"platformNamespaceRules,omitempty"`
 }
 
 // DeepCopyObject implements runtime.Object.

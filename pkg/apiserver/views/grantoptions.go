@@ -69,10 +69,10 @@ func (f *GrantFinder) Find(ctx context.Context, ns string, o *views.GrantOptions
 		now, st.Now.Ceiling = t.Spec.Ceiling, t.Spec.Ceiling
 	case p != nil:
 		now = slices.Concat(p.Spec.Grants, p.Spec.Operations)
-		st.Now = views.GrantLists{Grants: p.Spec.Grants, Operations: p.Spec.Operations}
+		st.Now = views.GrantLists{Grants: p.Spec.Grants, Operations: p.Spec.Operations, ClusterScopedRules: p.Spec.ClusterScopedRules, PlatformNamespaceRules: p.Spec.PlatformNamespaceRules}
 	default:
 		now = slices.Concat(t.Spec.Grants, t.Spec.Operations)
-		st.Now = views.GrantLists{Grants: t.Spec.Grants, Operations: t.Spec.Operations}
+		st.Now = views.GrantLists{Grants: t.Spec.Grants, Operations: t.Spec.Operations, ClusterScopedRules: t.Spec.ClusterScopedRules, PlatformNamespaceRules: t.Spec.PlatformNamespaceRules}
 	}
 	nodes := c.Visible(limits)
 	names, granted := grants.Names(nodes), grants.Granted(nodes, now)
@@ -89,6 +89,15 @@ func (f *GrantFinder) Find(ctx context.Context, ns string, o *views.GrantOptions
 		}
 		st.Options = append(st.Options, opt)
 	}
+	var rules []grants.Rule
+	if !o.Spec.Limit {
+		if rules, err = grants.Rules(ctx, f.Client, level, p); err != nil {
+			return nil, err
+		}
+	}
+	for _, r := range rules {
+		st.Options = append(st.Options, views.GrantOption{Name: r.Name, Title: r.Title, Granted: r.Taken, From: r.From})
+	}
 	slices.SortFunc(st.Options, func(a, b views.GrantOption) int { return strings.Compare(a.Name, b.Name) })
 
 	st.Next = st.Now
@@ -99,18 +108,26 @@ func (f *GrantFinder) Find(ctx context.Context, ns string, o *views.GrantOptions
 		return nil, apierrors.NewBadRequest("Tenant " + t.Name + " has no limit to take anything from: add what it may be given")
 	}
 	for _, name := range o.Spec.Remove {
-		i := slices.IndexFunc(st.Options, func(x views.GrantOption) bool { return x.Name == name || x.Role == name })
+		i := slices.IndexFunc(st.Options, func(x views.GrantOption) bool { return x.Name == name || x.Role != "" && x.Role == name })
 		if i >= 0 && !st.Options[i].Granted && len(st.Options[i].From) > 0 {
 			return nil, apierrors.NewBadRequest(fmt.Sprintf("%s is not granted here: it comes from %s", name, strings.Join(st.Options[i].From, ", ")))
 		}
 	}
-	want, err := grants.Change(nodes, granted, o.Spec.Add, o.Spec.Remove)
+	add, addRules := apart(o.Spec.Add)
+	remove, removeRules := apart(o.Spec.Remove)
+	if o.Spec.Limit && len(addRules)+len(removeRules) > 0 {
+		return nil, apierrors.NewBadRequest("a limit holds none of the Platform's rules: whom one is offered to is the Platform's to say")
+	}
+	want, err := grants.Change(nodes, granted, add, remove)
 	if err != nil {
 		return nil, apierrors.NewBadRequest(err.Error())
 	}
 	next := grants.Settle(nodes, now, want)
 	if !o.Spec.Limit {
 		st.Next = views.GrantLists{Grants: grants.Split(next, false), Operations: grants.Split(next, true)}
+		if st.Next.ClusterScopedRules, st.Next.PlatformNamespaceRules, err = grants.ChangeRules(rules, st.Now.ClusterScopedRules, st.Now.PlatformNamespaceRules, addRules, removeRules); err != nil {
+			return nil, apierrors.NewBadRequest(err.Error())
+		}
 		return out, nil
 	}
 	if !st.Limited {
@@ -125,6 +142,18 @@ func (f *GrantFinder) Find(ctx context.Context, ns string, o *views.GrantOptions
 	}
 	st.Next.Ceiling = next
 	return out, nil
+}
+
+// apart is what is asked for, and the Platform's rules among it.
+func apart(asked []string) (others, rules []string) {
+	for _, name := range asked {
+		if grants.IsRule(name) {
+			rules = append(rules, name)
+		} else {
+			others = append(others, name)
+		}
+	}
+	return others, rules
 }
 
 // at is the Tenant ns is of, with those above it, and its project where it is a project's. It is an error for somebody who
