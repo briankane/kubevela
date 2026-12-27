@@ -352,7 +352,7 @@ func TestAChainIsInTheNameOfWhoCreatedIt(t *testing.T) {
 	w.untilOver(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
 	require.Equal(t, "canary=RolledBack prod=Failed", children(ro))
-	require.Contains(t, ro.Status.Children[1].Message, "ann may not update p1")
+	require.Contains(t, ro.Status.Children[1].Message, "ann may neither update nor operate p1")
 	require.Equal(t, "1 1 1", w.on())
 }
 

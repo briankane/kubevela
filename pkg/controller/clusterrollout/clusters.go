@@ -34,6 +34,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
@@ -43,7 +45,7 @@ import (
 )
 
 // fleet is what ro's steps move clusters with. KubeVela moves them itself, since no Role can allow one field of the clusters
-// a selector picks: it moves only those ro has, and those ro's invoker may update.
+// a selector picks: it moves only those ro has, and those ro's invoker may update or operate.
 type fleet struct {
 	*Reconciler
 	// ctx is KubeVela's own.
@@ -117,7 +119,7 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 	}
 	switch {
 	case len(not) > 0:
-		return "", fmt.Sprintf("%s may not update %s", f.ro.Spec.Invoker.User, strings.Join(not, ", ")), nil
+		return "", fmt.Sprintf("%s may neither update nor operate %s", f.ro.Spec.Invoker.User, strings.Join(not, ", ")), nil
 	case len(broken) > 0:
 		return "", clusterrequires.RolloutBreaks(revision, broken), nil
 	case len(busy) > 0:
@@ -196,11 +198,18 @@ func (f *fleet) mine(sc *v1beta1.SpokeCluster) bool {
 	return sc.Status.Rollout != nil && sc.Status.Rollout.UID == f.ro.UID
 }
 
-// may reports whether ro's invoker may update sc.
+// may reports whether ro's invoker may update sc, or operate the cluster.
 func (f *fleet) may(sc *v1beta1.SpokeCluster) (bool, error) {
 	who := authenticationv1.UserInfo{Username: f.ro.Spec.Invoker.User, Groups: f.ro.Spec.Invoker.Groups}
-	return auth.UserCan(f.ctx, f.Client, who, authorizationv1.ResourceAttributes{
-		Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: v1beta1.SpokeClusterGVR.Resource, Namespace: sc.Namespace, Name: sc.Name})
+	for _, attrs := range []authorizationv1.ResourceAttributes{
+		{Verb: "update", Group: v1beta1.Group, Version: v1beta1.Version, Resource: v1beta1.SpokeClusterGVR.Resource, Namespace: sc.Namespace, Name: sc.Name},
+		{Verb: access.VerbOperate, Group: roles.GroupCluster, Resource: "virtualclusters", Namespace: sc.Namespace, Name: sc.Name},
+	} {
+		if may, err := auth.UserCan(f.ctx, f.Client, who, attrs); err != nil || may {
+			return may, err
+		}
+	}
+	return false, nil
 }
 
 // busy is the other rollout sc is in, or "". One that is over leaves it to those that the same rollout started after it.
@@ -401,7 +410,7 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 		return false, err
 	}
 	if !may {
-		w.bad(c, f.ro.Spec.Invoker.User+" may not update this cluster")
+		w.bad(c, f.ro.Spec.Invoker.User+" may neither update nor operate this cluster")
 		return false, nil
 	}
 	who, err := f.breaks(sc, c.To)

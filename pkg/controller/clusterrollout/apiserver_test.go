@@ -76,7 +76,7 @@ func TestAgainstAnAPIServer(t *testing.T) {
 	refused := w.begin("refused", "")
 	w.until(refused)
 	require.Equal(t, v1beta1.RolloutFailed, refused.Status.Phase)
-	require.Contains(t, refused.Status.Message, "ann may not update c1, p1, p2")
+	require.Contains(t, refused.Status.Message, "ann may neither update nor operate c1, p1, p2")
 
 	w.broken["p2"] = true
 	bad := w.begin("bad", twoWaves, mayAll)

@@ -65,7 +65,7 @@ type world struct {
 	r *Reconciler
 	// broken are the clusters that do not get healthy on standard-v2.0.0.
 	broken map[string]bool
-	// denied are the clusters ann may not update.
+	// denied are the clusters that neither ann, who may update the others, nor bea, who may operate them, has a right to.
 	denied map[string]bool
 	// wrote is who wrote each ConfigMap that a step wrote.
 	wrote map[string]string
@@ -154,7 +154,9 @@ func newWorld(t *testing.T) *world {
 			switch o := o.(type) {
 			case *authorizationv1.SubjectAccessReview:
 				a := o.Spec.ResourceAttributes
-				o.Status.Allowed = o.Spec.User == "ann" && a.Verb == "update" && a.Resource == "spokeclusters" && a.Namespace == "infra" && !w.denied[a.Name]
+				update := o.Spec.User == "ann" && a.Verb == "update" && a.Group == v1beta1.Group && a.Resource == "spokeclusters"
+				operate := o.Spec.User == "bea" && a.Verb == "operate" && a.Group == "cluster.core.oam.dev" && a.Resource == "virtualclusters"
+				o.Status.Allowed = (update || operate) && a.Namespace == "infra" && !w.denied[a.Name]
 				return nil
 			default:
 				who := "KubeVela"
@@ -735,8 +737,8 @@ func TestWhatCannotStart(t *testing.T) {
 		phase  v1beta1.ClusterRolloutPhase
 		want   string
 	}{
-		"may not update one of them": {func(w *world, _ *v1beta1.ClusterRollout) { w.denied["p2"] = true }, v1beta1.RolloutFailed, "ann may not update p2"},
-		"somebody else":              {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "bob" }, v1beta1.RolloutFailed, "bob may not update c1, p1, p2"},
+		"may not update one of them": {func(w *world, _ *v1beta1.ClusterRollout) { w.denied["p2"] = true }, v1beta1.RolloutFailed, "ann may neither update nor operate p2"},
+		"somebody else":              {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "bob" }, v1beta1.RolloutFailed, "bob may neither update nor operate c1, p1, p2"},
 		"nobody on record":           {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker = nil }, v1beta1.RolloutFailed, "spec.invoker is empty"},
 		"a group and no user":        {func(_ *world, ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "" }, v1beta1.RolloutFailed, "spec.invoker is empty"},
 		"two sub-steps by one name": {func(_ *world, ro *v1beta1.ClusterRollout) {
@@ -768,6 +770,24 @@ func TestWhatCannotStart(t *testing.T) {
 	}
 }
 
+// Whoever may operate a cluster need not be let change it to move it to another version.
+func TestAnOperatorMovesClusters(t *testing.T) {
+	bea := func(ro *v1beta1.ClusterRollout) { ro.Spec.Invoker.User = "bea" }
+	w := newWorld(t)
+	ro := w.begin("r", twoWaves, bea)
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+	require.Equal(t, "2 2 2", w.on())
+
+	w = newWorld(t)
+	w.denied["p2"] = true
+	ro = w.begin("r", twoWaves, bea)
+	w.look(ro, 2)
+	require.Equal(t, v1beta1.RolloutFailed, ro.Status.Phase)
+	require.Equal(t, "bea may neither update nor operate p2", ro.Status.Message)
+	require.Equal(t, "1 1 1", w.on())
+}
+
 // What ann may do is asked again as each cluster is moved.
 func TestAccessLostMeanwhile(t *testing.T) {
 	w := newWorld(t)
@@ -776,7 +796,7 @@ func TestAccessLostMeanwhile(t *testing.T) {
 	w.denied["p1"] = true
 	w.until(ro)
 	require.Equal(t, v1beta1.RolloutRolledBack, ro.Status.Phase, ro.Status.Message)
-	require.Contains(t, ro.Status.Message, "p1: ann may not update this cluster")
+	require.Contains(t, ro.Status.Message, "p1: ann may neither update nor operate this cluster")
 	require.Equal(t, "1 1 1", w.on())
 	require.Nil(t, w.get("p2").Status.Rollout.MovedAt)
 }

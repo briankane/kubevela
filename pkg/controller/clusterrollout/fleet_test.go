@@ -154,7 +154,7 @@ func TestMoving(t *testing.T) {
 	w.denied["p2"] = true
 	got, err = f.Move("a", []string{"c1", "p2"}, time.Minute)
 	require.NoError(t, err)
-	require.Equal(t, failed("p2: ann may not update this cluster; 1 updated to standard-v2.0.0"), got.Outcome)
+	require.Equal(t, failed("p2: ann may neither update nor operate this cluster; 1 updated to standard-v2.0.0"), got.Outcome)
 	require.Equal(t, "2 2 1", w.on())
 }
 
