@@ -588,6 +588,7 @@ func JoinClusterByKubeConfig(ctx context.Context, cli client.Client, kubeconfigP
 // DetachClusterArgs args for detaching cluster
 type DetachClusterArgs struct {
 	managedClusterKubeConfigPath string
+	access                       DetachClusterAccessOption
 }
 
 func newDetachClusterArgs(options ...DetachClusterOption) *DetachClusterArgs {
@@ -636,7 +637,9 @@ func DetachCluster(ctx context.Context, cli client.Client, clusterName string, o
 		// (join overwrite is what we refuse); operators who detach by name are
 		// explicit about tearing the registration down.
 		uid := clusterSecret.UID
+		undo := args.access.takeAccess(ctx, cli, clusterSecret)
 		if err := cli.Delete(ctx, clusterSecret, client.Preconditions{UID: &uid}); err != nil {
+			undo()
 			return errors.Wrapf(err, "failed to detach cluster %s", clusterName)
 		}
 	case clusterv1alpha1.CredentialType(credential.GatewayCredentialTypeProvider):
@@ -647,8 +650,10 @@ func DetachCluster(ctx context.Context, cli client.Client, clusterName string, o
 		if _, ok := clusterSecret.Labels[credential.LabelKeyProviderRegistration]; ok {
 			return fmt.Errorf("secret %s is a credential provider registration, not a cluster", clusterName)
 		}
+		undo := args.access.takeAccess(ctx, cli, clusterSecret)
 		uid, rv := clusterSecret.UID, clusterSecret.ResourceVersion
 		if err := cli.Delete(ctx, clusterSecret, client.Preconditions{UID: &uid, ResourceVersion: &rv}); err != nil {
+			undo()
 			return errors.Wrapf(err, "failed to detach cluster %s", clusterName)
 		}
 	case clusterv1alpha1.CredentialTypeOCMManagedCluster:
