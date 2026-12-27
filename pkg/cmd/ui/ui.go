@@ -65,6 +65,11 @@ func New(streams util.IOStreams, o Options) *UI {
 	}
 }
 
+// Answering is a UI where somebody types plain lines into streams.In, for tests of what a command asks.
+func Answering(streams util.IOStreams) *UI {
+	return &UI{IOStreams: streams, interactive: true, accessible: true}
+}
+
 func isTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
 	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
