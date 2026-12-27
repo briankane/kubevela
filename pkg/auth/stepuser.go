@@ -128,17 +128,21 @@ func userFor(ctx context.Context, p string) (user.Info, bool) {
 	return u, named
 }
 
-// awayRefusal is what a step's author or runner needs to know when a joined cluster refuses a request to p with ctx: who
-// the step acts as there, and what would let it. It is "" for any other request.
-func awayRefusal(ctx context.Context, p string) string {
-	away, ok := ctx.Value(awayStepUserKey{}).(awayStepUser)
-	if !ok || away.Info == nil || !leavesHub(p) {
+// stepRefusal is what a step's author or runner needs to know when a cluster refuses a request to p with ctx: who the
+// Operation acts as there, and what would let it. It is "" for what no Operation's step asks.
+func stepRefusal(ctx context.Context, p string) string {
+	who, ok := userFor(ctx, p)
+	if _, step := ctx.Value(awayStepUserKey{}).(awayStepUser); !ok || !step {
 		return ""
 	}
+	where := "on the hub"
+	if leavesHub(p) {
+		where = "in cluster " + clusterAt(p)
+	}
 	advice := "start it again from a role that has it"
-	name := away.GetName()
+	name := who.GetName()
 	if _, _, role := sessions.RoleOf(name); !role && strings.HasPrefix(name, serviceaccount.ServiceAccountUsernamePrefix) {
 		advice = "give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it"
 	}
-	return fmt.Sprintf("the Operation acts as %s in cluster %s, which has no such access there: %s", name, clusterAt(p), advice)
+	return fmt.Sprintf("the Operation acts as %s %s, which has no such access there: %s", name, where, advice)
 }

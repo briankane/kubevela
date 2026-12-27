@@ -162,7 +162,7 @@ func TestARefusalReadsAsTheAPIServers(t *testing.T) {
 }
 
 // A cluster's refusal says who the Operation acts as there and what to do, and is still the API server's refusal.
-func TestARefusalOfAJoinedClusterSaysWhoTheStepActsAs(t *testing.T) {
+func TestARefusalSaysWhoTheStepActsAs(t *testing.T) {
 	project := &user.DefaultInfo{Name: "system:serviceaccount:vela-system:vela-project"}
 	role := &user.DefaultInfo{Name: "system:serviceaccount:vela-system:vela-role-clusters-view"}
 	ann := &user.DefaultInfo{Name: "ann"}
@@ -188,7 +188,7 @@ func TestARefusalOfAJoinedClusterSaysWhoTheStepActsAs(t *testing.T) {
 			`start it again from a role that has it`},
 		"a person":                     {joined, ann, ann, 403, string(said), theirs + `: the Operation acts as ann in cluster edge, which has no such access there: start it again from a role that has it`},
 		"KubeVela":                     {joined, ann, nil, 403, string(said), theirs},
-		"the hub":                      {hub, ann, project, 403, string(said), theirs},
+		"the hub":                      {hub, ann, project, 403, string(said), theirs + `: the Operation acts as ann on the hub, which has no such access there: start it again from a role that has it`},
 		"another error, not a refusal": {joined, ann, project, 404, strings.ReplaceAll(strings.ReplaceAll(string(said), "403", "404"), "Forbidden", "NotFound"), theirs},
 	} {
 		t.Run(name, func(t *testing.T) {

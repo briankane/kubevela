@@ -79,7 +79,7 @@ func (rt *impersonatingRoundTripper) RoundTrip(req *http.Request) (*http.Respons
 	if err != nil || resp == nil || resp.StatusCode != http.StatusForbidden || !named {
 		return resp, err
 	}
-	if why := awayRefusal(ctx, req.URL.Path); why != "" {
+	if why := stepRefusal(ctx, req.URL.Path); why != "" {
 		return explain(resp, why)
 	}
 	return resp, nil
