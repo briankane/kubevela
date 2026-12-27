@@ -1057,7 +1057,7 @@ The solid path is the only part that does any work: the target is rendered and i
 | `context.cluster` | the name of the cluster this execution is targeting, as a string | all three | existing |
 | `context.clusterVersion` | the target cluster's Kubernetes version | all three | existing |
 | `context.componentName` | the target Component's name | Component | KEP-2.16 (`#ComponentIdentity`) |
-| `context.componentType` | the target's component type, the thing `allowedComponentTypes` matches | Component | existing |
+| `context.componentType` | the target's component type; `allowedComponentTypes` matches the one in the Application's spec, whatever an override makes it in a cluster | Component | existing |
 | `context.componentParams` | the target component's own `properties`, as its `healthPolicy` sees them | Component | existing (`comp.Params`) |
 | `context.revision` | the target's component revision | Component | existing |
 | `context.replicaKey` | the replica key, where the target is replicated | Component | existing |
@@ -1125,6 +1125,8 @@ Note the Application workflow already sets `CompName: app.Name` (`generateContex
 The component's own properties are a third thing again, and they are available as `context.componentParams`. `Component.GetTemplateContext` already sets them (`templateContext[velaprocess.ParameterFieldName] = comp.Params`, `pkg/appfile/appfile.go`), which is what a `healthPolicy` reads as `parameter`; an Operation surfaces the same values under a name that does not collide.
 
 They are not the same as `context.output.spec`. That is the *rendered* workload, the output of the component's template, so a property like `version: "15"` may be transformed, renamed or absorbed on the way through and never appear verbatim. A step that needs what the component was configured with should read `context.componentParams`; one that needs what actually exists in the cluster should read `context.output`.
+
+**Both are the component as its cluster has it.** Where an override policy changes the component in one cluster, an Operation there reads the changed type, properties, traits and objects, and one in another cluster reads its own. KubeVela works it out from the Application's deploy steps: the last one to put the component in that cluster and namespace says which overrides apply, and a step the workflow skipped says nothing. A component no deploy step puts there is read as the Application's spec has it. `context.components` is the Application's own list, the same in every cluster.
 
 So there are three parameter-shaped things in scope, and they answer different questions:
 
