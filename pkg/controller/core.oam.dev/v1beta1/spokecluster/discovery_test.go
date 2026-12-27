@@ -29,11 +29,13 @@ import (
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
 	metricsv1beta1 "k8s.io/metrics/pkg/apis/metrics/v1beta1"
@@ -41,6 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -493,6 +496,70 @@ var _ = It("ReconcileReadsInventoryOncePerInterval", func() {
 	if reads != 2 {
 		t.Errorf("inventory read %d times, want a second read once the interval passed", reads)
 	}
+})
+
+// What a Provision plane changed, the cluster's version among it, is read once the plane is healthy.
+var _ = It("ReconcileReadsInventoryOnceAProvisionPlaneIsDone", func() {
+	t := GinkgoT()
+	sc := connectableSpoke("spoke-upgraded")
+	r := connectedReconciler(t, sc)
+	r.inventoryInterval = 5 * time.Minute
+	reads, version, fails := 0, "v1.35.8", false
+	r.discoverFn = func(_ context.Context, _ *v1beta1.SpokeCluster, _ *credential.Materialized, _ time.Duration) (*v1beta1.SpokeClusterInfo, error) {
+		reads++
+		if fails {
+			return nil, errors.New("not now")
+		}
+		return &v1beta1.SpokeClusterInfo{ClusterID: testClusterID, KubernetesVersion: version}, nil
+	}
+	// pass has the blueprint's controller say how the planes are, which brings a pass where it matters, and makes one.
+	pass := func(stage v1beta1.ClusterPlaneStage, phase v1beta1.SpokePlanePhase, revision, given string) (brought bool, info *v1beta1.SpokeClusterInfo) {
+		was := readSpoke(t, r, sc)
+		is := was.DeepCopy()
+		is.Status.Planes = []v1beta1.SpokeClusterPlane{{Name: "cluster", Stage: stage, Phase: phase, Revision: revision, Given: &runtime.RawExtension{Raw: []byte(given)}}}
+		Expect(r.Status().Update(context.Background(), is)).To(Succeed())
+		_, err := reconcileOnce(t, r, sc)
+		Expect(err).NotTo(HaveOccurred())
+		return ignoreOwnStatusWrites.Update(event.UpdateEvent{ObjectOld: was, ObjectNew: is}), readSpoke(t, r, sc).Status.ClusterInfo
+	}
+	const (
+		provision   = v1beta1.ClusterPlaneProvision
+		progressing = v1beta1.SpokePlaneProgressing
+		healthy     = v1beta1.SpokePlaneHealthy
+	)
+	pass(provision, healthy, "eks-v1", `{"version":"1.35"}`)
+	Expect(reads).To(Equal(1))
+
+	version = "v1.36.8"
+	brought, info := pass(provision, progressing, "eks-v1", `{"version":"1.36"}`)
+	Expect(brought).To(BeFalse())
+	Expect(info.KubernetesVersion).To(Equal("v1.35.8"), "it is still being upgraded")
+	brought, info = pass(provision, healthy, "eks-v1", `{"version":"1.36"}`)
+	Expect(brought).To(BeTrue())
+	Expect(info.KubernetesVersion).To(Equal("v1.36.8"))
+	Expect(reads).To(Equal(2))
+
+	By("reading it again after a read that failed")
+	fails = true
+	pass(provision, healthy, "eks-v2", `{"version":"1.36"}`)
+	fails, version = false, "v1.36.9"
+	_, info = pass(provision, healthy, "eks-v2", `{"version":"1.36"}`)
+	Expect(info.KubernetesVersion).To(Equal("v1.36.9"))
+	Expect(reads).To(Equal(4))
+
+	By("not reading it where nothing new is done")
+	pass(provision, progressing, "eks-v2", `{"version":"1.36"}`)
+	pass(provision, healthy, "eks-v2", `{"version":"1.36"}`)
+	brought, _ = pass(v1beta1.ClusterPlaneDeploy, healthy, "addons-v2", `{}`)
+	Expect(brought).To(BeFalse())
+	Expect(reads).To(Equal(4))
+
+	By("not reading every cluster at once where the controller starts again")
+	r.provisionedAtRead.Delete(client.ObjectKeyFromObject(sc))
+	pass(provision, healthy, "eks-v2", `{"version":"1.36"}`)
+	Expect(reads).To(Equal(4))
+	pass(provision, healthy, "eks-v3", `{"version":"1.36"}`)
+	Expect(reads).To(Equal(5))
 })
 
 // The InfoSynced reasons a discovery failure reports, and what is kept of clusterInfo.

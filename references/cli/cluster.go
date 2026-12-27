@@ -407,7 +407,10 @@ func NewClusterDetachCommand(c *common.Args) *cobra.Command {
 				return err
 			}
 			err = multicluster.DetachCluster(context.Background(), cli, clusterName,
-				multicluster.DetachClusterManagedClusterKubeConfigPathOption(configPath))
+				multicluster.DetachClusterManagedClusterKubeConfigPathOption(configPath),
+				multicluster.DetachClusterAccessOption{Client: cli, Left: func(err error) {
+					cmd.PrintErrf("KubeVela's access may still be on the cluster: %s\n", err)
+				}})
 			if err != nil {
 				return err
 			}

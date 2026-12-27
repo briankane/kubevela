@@ -319,6 +319,10 @@ type Reconciler struct {
 	// Held in memory: a restart reads each spoke once more, which is harmless.
 	inventoryReadAt sync.Map
 
+	// provisionedAtRead holds, per spoke, the Provision planes that were healthy when the inventory was last read. After a
+	// restart it starts from those that are, so that not every spoke is read at once.
+	provisionedAtRead sync.Map
+
 	// cloudReadAt holds, per provider spoke, when status.cloud was last read from the
 	// ClusterGateway object, so the reads follow the inventory interval (see syncCloud).
 	cloudReadAt sync.Map
