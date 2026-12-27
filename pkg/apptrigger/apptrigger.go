@@ -209,7 +209,7 @@ func build(ctx context.Context, app *v1beta1.Application, at v1beta1.Application
 	var shape engine.Shaper
 	var err error
 	switch {
-	case builtinSource(at.Source.Type):
+	case IsBuiltinSource(at.Source.Type):
 		src, err = engine.ParseSource(at.Source.Type, at.Source.Properties)
 	case s.Sources == nil:
 		err = fmt.Errorf("a %s source is a TriggerDefinition, which cannot be read here", at.Source.Type)
@@ -228,7 +228,7 @@ func build(ctx context.Context, app *v1beta1.Application, at v1beta1.Application
 		// A TriggerDefinition, which only an administrator installs, may
 		// watch vela-system; its Shaper then hides the objects it sees.
 		ownNamespace := r.Namespace == "" || r.Namespace == app.Namespace
-		if !ownNamespace && (builtinSource(at.Source.Type) || r.Namespace != DefinitionNamespace || shape == nil) {
+		if !ownNamespace && (IsBuiltinSource(at.Source.Type) || r.Namespace != DefinitionNamespace || shape == nil) {
 			return engine.Trigger{}, field.Invalid(props.Child("namespace"), r.Namespace,
 				"a trigger watches the Application's own namespace only")
 		}
@@ -281,8 +281,8 @@ func build(ctx context.Context, app *v1beta1.Application, at v1beta1.Application
 	return t, nil
 }
 
-// builtinSource is a source type the engine has, needing no TriggerDefinition.
-func builtinSource(typ string) bool {
+// IsBuiltinSource is whether typ is a source type the engine has, needing no TriggerDefinition.
+func IsBuiltinSource(typ string) bool {
 	return typ == engine.SourceTypeResourceWatcher || typ == engine.SourceTypeCron
 }
 
@@ -492,6 +492,9 @@ func SetSuspended(ctx context.Context, c client.Client, key types.NamespacedName
 			return err
 		}
 		i := slices.IndexFunc(app.Spec.Triggers, func(t v1beta1.ApplicationTrigger) bool { return t.Name == trigger })
+		if i < 0 && app.Spec.Template != nil && recordedStatus(app, trigger) != nil {
+			return fmt.Errorf("trigger %q of application %s is made by its template, %s: only a parameter of the template can change it", trigger, key, app.Spec.Template.Name)
+		}
 		if i < 0 {
 			return fmt.Errorf("application %s has no trigger %q", key, trigger)
 		}

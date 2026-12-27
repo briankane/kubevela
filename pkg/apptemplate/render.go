@@ -41,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	"github.com/oam-dev/kubevela/pkg/workflow/step"
 )
@@ -69,6 +70,7 @@ type Output struct {
 	Policies   []v1beta1.AppPolicy           `json:"policies,omitempty"`
 	Workflow   *v1beta1.Workflow             `json:"workflow,omitempty"`
 	Sources    []v1beta1.ApplicationSource   `json:"sources,omitempty"`
+	Triggers   []v1beta1.ApplicationTrigger  `json:"triggers,omitempty"`
 }
 
 // Render renders a template for an install, with the types it writes. A type that requires does not list is refused.
@@ -301,6 +303,11 @@ func (o *Output) uses() []typeUse {
 	for i := range o.Sources {
 		out = append(out, typeUse{v1alpha1.DefinitionKindSource, "source " + o.Sources[i].Name, &o.Sources[i].Type})
 	}
+	for i := range o.Triggers {
+		t := &o.Triggers[i]
+		out = append(out, typeUse{v1alpha1.DefinitionKindTrigger, "the source of trigger " + t.Name, &t.Source.Type},
+			typeUse{v1alpha1.DefinitionKindAction, "the action of trigger " + t.Name, &t.Action.Type})
+	}
 	return out
 }
 
@@ -310,6 +317,8 @@ func builtin(kind v1alpha1.DefinitionKind, typ string) bool {
 		return appfile.IsBuiltinPolicyType(typ)
 	case v1alpha1.DefinitionKindWorkflowStep:
 		return step.IsBuiltinWorkflowStepType(typ)
+	case v1alpha1.DefinitionKindTrigger:
+		return apptrigger.IsBuiltinSource(typ)
 	}
 	return false
 }
@@ -343,7 +352,7 @@ func (o *Output) check(listed []v1alpha1.RequiredDefinition) error {
 	}
 	for _, u := range o.uses() {
 		if !known[string(u.kind)+"/"+*u.typ] && !builtin(u.kind, *u.typ) {
-			return fmt.Errorf("%s is of type %s, which requires.definitions does not list as a %s", u.at, *u.typ, u.kind)
+			return fmt.Errorf("%s is of type %s, which requires.definitions does not list with kind %s", u.at, *u.typ, u.kind)
 		}
 	}
 	return nil
@@ -381,5 +390,5 @@ func (o *Output) Pin(pinned []v1alpha1.PinnedDefinition) {
 
 // Spec is what the template makes as an Application's own.
 func (o *Output) Spec() v1beta1.ApplicationSpec {
-	return v1beta1.ApplicationSpec{Components: o.Components, Policies: o.Policies, Workflow: o.Workflow, Sources: o.Sources}
+	return v1beta1.ApplicationSpec{Components: o.Components, Policies: o.Policies, Workflow: o.Workflow, Sources: o.Sources, Triggers: o.Triggers}
 }

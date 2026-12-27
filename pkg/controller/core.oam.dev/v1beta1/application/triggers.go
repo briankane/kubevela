@@ -41,6 +41,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
@@ -137,6 +138,33 @@ func (t *appTriggers) firing(o engine.Owner, name string, f engine.Firing) {
 	default:
 		t.recorder.Event(app, event.Normal("TriggerDropped", fmt.Sprintf("trigger %s dropped an event: %s", name, f.Error)))
 	}
+}
+
+// syncWritten is sync for app as it is stored, and returns the `triggers`
+// scope of its renders, nil where it has none. A template that cannot be
+// rendered leaves what runs running; the reconcile goes on to say why.
+func (t *appTriggers) syncWritten(ctx context.Context, app *v1beta1.Application) map[string]interface{} {
+	made, err := t.expanded(ctx, app)
+	if err != nil {
+		klog.V(2).Infof("the triggers of Application %s/%s stay as they are, as its template cannot be rendered: %v", app.Namespace, app.Name, err)
+		return nil
+	}
+	t.sync(made)
+	app.Status.Triggers = made.Status.Triggers
+	if len(made.Spec.Triggers) == 0 {
+		return nil
+	}
+	return apptrigger.Scope(made)
+}
+
+// expanded is app with the triggers its template makes: app itself where it
+// is made from none.
+func (t *appTriggers) expanded(ctx context.Context, app *v1beta1.Application) (*v1beta1.Application, error) {
+	if app.Spec.Template == nil {
+		return app, nil
+	}
+	made := app.DeepCopy()
+	return made, apptemplate.Expand(ctx, t.cli, made)
 }
 
 // sync hands app's triggers to the engine and sets their status on app. A
@@ -322,6 +350,10 @@ func (t *appTriggers) writeStatus(ctx context.Context, key types.NamespacedName)
 	app := &v1beta1.Application{}
 	if err := t.cli.Get(ctx, key, app); err != nil {
 		return client.IgnoreNotFound(err)
+	}
+	app, err := t.expanded(ctx, app)
+	if err != nil {
+		return nil //nolint:nilerr // the reconcile reports it, and the triggers' status is written once it renders
 	}
 	s, err := t.settingsFor(ctx, app)
 	if err != nil {
