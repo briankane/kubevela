@@ -182,3 +182,37 @@ func TestBlueprintProblem(t *testing.T) {
 	require.ErrorContains(t, problem(plane("a", "a", "x")), "x, which is not in the blueprint")
 	require.ErrorContains(t, problem(plane("a", "q"), plane("b", "q")), "the same plane")
 }
+
+func TestABlueprintIsChosenOnlyWhereItsPlanesTakeTheValues(t *testing.T) {
+	rev := blueprintRevision("1.0.0", v1alpha1.BlueprintPlane{Name: "quotas", Ref: v1alpha1.PlaneRef{Name: "quotas", Revision: "quotas-v2.0.0"}})
+	p := published([]*v1alpha1.TenantPlaneRevision{quotas()}, rev)
+	standard := &v1alpha1.BlueprintRef{Name: "standard"}
+	acme, was := tenantFollowing("acme", nil, ""), tenantFollowing("payments", &v1alpha1.BlueprintRef{Name: "old"}, `{"gone":{"a":1}}`)
+	level := []*v1alpha1.Tenant{acme, was}
+	cpu := map[string]map[string]any{"quotas": {"cpu": "50"}}
+
+	got, err := p.Choose(level, nil, standard, cpu)
+	require.NoError(t, err)
+	require.Equal(t, standard, got.Spec.BlueprintRef)
+	require.JSONEq(t, `{"quotas":{"cpu":"50"}}`, string(got.Spec.Values.Raw))
+	require.Equal(t, "old", was.Spec.BlueprintRef.Name, "what was given is left as it was")
+	got, err = p.Choose(level, standard, nil, cpu)
+	require.NoError(t, err, "values of its own over the hub's default")
+	require.Nil(t, got.Spec.BlueprintRef)
+	got, err = p.Choose(level, nil, nil, nil)
+	require.NoError(t, err)
+	require.Nil(t, got.Spec.Values)
+
+	for want, c := range map[string]struct {
+		ref    *v1alpha1.BlueprintRef
+		values map[string]map[string]any
+	}{
+		"no published revision":            {&v1alpha1.BlueprintRef{Name: "none"}, nil},
+		"has no plane mesh":                {standard, map[string]map[string]any{"mesh": {"on": true}}},
+		"plane quotas: ":                   {standard, map[string]map[string]any{"quotas": {"cpu": 5}}},
+		"follows no blueprint, so there i": {nil, cpu},
+	} {
+		_, err := p.Choose(level, nil, c.ref, c.values)
+		require.ErrorContains(t, err, want)
+	}
+}
