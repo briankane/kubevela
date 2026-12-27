@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	kubevelaapp "github.com/oam-dev/kubevela/pkg/utils/app"
@@ -112,18 +113,37 @@ func RevisionName(app *v1beta1.Application, given string) string {
 	return app.Name + "-v" + strings.TrimPrefix(given, "v")
 }
 
-// RollbackTo puts app back to revision, and gives its name in full. An Application with a publish version gets a new
-// one, and runs with the definitions the revision was made with; one without is changed to the revision's spec. No
-// revision is deleted.
-func RollbackTo(ctx context.Context, cli client.Client, app *v1beta1.Application, revision string) (string, error) {
-	if err := checkRollback(app); err != nil {
+// ErrAtRevision is that of a rollback to the revision the Application has already.
+var ErrAtRevision = errors.New("nothing to roll back")
+
+// CheckRollbackTo is an error where app may not be put back to a revision that is named: VelaUX deploys the ones it
+// manages from its own copy, and would undo it.
+func CheckRollbackTo(app *v1beta1.Application) error {
+	if app.Labels[velatypes.LabelSourceOfTruth] != velatypes.FromUX {
+		return nil
+	}
+	name := app.Annotations[oam.AnnotationAppName]
+	if name == "" {
+		name = app.Name
+	}
+	return fmt.Errorf("%s is managed in VelaUX, which would undo this the next time it deploys: roll it back on its page there, /applications/%s/revisions", app.Name, name)
+}
+
+// RollbackTo puts app back to revision, and gives its name in full. An Application with a publish version gets
+// publishVersion instead, and runs with the definitions the revision was made with; one without is changed to the
+// revision's spec. No revision is deleted.
+func RollbackTo(ctx context.Context, cli client.Client, app *v1beta1.Application, revision, publishVersion string) (string, error) {
+	if err := CheckRollbackTo(app); err != nil {
 		return "", err
 	}
 	name := RevisionName(app, revision)
-	missing := fmt.Errorf("Application %s has no revision %s", app.Name, name)              //nolint:staticcheck // a kind starts with a capital
-	already := fmt.Errorf("Application %s is what revision %s has already", app.Name, name) //nolint:staticcheck // as above
+	missing := fmt.Errorf("Application %s has no revision %s", app.Name, name) //nolint:staticcheck // a kind starts with a capital
+	already := errors.Wrapf(ErrAtRevision, "Application %s is what revision %s has already", app.Name, name)
 	if oam.GetPublishVersion(app) != "" {
-		_, _, err := kubevelaapp.RollbackApplicationWithRevision(ctx, cli, app.Name, app.Namespace, name, "rollback-"+time.Now().UTC().Format("20060102150405"))
+		if err := checkRollback(app); err != nil {
+			return "", err
+		}
+		_, _, err := kubevelaapp.RollbackApplicationWithRevision(ctx, cli, app.Name, app.Namespace, name, publishVersion)
 		switch {
 		case errors.Is(err, kubevelaapp.ErrNotMatchRevision):
 			return "", missing
@@ -139,15 +159,19 @@ func RollbackTo(ctx context.Context, cli client.Client, app *v1beta1.Application
 		}
 		return "", errors.Wrapf(err, "failed to get revision %s", name)
 	}
-	if rev.Labels[oam.LabelAppName] != "" && rev.Labels[oam.LabelAppName] != app.Name {
+	if rev.Labels[oam.LabelAppName] != app.Name {
 		return "", missing
 	}
 	// Its empty decoded spec would otherwise replace the Application's.
 	if err := rev.Spec.DecodeError(); err != nil {
 		return "", errors.Wrapf(err, "cannot roll back to revision %s", name)
 	}
+	// Before its workflow is looked at, which a rollback just made has running.
 	if equality.Semantic.DeepEqual(app.Spec, rev.Spec.Application.Spec) {
 		return "", already
+	}
+	if err := checkRollback(app); err != nil {
+		return "", err
 	}
 	app.Spec = rev.Spec.Application.Spec
 	return name, cli.Update(ctx, app)

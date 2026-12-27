@@ -29,6 +29,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	velacommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -91,31 +92,31 @@ func TestRollbackToARevision(t *testing.T) {
 	app := appRunning("three", "")
 	cli := hubWith(app, one)
 	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(app), app))
-	name, err := RollbackTo(ctx, cli, app, "v1")
+	name, err := RollbackTo(ctx, cli, app, "v1", "rollback-1")
 	require.NoError(t, err)
 	require.Equal(t, "shop-v1", name)
 	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(app), app))
 	require.Equal(t, "one", app.Spec.Components[0].Name)
 	require.Empty(t, oam.GetPublishVersion(app), "an Application without a publish version keeps having none")
-	_, err = RollbackTo(ctx, cli, app, "shop-v1")
+	_, err = RollbackTo(ctx, cli, app, "shop-v1", "rollback-1")
 	require.ErrorContains(t, err, "Application shop is what revision shop-v1 has already")
-	_, err = RollbackTo(ctx, cli, app, "9")
+	_, err = RollbackTo(ctx, cli, app, "9", "rollback-1")
 	require.ErrorContains(t, err, "Application shop has no revision shop-v9")
 
 	app = appRunning("three", "three")
 	cli = hubWith(app, revisionOf("shop-v1", "one", "one", true), revisionOf("shop-v3", "three", "three", false))
 	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(app), app))
-	_, err = RollbackTo(ctx, cli, app, "1")
+	_, err = RollbackTo(ctx, cli, app, "1", "rollback-1")
 	require.NoError(t, err)
 	require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(app), app))
 	require.Equal(t, "one", app.Spec.Components[0].Name)
-	require.Regexp(t, `^rollback-\d{14}$`, oam.GetPublishVersion(app), "a new one, for it to be deployed")
+	require.Equal(t, "rollback-1", oam.GetPublishVersion(app), "a new one, for it to be deployed")
 	require.Equal(t, "shop-v4", app.Status.LatestRevision.Name)
 	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "prod", Name: "shop-v3"}, &v1beta1.ApplicationRevision{}), "no revision is deleted")
 
 	app = appRunning("three", "")
 	app.Status.Workflow.Finished = false
-	_, err = RollbackTo(ctx, hubWith(app, one.DeepCopy()), app, "v1")
+	_, err = RollbackTo(ctx, hubWith(app, one.DeepCopy()), app, "v1", "rollback-1")
 	require.ErrorContains(t, err, "can not rollback a running workflow")
 }
 
@@ -145,4 +146,57 @@ func TestScheduleAndCancelARestart(t *testing.T) {
 	was, err = CancelRestart(ctx, cli, app)
 	require.NoError(t, err)
 	require.False(t, was)
+}
+
+func TestARollbackToARevisionIsDoneOnceForARun(t *testing.T) {
+	ctx := context.Background()
+	key := client.ObjectKey{Namespace: "prod", Name: "shop"}
+	for name, version := range map[string]string{"with a publish version": "three", "without one": ""} {
+		t.Run(name, func(t *testing.T) {
+			app := appRunning("three", version)
+			cli := hubWith(app, revisionOf("shop-v1", "one", version, true), revisionOf("shop-v3", "three", version, true))
+			again := func(run string) (string, error) {
+				return ControlWorkflow(ctx, ctx, cli, key, WorkflowControl{Action: WorkflowRollback, Revision: "v1", Run: run})
+			}
+			message, err := again("a")
+			require.NoError(t, err)
+			require.Equal(t, "rolled Application shop back to shop-v1", message)
+			now := &v1beta1.Application{}
+			require.NoError(t, cli.Get(ctx, key, now))
+			require.Equal(t, "one", now.Spec.Components[0].Name)
+			if version != "" {
+				require.Equal(t, "rollback-v1-a", oam.GetPublishVersion(now))
+			}
+			// Its workflow runs by then.
+			now.Status.Workflow = &common.WorkflowStatus{}
+			require.NoError(t, cli.Status().Update(ctx, now))
+			message, err = again("a")
+			require.NoError(t, err)
+			require.Contains(t, message, "already")
+			revs := &v1beta1.ApplicationRevisionList{}
+			require.NoError(t, cli.List(ctx, revs))
+			require.Len(t, revs.Items, map[bool]int{true: 3, false: 2}[version != ""])
+			if version != "" {
+				_, err = again("b")
+				require.ErrorContains(t, err, "can not rollback a running workflow", "another run is not that one")
+			}
+		})
+	}
+}
+
+func TestARollbackToARevisionIsRefused(t *testing.T) {
+	ctx := context.Background()
+	key := client.ObjectKey{Namespace: "prod", Name: "shop"}
+	other := revisionOf("shop-v2", "two", "", true)
+	other.Labels[oam.LabelAppName] = "shop-v2"
+	app := appRunning("three", "")
+	cli := hubWith(app, other, revisionOf("shop-v1", "one", "", true))
+	_, err := ControlWorkflow(ctx, ctx, cli, key, WorkflowControl{Action: WorkflowRestart, Revision: "v1"})
+	require.ErrorContains(t, err, "only rollback takes a revision")
+	_, err = ControlWorkflow(ctx, ctx, cli, key, WorkflowControl{Action: WorkflowRollback, Revision: "v2"})
+	require.ErrorContains(t, err, "Application shop has no revision shop-v2", "it is another Application's")
+	app = appRunning("three", "")
+	app.Labels = map[string]string{velatypes.LabelSourceOfTruth: velatypes.FromUX}
+	_, err = ControlWorkflow(ctx, ctx, hubWith(app, revisionOf("shop-v1", "one", "", true)), key, WorkflowControl{Action: WorkflowRollback, Revision: "v1"})
+	require.ErrorContains(t, err, "/applications/shop/revisions")
 }

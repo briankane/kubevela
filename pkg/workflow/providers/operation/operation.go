@@ -80,8 +80,9 @@ func Dispatch(ctx context.Context, params *DispatchParams) (*DispatchReturns, er
 
 // ControlVars are the parameters of #ControlWorkflow.
 type ControlVars struct {
-	Action string `json:"action"`
-	Step   string `json:"step,omitempty"`
+	Action   string `json:"action"`
+	Step     string `json:"step,omitempty"`
+	Revision string `json:"revision,omitempty"`
 }
 
 // ControlParams are the parameters of #ControlWorkflow, as a provider takes them.
@@ -92,7 +93,7 @@ func Control(ctx context.Context, params *ControlParams) (*struct{}, error) {
 	if params.ControlWorkflow == nil {
 		return nil, fmt.Errorf("vela/operation.#ControlWorkflow works in a step of an Operation only")
 	}
-	got, err := params.ControlWorkflow(ctx, params.Params.Action, params.Params.Step)
+	got, err := params.ControlWorkflow(ctx, params.Params.Action, params.Params.Step, params.Params.Revision)
 	return oamprovidertypes.Conclude(params, got, err)
 }
 

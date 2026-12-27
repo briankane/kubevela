@@ -62,9 +62,10 @@ type Dispatched struct {
 	Children        []v2alpha1.OperationChild
 }
 
-// ControlWorkflow does action to the workflow of the Application that an Operation runs against, from step if one is given.
+// ControlWorkflow does action to the workflow of the Application that an Operation runs against: a restart from step, or a
+// rollback to revision, if one is given.
 // ctx is the call's, so made as whoever the Operation's steps act as. An error may pass; Outcome says what will not.
-type ControlWorkflow func(ctx context.Context, action, step string) (Outcome, error)
+type ControlWorkflow func(ctx context.Context, action, step, revision string) (Outcome, error)
 
 // WriteStatus merges patch, a JSON merge patch, into what Operations have recorded about the target of the running one, in
 // the cluster it runs in. An error may pass; Outcome says what will not.

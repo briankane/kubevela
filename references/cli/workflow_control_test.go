@@ -251,10 +251,13 @@ func TestARollbackToAChosenRevision(t *testing.T) {
 
 	h = workflowHub(t, publishedShop()...)
 	h.mayNot = mayNotWriteStatus
-	lends(t, h.rolloutHub, "")
-	_, _, err = h.workflow(t, "rollback", "shop", "--revision", "v1")
-	exits(t, ui.CodeNotPermitted, err, "you may not ")
-	require.Empty(t, h.shop(t).Spec.Components)
+	_, errOut, err := h.workflow(t, "rollback", "shop", "--revision", "v1")
+	require.NoError(t, err, errOut)
+	require.Len(t, h.made, 1)
+	require.Equal(t, "workflow-rollback", h.made[0].Spec.Template)
+	require.JSONEq(t, `{"revision":"shop-v1"}`, string(h.made[0].Spec.Parameters.Raw))
+	require.NotContains(t, errOut, "This deletes")
+	require.Empty(t, h.shop(t).Spec.Components, "the person writes nothing themselves")
 
 	h = workflowHub(t, shop(func(a *v1beta1.Application) {
 		a.Labels[types.LabelSourceOfTruth], a.Annotations[oam.AnnotationAppName] = types.FromUX, "the-shop"

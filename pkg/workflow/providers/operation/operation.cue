@@ -47,6 +47,9 @@
 		action: "suspend" | "resume" | "restart" | "terminate" | "rollback"
 		// The step to restart from. From the start, if left out or empty.
 		step?: string
+		// The revision to roll back to, by its name or number, such as v3. The last that succeeded, if left out or empty.
+		// No revision is deleted for one that is named.
+		revision?: string
 	}
 }
 

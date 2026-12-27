@@ -19,11 +19,14 @@ package operation
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/pkg/errors"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/rollout"
 )
 
@@ -39,26 +42,41 @@ const (
 	WorkflowRestart WorkflowAction = "restart"
 	// WorkflowTerminate ends the workflow, as failed.
 	WorkflowTerminate WorkflowAction = "terminate"
-	// WorkflowRollback puts the Application back to the last revision that succeeded.
+	// WorkflowRollback puts the Application back to the last revision that succeeded, or to one that is named.
 	WorkflowRollback WorkflowAction = "rollback"
 )
 
-// ControlWorkflow does action to the workflow of the Application at key, and says what it did. Done again, as after a
+// WorkflowControl is one thing done to the workflow of an Application.
+type WorkflowControl struct {
+	Action WorkflowAction
+	// Step is the one to restart from, for a restart only. From the start, if empty.
+	Step string
+	// Revision is the one to go back to, for a rollback only, as RevisionName takes it. The last that succeeded, if empty.
+	Revision string
+	// Run tells what asks for this from anything else that does. Asked again by the same, a rollback to Revision is done once.
+	Run string
+}
+
+// ControlWorkflow does what control says to the workflow of the Application at key, and says what it did. Done again, as after a
 // stop, it changes nothing more. What only writes the workflow's status is done with account, and first; what reaches
 // past it, to rollouts, revisions, trackers and the workflow's context, with kubevela.
-func ControlWorkflow(account, kubevela context.Context, cli client.Client, key client.ObjectKey, action WorkflowAction, step string) (string, error) {
-	if step != "" && action != WorkflowRestart {
-		return "", fmt.Errorf("step is given and the action is %s: only restart takes a step", action)
+func ControlWorkflow(account, kubevela context.Context, cli client.Client, key client.ObjectKey, control WorkflowControl) (string, error) {
+	if control.Step != "" && control.Action != WorkflowRestart {
+		return "", fmt.Errorf("step is given and the action is %s: only restart takes a step", control.Action)
+	}
+	if control.Revision != "" && control.Action != WorkflowRollback {
+		return "", fmt.Errorf("revision is given and the action is %s: only rollback takes a revision", control.Action)
 	}
 	message := ""
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() (err error) {
-		message, err = controlWorkflow(account, kubevela, cli, key, action, step)
+		message, err = controlWorkflow(account, kubevela, cli, key, control)
 		return err
 	})
 	return message, err
 }
 
-func controlWorkflow(account, kubevela context.Context, cli client.Client, key client.ObjectKey, action WorkflowAction, step string) (string, error) {
+func controlWorkflow(account, kubevela context.Context, cli client.Client, key client.ObjectKey, control WorkflowControl) (string, error) {
+	action, step := control.Action, control.Step
 	reader := account
 	if action == WorkflowRollback || step != "" {
 		reader = kubevela
@@ -70,6 +88,9 @@ func controlWorkflow(account, kubevela context.Context, cli client.Client, key c
 	workflow, of := app.Status.Workflow, "the workflow of Application "+app.Name
 	switch action {
 	case WorkflowRollback:
+		if control.Revision != "" {
+			return rollbackOnce(kubevela, cli, app, control)
+		}
 		return "rolled Application " + app.Name + " back", NewApplicationWorkflowOperator(cli, nil, app).Rollback(kubevela)
 	case WorkflowRestart:
 		if step != "" {
@@ -107,4 +128,19 @@ func controlWorkflow(account, kubevela context.Context, cli client.Client, key c
 	}
 	_, err := rollout.ResumeRollout(kubevela, cli, app, nil)
 	return "resumed " + of, err
+}
+
+// rollbackOnce puts app back to the revision control names, unless control's run has done so already.
+func rollbackOnce(ctx context.Context, cli client.Client, app *v1beta1.Application, control WorkflowControl) (string, error) {
+	name := RevisionName(app, control.Revision)
+	version := fmt.Sprintf("rollback-%s-%s", strings.TrimPrefix(name, app.Name+"-"), control.Run)
+	// One stopped half way has left KubeVela off for the Application, so it is not done.
+	if oam.GetPublishVersion(app) == version && oam.GetControllerRequirement(app) == "" {
+		return "rolled Application " + app.Name + " back to " + name + " already", nil
+	}
+	_, err := RollbackTo(ctx, cli, app, name, version)
+	if errors.Is(err, ErrAtRevision) {
+		return "Application " + app.Name + " is at " + name + " already", nil
+	}
+	return "rolled Application " + app.Name + " back to " + name, err
 }

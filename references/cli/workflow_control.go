@@ -53,6 +53,8 @@ type workflowControl struct {
 	namespace string
 	// picked is set where the name was asked for.
 	picked bool
+	// revision is the one to roll back to, where one is chosen.
+	revision string
 }
 
 // controlling builds a command that changes a workflow, and has it do run once the workflow is read.
@@ -209,6 +211,9 @@ func (r *workflowControl) operation(app string, action operation.WorkflowAction,
 		Spec: v2alpha1.OperationSpec{Template: template, Target: target}}
 	if step != "" {
 		_ = putProps(&op.Spec.Parameters, map[string]any{"step": step})
+	}
+	if r.revision != "" {
+		_ = putProps(&op.Spec.Parameters, map[string]any{"revision": r.revision})
 	}
 	return op
 }
@@ -493,19 +498,16 @@ func (r *workflowControl) rollbackTo(ctx context.Context, revision string) error
 	if revision == "" {
 		return ui.Usagef("--revision must not be empty")
 	}
-	if r.App.Labels[types.LabelSourceOfTruth] == types.FromUX {
-		name := r.App.Annotations[oam.AnnotationAppName]
-		if name == "" {
-			name = r.App.Name
-		}
-		return fmt.Errorf("%s is managed in VelaUX, which would undo this the next time it deploys: roll it back on its page there, /applications/%s/revisions", r.App.Name, name)
+	if err := operation.CheckRollbackTo(r.App); err != nil {
+		return err
 	}
+	r.revision = operation.RevisionName(r.App, revision)
 	needs := []assume.Need{fleetNeed("update", "applications", r.namespace, r.App.Name)}
 	if oam.GetPublishVersion(r.App) != "" {
 		needs = append([]assume.Need{fleetNeed("create", "applicationrevisions", r.namespace, "")}, append(r.status("update"), needs...)...)
 	}
-	return r.direct(ctx, needs, func() error {
-		name, err := operation.RollbackTo(ctx, newRevisionReader(r.from, r.hub), r.App, revision)
+	return r.do(ctx, operation.WorkflowRollback, needs, func() error {
+		name, err := operation.RollbackTo(ctx, newRevisionReader(r.from, r.hub), r.App, r.revision, "rollback-"+time.Now().UTC().Format("20060102150405"))
 		if err != nil {
 			return err
 		}
