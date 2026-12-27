@@ -766,7 +766,7 @@ var ignoreOwnStatusWrites = predicate.Funcs{
 		if !maps.Equal(e.ObjectOld.GetLabels(), e.ObjectNew.GetLabels()) {
 			return true
 		}
-		if credentialMoved(e.ObjectOld, e.ObjectNew) {
+		if credentialMoved(e.ObjectOld, e.ObjectNew) || provisionDone(e.ObjectOld, e.ObjectNew) {
 			return true
 		}
 		// Whoever else had something to do before it goes may be done.
@@ -796,6 +796,13 @@ func credentialMoved(before, after client.Object) bool {
 	was, waited, _ := clustercredential.Resolve(a)
 	is, waits, _ := clustercredential.Resolve(b)
 	return waited != waits || !apiequality.Semantic.DeepEqual(was, is)
+}
+
+// provisionDone is whether a Provision plane of a spoke became healthy, or is healthy on something new.
+func provisionDone(before, after client.Object) bool {
+	a, ok := before.(*v1beta1.SpokeCluster)
+	b, ok2 := after.(*v1beta1.SpokeCluster)
+	return ok && ok2 && provisionedAnew(provisionedPlanes(a), provisionedPlanes(b))
 }
 
 // SetupWithManager registers the reconciler with the manager.

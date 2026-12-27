@@ -357,9 +357,10 @@ func inventoryReadFailed(sc *v1beta1.SpokeCluster, what string, err error) error
 	return err
 }
 
-// syncInventory refreshes status.clusterInfo after a successful probe, at most once per
-// inventory interval. It never fails the pass: inventory is not connectivity, so a spoke
-// that answers the probe but refuses a node list is still connected.
+// syncInventory refreshes status.clusterInfo after a successful probe, once per inventory
+// interval and once a Provision plane is done with something new. It never fails the pass:
+// inventory is not connectivity, so a spoke that answers the probe but refuses a node list
+// is still connected.
 //
 // lastSyncedTime is what spaces the passes, so it is written with the rest of status each
 // time the inventory is read. A failed read does not stamp it and is retried on the next
@@ -374,14 +375,16 @@ func (r *Reconciler) syncInventory(ctx context.Context, sc *v1beta1.SpokeCluster
 			setClusterIDChanged(status, changed.Message, changed.LastTransitionTime)
 		}
 	}
+	key, provisioned := client.ObjectKeyFromObject(sc), provisionedPlanes(sc)
 	if !r.inventoryDue(sc, status) {
+		r.provisionedAtRead.LoadOrStore(key, provisioned)
 		if status.ClusterInfo != nil {
 			status.ClusterInfo.LatencyMillis = latency.Milliseconds()
 		}
 		keepChanged()
 		return
 	}
-	r.inventoryReadAt.Store(client.ObjectKeyFromObject(sc), time.Now())
+	r.inventoryReadAt.Store(key, time.Now())
 	passCtx, cancel := context.WithTimeout(ctx, inventoryPassTimeout)
 	info, err := r.discoverSpoke(passCtx, sc, m, latency)
 	cancel()
@@ -400,6 +403,7 @@ func (r *Reconciler) syncInventory(ctx context.Context, sc *v1beta1.SpokeCluster
 		syncedAt := metav1.Now()
 		info.LastSyncedTime = &syncedAt
 		status.ClusterInfo = info
+		r.provisionedAtRead.Store(key, provisioned)
 		observeInventory(sc, info)
 	}
 	if err != nil {
@@ -425,7 +429,8 @@ func (r *Reconciler) syncInventory(ctx context.Context, sc *v1beta1.SpokeCluster
 // InventoryForbidden or InventoryTooLarge stands for the current spec, reads are spaced by the last attempt,
 // because lastSyncedTime does not move while they stand; neither clears on a retry sooner
 // than that. Otherwise the inventory is read when there is none yet, when it has no cluster
-// ID to compare against, and when the interval has passed since the last successful read.
+// ID to compare against, when a Provision plane is done with something new, and when the
+// interval has passed since the last successful read.
 func (r *Reconciler) inventoryDue(sc *v1beta1.SpokeCluster, status *v1beta1.SpokeClusterStatus) bool {
 	if clusterIDChangedReport(sc) != nil ||
 		standingCondition(sc, v1beta1.SpokeClusterConditionInfoSynced, reasonInventoryForbidden) != nil ||
@@ -437,7 +442,36 @@ func (r *Reconciler) inventoryDue(sc *v1beta1.SpokeCluster, status *v1beta1.Spok
 	if info == nil || info.ClusterID == "" || info.LastSyncedTime == nil {
 		return true
 	}
+	if atRead, ok := r.provisionedAtRead.Load(client.ObjectKeyFromObject(sc)); ok && provisionedAnew(atRead.(map[string]string), provisionedPlanes(sc)) {
+		return true
+	}
 	return time.Since(info.LastSyncedTime.Time) >= r.inventoryInterval
+}
+
+// provisionedPlanes is what each healthy Provision plane of the spoke was last sent, by the plane's name. These planes make
+// and change the cluster itself, its version and nodes among it.
+func provisionedPlanes(sc *v1beta1.SpokeCluster) map[string]string {
+	sent := map[string]string{}
+	for _, plane := range sc.Status.Planes {
+		if plane.Stage != v1beta1.ClusterPlaneProvision || plane.Phase != v1beta1.SpokePlaneHealthy {
+			continue
+		}
+		sent[plane.Name] = plane.Revision
+		if plane.Given != nil {
+			sent[plane.Name] += " " + string(plane.Given.Raw)
+		}
+	}
+	return sent
+}
+
+// provisionedAnew is whether is has a plane that was does not, or one that was sent something else.
+func provisionedAnew(was, is map[string]string) bool {
+	for name, sent := range is {
+		if before, ok := was[name]; !ok || before != sent {
+			return true
+		}
+	}
+	return false
 }
 
 // standingCondition is the condition of condType in the stored status when its reason is
