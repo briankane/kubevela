@@ -1,0 +1,22 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: ActionDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Posts a message to Slack through an incoming webhook whose URL a Config in the Application's namespace holds.
+  name: notify-slack
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "vela/notify"
+
+      parameter: close({
+        // +usage=A Config in the Application's namespace whose url property is a Slack incoming webhook; make it sensitive
+        config: string
+        // +usage=The message, in Slack's mrkdwn; $(context...) reads the event
+        text: string
+        // +usage=Slack Block Kit blocks, shown in place of text where Slack can
+        blocks?: [...{...}]
+      })
+
+      notify_slack: notify.#Slack & {$params: parameter}

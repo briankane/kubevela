@@ -1,0 +1,13 @@
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata:
+  name: vela-core-trigger-kinds
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- /* A system-scoped template must live in vela-system, so a namespace can make its own Config of it. */}}
+  scope: {{ if eq .Release.Namespace "vela-system" }}system{{ else }}namespace{{ end }}
+  sensitive: false
+  alias: Application Trigger Kinds
+  description: The kinds an Application's resource-watcher triggers may watch.
+  template: |
+{{ .Files.Get "config-templates/trigger-kinds.cue" | indent 4 }}

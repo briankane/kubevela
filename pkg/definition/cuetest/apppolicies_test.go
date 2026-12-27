@@ -71,5 +71,5 @@ func TestScopedPolicyProvidersAreTheControllers(t *testing.T) {
 	for _, p := range scopedPolicyProviders.packages() {
 		got = append(got, p.GetPath())
 	}
-	require.ElementsMatch(t, []string{"vela/base64", "vela/cue", "vela/http", "vela/kube", "vela/util"}, got)
+	require.ElementsMatch(t, []string{"vela/base64", "vela/cue", "vela/http", "vela/kube", "vela/semver", "vela/util"}, got)
 }

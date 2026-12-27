@@ -50,6 +50,7 @@ const (
 	// only gitlab registry need set this flag
 	addonRepoName            = "gitlabRepoName"
 	addonHelmInsecureSkipTLS = "insecureSkipTLS"
+	addonNamespaces          = "namespaces"
 )
 
 // NewAddonRegistryCommand return an addon registry command
@@ -404,6 +405,7 @@ func parseArgsFromFlag(cmd *cobra.Command) {
 	cmd.Flags().StringP(addonPassword, "", "", "specify the Helm or OCI addon registry password")
 	cmd.Flags().Bool(addonPasswordStdin, false, "read the Helm or OCI addon registry password from stdin")
 	cmd.Flags().StringP(addonRepoName, "", "", "specify the gitlab addon registry repoName, must be set when registry is gitlab")
+	cmd.Flags().StringSlice(addonNamespaces, nil, "namespaces whose Applications may read the registry themselves, such as from a trigger; \"*\" is every namespace (default: the KubeVela system namespace only)")
 	cmd.Flags().BoolP(addonHelmInsecureSkipTLS, "", false,
 		"specify the Helm addon registry skip tls verify")
 }
@@ -555,6 +557,9 @@ func getRegistryFromArgs(cmd *cobra.Command, args []string) (*pkgaddon.Registry,
 		}
 	default:
 		return nil, errors.New("not support addon registry type")
+	}
+	if r.Namespaces, err = cmd.Flags().GetStringSlice(addonNamespaces); err != nil {
+		return nil, err
 	}
 	return r, nil
 }
