@@ -18,6 +18,7 @@ package structured
 
 import (
 	"fmt"
+	"go/format"
 	"strings"
 )
 
@@ -117,7 +118,7 @@ func GenerateGoKinds(pkg string) string {
 	for _, k := range kubeKinds {
 		fmt.Fprintf(&b, "\n// New%s %s\nfunc New%s(o Obj) Obj { return kubeObject(%q, %q, o) }\n", k.kind, kindDoc(k), k.kind, k.apiVersion, k.kind)
 	}
-	return b.String()
+	return formatGo(b.String())
 }
 
 // GenerateTSKinds writes each kind's constructor for the TypeScript SDK.
@@ -168,3 +169,13 @@ func GenerateRsKinds() string {
 func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
+// formatGo is src as gofmt writes it; src as is if it does not parse, so the
+// test comparing it names the line.
+func formatGo(src string) string {
+	out, err := format.Source([]byte(src))
+	if err != nil {
+		return src
+	}
+	return string(out)
+}

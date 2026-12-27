@@ -116,7 +116,7 @@ func GenerateGoStdlib(pkg string) string {
 				strings.Join(params, ", "), p.name+"."+f.name, strings.Join(names, ", "))
 		}
 	}
-	return b.String()
+	return formatGo(b.String())
 }
 
 // GenerateTSStdlib writes the TypeScript SDK's standard library: an object

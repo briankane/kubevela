@@ -26,7 +26,9 @@ func (stdStrings) Index(a0 any, a1 any) Dyn { return stdCall("strings.Index", a0
 func (stdStrings) Join(a0 any, a1 any) Dyn { return stdCall("strings.Join", a0, a1) }
 
 // Replace is CUE's strings.Replace.
-func (stdStrings) Replace(a0 any, a1 any, a2 any, a3 any) Dyn { return stdCall("strings.Replace", a0, a1, a2, a3) }
+func (stdStrings) Replace(a0 any, a1 any, a2 any, a3 any) Dyn {
+	return stdCall("strings.Replace", a0, a1, a2, a3)
+}
 
 // Repeat is CUE's strings.Repeat.
 func (stdStrings) Repeat(a0 any, a1 any) Dyn { return stdCall("strings.Repeat", a0, a1) }
@@ -114,7 +116,9 @@ func (stdStrconv) Atoi(a0 any) Dyn { return stdCall("strconv.Atoi", a0) }
 func (stdStrconv) FormatBool(a0 any) Dyn { return stdCall("strconv.FormatBool", a0) }
 
 // FormatFloat is CUE's strconv.FormatFloat.
-func (stdStrconv) FormatFloat(a0 any, a1 any, a2 any, a3 any) Dyn { return stdCall("strconv.FormatFloat", a0, a1, a2, a3) }
+func (stdStrconv) FormatFloat(a0 any, a1 any, a2 any, a3 any) Dyn {
+	return stdCall("strconv.FormatFloat", a0, a1, a2, a3)
+}
 
 // FormatInt is CUE's strconv.FormatInt.
 func (stdStrconv) FormatInt(a0 any, a1 any) Dyn { return stdCall("strconv.FormatInt", a0, a1) }
@@ -126,7 +130,9 @@ func (stdStrconv) ParseBool(a0 any) Dyn { return stdCall("strconv.ParseBool", a0
 func (stdStrconv) ParseFloat(a0 any, a1 any) Dyn { return stdCall("strconv.ParseFloat", a0, a1) }
 
 // ParseInt is CUE's strconv.ParseInt.
-func (stdStrconv) ParseInt(a0 any, a1 any, a2 any) Dyn { return stdCall("strconv.ParseInt", a0, a1, a2) }
+func (stdStrconv) ParseInt(a0 any, a1 any, a2 any) Dyn {
+	return stdCall("strconv.ParseInt", a0, a1, a2)
+}
 
 // Quote is CUE's strconv.Quote.
 func (stdStrconv) Quote(a0 any) Dyn { return stdCall("strconv.Quote", a0) }
@@ -233,7 +239,9 @@ func (stdRegexp) FindAll(a0 any, a1 any, a2 any) Dyn { return stdCall("regexp.Fi
 func (stdRegexp) Match(a0 any, a1 any) Dyn { return stdCall("regexp.Match", a0, a1) }
 
 // ReplaceAll is CUE's regexp.ReplaceAll.
-func (stdRegexp) ReplaceAll(a0 any, a1 any, a2 any) Dyn { return stdCall("regexp.ReplaceAll", a0, a1, a2) }
+func (stdRegexp) ReplaceAll(a0 any, a1 any, a2 any) Dyn {
+	return stdCall("regexp.ReplaceAll", a0, a1, a2)
+}
 
 // Path is CUE's path package; a document imports it when it reads it.
 var Path stdPath

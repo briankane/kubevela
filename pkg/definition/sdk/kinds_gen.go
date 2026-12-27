@@ -54,7 +54,9 @@ func NewNetworkPolicy(o Obj) Obj { return kubeObject("networking.k8s.io/v1", "Ne
 func NewClusterRole(o Obj) Obj { return kubeObject("rbac.authorization.k8s.io/v1", "ClusterRole", o) }
 
 // NewClusterRoleBinding is a ClusterRoleBinding: o, with apiVersion rbac.authorization.k8s.io/v1 and kind ClusterRoleBinding first.
-func NewClusterRoleBinding(o Obj) Obj { return kubeObject("rbac.authorization.k8s.io/v1", "ClusterRoleBinding", o) }
+func NewClusterRoleBinding(o Obj) Obj {
+	return kubeObject("rbac.authorization.k8s.io/v1", "ClusterRoleBinding", o)
+}
 
 // NewRole is a Role: o, with apiVersion rbac.authorization.k8s.io/v1 and kind Role first.
 func NewRole(o Obj) Obj { return kubeObject("rbac.authorization.k8s.io/v1", "Role", o) }
