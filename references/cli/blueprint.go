@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -148,8 +149,6 @@ func (c blueprintCommands) versionList() *cobra.Command {
 // planePick is a plane for a new blueprint.
 type planePick struct {
 	name, plane, version string
-	// given is what the blueprint sets of it.
-	given map[string]any
 }
 
 // picksOf reads each --plane, which is a plane, with its version and a name of its own where it has them.
@@ -303,44 +302,58 @@ func (r *fleetRun) setPlanes(ctx context.Context, f *fleet.Fleet, picks []planeP
 		}
 		flags = append(flags, ui.Arg{Flag: "--plane", Value: text})
 		spec.Planes = append(spec.Planes, v1beta1.ClusterBlueprintPlane{Name: p.name, Ref: *ref})
-		forms[i] = &uischema.UIParameter{JSONKey: p.name, UIType: "Group", SubParameters: r.planeForm(ctx, f, p, *ref)}
+		forms[i] = &uischema.UIParameter{JSONKey: p.name, UIType: "Group", SubParameters: r.planeForm(ctx, f, p, *ref, func(string) bool { return true })}
 	}
-	given, err := values.Read(forms, r.In)
+	set, sets, err := r.fillPlanes(ctx, forms, values, true, "What the blueprint sets of %s. A cluster can set the rest.")
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, key := range slices.Sorted(maps.Keys(given)) {
-		i := slices.IndexFunc(picks, func(p planePick) bool { return p.name == key })
-		set, ok := given[key].(map[string]any)
-		if i < 0 || !ok {
-			return nil, nil, ui.Usagef("%s is not one of the planes with what to set of it: write it as <plane>.<parameter>=<value>", key)
-		}
-		picks[i].given = set
-	}
 	for i, p := range picks {
-		set := p.given
-		if len(forms[i].SubParameters) > 0 {
-			on := r.UI
-			if len(given) > 0 {
-				on = ui.New(util.IOStreams{In: r.In, Out: r.Out, ErrOut: r.ErrOut}, ui.Options{NoInput: true})
-			} else if r.Interactive() {
-				r.Notef("What %s sets of %s. A cluster can set the rest.", "the blueprint", p.name)
-			}
-			if set, err = (params.Form{Schema: forms[i].SubParameters}).Fill(ctx, on, p.given); err != nil {
-				return nil, nil, ui.Exit(ui.ExitCode(err), "plane %s: %w", p.name, err)
-			}
-		}
-		if len(set) == 0 {
+		if len(set[p.name]) == 0 {
 			continue
 		}
-		raw, err := json.Marshal(set)
+		raw, err := json.Marshal(set[p.name])
 		if err != nil {
 			return nil, nil, err
 		}
 		spec.Planes[i].Properties = &runtime.RawExtension{Raw: raw}
-		sets = append(sets, setArgs(p.name+".", forms[i].SubParameters, set)...)
 	}
 	return spec, append(flags, sets...), nil
+}
+
+// fillPlanes is what is set of each plane, by its name, and the flags that say the same. forms has a group for each. Where the
+// flags give nothing and ask is set, a person is asked, with heading over what each plane takes.
+func (r *fleetRun) fillPlanes(ctx context.Context, forms uischema.UISchema, values *params.Flags, ask bool, heading string) (map[string]map[string]any, []ui.Arg, error) {
+	given, err := values.Read(forms, r.In)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]map[string]any{}
+	for _, key := range slices.Sorted(maps.Keys(given)) {
+		set, ok := given[key].(map[string]any)
+		if !ok || !slices.ContainsFunc(forms, func(f *uischema.UIParameter) bool { return f.JSONKey == key }) {
+			return nil, nil, ui.Usagef("%s is not one of the planes with what to set of it: write it as <plane>.<parameter>=<value>", key)
+		}
+		out[key] = set
+	}
+	on := r.UI
+	if ask = ask && len(given) == 0 && r.Interactive(); !ask {
+		on = ui.New(util.IOStreams{In: r.In, Out: r.Out, ErrOut: r.ErrOut}, ui.Options{NoInput: true})
+	}
+	var sets []ui.Arg
+	for _, f := range forms {
+		name := f.JSONKey
+		if len(f.SubParameters) > 0 {
+			if ask {
+				r.Notef(heading, name)
+			}
+			if out[name], err = (params.Form{Schema: f.SubParameters}).Fill(ctx, on, out[name]); err != nil {
+				return nil, nil, ui.Exit(ui.ExitCode(err), "plane %s: %w", name, err)
+			}
+		}
+		sets = append(sets, setArgs(name+".", f.SubParameters, out[name])...)
+	}
+	return out, sets, nil
 }
 
 // planeRef is the version of a plane that a pick is of.
@@ -362,8 +375,8 @@ func (r *fleetRun) planeRef(ctx context.Context, f *fleet.Fleet, p planePick) (*
 	return nil, errors.Errorf("plane %s has no version %s", p.plane, p.version)
 }
 
-// planeForm is what a blueprint can set of a plane. None of it is required, since a cluster can set it.
-func (r *fleetRun) planeForm(ctx context.Context, f *fleet.Fleet, p planePick, ref v1beta1.BlueprintReference) uischema.UISchema {
+// planeForm is what can be set of a plane. What is set elsewhere is not required here.
+func (r *fleetRun) planeForm(ctx context.Context, f *fleet.Fleet, p planePick, ref v1beta1.BlueprintReference, elsewhere func(parameter string) bool) uischema.UISchema {
 	at := f.PlaneAt(r.ns, ref)
 	if at == nil || strings.TrimSpace(at.Spec.Plane.Parameter) == "" {
 		return nil
@@ -374,11 +387,26 @@ func (r *fleetRun) planeForm(ctx context.Context, f *fleet.Fleet, p planePick, r
 		return nil
 	}
 	for _, x := range of.UI {
-		if x.Validate != nil {
+		if x.Validate != nil && elsewhere(x.JSONKey) {
 			x.Validate.Required = false
 		}
 	}
+	maskPasswords(of.UI)
 	return of.UI
+}
+
+// passwordName is what a parameter is called where its value is one to keep out of sight. One that ends otherwise, such as
+// secretName, only names it.
+var passwordName = regexp.MustCompile(`(?i)(password|passwd|passphrase|secret|token|credentials?|(api|access|private)_?key)$`)
+
+// maskPasswords has a password asked for and kept as one, where its plane does not say that it is.
+func maskPasswords(of uischema.UISchema) {
+	for _, p := range of {
+		if p.UIType == "Input" && passwordName.MatchString(p.JSONKey) {
+			p.UIType = "Password"
+		}
+		maskPasswords(p.SubParameters)
+	}
 }
 
 // setArgs are the flags that give values. A password is not among them, and what is not one value goes in a file.

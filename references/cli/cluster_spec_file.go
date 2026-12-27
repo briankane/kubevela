@@ -36,10 +36,10 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 )
 
-// resourceOf is what a plane or a blueprint is called in a file.
-var resourceOf = map[fleet.Kind]string{fleet.KindPlane: "ClusterPlane", fleet.KindBlueprint: "ClusterBlueprint"}
+// resourceOf is what a plane, a blueprint or a cluster is called in a file.
+var resourceOf = map[fleet.Kind]string{fleet.KindPlane: "ClusterPlane", fleet.KindBlueprint: "ClusterBlueprint", fleet.KindCluster: "SpokeCluster"}
 
-// specFile is a plane or a blueprint as a file has it.
+// specFile is a plane, a blueprint or a cluster as a file has it.
 type specFile struct {
 	metav1.TypeMeta `json:",inline"`
 	Metadata        metav1.ObjectMeta `json:"metadata"`
@@ -47,7 +47,7 @@ type specFile struct {
 	// Status is what `kubectl get -o yaml` adds. Nobody writes it.
 	Status json.RawMessage `json:"status,omitempty"`
 
-	// is the Spec, as fleet.DecodeSpec reads it.
+	// is the Spec of a plane or a blueprint, as fleet.DecodeSpec reads it.
 	is any
 }
 
@@ -96,6 +96,16 @@ func strictly(raw []byte, into any) error {
 
 // readSpec reads a plane or a blueprint. name is the one it has to be of, where that is known.
 func (r *fleetRun) readSpec(of fleet.Kind, name string, raw []byte) (*specFile, error) {
+	out, err := r.readManifest(of, name, raw)
+	if err != nil {
+		return nil, err
+	}
+	out.is, err = fleet.DecodeSpec(of, out.Spec)
+	return out, err
+}
+
+// readManifest reads something of a kind, and leaves its Spec as it is written.
+func (r *fleetRun) readManifest(of fleet.Kind, name string, raw []byte) (*specFile, error) {
 	out := &specFile{}
 	if err := strictly(raw, out); err != nil {
 		return nil, err
@@ -114,9 +124,7 @@ func (r *fleetRun) readSpec(of fleet.Kind, name string, raw []byte) (*specFile, 
 	case len(out.Spec) == 0 || string(out.Spec) == "null":
 		return nil, ui.Usagef("the file has no spec")
 	}
-	var err error
-	out.is, err = fleet.DecodeSpec(of, out.Spec)
-	return out, err
+	return out, nil
 }
 
 // asFile is a plane or a blueprint to edit.

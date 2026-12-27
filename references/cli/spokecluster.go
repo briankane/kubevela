@@ -572,6 +572,8 @@ type spokeClusterCreateOpts struct {
 	Name           string
 	Namespace      string
 	KubeconfigPath string
+	// Kubeconfig is what KubeconfigPath holds, where it was read already.
+	Kubeconfig     []byte
 	SecretName     string
 	DeletionPolicy v1beta1.SpokeDeletionPolicy
 	Provider       string
@@ -707,32 +709,38 @@ func runSpokeClusterCreate(ctx context.Context, k8sClient client.Client, out io.
 	}
 	if err := k8sClient.Create(ctx, sc); err != nil {
 		createErr := spokeClusterAPIError(err, "failed to create spokecluster")
-		if createdSecret == "" {
-			return createErr
-		}
-		var existing v1beta1.SpokeCluster
-		getErr := k8sClient.Get(ctx, apitypes.NamespacedName{Namespace: opts.Namespace, Name: opts.Name}, &existing)
-		switch {
-		case getErr == nil && (!apierrors.IsAlreadyExists(err) || spokeUsesKubeconfigSecret(&existing, createdSecret)):
-			// Timeout after persist, or AlreadyExists from a retried Create of
-			// our own object: keep the Secret the SpokeCluster still references.
-			return createErr
-		case getErr != nil && !apierrors.IsNotFound(getErr):
-			return errors.Errorf("%v; could not confirm SpokeCluster %s/%s was absent, Secret %s/%s was left in place: %v",
-				createErr, opts.Namespace, opts.Name, opts.Namespace, createdSecret, getErr)
-		}
-		// Confirmed absent, or AlreadyExists for a different Secret (lost race).
-		delErr := k8sClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
-			Name: createdSecret, Namespace: opts.Namespace,
-		}})
-		if delErr != nil && !apierrors.IsNotFound(delErr) {
-			return errors.Errorf("%v; leftover Secret %s/%s could not be deleted: %v",
-				createErr, opts.Namespace, createdSecret, delErr)
+		if left := dropKubeconfigSecret(ctx, k8sClient, err, opts.Namespace, opts.Name, createdSecret); left != nil {
+			return errors.Errorf("%v; %v", createErr, left)
 		}
 		return createErr
 	}
 	fmt.Fprintf(out, "Created SpokeCluster %s/%s. Watch status with: vela cluster spokes show %s -n %s\n",
 		opts.Namespace, opts.Name, opts.Name, opts.Namespace)
+	return nil
+}
+
+// dropKubeconfigSecret deletes the Secret written for a SpokeCluster that createErr kept from being created, "" for none.
+// Its error says that the Secret is still there and is not known to be used.
+func dropKubeconfigSecret(ctx context.Context, k8sClient client.Client, createErr error, namespace, name, createdSecret string) error {
+	if createdSecret == "" {
+		return nil
+	}
+	var existing v1beta1.SpokeCluster
+	getErr := k8sClient.Get(ctx, apitypes.NamespacedName{Namespace: namespace, Name: name}, &existing)
+	switch {
+	case getErr == nil && (!apierrors.IsAlreadyExists(createErr) || spokeUsesKubeconfigSecret(&existing, createdSecret)):
+		// Timeout after persist, or AlreadyExists from a retried Create of
+		// our own object: keep the Secret the SpokeCluster still references.
+		return nil
+	case getErr != nil && !apierrors.IsNotFound(getErr):
+		return errors.Errorf("could not confirm SpokeCluster %s/%s was absent, Secret %s/%s was left in place: %v",
+			namespace, name, namespace, createdSecret, getErr)
+	}
+	// Confirmed absent, or AlreadyExists for a different Secret (lost race).
+	delErr := k8sClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: createdSecret, Namespace: namespace}})
+	if delErr != nil && !apierrors.IsNotFound(delErr) {
+		return errors.Errorf("leftover Secret %s/%s could not be deleted: %v", namespace, createdSecret, delErr)
+	}
 	return nil
 }
 
@@ -847,15 +855,18 @@ func ensureKubeconfigSecret(ctx context.Context, k8sClient client.Client, out io
 		if secretName == "" {
 			secretName = opts.Name + "-kubeconfig"
 		}
-		data, err := os.ReadFile(opts.KubeconfigPath)
-		if err != nil {
-			return "", false, errors.Wrap(err, "failed to read kubeconfig")
+		data := opts.Kubeconfig
+		if data == nil {
+			var err error
+			if data, err = os.ReadFile(opts.KubeconfigPath); err != nil {
+				return "", false, errors.Wrap(err, "failed to read kubeconfig")
+			}
 		}
 		if len(data) == 0 {
 			return "", false, errors.New("kubeconfig file is empty")
 		}
 		var secret corev1.Secret
-		err = k8sClient.Get(ctx, apitypes.NamespacedName{Namespace: opts.Namespace, Name: secretName}, &secret)
+		err := k8sClient.Get(ctx, apitypes.NamespacedName{Namespace: opts.Namespace, Name: secretName}, &secret)
 		if err == nil {
 			return "", false, errors.Errorf("Secret %s/%s already exists; pass --secret %s without --kubeconfig to reuse it",
 				opts.Namespace, secretName, secretName)

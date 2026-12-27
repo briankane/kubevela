@@ -110,6 +110,7 @@ func ClusterCommandGroup(f velacmd.Factory, order string, c common.Args, ioStrea
 		NewSpokeClusterCommandGroup(&c),
 		NewClusterPlaneCommand(c, ioStreams),
 	)
+	cmd.AddCommand(NewManagedClusterCommands(c, ioStreams)...)
 	return cmd
 }
 
