@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -33,10 +34,12 @@ import (
 // running for polls reads, then succeeded with the item. A create sent with
 // an Idempotency-Key it has seen answers the first create's operation.
 type itemsAPI struct {
-	mu     sync.Mutex
-	polls  int
-	fail   bool
-	lose   bool
+	mu    sync.Mutex
+	polls int
+	fail  bool
+	lose  bool
+	// sync makes each create at once, answering 201 with the item.
+	sync   bool
 	ops    map[string]int // operation -> times read
 	byKey  map[string]string
 	items  map[string]bool
@@ -65,6 +68,13 @@ func (a *itemsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if key != "" {
 				a.byKey[key] = op
 			}
+		}
+		if a.sync {
+			id := fmt.Sprintf("i-%d", a.nextID)
+			a.items[id] = true
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id})
+			return
 		}
 		if a.lose {
 			// Taken, and the answer lost on the way back.
@@ -238,3 +248,50 @@ func TestARepeatedCreateSendsTheSameKey(t *testing.T) {
 	require.Equal(t, []string{"item"}, kinds(f))
 	require.Len(t, api.items, 1)
 }
+
+// An item deleted outside KubeVela is made once more, and its new id takes
+// the place of the old record: the next read finds it, so it is not made
+// again on every pass.
+func TestADeletedItemIsMadeAgainOnce(t *testing.T) {
+	t.Run("created at once", func(t *testing.T) { deletedItemIsMadeAgainOnce(t, true) })
+	t.Run("created by an operation", func(t *testing.T) { deletedItemIsMadeAgainOnce(t, false) })
+}
+
+func deletedItemIsMadeAgainOnce(t *testing.T, sync bool) {
+	f, api, props := itemFixture(t)
+	f.defs["item"].Template = item + itemRead
+	f.defs["item"].HealthPolicy = "isHealth: context.observed.exists"
+	api.polls, api.sync = 0, sync
+	for i := 0; i < 3 && !f.reconcile(t, "x", "item", props, local).Settled; i++ {
+	}
+	require.Equal(t, []string{"item"}, kinds(f))
+	first := f.store.Get("x", "local").Records[0].ID
+
+	api.mu.Lock()
+	api.items = map[string]bool{}
+	api.mu.Unlock()
+	for i := 0; i < 6; i++ {
+		f.now = f.now.Add(10 * time.Minute)
+		f.reconcile(t, "x", "item", props, local)
+	}
+	require.Equal(t, 2, api.posts, "made once more, not on every pass")
+	require.Equal(t, []string{"item"}, kinds(f), "the new id replaces the old record")
+	require.NotEqual(t, string(first.Raw), string(f.store.Get("x", "local").Records[0].ID.Raw))
+	require.True(t, f.reconcile(t, "x", "item", props, local).Healthy)
+}
+
+// itemRead reads the recorded item, as a generated definition does.
+const itemRead = `
+#read: composition.#Observe & {
+	known:   len(_recorded) > 0
+	desired: {}
+	#get: {
+		_r: http.#Get & {$params: url: "\(parameter.base)/items/\(_id)"}
+		status: _r.$returns.statusCode
+		response: [if status == 200 {json.Unmarshal(_r.$returns.body)}, {}][0]
+	}
+	interval: "1m"
+	keep: {}
+	outputs: {}
+}
+`

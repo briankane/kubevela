@@ -236,7 +236,8 @@ type RecordVars struct {
 	Replaces *RecordRef `json:"replaces,omitempty"`
 }
 
-// RecordRef names a record by its kind and id.
+// RecordRef names a record by its kind and id, or every record of the kind
+// when id is left out.
 type RecordRef struct {
 	Kind string         `json:"kind"`
 	ID   map[string]any `json:"id"`

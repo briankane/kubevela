@@ -40,10 +40,11 @@ package composition
 		// may then appear in no record, output or dispatched object.
 		secret?: #SecretData
 		// replaces is a record dropped as this one is kept, such as the
-		// operation that made the object.
+		// operation that made the object; with no id, every record of the
+		// kind, as when the object they named is gone and made again.
 		replaces?: {
 			kind: string
-			id: {...}
+			id?: {...}
 		}
 	}
 	$returns?: {...}
@@ -158,6 +159,9 @@ package composition
 	// at is where the object is read from, which names it before it has a
 	// record.
 	_at: [if known {current.$params.url}, ""][0]
+	// gone is whether the recorded object was not there, so the one made
+	// now takes its record's place.
+	_gone: known && _status == 404
 	created: {if _status == 404 if !_polling if changes {#create}}
 	// A comparison kept out of the comprehension: CUE reads one there as a
 	// struct while created is not yet concrete.
@@ -167,7 +171,10 @@ package composition
 		if _accepted if created.$returns.header.Location != _|_ {created.$returns.header.Location[0]},
 		"",
 	][0]
-	accepted: {if _accepted if _location != "" {#Record & {$params: {"kind": _opKind, id: {url: _location}, fields: {}}}}}
+	accepted: {if _accepted if _location != "" {#Record & {$params: {
+		"kind": _opKind, id: {url: _location}, fields: {}
+		if _gone {replaces: {"kind": kind}}
+	}}}}
 	ok: [
 		if _polling {_done},
 		if _status == 404 if !changes {false},
@@ -198,6 +205,7 @@ package composition
 		"kind": kind, "id": id, fields: outputs, at: _at, "desired": desired
 		if _secret != null {"secret": _secret}
 		if operation != "" {replaces: {"kind": _opKind, id: {url: operation}}}
+		if operation == "" if _gone {replaces: {"kind": kind}}
 	}}}}
 	errs: [
 		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},

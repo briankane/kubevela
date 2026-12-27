@@ -128,7 +128,7 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if ref := in.Params.Replaces; ref != nil {
-		r.entry.Records = dropRecord(r.entry.Records, ref.Kind, rawOf(ref.ID))
+		r.entry.Records = dropRecord(r.entry.Records, ref.Kind, ref.ID)
 	}
 	replaced := false
 	for i, have := range r.entry.Records {
@@ -154,7 +154,7 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 func (r *run) Forget(ctx context.Context, in *compprovider.ForgetParams) (*compprovider.ForgetReturns, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.entry.Records = dropRecord(r.entry.Records, in.Params.Kind, rawOf(in.Params.ID))
+	r.entry.Records = dropRecord(r.entry.Records, in.Params.Kind, in.Params.ID)
 	// What the key asked for ended without making anything.
 	r.entry.CreateKey = ""
 	if err := r.e.Store.Save(ctx, r.entry); err != nil {
@@ -164,11 +164,13 @@ func (r *run) Forget(ctx context.Context, in *compprovider.ForgetParams) (*compp
 	return &compprovider.ForgetReturns{}, nil
 }
 
-// dropRecord is records without the one of kind and id.
-func dropRecord(records []v1beta1.CompositionRecord, kind string, id *runtime.RawExtension) []v1beta1.CompositionRecord {
+// dropRecord is records without the one of kind and id, or without every
+// record of kind when id is nil.
+func dropRecord(records []v1beta1.CompositionRecord, kind string, id map[string]any) []v1beta1.CompositionRecord {
+	raw := rawOf(id)
 	kept := records[:0:0]
 	for _, rec := range records {
-		if rec.Kind != kind || !sameJSON(rec.ID, id) {
+		if rec.Kind != kind || (id != nil && !sameJSON(rec.ID, raw)) {
 			kept = append(kept, rec)
 		}
 	}
