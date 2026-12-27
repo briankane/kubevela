@@ -2308,7 +2308,7 @@ Some shared things run out, and another is needed. Accounts were the case for it
 
 > **Status:** built in the POC and proved on k3d clusters: a workflow with an approval, restart, terminate, sources, triggers, rollouts, shared infrastructure, another blueprint, and detaching a cluster and adding it again. Planes that had an Application from an earlier build were taken over with nothing deployed again. Not tried on this engine: replacing or scaling a pool, pausing, and sharding.
 >
-> **Open:** approving or restarting a plane's workflow needs `patch` on `spokeclusters/status` or `sharedinfrastructures/status`. That is a lot to give for an approval, since the assigned blueprint is in the same status.
+**Acting on a plane.** Approving a step, restarting a workflow or terminating it is asked for in `status.planeRequest`, of a `SpokeCluster` or a `SharedInfrastructure`: `action` (`Resume`, `Restart` or `Terminate`), `plane`, and the `step` to resume. KubeVela does it, clears it, and keeps the last ten in `status.planeRequests`. Who may is RBAC on `spokeclusters/status` and `sharedinfrastructures/status`. A webhook records who asked and when, refuses a request that can't be done, and refuses any other write to the status that KubeVela did not make, so that right gives nobody the rest of the status. One request waits at a time; only a `Terminate` replaces another, of the same plane. From the CLI it is `vela cluster plane approve`, `restart` and `terminate`.
 
 ```
 ClusterBlueprint production ─► SpokeCluster prod-us-east-1
@@ -6227,6 +6227,7 @@ The hub-side fleet object: how to reach the spoke, the dispatched blueprint, rol
 | `status.planes[].workflow` | WorkflowStatus | How its workflow is on this cluster: its steps, and what it waits for |
 | `status.planes[].components[]` | []PlaneComponent | How each component is: `name`, `phase` (`Healthy`, `Progressing`, `Degraded`, `Waiting`), `message` |
 | `status.planes[].sources[]` | []PlaneSource | How each source was last read: `name`, `readAt` (left out with `autoUpdate`), `updateAvailable` when it has another value now, `message` when it can't be read |
+| `status.planeRequest`, `status.planeRequests[]` | PlaneRequest | What somebody asked of a plane (`Resume`, `Restart` or `Terminate`), and the last ten done, with who and when |
 | `status.requirements` | []ClusterRequirement | What its blueprint requires of other clusters: `name`, `revision`, `blueprint`, `version`, `use`, `clusters[]`, `met`, `message` |
 | `status.adoptionStatus` | AdoptionStatus | Adoption discovery and reconciliation status (adopt mode) |
 | `status.clusterInfo` | ClusterInfo | Cluster info pulled from the spoke on demand |
@@ -6262,6 +6263,7 @@ Infrastructure that several clusters use, set up once on the hub.
 | `status.health` | Health | As on a `SpokeCluster` |
 | `status.outputs` | map | What clusters read |
 | `status.workflow`, `status.components[]`, `status.sources[]` | | As in `status.planes[]` on a `SpokeCluster` |
+| `status.planeRequest`, `status.planeRequests[]` | PlaneRequest | As on a `SpokeCluster`, without `plane` |
 
 ### ClusterPlane
 
