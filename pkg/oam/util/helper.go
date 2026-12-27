@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+
 	"github.com/davecgh/go-spew/spew"
 	"github.com/kubevela/pkg/multicluster"
 	"github.com/kubevela/workflow/pkg/cue/model"
@@ -136,6 +138,7 @@ var DefinitionKindToNameLabel = map[common.DefinitionType]string{
 	common.PolicyType:       oam.LabelPolicyDefinitionName,
 	common.WorkflowStepType: oam.LabelWorkflowStepDefinitionName,
 	common.SourceType:       oam.LabelSourceDefinitionName,
+	common.DefinitionV2Type: oam.LabelV2DefinitionName,
 }
 
 // A ConditionedObject is an Object type with condition field
@@ -271,6 +274,10 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 		*def = defRev.Spec.WorkflowStepDefinition
 	case *v1beta1.SourceDefinition:
 		*def = defRev.Spec.SourceDefinition
+	case *defv2alpha1.Definition:
+		if defRev.Spec.Definition != nil {
+			*def = *defRev.Spec.Definition
+		}
 	default:
 	}
 	// The definition is in the namespace its revision is in.
@@ -278,14 +285,38 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 	return nil
 }
 
+// kindName is the kind a definition type is stored as.
+func kindName(typ common.DefinitionType) string {
+	if typ == common.DefinitionV2Type {
+		return "Definition"
+	}
+	return string(typ) + "Definition"
+}
+
 // ErrDefinitionNotRecorded is a definition whose controller has not recorded a revision of it yet.
 var ErrDefinitionNotRecorded = errors.New("the definition has no revision yet")
 
 // ResolveWorkflowStepRevision is the DefinitionRevision that definitionName stands for now, where GetCapabilityDefinition
 // would look: the one it pins, or the latest.
+// A step with no WorkflowStepDefinition may be a Definitions 2.0 step, whose
+// revision holds the Definition.
 func ResolveWorkflowStepRevision(ctx context.Context, cli client.Reader, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
 	def := &v1beta1.WorkflowStepDefinition{}
-	return resolveRevision(ctx, cli, def, definitionName, common.WorkflowStepType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+	rev, err := resolveRevision(ctx, cli, def, definitionName, common.WorkflowStepType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+	if err == nil || !apierrors.IsNotFound(err) {
+		return rev, err
+	}
+	d := &defv2alpha1.Definition{}
+	v2rev, v2err := resolveRevision(ctx, cli, d, definitionName, common.DefinitionV2Type, annotations, func() *common.Revision { return d.Status.LatestRevision })
+	switch {
+	case apierrors.IsNotFound(v2err):
+		return nil, err
+	case v2err != nil:
+		return nil, v2err
+	case v2rev.Spec.Definition == nil || v2rev.Spec.Definition.Spec.Role != "#WorkflowStep":
+		return nil, err
+	}
+	return v2rev, nil
 }
 
 // ResolveSourceRevision is ResolveWorkflowStepRevision for a SourceDefinition.
@@ -306,12 +337,12 @@ func resolveRevision(ctx context.Context, cli client.Reader, def client.Object, 
 		}
 		recorded := latestOf()
 		if recorded == nil {
-			return nil, fmt.Errorf("%sDefinition %s/%s: %w", typ, def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
+			return nil, fmt.Errorf("%s %s/%s: %w", kindName(typ), def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
 		}
 		defRev = &v1beta1.DefinitionRevision{}
 		if err := cli.Get(ctx, types.NamespacedName{Namespace: def.GetNamespace(), Name: recorded.Name}, defRev); err != nil {
 			if apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("%sDefinition %s/%s: %w", typ, def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
+				return nil, fmt.Errorf("%s %s/%s: %w", kindName(typ), def.GetNamespace(), def.GetName(), ErrDefinitionNotRecorded)
 			}
 			return nil, err
 		}
@@ -335,6 +366,8 @@ func getDefinitionType(definition client.Object) (common.DefinitionType, error) 
 		definitionType = common.WorkflowStepType
 	case *v1beta1.SourceDefinition:
 		definitionType = common.SourceType
+	case *defv2alpha1.Definition:
+		definitionType = common.DefinitionV2Type
 	default:
 		return definitionType, fmt.Errorf("invalid definition type for %v", definition.GetName())
 	}
@@ -586,6 +619,10 @@ func revisionOwner(defRev *v1beta1.DefinitionRevision) string {
 		return defRev.Spec.WorkflowStepDefinition.Name
 	case common.SourceType:
 		return defRev.Spec.SourceDefinition.Name
+	case common.DefinitionV2Type:
+		if defRev.Spec.Definition != nil {
+			return defRev.Spec.Definition.Name
+		}
 	}
 	return ""
 }

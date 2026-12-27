@@ -17,11 +17,15 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 
 	"github.com/Masterminds/semver"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -263,6 +267,21 @@ func GatherRevisionInfo(def runtime.Object) (*v1beta1.DefinitionRevision, *commo
 			UID:        defCopy.UID,
 		}}
 
+	case *defv2alpha1.Definition:
+		defCopy := definition.DeepCopy()
+		if err := canonicalHeader(defCopy); err != nil {
+			return nil, nil, err
+		}
+		defRev.Spec.DefinitionType = common.DefinitionV2Type
+		defRev.Spec.Definition = defCopy
+		LastRevision = defCopy.Status.LatestRevision
+		defRev.ObjectMeta.OwnerReferences = []metav1.OwnerReference{{
+			APIVersion: defv2alpha1.SchemeGroupVersion.String(),
+			Kind:       defv2alpha1.DefinitionKind,
+			Name:       defCopy.Name,
+			UID:        defCopy.UID,
+		}}
+
 	default:
 		return nil, nil, fmt.Errorf("unsupported type %v", definition)
 	}
@@ -273,6 +292,27 @@ func GatherRevisionInfo(def runtime.Object) (*v1beta1.DefinitionRevision, *commo
 	}
 	defRev.Spec.RevisionHash = defHash
 	return defRev, LastRevision, nil
+}
+
+// canonicalHeader writes a Definition's header as JSON with sorted keys: the
+// header is raw JSON, which the API server encodes again when it stores the
+// object, so the bytes alone would make two revisions of one header.
+func canonicalHeader(d *defv2alpha1.Definition) error {
+	if d.Spec.Header == nil || len(d.Spec.Header.Raw) == 0 {
+		return nil
+	}
+	var v interface{}
+	dec := json.NewDecoder(bytes.NewReader(d.Spec.Header.Raw))
+	dec.UseNumber()
+	if err := dec.Decode(&v); err != nil {
+		return fmt.Errorf("definition %s header: %w", d.Name, err)
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	d.Spec.Header.Raw = raw
+	return nil
 }
 
 // computeDefinitionRevisionHash hashes the definition's spec, restrictions aside.
@@ -289,6 +329,8 @@ func computeDefinitionRevisionHash(defRev *v1beta1.DefinitionRevision) (string, 
 		return utils.ComputeSpecHash(&spec.WorkflowStepDefinition.Spec)
 	case common.SourceType:
 		return utils.ComputeSpecHash(&spec.SourceDefinition.Spec)
+	case common.DefinitionV2Type:
+		return utils.ComputeSpecHash(&spec.Definition.Spec)
 	}
 	return "", nil
 }
@@ -315,6 +357,8 @@ func compareWithLastDefRevisionSpec(ctx context.Context, cli client.Client,
 		namespace = newDefRev.Spec.WorkflowStepDefinition.Namespace
 	case common.SourceType:
 		namespace = newDefRev.Spec.SourceDefinition.Namespace
+	case common.DefinitionV2Type:
+		namespace = newDefRev.Spec.Definition.Namespace
 	}
 	if err := cli.Get(ctx, client.ObjectKey{Name: lastRevision.Name,
 		Namespace: namespace}, defRev); err != nil {
@@ -352,6 +396,12 @@ func DeepEqualDefRevision(old, new *v1beta1.DefinitionRevision) bool {
 		return false
 	}
 	if !apiequality.Semantic.DeepEqual(oldSpec.SourceDefinition.Spec, newSpec.SourceDefinition.Spec) {
+		return false
+	}
+	if (oldSpec.Definition == nil) != (newSpec.Definition == nil) {
+		return false
+	}
+	if oldSpec.Definition != nil && !apiequality.Semantic.DeepEqual(oldSpec.Definition.Spec, newSpec.Definition.Spec) {
 		return false
 	}
 	return true
@@ -393,6 +443,8 @@ func getDefNextRevision(definitionRevision *v1beta1.DefinitionRevision, lastRevi
 		name = definitionRevision.Spec.WorkflowStepDefinition.Name
 	case common.SourceType:
 		name = definitionRevision.Spec.SourceDefinition.Name
+	case common.DefinitionV2Type:
+		name = definitionRevision.Spec.Definition.Name
 	}
 
 	definitionRevisionName = strings.Join([]string{name, fmt.Sprintf("v%v", nextRevision)}, "-")
@@ -466,6 +518,12 @@ func CleanUpDefinitionRevision(ctx context.Context, cli client.Client, def runti
 		listOpts = []client.ListOption{
 			client.InNamespace(definition.Namespace),
 			client.MatchingLabels{oam.LabelSourceDefinitionName: definition.Name}}
+		usingRevision = definition.Status.LatestRevision
+	case *defv2alpha1.Definition:
+		kind = common.DefinitionV2Type
+		listOpts = []client.ListOption{
+			client.InNamespace(definition.Namespace),
+			client.MatchingLabels{oam.LabelV2DefinitionName: definition.Name}}
 		usingRevision = definition.Status.LatestRevision
 	}
 
@@ -678,6 +736,8 @@ func CreateDefinitionRevision(ctx context.Context, cli client.Client, def util.C
 		labelKey = oam.LabelWorkflowStepDefinitionName
 	case *v1beta1.SourceDefinition:
 		labelKey = oam.LabelSourceDefinitionName
+	case *defv2alpha1.Definition:
+		labelKey = oam.LabelV2DefinitionName
 	}
 	if labelKey != "" {
 		defRev.SetLabels(util.MergeMapOverrideWithDst(defRev.Labels, map[string]string{labelKey: def.GetName()}))

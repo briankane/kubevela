@@ -18,6 +18,9 @@ package v2alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
@@ -27,10 +30,30 @@ import (
 // +kubebuilder:resource:shortName=def2,categories=oam
 // +kubebuilder:printcolumn:name="KIND",type=string,JSONPath=".spec.header.type"
 // +kubebuilder:printcolumn:name="DESCRIPTION",type=string,JSONPath=".spec.header.description"
+// +kubebuilder:subresource:status
 type Definition struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              DefinitionSpec `json:"spec"`
+	Spec              DefinitionSpec   `json:"spec"`
+	Status            DefinitionStatus `json:"status,omitempty"`
+}
+
+// DefinitionStatus is what the controller observed of a Definition.
+type DefinitionStatus struct {
+	condition.ConditionedStatus `json:",inline"`
+	// LatestRevision is the DefinitionRevision of the Definition as it is.
+	// +optional
+	LatestRevision *common.Revision `json:"latestRevision,omitempty"`
+}
+
+// SetConditions sets the Definition's conditions.
+func (d *Definition) SetConditions(c ...condition.Condition) {
+	d.Status.SetConditions(c...)
+}
+
+// GetCondition is the Definition's condition of a type.
+func (d *Definition) GetCondition(conditionType condition.ConditionType) condition.Condition {
+	return d.Status.GetCondition(conditionType)
 }
 
 // DefinitionList is a list of Definition.

@@ -281,10 +281,10 @@ func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (
 	return &Template{Definition: d, CapabilityCategory: header.category(), Reference: header.Attributes.Workload}, nil
 }
 
-// v2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an
+// V2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an
 // ApplicationRevision records: its prepared program as the template, and
 // whether it is safe to run again.
-func v2StepDefinition(d *v2alpha1.Definition) (*v1beta1.WorkflowStepDefinition, error) {
+func V2StepDefinition(d *v2alpha1.Definition) (*v1beta1.WorkflowStepDefinition, error) {
 	program, err := v2engine.Program(&d.Spec)
 	if err != nil {
 		return nil, errors.WithMessagef(err, "prepare definition %s", d.Name)

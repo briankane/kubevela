@@ -72,6 +72,8 @@ const (
 
 	// LabelSourceDefinitionName records the name of SourceDefinition
 	LabelSourceDefinitionName = "sourcedefinition.oam.dev/name"
+	// LabelV2DefinitionName records the name of a Definitions 2.0 Definition
+	LabelV2DefinitionName = "definition.definition.oam.dev/name"
 	// LabelTraitDefinitionName records the name of TraitDefinition
 	LabelTraitDefinitionName = "trait.oam.dev/name"
 	// LabelManageWorkloadTrait indicates if the trait will manage the lifecycle of the workload

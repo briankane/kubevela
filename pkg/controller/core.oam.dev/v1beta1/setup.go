@@ -21,6 +21,7 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/core/components/componentdefinition"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/core/policies/policydefinition"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/core/sources/sourcedefinition"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/core/traits/traitdefinition"
@@ -38,7 +39,7 @@ import (
 func Setup(mgr ctrl.Manager, args controller.Args) error {
 	core.LiveReader = mgr.GetAPIReader()
 	for _, setup := range []func(ctrl.Manager, controller.Args) error{
-		application.Setup, traitdefinition.Setup, componentdefinition.Setup, policydefinition.Setup, workflowstepdefinition.Setup, sourcedefinition.Setup,
+		application.Setup, traitdefinition.Setup, componentdefinition.Setup, policydefinition.Setup, workflowstepdefinition.Setup, sourcedefinition.Setup, v2definition.Setup,
 	} {
 		if err := setup(mgr, args); err != nil {
 			return err

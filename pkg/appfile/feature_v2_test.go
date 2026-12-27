@@ -73,7 +73,7 @@ notify: definition.#WorkflowStep & {
 		require.NoError(t, err, says)
 		require.True(t, ok)
 		d := &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: "notify", Namespace: "vela-system"}, Spec: *parsed}
-		recorded, err := v2StepDefinition(d)
+		recorded, err := V2StepDefinition(d)
 		require.NoError(t, err, says)
 		require.Equal(t, want, recorded.Spec.Idempotent, says)
 	}

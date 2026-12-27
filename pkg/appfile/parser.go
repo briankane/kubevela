@@ -685,7 +685,7 @@ func (p *Parser) fetchAndSetWorkflowStepDefinition(ctx context.Context, af *Appf
 		// A Definitions 2.0 step is recorded as the program that runs, so the
 		// revision re-runs what ran whatever later becomes of the Definition.
 		if tmpl, v2err := loadDefinition(ctx, p.client, workflowStepType, "workflow-step"); v2err == nil {
-			recorded, err := v2StepDefinition(tmpl.Definition)
+			recorded, err := V2StepDefinition(tmpl.Definition)
 			if err != nil {
 				return err
 			}

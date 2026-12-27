@@ -199,6 +199,13 @@ func StepDefinitions(ctx context.Context, cli client.Reader, pins []v2alpha1.Ope
 			return nil, errors.Wrapf(err, "step type %s", pin.Type)
 		}
 		def := rev.Spec.WorkflowStepDefinition.DeepCopy()
+		if rev.Spec.Definition != nil {
+			// A Definitions 2.0 step runs as the WorkflowStepDefinition it synthesizes.
+			var err error
+			if def, err = appfile.V2StepDefinition(rev.Spec.Definition); err != nil {
+				return nil, errors.Wrapf(err, "step type %s", pin.Type)
+			}
+		}
 		def.Namespace = rev.Namespace
 		defs[pin.Type] = def
 	}

@@ -17,6 +17,7 @@
 package v1beta1
 
 import (
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -47,6 +48,10 @@ type DefinitionRevisionSpec struct {
 
 	// SourceDefinition records the snapshot of the created/modified SourceDefinition
 	SourceDefinition SourceDefinition `json:"sourceDefinition,omitempty"`
+
+	// Definition records the snapshot of a Definitions 2.0 Definition.
+	// +optional
+	Definition *defv2alpha1.Definition `json:"definition,omitempty"`
 }
 
 // +kubebuilder:object:root=true

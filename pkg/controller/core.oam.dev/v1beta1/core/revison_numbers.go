@@ -71,6 +71,8 @@ func definitionNameLabel(kind common.DefinitionType) string {
 		return oam.LabelWorkflowStepDefinitionName
 	case common.SourceType:
 		return oam.LabelSourceDefinitionName
+	case common.DefinitionV2Type:
+		return oam.LabelV2DefinitionName
 	}
 	return ""
 }

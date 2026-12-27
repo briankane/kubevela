@@ -588,7 +588,7 @@ type WorkflowStatus struct {
 }
 
 // DefinitionType describes the type of DefinitionRevision.
-// +kubebuilder:validation:Enum=Component;Trait;Policy;WorkflowStep;Source
+// +kubebuilder:validation:Enum=Component;Trait;Policy;WorkflowStep;Source;Definition
 type DefinitionType string
 
 const (
@@ -605,6 +605,9 @@ const (
 	WorkflowStepType DefinitionType = "WorkflowStep"
 	// SourceType represents DefinitionRevision refer to type SourceDefinition
 	SourceType DefinitionType = "Source"
+	// DefinitionV2Type is a DefinitionRevision of a Definitions 2.0
+	// Definition, of any role.
+	DefinitionV2Type DefinitionType = "Definition"
 )
 
 // ApplicationTrait defines the trait of application
