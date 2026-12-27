@@ -49,6 +49,14 @@ func AdmissionRestricted() bool {
 	return installed || !AllowCrossNamespaceResource || AllowResourceTypes != ""
 }
 
+// deletesAsSelf is SetDeletesAsSelf's.
+var deletesAsSelf func(ctx context.Context) bool
+
+// SetDeletesAsSelf sets whose cluster-scoped objects the keeper looks up as recorded, and deletes once it has seen that
+// the owner manages them, with its own permissions: a requester allowed to write one may no longer be when its owner goes. Set it before the
+// first dispatch.
+func SetDeletesAsSelf(is func(ctx context.Context) bool) { deletesAsSelf = is }
+
 // CheckAdmission applies the admission flags to manifests owned by an Application in
 // ownerNamespace: what AdmissionCheck applies at dispatch, for callers that create objects by
 // other means (the Helm provider). A cluster-scoped manifest has an empty namespace.

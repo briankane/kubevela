@@ -70,6 +70,16 @@ NOTE: multicluster.clusterGateway.clientGroupIdentityPenetration is false. Users
    credential, and grants from "vela auth grant-privileges --for-cluster" do not limit them.
 {{- end }}
 
+{{- if .Values.tenancy.enabled }}
+
+AUDIT LOGS: configs.vela.oam.dev takes the values of sensitive Configs in its request bodies.
+   If this cluster's audit policy records request bodies, log that resource at Metadata, as you do Secrets:
+
+     - level: Metadata
+       resources:
+         - group: vela.oam.dev
+           resources: ["configs"]
+{{- end }}
 {{- if and (not .Values.authorization.definitionValidationEnabled) (not .Values.authentication.enabled) }}
 
 SECURITY RECOMMENDATION: Both authentication and definition validation are disabled.

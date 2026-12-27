@@ -1,0 +1,719 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: operationtemplates.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: OperationTemplate
+    listKind: OperationTemplateList
+    plural: operationtemplates
+    shortNames:
+    - opt
+    - optemplate
+    singular: operationtemplate
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.attach.scope
+      name: SCOPE
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v2alpha1
+    schema:
+      openAPIV3Schema:
+        description: OperationTemplate is the Schema for the OperationTemplate API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: OperationTemplateSpec is the spec of OperationTemplate.
+            properties:
+              approval:
+                description: Approval has a run wait for somebody else to approve
+                  it. Unset waits for nobody.
+                properties:
+                  before:
+                    description: Before is the step the run waits before. Unset waits
+                      before the first.
+                    minLength: 1
+                    type: string
+                  count:
+                    description: |-
+                      Count is how many people must approve. Unset is 1 or, where there are rules, as many as those that apply ask for: none
+                      when none does.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  expiresAfter:
+                    description: ExpiresAfter is how long a run waits for approval
+                      before it is Cancelled. Unset waits as long as it takes.
+                    type: string
+                  rules:
+                    description: |-
+                      Rules ask for approval, or for more of it, where their conditions hold. They are worked out once, when the run starts,
+                      in each cluster it runs in. One that matches in any of them applies, and the strictest that does counts.
+                    items:
+                      description: OperationApprovalRule asks for approval where a
+                        condition holds.
+                      properties:
+                        count:
+                          description: Count is how many people must approve then.
+                            Unset is 1.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        when:
+                          description: When is a $( ) condition over context, as a
+                            step's if may be. One that cannot be worked out is taken
+                            to hold.
+                          minLength: 1
+                          type: string
+                      required:
+                      - when
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
+              attach:
+                description: Attach describes what this template can be invoked against.
+                properties:
+                  allowedComponentTypes:
+                    description: |-
+                      AllowedComponentTypes are the component types this template may be invoked against. Component scope
+                      only; empty allows any.
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                  annotations:
+                    additionalProperties:
+                      type: string
+                    description: Annotations the target Application must carry, with
+                      these values. Application scope only.
+                    type: object
+                  clusterSelector:
+                    description: |-
+                      ClusterSelector is matched against the labels of the clusters an Operation runs in. One it names that does not match
+                      is refused. The hub, "local", has no labels.
+                    properties:
+                      matchExpressions:
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
+                        items:
+                          description: |-
+                            A label selector requirement is a selector that contains values, a key, and an operator that
+                            relates the key and values.
+                          properties:
+                            key:
+                              description: key is the label key that the selector
+                                applies to.
+                              type: string
+                            operator:
+                              description: |-
+                                operator represents a key's relationship to a set of values.
+                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                              type: string
+                            values:
+                              description: |-
+                                values is an array of string values. If the operator is In or NotIn,
+                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                the values array must be empty. This array is replaced during a strategic
+                                merge patch.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - key
+                          - operator
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  hook:
+                    description: |-
+                      Hook is the change KubeVela runs this template for. The change waits for it, and nobody else can run it. Such a template
+                      is found in vela-system only.
+                    properties:
+                      migrate:
+                        description: Migrate is a component's change from one type
+                          to another, in an Application.
+                        properties:
+                          from:
+                            description: |-
+                              From is the type the component has, as an Application writes it, such as aws-storage/v1/bucket. The line of a crate's
+                              type may be a pattern of *, ? and [ ]: aws-storage/v[1-2]/bucket is v1 and v2, and neither v10 nor v1beta1. A template
+                              that writes the type out goes before one whose pattern matches it.
+                            minLength: 1
+                            type: string
+                          leftovers:
+                            description: Leftovers is what becomes of the objects
+                              the new type does not render and the steps did not remove.
+                            enum:
+                            - Delete
+                            - Keep
+                            type: string
+                          to:
+                            description: To is the type it moves to, written out,
+                              such as gcp-storage/v1/bucket.
+                            minLength: 1
+                            type: string
+                        required:
+                        - from
+                        - leftovers
+                        - to
+                        type: object
+                        x-kubernetes-validations:
+                        - message: from and to are the same type
+                          rule: self.from != self.to
+                      onTimeout:
+                        description: |-
+                          OnTimeout is what happens to an Operation that has not succeeded by then. Hold, the default, ends it, and the change
+                          waits for somebody to restart or skip it. Continue ends it, and the change goes on without it.
+                        enum:
+                        - Hold
+                        - Continue
+                        type: string
+                      remove:
+                        description: |-
+                          Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
+                          template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                        properties:
+                          addon:
+                            description: Addon is the name of the addon whose removal
+                              it is. Scope Addon only.
+                            minLength: 1
+                            type: string
+                        type: object
+                      timeout:
+                        description: |-
+                          Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
+                          waits until the Operation succeeds or somebody skips it.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be longer than 0s
+                          rule: duration(self) > duration('0s')
+                      upgrade:
+                        description: |-
+                          Upgrade is the move of an addon to a later version. The version that is installed stays as it is, its definitions too,
+                          until the template's upgrade-addon step runs.
+                        properties:
+                          addon:
+                            description: Addon is the name of the addon whose upgrade
+                              it is.
+                            minLength: 1
+                            type: string
+                          from:
+                            description: |-
+                              From is a constraint on the version that is installed, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
+                              its release. Left out, it is any version.
+                            minLength: 1
+                            type: string
+                          to:
+                            description: To is a constraint on the version it moves
+                              to. Left out, it is any later one.
+                            minLength: 1
+                            type: string
+                        required:
+                        - addon
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: 'names one change: give migrate, remove or upgrade'
+                      rule: '[has(self.migrate), has(self.remove), has(self.upgrade)].exists_one(given,
+                        given)'
+                    - message: onTimeout says what happens after timeout, which is
+                        not given
+                      rule: '!has(self.onTimeout) || has(self.timeout)'
+                  requiredComponentTypes:
+                    description: RequiredComponentTypes must each be among the target
+                      Application's components. Application scope only.
+                    items:
+                      type: string
+                    type: array
+                  runOnce:
+                    description: |-
+                      RunOnce runs one workflow, in the hub, for the Application as a whole: whichever clusters it is in, and before it is
+                      in any. Whoever invokes the template needs operate on each cluster the Application is in all the same. Under
+                      concurrency Wait, it waits only for Operations that run in the hub too. Application scope only, and not with
+                      clusterSelector.
+                    type: boolean
+                  scope:
+                    default: Component
+                    description: Scope is the kind of target this template attaches
+                      to.
+                    enum:
+                    - Component
+                    - Application
+                    - None
+                    - Tenant
+                    - Project
+                    - Addon
+                    type: string
+                  selector:
+                    description: Selector is matched against the target Application's
+                      labels. Application scope only.
+                    properties:
+                      matchExpressions:
+                        description: matchExpressions is a list of label selector
+                          requirements. The requirements are ANDed.
+                        items:
+                          description: |-
+                            A label selector requirement is a selector that contains values, a key, and an operator that
+                            relates the key and values.
+                          properties:
+                            key:
+                              description: key is the label key that the selector
+                                applies to.
+                              type: string
+                            operator:
+                              description: |-
+                                operator represents a key's relationship to a set of values.
+                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                              type: string
+                            values:
+                              description: |-
+                                values is an array of string values. If the operator is In or NotIn,
+                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                the values array must be empty. This array is replaced during a strategic
+                                merge patch.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          required:
+                          - key
+                          - operator
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      matchLabels:
+                        additionalProperties:
+                          type: string
+                        description: |-
+                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                        type: object
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
+                x-kubernetes-validations:
+                - message: allowedComponentTypes applies to scope Component only
+                  rule: self.scope == 'Component' || !has(self.allowedComponentTypes)
+                - message: selector, annotations and requiredComponentTypes apply
+                    to scope Application only
+                  rule: self.scope == 'Application' || (!has(self.selector) && !has(self.annotations)
+                    && !has(self.requiredComponentTypes))
+                - message: hook.migrate applies to scope Component only, and not with
+                    allowedComponentTypes or clusterSelector
+                  rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
+                    == ''Component'' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))'
+                - message: hook.remove goes with scope Tenant, Project or Addon, and
+                    hook.upgrade with Addon, and they with it
+                  rule: (self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook)
+                    && (has(self.hook.remove) || has(self.hook.upgrade)))
+                - message: hook.upgrade goes with scope Addon
+                  rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
+                    == ''Addon'''
+                - message: hook.remove.addon goes with scope Addon, and is required
+                    there
+                  rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
+                    == ''Addon'') == has(self.hook.remove.addon)'
+              concurrency:
+                default: Wait
+                description: |-
+                  Concurrency is whether Operations of this template wait for others on the same target, and others for them. Allow
+                  is for what is safe beside anything, such as a report.
+                enum:
+                - Wait
+                - Allow
+                type: string
+              description:
+                description: Description is a human-readable summary shown by `vela
+                  operation list`.
+                type: string
+              onClusterFailure:
+                default: continue
+                description: |-
+                  OnClusterFailure is what a failure in one cluster does to the others: continue runs in every cluster whatever
+                  happens in the rest; failFast runs in one at a time, and in no more once one fails.
+                enum:
+                - continue
+                - failFast
+                type: string
+              parameters:
+                description: Parameters declares the parameters accepted by this template.
+                properties:
+                  cue:
+                    description: 'CUE is a `parameter: {...}` definition.'
+                    minLength: 1
+                    type: string
+                required:
+                - cue
+                type: object
+              requireDirectGrant:
+                description: |-
+                  RequireDirectGrant is whether being dispatched by another Operation takes the invoke verb on this template as well as
+                  on that one's. Such an Operation is also approved on its own, rather than with the one that dispatched it.
+                type: boolean
+              runAs:
+                description: RunAs is the identity the steps run as.
+                properties:
+                  mode:
+                    default: Platform
+                    description: Mode is whose permissions the steps run with. Invoker
+                      needs the AuthenticateOperation feature gate.
+                    enum:
+                    - Platform
+                    - Invoker
+                    type: string
+                  requires:
+                    description: |-
+                      Requires is what the steps need to be allowed in the Operation's namespace. An Operation is refused where
+                      whoever its steps would run as lacks any of it. It grants nothing.
+                    items:
+                      description: OperationAccess is access to Kubernetes resources,
+                        written as an RBAC rule is.
+                      properties:
+                        apiGroups:
+                          description: 'APIGroups of the resources: "" is the core
+                            group.'
+                          items:
+                            type: string
+                          minItems: 1
+                          type: array
+                        resourceNames:
+                          description: ResourceNames limits it to objects of these
+                            names.
+                          items:
+                            type: string
+                          type: array
+                        resources:
+                          description: Resources by plural name; pods/log is a subresource.
+                          items:
+                            type: string
+                          minItems: 1
+                          type: array
+                        verbs:
+                          items:
+                            type: string
+                          minItems: 1
+                          type: array
+                      required:
+                      - apiGroups
+                      - resources
+                      - verbs
+                      type: object
+                    maxItems: 32
+                    type: array
+                  serviceAccountName:
+                    description: |-
+                      ServiceAccountName is the account in the template's own namespace the steps run as. It can do in an Operation's
+                      namespace only what a RoleBinding there gives it. Whoever writes the template must hold the use verb on it. Unset
+                      runs the steps as the project the Operation is in, or else as the account --default-operation-service-account
+                      names in the template's namespace. That is on the hub. In other clusters the steps act as an Application's
+                      components do: as the project in a project, and otherwise with KubeVela's own access. The AuthenticateOperation
+                      feature gate has them run as this account there too, as AuthenticateApplication does outside a project.
+                    minLength: 1
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: serviceAccountName does not go with mode Invoker
+                  rule: self.mode != 'Invoker' || !has(self.serviceAccountName)
+              sources:
+                description: |-
+                  Sources are what the steps read as $(source.<name>). Each is read the first time a step needs it, once in each
+                  cluster, and stays as it was read for the rest of the run.
+                items:
+                  description: OperationSource is a SourceDefinition's output under
+                    a name.
+                  properties:
+                    name:
+                      description: Name the steps read it by.
+                      type: string
+                    properties:
+                      description: Properties are the SourceDefinition's parameters.
+                        They may read context, and the sources before this one.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    type:
+                      description: Type is the SourceDefinition.
+                      type: string
+                  required:
+                  - name
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              startDelay:
+                description: |-
+                  StartDelay is how long a run waits before its first step, so that one started by mistake can be terminated before it
+                  does anything. A resume starts it at once. Like StartSuspended, it is for a run started by itself.
+                type: string
+                x-kubernetes-validations:
+                - message: must be longer than 0s
+                  rule: duration(self) > duration('0s')
+              startSuspended:
+                description: |-
+                  StartSuspended has a run wait before its first step until somebody resumes it, as whoever started it may. It is for a
+                  run started by itself, not for a restart or one that another Operation dispatches.
+                type: boolean
+              workflow:
+                description: Workflow is the set of steps run when this template is
+                  invoked.
+                properties:
+                  mode:
+                    description: Mode of execution. Unset runs steps in order and
+                      sub-steps together.
+                    properties:
+                      steps:
+                        description: Steps is the mode of workflow steps execution
+                        type: string
+                      subSteps:
+                        description: SubSteps is the mode of workflow sub steps execution
+                        type: string
+                    type: object
+                  steps:
+                    items:
+                      description: WorkflowStep defines how to execute a workflow
+                        step.
+                      properties:
+                        dependsOn:
+                          description: DependsOn is the dependency of the step
+                          items:
+                            type: string
+                          type: array
+                        forEach:
+                          description: |-
+                            ForEach runs the step once per item. On a step-group, the whole group runs once
+                            per item.
+                          properties:
+                            from:
+                              description: |-
+                                From reads the list from a workflow variable, with the same path syntax as
+                                inputs[].from.
+                              type: string
+                            items:
+                              description: |-
+                                Items is the list itself. It is any JSON value rather than a list so that a
+                                KubeVela Application can give a single $( ) expression, resolved to the list
+                                before the workflow runs.
+                              x-kubernetes-preserve-unknown-fields: true
+                            key:
+                              description: |-
+                                Key names each item's steps by its value instead of its index: paths into the
+                                item whose values, joined with "-", replace the index in the step names. Each
+                                value must be a string or an integer, and the joined keys unique in the list.
+                              items:
+                                type: string
+                              maxItems: 8
+                              minItems: 1
+                              type: array
+                            mode:
+                              description: 'Mode is StepByStep (the default: one item
+                                at a time) or DAG (every item at once).'
+                              enum:
+                              - StepByStep
+                              - DAG
+                              type: string
+                          type: object
+                        if:
+                          description: If is the if condition of the step
+                          type: string
+                        inputs:
+                          description: Inputs is the inputs of the step
+                          items:
+                            description: InputItem defines an input variable of WorkflowStep
+                            properties:
+                              from:
+                                type: string
+                              parameterKey:
+                                type: string
+                            required:
+                            - from
+                            type: object
+                          type: array
+                        meta:
+                          description: Meta is the meta data of the workflow step.
+                          properties:
+                            alias:
+                              type: string
+                            description:
+                              description: Description says what the step is for,
+                                to people reading a run.
+                              type: string
+                            impact:
+                              description: Impact is what the step does to what it
+                                acts on. Unset reads as Safe.
+                              enum:
+                              - Safe
+                              - Disruptive
+                              - Irreversible
+                              type: string
+                          type: object
+                        mode:
+                          description: Mode is only valid for sub steps, it defines
+                            the mode of the sub steps
+                          nullable: true
+                          type: string
+                        name:
+                          description: Name is the unique name of the workflow step.
+                          type: string
+                        outputs:
+                          description: Outputs is the outputs of the step
+                          items:
+                            description: OutputItem defines an output variable of
+                              WorkflowStep
+                            properties:
+                              name:
+                                type: string
+                              valueFrom:
+                                type: string
+                            required:
+                            - name
+                            - valueFrom
+                            type: object
+                          type: array
+                        properties:
+                          description: Properties is the properties of the step
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        subSteps:
+                          items:
+                            description: WorkflowStepBase defines the workflow step
+                              base
+                            properties:
+                              dependsOn:
+                                description: DependsOn is the dependency of the step
+                                items:
+                                  type: string
+                                type: array
+                              if:
+                                description: If is the if condition of the step
+                                type: string
+                              inputs:
+                                description: Inputs is the inputs of the step
+                                items:
+                                  description: InputItem defines an input variable
+                                    of WorkflowStep
+                                  properties:
+                                    from:
+                                      type: string
+                                    parameterKey:
+                                      type: string
+                                  required:
+                                  - from
+                                  type: object
+                                type: array
+                              meta:
+                                description: Meta is the meta data of the workflow
+                                  step.
+                                properties:
+                                  alias:
+                                    type: string
+                                  description:
+                                    description: Description says what the step is
+                                      for, to people reading a run.
+                                    type: string
+                                  impact:
+                                    description: Impact is what the step does to what
+                                      it acts on. Unset reads as Safe.
+                                    enum:
+                                    - Safe
+                                    - Disruptive
+                                    - Irreversible
+                                    type: string
+                                type: object
+                              name:
+                                description: Name is the unique name of the workflow
+                                  step.
+                                type: string
+                              outputs:
+                                description: Outputs is the outputs of the step
+                                items:
+                                  description: OutputItem defines an output variable
+                                    of WorkflowStep
+                                  properties:
+                                    name:
+                                      type: string
+                                    valueFrom:
+                                      type: string
+                                  required:
+                                  - name
+                                  - valueFrom
+                                  type: object
+                                type: array
+                              properties:
+                                description: Properties is the properties of the step
+                                type: object
+                                x-kubernetes-preserve-unknown-fields: true
+                              timeout:
+                                description: Timeout is the timeout of the step
+                                type: string
+                              type:
+                                description: Type is the type of the workflow step.
+                                type: string
+                            required:
+                            - type
+                            type: object
+                          type: array
+                        timeout:
+                          description: Timeout is the timeout of the step
+                          type: string
+                        type:
+                          description: Type is the type of the workflow step.
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    type: array
+                type: object
+            required:
+            - attach
+            - workflow
+            type: object
+            x-kubernetes-validations:
+            - message: startSuspended waits for somebody to resume the run, so startDelay
+                does not go with it
+              rule: '!has(self.startDelay) || !(has(self.startSuspended) && self.startSuspended)'
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

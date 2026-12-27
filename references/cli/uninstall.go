@@ -82,6 +82,8 @@ func NewUnInstallCommand(c common.Args, order string, ioStreams util.IOStreams) 
 				if len(addons) != 0 {
 					return fmt.Errorf("these addons have been enabled :%v, please guarantee there is no application using these addons and use `vela uninstall -f` uninstall include addon ", addons)
 				}
+			} else if err := checkRemovalHooks(context.Background(), kubeClient); err != nil {
+				return err
 			}
 
 			// filter out addon related app, these app will be delete by force uninstall

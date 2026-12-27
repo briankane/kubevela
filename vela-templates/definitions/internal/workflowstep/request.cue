@@ -6,13 +6,13 @@ import (
 
 request: {
 	alias: ""
-	attributes: {}
 	description: "Send request to the url"
 	annotations: {
 		"category": "External Integration"
 	}
 	labels: {}
 	type: "workflow-step"
+	attributes: idempotent: false
 }
 
 template: {

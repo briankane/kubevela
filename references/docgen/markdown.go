@@ -205,7 +205,7 @@ func (ref *MarkdownReference) GenerateMarkdownForCap(_ context.Context, c types.
 		if err != nil {
 			return "", err
 		}
-		if c.Type == types.TypeComponentDefinition {
+		if c.Type == types.TypeComponentDefinition && ref.Given == nil {
 			var warnErr error
 			baseDoc, warnErr = GetBaseResourceKinds(ctx, c.CueTemplate, ref.Client.RESTMapper())
 			if warnErr != nil {

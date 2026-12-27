@@ -349,6 +349,18 @@ spec:
                                   properties:
                                     alias:
                                       type: string
+                                    description:
+                                      description: Description says what the step
+                                        is for, to people reading a run.
+                                      type: string
+                                    impact:
+                                      description: Impact is what the step does to
+                                        what it acts on. Unset reads as Safe.
+                                      enum:
+                                      - Safe
+                                      - Disruptive
+                                      - Irreversible
+                                      type: string
                                   type: object
                                 mode:
                                   description: Mode is only valid for sub steps, it
@@ -413,6 +425,18 @@ spec:
                                           workflow step.
                                         properties:
                                           alias:
+                                            type: string
+                                          description:
+                                            description: Description says what the
+                                              step is for, to people reading a run.
+                                            type: string
+                                          impact:
+                                            description: Impact is what the step does
+                                              to what it acts on. Unset reads as Safe.
+                                            enum:
+                                            - Safe
+                                            - Disruptive
+                                            - Irreversible
                                             type: string
                                         type: object
                                       name:
@@ -721,6 +745,42 @@ spec:
                         description: The generation observed by the application controller.
                         format: int64
                         type: integer
+                      operationStatus:
+                        description: |-
+                          OperationStatus is what Operations recorded about the Application and its components with a
+                          write-status step, such as when each was last backed up. The Application controller never writes it.
+                        items:
+                          description: ApplicationOperationStatus is what Operations
+                            recorded about a component, or the Application as a whole,
+                            in a cluster.
+                          properties:
+                            cluster:
+                              description: |-
+                                Cluster is the cluster it is about, the hub being "local". Empty for what an Operation that runs once
+                                for the whole Application recorded.
+                              type: string
+                            component:
+                              description: Component is the component it is about.
+                                Empty for the Application as a whole.
+                              type: string
+                            operation:
+                              description: Operation is the last Operation to write
+                                it.
+                              type: string
+                            time:
+                              description: Time is when that was.
+                              format: date-time
+                              type: string
+                            values:
+                              description: Values is what they recorded, each merged
+                                into what was there.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                          required:
+                          - operation
+                          - time
+                          type: object
+                        type: array
                       policy:
                         description: |-
                           PolicyStatus records the status of policy
@@ -761,6 +821,34 @@ spec:
                               type: boolean
                             message:
                               type: string
+                            migration:
+                              description: |-
+                                Migration is the change of type the component is part way through, while an Operation migrates it and after one that
+                                did not succeed.
+                              properties:
+                                from:
+                                  description: From is the type the component had.
+                                  type: string
+                                operation:
+                                  description: Operation is the name of the Operation,
+                                    in the Application's namespace.
+                                  type: string
+                                state:
+                                  description: ComponentMigrationState is how a component's
+                                    migration stands.
+                                  enum:
+                                  - Migrating
+                                  - MigrationFailed
+                                  type: string
+                                to:
+                                  description: To is the type it changes to.
+                                  type: string
+                              required:
+                              - from
+                              - operation
+                              - state
+                              - to
+                              type: object
                             name:
                               type: string
                             namespace:
@@ -3293,6 +3381,18 @@ spec:
                           properties:
                             alias:
                               type: string
+                            description:
+                              description: Description says what the step is for,
+                                to people reading a run.
+                              type: string
+                            impact:
+                              description: Impact is what the step does to what it
+                                acts on. Unset reads as Safe.
+                              enum:
+                              - Safe
+                              - Disruptive
+                              - Irreversible
+                              type: string
                           type: object
                         mode:
                           description: Mode is only valid for sub steps, it defines
@@ -3353,6 +3453,18 @@ spec:
                                   step.
                                 properties:
                                   alias:
+                                    type: string
+                                  description:
+                                    description: Description says what the step is
+                                      for, to people reading a run.
+                                    type: string
+                                  impact:
+                                    description: Impact is what the step does to what
+                                      it acts on. Unset reads as Safe.
+                                    enum:
+                                    - Safe
+                                    - Disruptive
+                                    - Irreversible
                                     type: string
                                 type: object
                               name:
@@ -3469,6 +3581,12 @@ spec:
                           required:
                           - name
                           type: object
+                        idempotent:
+                          description: |-
+                            Idempotent says the step is safe to run again: doing it twice leaves what
+                            doing it once does. Unset means it is not, and an Operation runs such a step
+                            again only when somebody forces it.
+                          type: boolean
                         restrictions:
                           description: |-
                             Restrictions limits where this definition may be used. Absent or empty means

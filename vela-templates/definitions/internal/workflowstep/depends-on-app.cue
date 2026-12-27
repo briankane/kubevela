@@ -6,6 +6,7 @@ import (
 
 "depends-on-app": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Application Delivery"
 	}

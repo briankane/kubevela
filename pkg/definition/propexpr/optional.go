@@ -26,7 +26,26 @@ import (
 
 // Schemas are the binding schemas a set of reads is judged against, compiled
 // once, since a source's schema is CUE whatever expressions are written in.
-type Schemas struct{ compiled map[string]cue.Value }
+type Schemas struct {
+	compiled map[string]cue.Value
+	// context is the surface the reads are on, when a field's shape depends on it.
+	context *ContextSchema
+}
+
+// In is s for reads on c, whose fields may be typed more narrowly than the registry's.
+func (s Schemas) In(c ContextSchema) Schemas {
+	s.context = &c
+	return s
+}
+
+func (s Schemas) contextField(name string) (cue.Value, bool) {
+	if s.context != nil {
+		if v, ok := s.context.FieldValue(name); ok {
+			return v, true
+		}
+	}
+	return contextField(name)
+}
 
 // CompileSchemas compiles binding schemas given as CUE text. A schema that will
 // not compile is left out: the binding then has nothing to judge against, and
@@ -48,7 +67,7 @@ func CompileSchemas(texts map[string]string) Schemas {
 // value, an optional field or a key of an open map. A declared non-optional
 // field is always present.
 func (s Schemas) CanBeAbsent(ref template.Reference) (bool, error) {
-	return canBeAbsent(ref, s.compiled)
+	return s.canBeAbsent(ref)
 }
 
 // Kind is the kind the schema declares for a read, when it declares one: the
@@ -70,7 +89,7 @@ func (s Schemas) Kind(ref template.Reference) (cue.Kind, bool) {
 		if len(ref.Path) == 0 {
 			return cue.BottomKind, false
 		}
-		field, ok := contextField(ref.Path[0])
+		field, ok := s.contextField(ref.Path[0])
 		if !ok {
 			return cue.BottomKind, false
 		}
@@ -132,10 +151,10 @@ func schemaChildOf(v cue.Value, seg string) (cue.Value, bool) {
 
 // canBeAbsent judges a read against whatever declares its root: a source against
 // its binding's schema, context against the registry.
-func canBeAbsent(ref template.Reference, schemas map[string]cue.Value) (bool, error) {
+func (s Schemas) canBeAbsent(ref template.Reference) (bool, error) {
 	switch ref.Root {
 	case SourceIdent:
-		return sourceCanBeAbsent(ref, schemas)
+		return sourceCanBeAbsent(ref, s.compiled)
 	case ContextIdent:
 		// A field the registry declares is judged by its declared shape, so a
 		// nested read such as context.clusterVersion.major is as certain as
@@ -144,7 +163,7 @@ func canBeAbsent(ref template.Reference, schemas map[string]cue.Value) (bool, er
 			// A plain field is always supplied, even when its value is empty.
 			return false, nil
 		}
-		field, ok := contextField(ref.Path[0])
+		field, ok := s.contextField(ref.Path[0])
 		if !ok {
 			// Not a field any surface offers. The read is refused elsewhere, by
 			// whichever surface check owns it.

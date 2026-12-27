@@ -40,6 +40,9 @@ var (
 	// ErrNotExist  means addon not exists
 	ErrNotExist = NewAddonError("addon not exist")
 
+	// ErrNoUpgradeHeld means that no upgrade of the addon waits for an Operation
+	ErrNoUpgradeHeld = NewAddonError("no upgrade of the addon is waiting")
+
 	// ErrRegistryNotExist means registry not exists
 	ErrRegistryNotExist = component.ErrRegistryNotExist
 

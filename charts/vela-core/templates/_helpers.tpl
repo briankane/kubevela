@@ -216,7 +216,24 @@ nothing when no restriction applies.
 {{- end -}}
 
 {{/*
-builtinDefinitions indexes the files under definitions/ by kind, as YAML mapping
+builtinDefinitionFiles lists the files the builtin definitions Job applies: those
+under definitions/, and with operations on those under operation-templates/.
+*/}}
+{{- define "kubevela.builtinDefinitionFiles" -}}
+{{- $paths := list -}}
+{{- range $path, $_ := .Files.Glob "definitions/*.yaml" -}}
+{{-   $paths = append $paths $path -}}
+{{- end -}}
+{{- if (.Values.operations | default dict).enabled -}}
+{{-   range $path, $_ := .Files.Glob "operation-templates/*.yaml" -}}
+{{-     $paths = append $paths $path -}}
+{{-   end -}}
+{{- end -}}
+{{- toYaml $paths -}}
+{{- end -}}
+
+{{/*
+builtinDefinitions indexes the builtinDefinitionFiles by kind, as YAML mapping
 each kind to its "resource" (plural, for kubectl) and the "names" of its
 definitions.
 
@@ -226,7 +243,7 @@ this release, not the pod being replaced.
 */}}
 {{- define "kubevela.builtinDefinitions" -}}
 {{- $index := dict -}}
-{{- range $path, $_ := .Files.Glob "definitions/*.yaml" -}}
+{{- range $path := include "kubevela.builtinDefinitionFiles" . | fromYamlArray -}}
 {{-   $def := tpl ($.Files.Get $path) $ | fromYaml -}}
 {{-   $kind := $def.kind -}}
 {{-   $entry := get $index $kind | default (dict "resource" (printf "%ss.core.oam.dev" (lower $kind)) "names" list) -}}

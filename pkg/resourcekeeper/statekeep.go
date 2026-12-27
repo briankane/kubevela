@@ -18,6 +18,7 @@ package resourcekeeper
 
 import (
 	"context"
+	stdslices "slices"
 	"sync"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/fieldpath"
@@ -37,7 +38,7 @@ import (
 )
 
 // StateKeep run this function to keep resources up-to-date
-func (h *resourceKeeper) StateKeep(ctx context.Context) error {
+func (h *resourceKeeper) StateKeep(ctx context.Context, except ...func(v1beta1.ManagedResource) bool) error {
 	if h.policies.ApplyOnce != nil && h.policies.ApplyOnce.Enable && h.policies.ApplyOnce.Rules == nil {
 		return nil
 	}
@@ -47,6 +48,9 @@ func (h *resourceKeeper) StateKeep(ctx context.Context) error {
 	for _, rt := range []*v1beta1.ResourceTracker{h._currentRT, h._rootRT} {
 		if rt != nil && rt.GetDeletionTimestamp() == nil {
 			for _, mr := range rt.Spec.ManagedResources {
+				if stdslices.ContainsFunc(except, func(leave func(v1beta1.ManagedResource) bool) bool { return leave(mr) }) {
+					continue
+				}
 				key := mr.ResourceKey()
 				mrs[key] = mr
 				belongs[key] = rt

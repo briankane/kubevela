@@ -113,6 +113,9 @@ type Scope struct {
 	// as the Application's own namespace. The hub is never listed: there the
 	// Application's namespace is its own, wherever placement puts it.
 	Placements map[string][]string
+	// Environments are, for each cluster, the namespaces of the project's own environments that the Application's
+	// workflow steps name. They are the Application's own, on the hub too.
+	Environments map[string][]string
 }
 
 type scopeKey struct{}
@@ -155,6 +158,14 @@ func WithPlacements(ctx context.Context, placements map[string][]string) context
 	return With(ctx, s)
 }
 
+// WithEnvironments records, keeping the rest of the scope, the namespaces of the project's environments that the
+// Application's steps name, by cluster.
+func WithEnvironments(ctx context.Context, environments map[string][]string) context.Context {
+	s, _ := From(ctx)
+	s.Environments = environments
+	return With(ctx, s)
+}
+
 // placedIn reports whether the Application's topology places it into
 // namespace on the managed cluster. The system definition namespace and
 // kube-* namespaces are its own there only when it is in that namespace on
@@ -162,6 +173,12 @@ func WithPlacements(ctx context.Context, placements map[string][]string) context
 func (s Scope) placedIn(cluster, namespace string) bool {
 	if namespace != s.AppNamespace && (namespace == oam.SystemDefinitionNamespace || strings.HasPrefix(namespace, "kube-")) {
 		return false
+	}
+	if cluster == "" {
+		cluster = multicluster.Local
+	}
+	if namespace != "" && slices.Contains(s.Environments[cluster], namespace) {
+		return true
 	}
 	return namespace != "" && !multicluster.IsLocal(cluster) && slices.Contains(s.Placements[cluster], namespace)
 }

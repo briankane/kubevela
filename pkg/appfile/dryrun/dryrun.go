@@ -27,6 +27,7 @@ import (
 
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/rest"
 	k8scmdutil "k8s.io/kubectl/pkg/cmd/util"
@@ -117,7 +118,10 @@ func (d *Option) ValidateApp(ctx context.Context, filename string) error {
 	if namespace != "" {
 		// Verify if namespace exists in cluster
 		ns := &corev1.Namespace{}
-		if err := d.Client.Get(ctx, client.ObjectKey{Name: namespace}, ns); err != nil {
+		if err := d.Client.Get(ctx, client.ObjectKey{Name: namespace}, ns); apierrors.IsForbidden(err) {
+			// Someone with a role in the namespace alone may not read it: the dry run below says whether it is there.
+			app.SetNamespace(namespace)
+		} else if err != nil {
 			if client.IgnoreNotFound(err) != nil {
 				// Non-NotFound error (RBAC, connectivity, etc.) - return the error
 				return err

@@ -9,6 +9,7 @@ import (
 
 "notification": {
 	type: "workflow-step"
+	attributes: idempotent: false
 	annotations: {
 		"category": "External Integration"
 	}

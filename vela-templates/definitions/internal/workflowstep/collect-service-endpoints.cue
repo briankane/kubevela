@@ -6,6 +6,7 @@ import (
 
 "collect-service-endpoints": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {}
 	labels: {}
 	annotations: {

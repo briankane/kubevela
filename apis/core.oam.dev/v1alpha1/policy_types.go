@@ -31,6 +31,13 @@ const (
 type TopologyPolicySpec struct {
 	// Placement embeds the selectors for choosing cluster
 	Placement `json:",inline"`
+	// Environment is the project's environment to deploy to, on all its clusters or those Clusters or
+	// ClusterLabelSelector pick among them. Exclusive to Namespace.
+	// +optional
+	Environment string `json:"environment,omitempty"`
+	// Targets are targets of the project, or of a Tenant above it. Exclusive to every other choice.
+	// +optional
+	Targets []string `json:"targets,omitempty"`
 	// Namespace is the target namespace to deploy in the selected clusters.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`

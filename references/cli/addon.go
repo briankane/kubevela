@@ -213,7 +213,7 @@ func NewAddonEnableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Com
 				}
 				additionalInfo, err = enableAddonByLocal(ctx, addonName, addonOrDir, k8sClient, dc, config, addonArgs)
 				if err != nil {
-					return err
+					return unlessHeld(ioStream.Out, err)
 				}
 			} else {
 				if filepath.IsAbs(addonOrDir) || strings.HasPrefix(addonOrDir, ".") || strings.HasSuffix(addonOrDir, "/") {
@@ -230,7 +230,7 @@ func NewAddonEnableCommand(c common.Args, ioStream cmdutil.IOStreams) *cobra.Com
 				}
 				additionalInfo, err = enableAddon(ctx, k8sClient, dc, config, name, addonVersion, addonArgs)
 				if err != nil {
-					return err
+					return unlessHeld(ioStream.Out, err)
 				}
 			}
 			if dryRun {
@@ -352,7 +352,7 @@ non-empty new arg
 				}
 				additionalInfo, err = enableAddonByLocal(ctx, name, addonOrDir, k8sClient, dc, config, addonArgs)
 				if err != nil {
-					return err
+					return unlessHeld(ioStream.Out, err)
 				}
 			} else {
 				if filepath.IsAbs(addonOrDir) || strings.HasPrefix(addonOrDir, ".") || strings.HasSuffix(addonOrDir, "/") {
@@ -372,7 +372,7 @@ non-empty new arg
 				}
 				additionalInfo, err = enableAddon(ctx, k8sClient, dc, config, addonOrDir, addonVersion, addonArgs)
 				if err != nil {
-					return err
+					return unlessHeld(ioStream.Out, err)
 				}
 			}
 
@@ -452,7 +452,7 @@ func NewAddonDisableCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Successfully disable addon:%s\n", name)
+			fmt.Println(disabledMessage(context.Background(), k8sClient, name))
 			return nil
 		},
 	}
@@ -1014,6 +1014,13 @@ func generateAddonInfo(c client.Client, name string, opts ...pkgaddon.StatusOpti
 	}
 	res += "\n"
 
+	for _, held := range []struct{ title, waits string }{{"Removal Held", removalHeld(status.AppStatus)}, {"Upgrade Held", upgradeHeld(status.AppStatus)}} {
+		if held.waits != "" {
+			res += color.New(color.FgHiBlue).Sprint("==> ") + color.New(color.Bold).Sprintln(held.title)
+			res += fmt.Sprintln(tl(held.waits))
+		}
+	}
+
 	// Description
 	// Skip this if addon is installed from local sources.
 	// Description is fetched from the Internet, which is not useful for local sources.
@@ -1328,8 +1335,6 @@ func waitApplicationRunning(k8sClient client.Client, addonName string) error {
 	if dryRun {
 		return nil
 	}
-	trackInterval := 5 * time.Second
-	timeout := 600 * time.Second
 	start := time.Now()
 	ctx := context.Background()
 	var app v1beta1.Application
@@ -1347,9 +1352,14 @@ func waitApplicationRunning(k8sClient client.Client, addonName string) error {
 		if app.Generation > app.Status.ObservedGeneration {
 			phase = common2.ApplicationStarting
 		} else {
+			if held := upgradeHeld(&app.Status); held != "" {
+				return &upgradeHeldError{addon: addonName, waits: held}
+			}
 			switch app.Status.Phase {
 			case common2.ApplicationRunning:
-				return nil
+				if !upgradeWaits(ctx, k8sClient, &app) {
+					return nil
+				}
 			case common2.ApplicationWorkflowSuspending:
 				fmt.Printf("Enabling suspend, please run \"vela workflow resume %s -n vela-system\" to continue", addonutil.Addon2AppName(addonName))
 				return nil
@@ -1361,11 +1371,11 @@ func waitApplicationRunning(k8sClient client.Client, addonName string) error {
 
 		timeConsumed := int(time.Since(start).Seconds())
 		applySpinnerNewSuffix(spinner, fmt.Sprintf("Waiting addon application running. It is now in phase: %s (timeout %d/%d seconds)...",
-			phase, timeConsumed, int(timeout.Seconds())))
-		if timeConsumed > int(timeout.Seconds()) {
+			phase, timeConsumed, int(addonRunningTimeout.Seconds())))
+		if timeConsumed > int(addonRunningTimeout.Seconds()) {
 			return errors.Errorf("Enabling timeout, please run \"vela status %s -n vela-system\" to check the status of the addon", addonutil.Addon2AppName(addonName))
 		}
-		time.Sleep(trackInterval)
+		time.Sleep(addonTrackInterval)
 	}
 
 }

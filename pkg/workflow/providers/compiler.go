@@ -33,6 +33,7 @@ import (
 	"github.com/kubevela/workflow/pkg/providers/time"
 	"github.com/kubevela/workflow/pkg/providers/util"
 
+	"github.com/oam-dev/kubevela/pkg/auth"
 	addonprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
 	crateprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	velaregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
@@ -45,6 +46,7 @@ import (
 	legacyquery "github.com/oam-dev/kubevela/pkg/workflow/providers/legacy/query"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/oam"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/query"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/terraform"
 )
@@ -79,6 +81,7 @@ func WorkflowPackages() []cuexruntime.Package {
 		runtime.Must(cuexruntime.NewInternalPackage("config", config.GetTemplate(), config.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("helm", helm.GetTemplate(), helm.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("oam", oam.GetTemplate(), oam.GetProviders())),
+		runtime.Must(cuexruntime.NewInternalPackage(operation.ProviderName, operation.GetTemplate(), operation.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("query", query.GetTemplate(), confineQuery(query.GetProviders(), false))),
 		runtime.Must(cuexruntime.NewInternalPackage("terraform", terraform.GetTemplate(), terraform.GetProviders())),
 
@@ -99,7 +102,10 @@ func WorkflowPackages() []cuexruntime.Package {
 
 // compiler is the workflow default compiler
 var compiler = singleton.NewSingletonE[*cuex.Compiler](func() (*cuex.Compiler, error) {
-	return cuex.NewCompilerWithInternalPackages(WorkflowPackages()...), nil
+	c := cuex.NewCompilerWithInternalPackages(WorkflowPackages()...)
+	c.CallCheck = checkCall
+	c.CallContext = auth.ContextAsStepUser
+	return c, nil
 })
 
 // DefaultCompiler compiler for cuex to compile
