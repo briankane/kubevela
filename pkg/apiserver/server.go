@@ -273,9 +273,10 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 					return len(o.(*views.ApplicationResourceTracker).Spec.ManagedResources)
 				}},
 			}},
-		"configs":     &registry.Configs{Write: w.Write},
-		"renders":     &registry.Renders{Render: r.Render},
-		"roleoptions": &registry.RoleOptions{Find: (&viewspkg.RoleFinder{Client: w.Client}).Find},
-		"memberships": &registry.Memberships{Of: (&viewspkg.Members{Client: w.Client}).Of},
+		"configs":      &registry.Configs{Write: w.Write},
+		"renders":      &registry.Renders{Render: r.Render},
+		"roleoptions":  &registry.RoleOptions{Find: (&viewspkg.RoleFinder{Client: w.Client}).Find},
+		"memberships":  &registry.Memberships{Of: (&viewspkg.Members{Client: w.Client}).Of},
+		"grantoptions": &registry.GrantOptions{Find: (&viewspkg.GrantFinder{Client: w.Client}).Find},
 	}
 }

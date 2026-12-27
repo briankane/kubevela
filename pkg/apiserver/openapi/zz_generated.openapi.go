@@ -45,6 +45,11 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationList":                schema_pkg_apiserver_apis_v1alpha1_DestinationList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationSpec":                schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Function":                       schema_pkg_apiserver_apis_v1alpha1_Function(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists":                     schema_pkg_apiserver_apis_v1alpha1_GrantLists(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOption":                    schema_pkg_apiserver_apis_v1alpha1_GrantOption(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptions":                   schema_pkg_apiserver_apis_v1alpha1_GrantOptions(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsSpec":               schema_pkg_apiserver_apis_v1alpha1_GrantOptionsSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsStatus":             schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Membership":                     schema_pkg_apiserver_apis_v1alpha1_Membership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus":               schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package":                        schema_pkg_apiserver_apis_v1alpha1_Package(ref),
@@ -875,6 +880,255 @@ func schema_pkg_apiserver_apis_v1alpha1_Function(ref common.ReferenceCallback) c
 				Required: []string{"name", "effect"},
 			},
 		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_GrantLists(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "GrantLists are the roles in a Tenant's or a project's grants and operations, or in a Tenant's ceiling for a limit.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"grants": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"operations": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"ceiling": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_GrantOption(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "GrantOption is something that may be granted: one thing, or a group of them that later ones join.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"role": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"granted": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Granted is set where it is granted here, by itself.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"from": {
+						SchemaProps: spec.SchemaProps{
+							Description: "From are those above who give it already: the hub, or a Tenant's alias.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"deprecated": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Deprecated is \"true\", or what to use instead.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"name", "role"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_GrantOptions(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "GrantOptions asks what may be granted in the namespace of a Tenant or a project, and what to write to change it. Nothing is written.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsSpec"),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsStatus"),
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsSpec", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsStatus", v1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_GrantOptionsSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "GrantOptionsSpec is what to change, by name or by role; empty only asks.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"limit": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Limit asks about the most the Tenant may be given, rather than what its projects are.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"add": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"remove": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "GrantOptionsStatus is what there is to choose from.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"options": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOption"),
+									},
+								},
+							},
+						},
+					},
+					"limited": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Limited is, for a limit, whether there is one now.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"now": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Now is what is written, and Next what to write for the change asked.",
+							Default:     map[string]interface{}{},
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists"),
+						},
+					},
+					"next": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists"),
+						},
+					},
+				},
+				Required: []string{"now", "next"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOption"},
 	}
 }
 
