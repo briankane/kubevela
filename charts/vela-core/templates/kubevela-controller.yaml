@@ -450,7 +450,7 @@ spec:
             - "--max-workflow-http-response-bytes={{ .Values.workflow.http.maxResponseBytes | int64 }}"
             - "--workflow-http-deny-config-template-name={{ .Values.workflow.httpDeny.configTemplateName | default "" }}"
             - "--enable-external-package-for-default-compiler={{ .Values.workflow.enableExternalPackageForDefaultCompiler }}"
-            - "--enable-external-package-watch-for-default-compiler={{ .Values.workflow.enableExternalPackageWatchForDefaultCompiler }}"
+            - "--enable-external-package-watch-for-default-compiler={{ or .Values.workflow.enableExternalPackageWatchForDefaultCompiler .Values.featureGates.enableCompositions }}"
             - "--enable-cue-version-compatibility={{ .Values.workflow.enableCUEVersionCompatibility }}"
             - "--cue-compatibility-cache-size={{ .Values.workflow.cueCompatibilityCacheSize }}"
             - "--cue-upgrade-list-concat-enabled={{ .Values.workflow.cueUpgradeListConcatEnabled }}"
@@ -489,6 +489,9 @@ spec:
             - "--feature-gates=EnableGlobalPolicies={{- .Values.featureGates.enableGlobalPolicies | toString -}}"
             - "--feature-gates=EnableAddonComponent={{- .Values.featureGates.enableAddonComponent | toString -}}"
             - "--feature-gates=EnableCrateComponent={{- .Values.featureGates.enableCrateComponent | toString -}}"
+            {{- if .Values.featureGates.enableCompositions }}
+            - "--feature-gates=EnableCompositions=true"
+            {{- end }}
             - "--feature-gates=RestrictDefinitionNamespaces={{- .Values.featureGates.restrictDefinitionNamespaces | toString -}}"
             - "--feature-gates=EnableSourceAutoUpdate={{- .Values.featureGates.enableSourceAutoUpdate | toString -}}"
             - "--feature-gates=EnableCelExpressions={{- .Values.featureGates.enableCelExpressions | toString -}}"
