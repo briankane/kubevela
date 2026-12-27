@@ -34,6 +34,7 @@ import (
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -48,6 +49,9 @@ const (
 	AnnotationDetaching = "access.oam.dev/detaching"
 	// FullRole is the hub role an install's Platform admins assume for full access to every cluster.
 	FullRole = "clusters-full"
+
+	// clustersOperator is tenancy.RoleClustersOperator: an Operation asks on the hub who may operate on a cluster.
+	clustersOperator = "vela-clusters-operator"
 
 	prefix = "vela-cluster-access:"
 )
@@ -247,7 +251,7 @@ func Defaults(admins []rbacv1.Subject) (*accessv1alpha1.AccessRole, *configv1alp
 		return nil, nil
 	}
 	role := &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: FullRole},
-		Spec: accessv1alpha1.AccessRoleSpec{Grants: []string{"vela-clusters-viewer"}, MaxDuration: metav1.Duration{Duration: time.Hour}, RequireReason: true,
+		Spec: accessv1alpha1.AccessRoleSpec{Grants: []string{clustersOperator, roles.RoleOperationsAll}, MaxDuration: metav1.Duration{Duration: time.Hour}, RequireReason: true,
 			RequireApproval: &accessv1alpha1.Approval{Approvers: admins, Count: 1}, AssumableBy: admins}}
 	read := Rule{Name: "platform-read", Role: "view"}
 	for _, a := range admins {

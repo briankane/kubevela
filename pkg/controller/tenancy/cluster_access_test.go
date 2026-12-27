@@ -34,6 +34,7 @@ import (
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/onclusters"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -68,11 +69,26 @@ func accessFleet(t *testing.T, objs map[string][]client.Object) (*fleet, *Cluste
 	t.Helper()
 	old := clusterAnswer
 	clusterAnswer = 100 * time.Millisecond
-	t.Cleanup(func() { clusterAnswer = old })
+	r := &Reconciler{}
+	t.Cleanup(func() {
+		// A silent cluster may still be being asked.
+		require.Eventually(t, func() bool {
+			r.silent.mu.Lock()
+			defer r.silent.mu.Unlock()
+			for _, asking := range r.silent.asking {
+				if asking {
+					return false
+				}
+			}
+			return true
+		}, 5*time.Second, 5*time.Millisecond)
+		clusterAnswer = old
+	})
 	hub := multicluster.ClusterNameInContext(context.Background())
 	objs[hub] = append(objs[hub], &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "view"}})
 	f := newFleet(objs)
-	return f, &ClusterAccess{Client: f, Clusters: &Reconciler{Client: f}}
+	r.Client = f
+	return f, &ClusterAccess{Client: f, Clusters: r}
 }
 
 func TestPlatformPeopleAreBoundOnEveryJoinedCluster(t *testing.T) {
@@ -165,6 +181,7 @@ func TestAnInstallsAdminsStartWithAccessToClusters(t *testing.T) {
 	require.Contains(t, string(cfg.Spec.Properties.Raw), "platform-team")
 	role := &accessv1alpha1.AccessRole{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: onclusters.FullRole}, role))
+	require.Equal(t, []string{tenancy.RoleClustersOperator, roles.RoleOperationsAll}, role.Spec.Grants, "an Operation started in it may go to clusters")
 
 	require.NoError(t, c.Delete(ctx, cfg))
 	require.NoError(t, r.ensurePlatform(ctx))
