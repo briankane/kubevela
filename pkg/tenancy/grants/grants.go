@@ -560,9 +560,14 @@ func Settle(nodes []Node, now, want []string) []string {
 	for _, n := range nodes {
 		by[n.Role] = n
 	}
-	out := slices.DeleteFunc(slices.Clone(now), func(r string) bool { return r == roles.RoleAll || by[r].Role != "" })
+	held := func(r string) bool {
+		return slices.ContainsFunc(want, func(o string) bool { return by[o].Covers(by[r].Level) })
+	}
+	out := slices.DeleteFunc(slices.Clone(now), func(r string) bool {
+		return r == roles.RoleAll || by[r].Role != "" && (!slices.Contains(want, r) || held(r))
+	})
 	for _, r := range want {
-		if !slices.ContainsFunc(want, func(o string) bool { return by[o].Covers(by[r].Level) }) && !slices.Contains(out, r) {
+		if !held(r) && !slices.Contains(out, r) {
 			out = append(out, r)
 		}
 	}
