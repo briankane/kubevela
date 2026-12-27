@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -44,18 +45,7 @@ import (
 // is asked for and left empty.
 func typed(lines ...string) (u *ui.UI, answer, said *bytes.Buffer) {
 	answer, said = &bytes.Buffer{}, &bytes.Buffer{}
-	return ui.Answering(util.IOStreams{In: &lineReader{lines}, Out: answer, ErrOut: said}), answer, said
-}
-
-type lineReader struct{ lines []string }
-
-func (r *lineReader) Read(p []byte) (int, error) {
-	if len(r.lines) == 0 {
-		return 0, io.EOF
-	}
-	n := copy(p, r.lines[0]+"\n")
-	r.lines = r.lines[1:]
-	return n, nil
+	return ui.Answering(util.IOStreams{In: strings.NewReader(strings.Join(lines, "\n") + "\n"), Out: answer, ErrOut: said}), answer, said
 }
 
 func smallTemplate(version, parameter string) client.Object {
