@@ -298,7 +298,7 @@ func (l *level) choose(ctx context.Context, p *schema.UIParameter, path string, 
 	}
 	for _, o := range p.SubParameterGroupOption {
 		if o.Label == picked {
-			in.schema = shape(p, o)
+			in.schema = form.OptionParams(p.SubParameters, o, p.SubParameterGroupOption)
 		}
 	}
 	return in, nil
