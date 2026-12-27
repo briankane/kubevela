@@ -26,13 +26,17 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubevela/pkg/util/singleton"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/features"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
@@ -145,6 +149,64 @@ func TestAFailureInOneClusterLeavesTheOthers(t *testing.T) {
 	require.Equal(t, "east", lastAttempt(op).Cluster)
 	require.Equal(t, *was, op.Status.Workflows[1], "west is as it was")
 	require.Equal(t, 1, h.wrote("stepa-west"))
+}
+
+// spokes has a SpokeCluster for each of connections, by name, in the state given.
+func (h *hub) spokes(t *testing.T, connections map[string]v1beta1.ConnectionState) {
+	t.Helper()
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableClusterInfrastructure, true)
+	for name, state := range connections {
+		sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}}
+		require.NoError(t, h.Client.Create(context.Background(), sc))
+		sc.Status.Connection = state
+		require.NoError(t, h.Client.Status().Update(context.Background(), sc))
+	}
+}
+
+func TestADisconnectedClusterDoesNotHoldUpTheOthers(t *testing.T) {
+	down := map[string]v1beta1.ConnectionState{"east": v1beta1.ConnectionStateDisconnected, "west": v1beta1.ConnectionStateConnected}
+	names := []string{"stepa-east", "stepa-west"}
+
+	h, _ := regions(t, nil, "where")
+	h.spokes(t, down)
+	op := h.start(t, "first", "east", "west")
+	h.look(t, op, 4)
+	require.Equal(t, "failed in east; succeeded in west", op.Status.Message)
+	require.Equal(t, "not run, since the cluster is disconnected", op.Status.Workflows[0].Message)
+	require.Equal(t, []string{"stepa-west"}, h.ordered(names...), "nothing is tried in east")
+
+	h, _ = regions(t, failFast, "where")
+	h.spokes(t, down)
+	op = h.start(t, "first", "east", "west")
+	h.look(t, op, 4)
+	require.Equal(t, map[string]string{"east": "failed", "west": "terminated"}, phases(op))
+	require.Empty(t, h.ordered(names...))
+
+	h, _ = regions(t, nil, "where")
+	h.spokes(t, down)
+	op = h.start(t, "first", "east")
+	h.look(t, op, 4)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "alone it is tried, as an Operation may be what repairs it")
+
+	h, _ = regions(t, nil, "where")
+	h.spokes(t, map[string]v1beta1.ConnectionState{"east": v1beta1.ConnectionStateUnknown})
+	op = h.start(t, "first", "east", "west")
+	h.look(t, op, 4)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "a cluster nobody knows to be down is tried: %s", op.Status.Message)
+}
+
+func TestAClusterThatDisconnectsMidRunIsTriedStill(t *testing.T) {
+	h, _ := regions(t, approvedBefore("stepb"), "where", "once")
+	h.spokes(t, map[string]v1beta1.ConnectionState{"east": v1beta1.ConnectionStateConnected})
+	op := h.start(t, "first", "east", "west")
+	h.look(t, op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase)
+	sc := &v1beta1.SpokeCluster{}
+	require.NoError(t, h.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "east"}, sc))
+	sc.Status.Connection = v1beta1.ConnectionStateDisconnected
+	require.NoError(t, h.Client.Status().Update(context.Background(), sc))
+	h.look(t, op, 2)
+	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
 }
 
 func TestFailFastRunsOneClusterAtATime(t *testing.T) {
