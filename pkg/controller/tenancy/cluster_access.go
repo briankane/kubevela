@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/onclusters"
@@ -92,7 +93,7 @@ func (a *ClusterAccess) Reconcile(ctx context.Context, _ reconcile.Request) (rec
 	for rule, why := range plan.Problems {
 		klog.InfoS("Cluster access: a rule does not give all it names", "rule", rule, "reason", why)
 	}
-	hubErr := a.sync(ctx, plan.Hub)
+	hubErr := a.sync(ctx, onclusters.OnHub, plan.Hub)
 	failed := a.syncClusters(ctx, clusters, plan)
 	switch {
 	case hubErr != nil:
@@ -201,15 +202,15 @@ func (a *ClusterAccess) syncCluster(ctx context.Context, c registered, want oncl
 			return err
 		}
 	}
-	if err := a.sync(sctx, want); err != nil || given || c.spoke == nil {
+	if err := a.sync(sctx, onclusters.OnCluster, want); err != nil || given || c.spoke == nil {
 		return err
 	}
 	return a.hold(ctx, c.spoke, false)
 }
 
-// sync brings the cluster of ctx in step with want, and leaves alone what KubeVela did not write.
-func (a *ClusterAccess) sync(ctx context.Context, want onclusters.Objects) error {
-	ours := client.MatchingLabels{onclusters.Label: "true"}
+// sync brings what the cluster of ctx has of one half in step with want, and leaves alone what KubeVela did not write.
+func (a *ClusterAccess) sync(ctx context.Context, half string, want onclusters.Objects) error {
+	ours := client.MatchingLabels{onclusters.Label: half}
 	var bindings rbacv1.ClusterRoleBindingList
 	if err := a.Client.List(ctx, &bindings, ours); err != nil {
 		return err
@@ -301,6 +302,6 @@ func (a *ClusterAccess) SetupWithManager(mgr ctrl.Manager) error {
 		})).
 		Watches(&accessv1alpha1.AccessRole{}, all, only(func(o client.Object) bool { return o.GetNamespace() == oam.SystemDefinitionNamespace })).
 		Watches(&rbacv1.ClusterRole{}, all).
-		Watches(&rbacv1.ClusterRoleBinding{}, all, only(func(o client.Object) bool { return o.GetLabels()[onclusters.Label] == "true" })).
+		Watches(&rbacv1.ClusterRoleBinding{}, all, only(func(o client.Object) bool { return o.GetLabels()[onclusters.Label] != "" })).
 		Complete(a)
 }

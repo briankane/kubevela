@@ -43,8 +43,11 @@ import (
 const (
 	// ConfigName is the Config in the system namespace that says who holds what on joined clusters, and its template.
 	ConfigName = "cluster-access"
-	// Label marks the ClusterRoles and ClusterRoleBindings written for it, on the hub and on each cluster.
+	// Label marks the ClusterRoles and ClusterRoleBindings written for it: "true" on a cluster, and "hub" for the way there
+	// through the hub, which may be joined to itself.
 	Label = "access.oam.dev/cluster-access"
+	// OnCluster and OnHub are Label's values.
+	OnCluster, OnHub = "true", "hub"
 	// AnnotationDetaching on a cluster's credential Secret says the cluster is being detached, so nothing more is written there.
 	AnnotationDetaching = "access.oam.dev/detaching"
 	// FullRole is the hub role an install's Platform admins assume for full access to every cluster.
@@ -54,6 +57,7 @@ const (
 	clustersOperator = "vela-clusters-operator"
 
 	prefix = "vela-cluster-access:"
+	reach  = "vela-cluster-reach:"
 )
 
 // everyCluster are the ClusterRoles Kubernetes itself puts on every cluster.
@@ -195,11 +199,11 @@ func (c Config) Plan(hub Hub) Plan {
 		if !found || len(subjects) == 0 || len(covered) == 0 {
 			continue
 		}
-		way := prefix + r.Name
-		p.Hub.Roles = append(p.Hub.Roles, rbacv1.ClusterRole{ObjectMeta: object(way), Rules: []rbacv1.PolicyRule{{
+		way := reach + r.Name
+		p.Hub.Roles = append(p.Hub.Roles, rbacv1.ClusterRole{ObjectMeta: object(way, OnHub), Rules: []rbacv1.PolicyRule{{
 			// The gateway authorises the proxied request's own verb.
 			Verbs: []string{rbacv1.VerbAll}, APIGroups: []string{"cluster.core.oam.dev"}, Resources: []string{"clustergateways/proxy"}, ResourceNames: covered}}})
-		p.Hub.Bindings = append(p.Hub.Bindings, binding(way, way, subjects))
+		p.Hub.Bindings = append(p.Hub.Bindings, binding(way, way, OnHub, subjects))
 		there := r.Role
 		if !slices.Contains(everyCluster, r.Role) {
 			there = prefix + r.Role
@@ -207,10 +211,10 @@ func (c Config) Plan(hub Hub) Plan {
 		for _, cluster := range covered {
 			o := p.Clusters[cluster]
 			if there != r.Role && !slices.ContainsFunc(o.Roles, func(have rbacv1.ClusterRole) bool { return have.Name == there }) {
-				o.Roles = append(o.Roles, rbacv1.ClusterRole{ObjectMeta: object(there), Rules: role.Rules})
+				o.Roles = append(o.Roles, rbacv1.ClusterRole{ObjectMeta: object(there, OnCluster), Rules: role.Rules})
 			}
 			// A binding's role cannot be changed, so its name has the role in it.
-			o.Bindings = append(o.Bindings, binding(prefix+r.Name+":"+r.Role, there, subjects))
+			o.Bindings = append(o.Bindings, binding(prefix+r.Name+":"+r.Role, there, OnCluster, subjects))
 			p.Clusters[cluster] = o
 		}
 	}
@@ -235,12 +239,12 @@ func (r Rule) covers(joined []Cluster) (covered, missing []string) {
 	return covered, missing
 }
 
-func object(name string) metav1.ObjectMeta {
-	return metav1.ObjectMeta{Name: name, Labels: map[string]string{Label: "true"}}
+func object(name, where string) metav1.ObjectMeta {
+	return metav1.ObjectMeta{Name: name, Labels: map[string]string{Label: where}}
 }
 
-func binding(name, role string, subjects []rbacv1.Subject) rbacv1.ClusterRoleBinding {
-	return rbacv1.ClusterRoleBinding{ObjectMeta: object(name), Subjects: subjects,
+func binding(name, role, where string, subjects []rbacv1.Subject) rbacv1.ClusterRoleBinding {
+	return rbacv1.ClusterRoleBinding{ObjectMeta: object(name, where), Subjects: subjects,
 		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role}}
 }
 

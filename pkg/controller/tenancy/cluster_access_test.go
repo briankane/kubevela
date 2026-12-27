@@ -101,7 +101,7 @@ func TestPlatformPeopleAreBoundOnEveryJoinedCluster(t *testing.T) {
 	}
 	pass()
 	require.Equal(t, []string{"sam view"}, bindingsOn(t, f, "dev"))
-	require.Equal(t, []string{"sam vela-cluster-access:read"}, bindingsOn(t, f, hub), "and the way there through the hub")
+	require.Equal(t, []string{"sam vela-cluster-reach:read"}, bindingsOn(t, f, hub), "and the way there through the hub")
 
 	require.NoError(t, f.Create(ctx, joined("prod")))
 	pass()
@@ -186,4 +186,24 @@ func TestAnInstallsAdminsStartWithAccessToClusters(t *testing.T) {
 	require.NoError(t, c.Delete(ctx, cfg))
 	require.NoError(t, r.ensurePlatform(ctx))
 	require.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(cfg), cfg)), "what a hub admin takes away stays away, and an upgraded hub gains nothing")
+}
+
+// A hub may be joined to itself, where what is held on the cluster and the way there through the hub are side by side.
+func TestAHubJoinedToItselfKeepsBothHalves(t *testing.T) {
+	ctx := context.Background()
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(joined("itself"), clusterAccess(samReads),
+		&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "view"}}).Build()
+	a := &ClusterAccess{Client: c, Clusters: &Reconciler{Client: c}}
+	for range 3 {
+		_, err := a.Reconcile(ctx, everything)
+		require.NoError(t, err)
+		var l rbacv1.ClusterRoleBindingList
+		require.NoError(t, c.List(ctx, &l))
+		require.Len(t, l.Items, 2)
+	}
+	// A detach clears the cluster by this label.
+	require.NoError(t, c.DeleteAllOf(ctx, &rbacv1.ClusterRoleBinding{}, client.MatchingLabels{onclusters.Label: "true"}))
+	var l rbacv1.ClusterRoleBindingList
+	require.NoError(t, c.List(ctx, &l))
+	require.Len(t, l.Items, 1, "the way to the other clusters stays")
 }

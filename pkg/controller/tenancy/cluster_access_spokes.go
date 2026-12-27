@@ -116,7 +116,7 @@ func (a *ClusterAccess) clear(ctx context.Context, cluster string) error {
 	if err := a.Clusters.answers(ctx, cluster); err != nil {
 		return err
 	}
-	return a.sync(ctx, onclusters.Objects{})
+	return a.sync(ctx, onclusters.OnCluster, onclusters.Objects{})
 }
 
 // hold puts the finalizer on sc, or takes it off.
