@@ -1177,14 +1177,14 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			h.addServiceStatus(true, withFailedPostDispatchTraits(svc, postDispatchTraits, err.Error()))
 			continue
 		}
+		if svc.Namespace != "" && h.forcedNamespace(svc.Namespace) == "" {
+			af.DefaultNamespace(manifest, svc.Namespace)
+		}
 		if err := af.SetOAMContract(manifest); err != nil {
 			return errors.WithMessagef(err, "failed to set the OAM contract on PostDispatch traits of component %s", comp.Name)
 		}
 
 		// Render traits
-		if svc.Namespace != "" && h.forcedNamespace(svc.Namespace) == "" {
-			af.DefaultNamespace(manifest, svc.Namespace)
-		}
 		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, h.forcedNamespace(svc.Namespace))
 		if err != nil {
 			errs = append(errs, errors.WithMessagef(err, "failed to render PostDispatch traits for component %s", comp.Name))
