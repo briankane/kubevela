@@ -109,10 +109,7 @@ func Resolve(ctx context.Context, cli client.Reader, d Definition) (*Resolved, e
 		if ui == nil {
 			ui = FromOpenAPI(api)
 		}
-		if custom := customUISchema(ctx, cli, d); custom != nil {
-			ui = Merge(ui, custom)
-		}
-		out.UISchema = ui
+		out.UISchema = ApplyCustom(ctx, cli, d.Namespace, d.Type, d.Name, ui)
 	}
 	if data, ok := cm.Data[types.SourceOutputSchema]; ok {
 		output := &openapi3.Schema{}
@@ -139,24 +136,29 @@ func Generated(cm corev1.ConfigMap) schema.UISchema {
 	return ui
 }
 
-func customUISchema(ctx context.Context, cli client.Reader, d Definition) schema.UISchema {
+// ApplyCustom patches base with the custom UI schema in namespace's
+// <kind>-uischema-<name> ConfigMap, as Merge does. kind is a definition type
+// or config, for a config template. With no such ConfigMap, or one that cannot
+// be read or parsed, base is returned as it is.
+func ApplyCustom(ctx context.Context, cli client.Reader, namespace, kind, name string, base schema.UISchema) schema.UISchema {
 	var cm corev1.ConfigMap
-	if err := cli.Get(ctx, k8stypes.NamespacedName{Namespace: d.Namespace, Name: CustomUISchemaConfigMapName(d)}, &cm); err != nil {
+	key := k8stypes.NamespacedName{Namespace: namespace, Name: CustomUISchemaConfigMapName(Definition{Type: kind, Name: name})}
+	if err := cli.Get(ctx, key, &cm); err != nil {
 		if !apierrors.IsNotFound(err) {
-			klog.Errorf("reading the custom ui schema of %s %s: %s", d.Type, d.Name, err.Error())
+			klog.Errorf("reading the custom ui schema of %s %s: %s", kind, name, err.Error())
 		}
-		return nil
+		return base
 	}
 	data, ok := cm.Data[types.UISchema]
 	if !ok {
-		return nil
+		return base
 	}
 	var custom schema.UISchema
 	if err := json.Unmarshal([]byte(data), &custom); err != nil {
-		klog.Errorf("parsing the custom ui schema of %s %s: %s", d.Type, d.Name, err.Error())
-		return nil
+		klog.Errorf("parsing the custom ui schema of %s %s: %s", kind, name, err.Error())
+		return base
 	}
-	return custom
+	return Merge(base, custom)
 }
 
 // Merge patches base with custom, matched by jsonKey: each field custom sets
