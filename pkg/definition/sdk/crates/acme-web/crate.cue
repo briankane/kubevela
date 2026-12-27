@@ -14,6 +14,15 @@ lines: [{
 		metadata: name: "acme-web-v1-info"
 		data: line:     "v1"
 	}]
+	operationTemplates: [{name: "pause", spec: {
+		attach: scope: "Application"
+		workflow: steps: [{name: "hold", type: "suspend"}]
+	}}]
+	applicationTemplates: [{name: "web", spec: {
+		title: "Web service"
+		requires: definitions: [{kind: "component", name: "acme-web/v1/web-service"}]
+		files: "application.yaml": "kind: Application\n"
+	}}]
 }, {
 	apiVersion: "v2"
 	condition:  "cue/v2/enabled.cue"

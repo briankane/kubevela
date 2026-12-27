@@ -82,6 +82,8 @@ export class Line {
   private readonly packagesOf: { name: string; templates?: Record<string, string>; functions?: unknown[]; server?: unknown }[] = [];
   private readonly definitionsOf: unknown[] = [];
   private readonly resourcesOf: unknown[] = [];
+  private readonly operationTemplatesOf: unknown[] = [];
+  private readonly applicationTemplatesOf: unknown[] = [];
   private sourceOf?: unknown;
 
   constructor(readonly apiVersion: string) {}
@@ -128,6 +130,18 @@ export class Line {
     return this;
   }
 
+  /** operationTemplate adds an OperationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its steps name the line's as <crate>/<apiVersion>/<name>. */
+  operationTemplate(obj: object): this {
+    this.operationTemplatesOf.push(data(obj));
+    return this;
+  }
+
+  /** applicationTemplate adds an ApplicationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its requires name the line's as <crate>/<apiVersion>/<name>. */
+  applicationTemplate(obj: object): this {
+    this.applicationTemplatesOf.push(data(obj));
+    return this;
+  }
+
   /** source names a published definition module the line installs as its definitions, after its own: {name, version, registry}. */
   source(obj: object): this {
     this.sourceOf = data(obj);
@@ -144,6 +158,8 @@ export class Line {
     if (this.packagesOf.length) doc.packages = this.packagesOf;
     doc.definitions = this.definitionsOf;
     if (this.resourcesOf.length) doc.resources = this.resourcesOf;
+    if (this.operationTemplatesOf.length) doc.operationTemplates = this.operationTemplatesOf;
+    if (this.applicationTemplatesOf.length) doc.applicationTemplates = this.applicationTemplatesOf;
     if (this.sourceOf !== undefined) doc.source = this.sourceOf;
     return doc;
   }

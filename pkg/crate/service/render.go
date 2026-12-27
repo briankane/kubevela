@@ -303,16 +303,12 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 			dep = tier
 		}
 
-		if len(line.Definitions) == 0 {
+		if len(line.Definitions) == 0 && len(line.Templates) == 0 {
 			continue
 		}
-		defs := make([]interface{}, 0, len(line.Definitions))
-		for _, def := range line.Definitions {
-			stamped, err := stampIdentity(def, parsed.Name, apiVersion, definitionNamespace)
-			if err != nil {
-				return nil, fmt.Errorf("render crate: %w", err)
-			}
-			defs = append(defs, stamped)
+		defs, err := lineDefinitions(line, parsed.Name, apiVersion, definitionNamespace)
+		if err != nil {
+			return nil, err
 		}
 		tier := fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
 		if line.ConditionSource == "" {
@@ -649,14 +645,10 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 			}
 		}
 		defName := ""
-		if len(line.Definitions) > 0 {
-			defs := make([]interface{}, 0, len(line.Definitions))
-			for _, def := range line.Definitions {
-				stamped, err := stampIdentity(def, parsed.Name, apiVersion, namespace)
-				if err != nil {
-					return nil, fmt.Errorf("render crate: %w", err)
-				}
-				defs = append(defs, stamped)
+		if len(line.Definitions) > 0 || len(line.Templates) > 0 {
+			defs, err := lineDefinitions(line, parsed.Name, apiVersion, namespace)
+			if err != nil {
+				return nil, err
 			}
 			defName = fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
 			if line.ConditionSource == "" {
@@ -937,6 +929,50 @@ func objectsTier(name string, objects []interface{}, dependsOn string) map[strin
 		c["dependsOn"] = []interface{}{dependsOn}
 	}
 	return c
+}
+
+// lineDefinitions are a line's definitions and then its templates, each
+// carrying its crate identity: one tier, so a template installs with what it
+// names, and only when the line does.
+func lineDefinitions(line crate.Line, crateName, apiVersion, namespace string) ([]interface{}, error) {
+	out := make([]interface{}, 0, len(line.Definitions)+len(line.Templates))
+	for _, def := range line.Definitions {
+		stamped, err := stampIdentity(def, crateName, apiVersion, namespace)
+		if err != nil {
+			return nil, fmt.Errorf("render crate: %w", err)
+		}
+		out = append(out, stamped)
+	}
+	for _, t := range line.Templates {
+		out = append(out, stampTemplate(t, crateName, apiVersion, namespace))
+	}
+	return out, nil
+}
+
+// stampTemplate is a copy of a template member carrying a definition's crate
+// identity in its metadata: the template kinds have no spec fields for it.
+func stampTemplate(t map[string]interface{}, crateName, apiVersion, namespace string) map[string]interface{} {
+	out := deepCopyMap(t)
+	meta, _ := out["metadata"].(map[string]interface{})
+	shortName, _ := meta["name"].(string)
+	meta["name"] = naming.DefinitionName(crateName, apiVersion, shortName)
+	meta["namespace"] = namespace
+	labels, _ := meta["labels"].(map[string]interface{})
+	if labels == nil {
+		labels = map[string]interface{}{}
+		meta["labels"] = labels
+	}
+	labels[types.LabelDefinitionCrate] = crateName
+	labels[types.LabelDefinitionCrateAPIVersion] = apiVersion
+	labels[types.LabelDefinitionName] = naming.TruncateWithHash(shortName, naming.MaxLabelValueLen)
+	labels[oam.LabelAddonName] = crateName
+	annos, _ := meta["annotations"].(map[string]interface{})
+	if annos == nil {
+		annos = map[string]interface{}{}
+		meta["annotations"] = annos
+	}
+	annos[types.AnnoDefinitionCrateFullName] = naming.FullName(crateName, apiVersion, shortName)
+	return out
 }
 
 // stampIdentity returns a copy of def carrying its crate identity: the

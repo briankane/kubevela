@@ -125,7 +125,16 @@ func acmeWeb() (*sdk.Crate, error) {
 			"apiVersion": "v1", "kind": "ConfigMap",
 			"metadata": map[string]any{"name": "acme-web-v1-info"},
 			"data":     map[string]any{"line": "v1"},
-		})
+		}).
+		OperationTemplate(map[string]any{"name": "pause", "spec": map[string]any{
+			"attach":   map[string]any{"scope": "Application"},
+			"workflow": map[string]any{"steps": []any{map[string]any{"name": "hold", "type": "suspend"}}},
+		}}).
+		ApplicationTemplate(map[string]any{"name": "web", "spec": map[string]any{
+			"title":    "Web service",
+			"requires": map[string]any{"definitions": []any{map[string]any{"kind": "component", "name": "acme-web/v1/web-service"}}},
+			"files":    map[string]any{"application.yaml": "kind: Application\n"},
+		}})
 	cond, err := os.ReadFile("cue/v2/enabled.cue")
 	if err != nil {
 		return nil, err

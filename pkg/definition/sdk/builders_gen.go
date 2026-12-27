@@ -108,15 +108,17 @@ func (c Crate) Publish() ([]byte, error) {
 
 // Line is one API line of a crate.
 type Line struct {
-	apiVersion  string
-	placement   string
-	enabled     *bool
-	condition   string
-	packages    []cratePackage
-	definitions []json.RawMessage
-	resources   []any
-	source      any
-	parent      *Crate
+	apiVersion           string
+	placement            string
+	enabled              *bool
+	condition            string
+	packages             []cratePackage
+	definitions          []json.RawMessage
+	resources            []any
+	operationTemplates   []any
+	applicationTemplates []any
+	source               any
+	parent               *Crate
 }
 
 func (l *Line) fail(what string, err error) {
@@ -174,6 +176,28 @@ func (l *Line) Resource(obj any) *Line {
 	return l
 }
 
+// OperationTemplate adds an OperationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its steps name the line's as <crate>/<apiVersion>/<name>.
+func (l *Line) OperationTemplate(obj any) *Line {
+	v, err := resource(obj)
+	if err != nil {
+		l.fail("operation template", err)
+		return l
+	}
+	l.operationTemplates = append(l.operationTemplates, v)
+	return l
+}
+
+// ApplicationTemplate adds an ApplicationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its requires name the line's as <crate>/<apiVersion>/<name>.
+func (l *Line) ApplicationTemplate(obj any) *Line {
+	v, err := resource(obj)
+	if err != nil {
+		l.fail("application template", err)
+		return l
+	}
+	l.applicationTemplates = append(l.applicationTemplates, v)
+	return l
+}
+
 // Source names a published definition module the line installs as its definitions, after its own: {name, version, registry}.
 func (l *Line) Source(obj any) *Line {
 	v, err := resource(obj)
@@ -206,6 +230,12 @@ func (l *Line) document() Obj {
 	doc = append(doc, KV{"definitions", l.definitions})
 	if len(l.resources) > 0 {
 		doc = append(doc, KV{"resources", l.resources})
+	}
+	if len(l.operationTemplates) > 0 {
+		doc = append(doc, KV{"operationTemplates", l.operationTemplates})
+	}
+	if len(l.applicationTemplates) > 0 {
+		doc = append(doc, KV{"applicationTemplates", l.applicationTemplates})
 	}
 	if l.source != nil {
 		doc = append(doc, KV{"source", l.source})

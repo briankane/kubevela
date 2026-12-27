@@ -92,6 +92,10 @@ type LineDocument struct {
 	Packages    []PackageDocument        `json:"packages,omitempty"`
 	Definitions []json.RawMessage        `json:"definitions,omitempty"`
 	Resources   []map[string]interface{} `json:"resources,omitempty"`
+	// OperationTemplates and ApplicationTemplates are the line's templates,
+	// installed after its definitions.
+	OperationTemplates   []TemplateDocument `json:"operationTemplates,omitempty"`
+	ApplicationTemplates []TemplateDocument `json:"applicationTemplates,omitempty"`
 	// Source is a published definition module the line installs as its
 	// definitions, after its own.
 	Source *Source `json:"source,omitempty"`
@@ -180,8 +184,10 @@ type cueDocument struct {
 			Name  string   `json:"name"`
 			Files []string `json:"files"`
 		} `json:"packages,omitempty"`
-		Definitions []string                 `json:"definitions,omitempty"`
-		Resources   []map[string]interface{} `json:"resources,omitempty"`
+		Definitions          []string                 `json:"definitions,omitempty"`
+		Resources            []map[string]interface{} `json:"resources,omitempty"`
+		OperationTemplates   []TemplateDocument       `json:"operationTemplates,omitempty"`
+		ApplicationTemplates []TemplateDocument       `json:"applicationTemplates,omitempty"`
 	} `json:"lines"`
 }
 
@@ -236,7 +242,8 @@ func CUEDocument(fsys fs.FS) ([]byte, error) {
 		}
 	}
 	for _, l := range in.Lines {
-		line := LineDocument{APIVersion: l.APIVersion, Enabled: l.Enabled, Placement: l.Placement, Resources: l.Resources}
+		line := LineDocument{APIVersion: l.APIVersion, Enabled: l.Enabled, Placement: l.Placement, Resources: l.Resources,
+			OperationTemplates: l.OperationTemplates, ApplicationTemplates: l.ApplicationTemplates}
 		if l.Condition != "" {
 			if line.Condition, err = text(l.Condition); err != nil {
 				return nil, err
@@ -380,6 +387,7 @@ func ReadDocument(data []byte) (*Crate, error) {
 		}
 	}
 
+	var refs []templateRefs
 	for _, l := range doc.Lines {
 		where := fmt.Sprintf("%s: line %s", DocumentFileName, l.APIVersion)
 		if err := validateAPIVersion(l.APIVersion, where); err != nil {
@@ -418,7 +426,27 @@ func ReadDocument(data []byte) (*Crate, error) {
 			names[name] = true
 			line.Definitions = append(line.Definitions, obj)
 		}
-		if len(line.Definitions) == 0 && line.Source == nil {
+		for _, k := range templateKinds {
+			members := l.OperationTemplates
+			if k.kind == "ApplicationTemplate" {
+				members = l.ApplicationTemplates
+			}
+			seen := map[string]bool{}
+			for i, t := range members {
+				at := fmt.Sprintf("%s: %s[%d]", where, k.key, i)
+				obj, r, err := templateMember(k.kind, k.apiVersion, k.refs, t)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", at, err)
+				}
+				if seen[t.Name] {
+					return nil, fmt.Errorf("%s: %q names two %ss", at, t.Name, k.kind)
+				}
+				seen[t.Name] = true
+				line.Templates = append(line.Templates, obj)
+				refs = append(refs, templateRefs{fmt.Sprintf("%s: %s %q", where, k.kind, t.Name), r})
+			}
+		}
+		if len(line.Definitions) == 0 && line.Source == nil && len(line.Templates) == 0 {
 			return nil, fmt.Errorf("%s: has no definitions", where)
 		}
 
@@ -429,6 +457,11 @@ func ReadDocument(data []byte) (*Crate, error) {
 			}
 		}
 		out.Lines[l.APIVersion] = line
+	}
+	for _, r := range refs {
+		if err := checkCrateRefs(out.Name, out.Lines, r.where, r.refs); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

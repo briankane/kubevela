@@ -52,6 +52,8 @@ class Line(val apiVersion: String) {
     private val packagesOf = mutableListOf<String>()
     private val definitionsOf = mutableListOf<String>()
     private val resourcesOf = mutableListOf<String>()
+    private val operationTemplatesOf = mutableListOf<String>()
+    private val applicationTemplatesOf = mutableListOf<String>()
     private var sourceOf: String? = null
 
     /** placement is where the line's objects install by default, hub or runtime. */
@@ -75,6 +77,12 @@ class Line(val apiVersion: String) {
     /** resource adds an object the line installs before its definitions. */
     fun resource(obj: Map<String, Any?>): Line = apply { resourcesOf += crateData(obj) }
 
+    /** operationTemplate adds an OperationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its steps name the line's as <crate>/<apiVersion>/<name>. */
+    fun operationTemplate(obj: Map<String, Any?>): Line = apply { operationTemplatesOf += crateData(obj) }
+
+    /** applicationTemplate adds an ApplicationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its requires name the line's as <crate>/<apiVersion>/<name>. */
+    fun applicationTemplate(obj: Map<String, Any?>): Line = apply { applicationTemplatesOf += crateData(obj) }
+
     /** source names a published definition module the line installs as its definitions, after its own: {name, version, registry}. */
     fun source(obj: Map<String, Any?>): Line = apply { sourceOf = crateData(obj) }
 
@@ -86,6 +94,8 @@ class Line(val apiVersion: String) {
         "packages" to packagesOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),
         "definitions" to crateJsonList(definitionsOf),
         "resources" to resourcesOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),
+        "operationTemplates" to operationTemplatesOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),
+        "applicationTemplates" to applicationTemplatesOf.takeIf { it.isNotEmpty() }?.let(::crateJsonList),
         "source" to sourceOf,
     )
 }

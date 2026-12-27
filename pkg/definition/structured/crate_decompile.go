@@ -68,9 +68,11 @@ type crateDoc struct {
 			Functions []json.RawMessage `json:"functions"`
 			Server    json.RawMessage   `json:"server"`
 		} `json:"packages"`
-		Definitions []json.RawMessage `json:"definitions"`
-		Resources   []json.RawMessage `json:"resources"`
-		Source      json.RawMessage   `json:"source"`
+		Definitions          []json.RawMessage `json:"definitions"`
+		Resources            []json.RawMessage `json:"resources"`
+		OperationTemplates   []json.RawMessage `json:"operationTemplates"`
+		ApplicationTemplates []json.RawMessage `json:"applicationTemplates"`
+		Source               json.RawMessage   `json:"source"`
 	} `json:"lines"`
 }
 
@@ -400,12 +402,17 @@ func (c crateProgram) chain(l crateLang, i int, ind string) ([]string, error) {
 	for _, m := range c.lines[i].defs {
 		calls = append(calls, l.set("Line", "definitions", l.fn(m)))
 	}
-	for _, r := range dl.Resources {
-		v, err := decodeOrdered(r)
-		if err != nil {
-			return nil, err
+	for _, data := range []struct {
+		key   string
+		items []json.RawMessage
+	}{{"resources", dl.Resources}, {"operationTemplates", dl.OperationTemplates}, {"applicationTemplates", dl.ApplicationTemplates}} {
+		for _, r := range data.items {
+			v, err := decodeOrdered(r)
+			if err != nil {
+				return nil, err
+			}
+			calls = append(calls, l.set("Line", data.key, l.data(v, ind)))
 		}
-		calls = append(calls, l.set("Line", "resources", l.data(v, ind)))
 	}
 	if len(dl.Source) > 0 && string(dl.Source) != "null" {
 		v, err := decodeOrdered(dl.Source)

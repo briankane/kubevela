@@ -90,7 +90,16 @@ c.install(install())
     .package("naming", {"naming.cue": naming_cue})
     .definition(web_service("v1"))
     .definition(scaler())
-    .resource({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "acme-web-v1-info"}, "data": {"line": "v1"}}))
+    .resource({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "acme-web-v1-info"}, "data": {"line": "v1"}})
+    .operation_template({"name": "pause", "spec": {
+        "attach": {"scope": "Application"},
+        "workflow": {"steps": [{"name": "hold", "type": "suspend"}]},
+    }})
+    .application_template({"name": "web", "spec": {
+        "title": "Web service",
+        "requires": {"definitions": [{"kind": "component", "name": "acme-web/v1/web-service"}]},
+        "files": {"application.yaml": "kind: Application\n"},
+    }}))
 with open("cue/v2/enabled.cue") as f:
     v2_condition = f.read()
 c.line("v2").condition(v2_condition).definition(web_service("v2"))

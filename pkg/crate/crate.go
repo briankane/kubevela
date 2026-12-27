@@ -59,6 +59,10 @@ type Line struct {
 	// X-Definitions) under v<N>/definitions/, in sorted filename order. A
 	// render that resolves the line's Source appends the module's after them.
 	Definitions []map[string]interface{}
+	// Templates are the line's OperationTemplates and ApplicationTemplates,
+	// each under its own name, which installs after the line's definitions
+	// as theirs do: <crate>-<apiVersion>-<name>.
+	Templates []map[string]interface{}
 	// Source is the published definition module v<N>/_version.cue's source
 	// names, nil when the line ships its definitions as files only.
 	Source *Source

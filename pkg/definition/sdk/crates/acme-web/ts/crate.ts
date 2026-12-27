@@ -91,7 +91,16 @@ c.line("v1")
   .package("naming", { "naming.cue": fs.readFileSync("naming.cue", "utf8") })
   .definition(webService("v1"))
   .definition(scaler())
-  .resource({ apiVersion: "v1", kind: "ConfigMap", metadata: { name: "acme-web-v1-info" }, data: { line: "v1" } });
+  .resource({ apiVersion: "v1", kind: "ConfigMap", metadata: { name: "acme-web-v1-info" }, data: { line: "v1" } })
+  .operationTemplate({ name: "pause", spec: {
+    attach: { scope: "Application" },
+    workflow: { steps: [{ name: "hold", type: "suspend" }] },
+  } })
+  .applicationTemplate({ name: "web", spec: {
+    title: "Web service",
+    requires: { definitions: [{ kind: "component", name: "acme-web/v1/web-service" }] },
+    files: { "application.yaml": "kind: Application\n" },
+  } });
 c.line("v2")
   .condition(fs.readFileSync("cue/v2/enabled.cue", "utf8"))
   .definition(webService("v2"));

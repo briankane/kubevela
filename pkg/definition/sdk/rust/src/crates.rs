@@ -93,12 +93,14 @@ pub struct Line {
     packages: Vec<String>,
     definitions: Vec<String>,
     resources: Vec<String>,
+    operation_templates: Vec<String>,
+    application_templates: Vec<String>,
     source: Option<String>,
 }
 
 impl Line {
     fn new(api_version: &str) -> Self {
-        Line { api_version: api_version.into(), placement: None, enabled: None, condition: None, packages: vec![], definitions: vec![], resources: vec![], source: None }
+        Line { api_version: api_version.into(), placement: None, enabled: None, condition: None, packages: vec![], definitions: vec![], resources: vec![], operation_templates: vec![], application_templates: vec![], source: None }
     }
 
     /// placement is where the line's objects install by default, hub or runtime.
@@ -144,6 +146,18 @@ impl Line {
         self
     }
 
+    /// operation_template adds an OperationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its steps name the line's as <crate>/<apiVersion>/<name>.
+    pub fn operation_template(&mut self, obj: Value) -> &mut Self {
+        self.operation_templates.push(data(obj));
+        self
+    }
+
+    /// application_template adds an ApplicationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its requires name the line's as <crate>/<apiVersion>/<name>.
+    pub fn application_template(&mut self, obj: Value) -> &mut Self {
+        self.application_templates.push(data(obj));
+        self
+    }
+
     /// source names a published definition module the line installs as its definitions, after its own: {name, version, registry}.
     pub fn source(&mut self, obj: Value) -> &mut Self {
         self.source = Some(data(obj));
@@ -159,6 +173,8 @@ impl Line {
             ("packages", (!self.packages.is_empty()).then(|| json_list(&self.packages))),
             ("definitions", Some(json_list(&self.definitions))),
             ("resources", (!self.resources.is_empty()).then(|| json_list(&self.resources))),
+            ("operationTemplates", (!self.operation_templates.is_empty()).then(|| json_list(&self.operation_templates))),
+            ("applicationTemplates", (!self.application_templates.is_empty()).then(|| json_list(&self.application_templates))),
             ("source", self.source.clone()),
         ])
     }

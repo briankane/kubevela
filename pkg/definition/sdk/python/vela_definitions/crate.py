@@ -20,6 +20,8 @@ class Line:
         self._packages: List[Any] = []
         self._definitions: List[Any] = []
         self._resources: List[Any] = []
+        self._operation_templates: List[Any] = []
+        self._application_templates: List[Any] = []
         self._source: Optional[Any] = None
 
     def placement(self, p: str) -> "Line":
@@ -57,6 +59,16 @@ class Line:
         self._resources.append(data(obj))
         return self
 
+    def operation_template(self, obj: Any) -> "Line":
+        """operation_template adds an OperationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its steps name the line's as <crate>/<apiVersion>/<name>."""
+        self._operation_templates.append(data(obj))
+        return self
+
+    def application_template(self, obj: Any) -> "Line":
+        """application_template adds an ApplicationTemplate the line installs after its definitions, as {name, labels, annotations, spec}: it installs as <crate>-<apiVersion>-<name>, and its requires name the line's as <crate>/<apiVersion>/<name>."""
+        self._application_templates.append(data(obj))
+        return self
+
     def source(self, obj: Any) -> "Line":
         """source names a published definition module the line installs as its definitions, after its own: {name, version, registry}."""
         self._source = data(obj)
@@ -77,6 +89,10 @@ class Line:
         doc["definitions"] = self._definitions
         if self._resources:
             doc["resources"] = self._resources
+        if self._operation_templates:
+            doc["operationTemplates"] = self._operation_templates
+        if self._application_templates:
+            doc["applicationTemplates"] = self._application_templates
         if self._source is not None:
             doc["source"] = self._source
         return doc

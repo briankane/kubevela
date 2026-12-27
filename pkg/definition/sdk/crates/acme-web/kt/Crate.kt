@@ -76,6 +76,15 @@ fun main(args: Array<String>) {
         .definition(webService("v1"))
         .definition(scaler())
         .resource(mapOf("apiVersion" to "v1", "kind" to "ConfigMap", "metadata" to mapOf("name" to "acme-web-v1-info"), "data" to mapOf("line" to "v1")))
+        .operationTemplate(mapOf("name" to "pause", "spec" to mapOf(
+            "attach" to mapOf("scope" to "Application"),
+            "workflow" to mapOf("steps" to listOf(mapOf("name" to "hold", "type" to "suspend"))),
+        )))
+        .applicationTemplate(mapOf("name" to "web", "spec" to mapOf(
+            "title" to "Web service",
+            "requires" to mapOf("definitions" to listOf(mapOf("kind" to "component", "name" to "acme-web/v1/web-service"))),
+            "files" to mapOf("application.yaml" to "kind: Application\n"),
+        )))
     c.line("v2").condition(File("cue/v2/enabled.cue").readText()).definition(webService("v2"))
     println(if ("--addon" in args) Addon("acme-web", "0.1.0", "Installs the acme-web crate.", listOf(c)).publish() else c.publish())
 }

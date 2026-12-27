@@ -100,7 +100,16 @@ fn main() {
 			"apiVersion" => "v1", "kind" => "ConfigMap",
 			"metadata" => obj! {"name" => "acme-web-v1-info"},
 			"data" => obj! {"line" => "v1"},
-		});
+		})
+		.operation_template(obj! {"name" => "pause", "spec" => obj! {
+			"attach" => obj! {"scope" => "Application"},
+			"workflow" => obj! {"steps" => arr![obj! {"name" => "hold", "type" => "suspend"}]},
+		}})
+		.application_template(obj! {"name" => "web", "spec" => obj! {
+			"title" => "Web service",
+			"requires" => obj! {"definitions" => arr![obj! {"kind" => "component", "name" => "acme-web/v1/web-service"}]},
+			"files" => obj! {"application.yaml" => "kind: Application\n"},
+		}});
 	let v2_condition = std::fs::read_to_string("cue/v2/enabled.cue").expect("cue/v2/enabled.cue");
 	c.line("v2").condition(&v2_condition).definition(web_service("v2"));
 	if std::env::args().any(|a| a == "--addon") {
