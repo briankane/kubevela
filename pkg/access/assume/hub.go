@@ -172,6 +172,12 @@ func (h *Hub) Candidates(ctx context.Context, needs []Need) ([]Candidate, error)
 			ns = n.Namespace
 		}
 	}
+	// A Tenant is cluster-scoped, and the roles that reach it are in its namespace.
+	for _, n := range needs {
+		if ns == "" && n.Resource == "tenants" && n.Name != "" {
+			ns = tenancy.TenantNamespace(n.Name)
+		}
+	}
 	if ns == "" {
 		ns = oam.SystemDefinitionNamespace
 	}

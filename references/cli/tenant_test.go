@@ -1,0 +1,179 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
+	"github.com/oam-dev/kubevela/pkg/utils/util"
+)
+
+func tenantHub(t *testing.T, objs ...client.Object) (client.Client, func(args ...string) (string, string, error)) {
+	t.Cleanup(func() { assumeYes = false })
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(append(objs,
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "1"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments", UID: "2"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}, Status: v1alpha1.TenantStatus{Projects: []string{"api", "web"}}})...).Build()
+	return c, func(args ...string) (string, string, error) {
+		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+		cmd := TenantCommandGroup(velacmd.NewTestFactory(&rest.Config{}, c), "", util.IOStreams{In: &bytes.Buffer{}, Out: out, ErrOut: errOut})
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetArgs(args)
+		err := cmd.ExecuteContext(t.Context())
+		return out.String(), errOut.String(), err
+	}
+}
+
+func tenant(t *testing.T, c client.Client, name string) *v1alpha1.Tenant {
+	t.Helper()
+	got := &v1alpha1.Tenant{}
+	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Name: name}, got))
+	return got
+}
+
+func TestTenantsAreMadeChangedAndShown(t *testing.T) {
+	c, vela := tenantHub(t)
+	_, _, err := vela("create", "cards", "--parent", "payments", "--alias", "Cards", "--admin", "group:cards-leads", "--admin-by-session", "ann")
+	require.NoError(t, err)
+	cards := tenant(t, c, "cards")
+	require.Equal(t, "payments", cards.Spec.Parent)
+	require.Equal(t, "Cards", cards.Annotations[tenancy.AnnotationAlias])
+	require.Equal(t, []bool{false, true}, []bool{cards.Spec.Admins[0].Assume, cards.Spec.Admins[1].Assume})
+	_, _, err = vela("create", "cards")
+	require.ErrorContains(t, err, "there is a Tenant cards already")
+
+	out, _, err := vela("list")
+	require.NoError(t, err)
+	require.Regexp(t, `(?s)acme .*\n└ payments .*api, web\n  └ cards .*Cards`, out)
+	out, _, err = vela("ls", "-o", "json")
+	require.NoError(t, err)
+	var got []tenantView
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Equal(t, []string{"cards"}, got[1].Tenants)
+
+	_, _, err = vela("edit", "cards", "--standing-roles=false", "--when-deleted", "Delete", "--alias", "")
+	require.NoError(t, err)
+	cards = tenant(t, c, "cards")
+	require.False(t, cards.StandingGrantsEnabled())
+	require.Equal(t, v1alpha1.DeletionPolicyDelete, cards.Spec.DeletionPolicy)
+	require.Empty(t, cards.Annotations[tenancy.AnnotationAlias])
+	out, _, err = vela("show", "cards")
+	require.NoError(t, err)
+	require.Contains(t, out, "assumed for a session")
+	require.Contains(t, out, "namespaces are deleted")
+
+	for _, bad := range [][]string{{"create", "Bad"}, {"create", "x", "--admin", "group:"}, {"edit", "cards"}, {"edit", "cards", "--when-deleted", "Never"}, {"show"}} {
+		_, _, err = vela(bad...)
+		require.Equal(t, ui.CodeUsage, ui.ExitCode(err), "%v: %v", bad, err)
+	}
+	_, _, err = vela("show", "none")
+	require.ErrorContains(t, err, "there is no Tenant none")
+}
+
+func TestATenantIsDeletedAfterThoseBelowIt(t *testing.T) {
+	c, vela := tenantHub(t)
+	assumeYes = true
+	_, _, err := vela("delete", "acme")
+	require.ErrorContains(t, err, "delete payments first")
+	tenant(t, c, "acme")
+	require.Equal(t, "Its projects go too: api, web. Their namespaces, and what runs in them, stay in no project until a hub admin adopts or releases them.", whatGoesWith(tenant(t, c, "payments")))
+	_, _, err = vela("delete", "payments")
+	require.NoError(t, err)
+	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), client.ObjectKey{Name: "payments"}, &v1alpha1.Tenant{})))
+	assumeYes = false
+	_, _, err = vela("delete", "acme")
+	require.Equal(t, ui.CodeUsage, ui.ExitCode(err), "a script says --yes")
+}
+
+func TestTenantsPeople(t *testing.T) {
+	c, vela := tenantHub(t)
+	_, said, err := vela("members", "add", "payments", "group:oncall", "--role", "viewer", "--may-assume", "operator", "--admin", "ann", "--admin-by-session", "bob")
+	require.NoError(t, err)
+	require.Equal(t, "group:oncall, ann, bob added to Tenant payments.\n", said)
+	out, _, err := vela("members", "ls", "payments", "-o", "json")
+	require.NoError(t, err)
+	var got []memberView
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Equal(t, []memberView{{Subject: "user:ann", Role: "tenant-admin"}, {Subject: "user:bob", Assume: []v1alpha1.ProjectRole{"tenant-admin"}},
+		{Subject: "group:oncall", Role: "viewer", Assume: []v1alpha1.ProjectRole{"operator"}}}, got)
+
+	_, _, err = vela("members", "remove", "payments", "group:oncall", "--role", "tenant-admin")
+	require.ErrorContains(t, err, "group:oncall has no such role")
+	_, _, err = vela("members", "remove", "payments", "ann", "group:oncall")
+	require.NoError(t, err)
+	require.Len(t, tenant(t, c, "payments").Spec.Admins, 1)
+	require.Empty(t, tenant(t, c, "payments").Spec.Members)
+	for _, bad := range [][]string{{"payments"}, {"payments", "ann"}, {"payments", "--role", "viewer"}, {"payments", "ann", "--role", "owner"}} {
+		_, _, err = vela(append([]string{"members", "add"}, bad...)...)
+		require.Equal(t, ui.CodeUsage, ui.ExitCode(err), "%v: %v", bad, err)
+	}
+}
+
+func TestATenantFollowsABlueprint(t *testing.T) {
+	plane := &v1alpha1.TenantPlaneRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "quotas-v1.0.0"},
+		Spec: v1alpha1.TenantPlaneRevisionSpec{Version: "1.0.0", Plane: v1alpha1.TenantPlaneSpec{Parameter: `cpu: *"20" | string, pods: *10 | int, more: {a: *1 | int, b: *1 | int}`}}}
+	revision := func(name, version string) *v1alpha1.TenantBlueprintRevision {
+		return &v1alpha1.TenantBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: tenancy.RevisionName(name, version)},
+			Spec: v1alpha1.TenantBlueprintRevisionSpec{Version: version, Blueprint: v1alpha1.TenantBlueprintSpec{Planes: []v1alpha1.BlueprintPlane{{Name: "quotas", Ref: v1alpha1.PlaneRef{Name: "quotas", Revision: "quotas-v1.0.0"}}}}}}
+	}
+	bare := &v1alpha1.TenantBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "bare-v1.0.0"}, Spec: v1alpha1.TenantBlueprintRevisionSpec{Version: "1.0.0"}}
+	c, vela := tenantHub(t, plane, revision("standard", "1.0.0"), revision("standard", "1.1.0"), bare)
+	values := func() string {
+		if v := tenant(t, c, "payments").Spec.Values; v != nil {
+			return string(v.Raw)
+		}
+		return ""
+	}
+	use := func(args ...string) error {
+		_, _, err := vela(append([]string{"blueprint", "use", "payments"}, args...)...)
+		return err
+	}
+	require.NoError(t, use("standard", "--version", "1.0.0", "--set", `quotas.cpu="50"`, "--set", "quotas.more.a=2"))
+	require.Equal(t, &v1alpha1.BlueprintRef{Name: "standard", Revision: "standard-v1.0.0"}, tenant(t, c, "payments").Spec.BlueprintRef)
+	require.JSONEq(t, `{"quotas":{"cpu":"50","more":{"a":2}}}`, values())
+	require.NoError(t, use("--set", "quotas.more.b=3"))
+	require.JSONEq(t, `{"quotas":{"cpu":"50","more":{"a":2,"b":3}}}`, values(), "one value more, and the same blueprint")
+	require.Equal(t, "standard-v1.0.0", tenant(t, c, "payments").Spec.BlueprintRef.Revision)
+
+	was := tenant(t, c, "payments")
+	require.ErrorContains(t, use("--set", "quotas.cpu=50"), "plane quotas")
+	require.ErrorContains(t, use("--set", "mesh.on=true"), "has no plane mesh")
+	require.ErrorContains(t, use("none"), "no published revision")
+	require.ErrorContains(t, use("bare"), "--reset-values drops the values it has now")
+	require.Equal(t, was.ResourceVersion, tenant(t, c, "payments").ResourceVersion, "nothing refused is written")
+
+	require.NoError(t, use("vela-system/bare", "--reset-values"))
+	require.Empty(t, values())
+	require.NoError(t, use("--inherit"))
+	require.Nil(t, tenant(t, c, "payments").Spec.BlueprintRef)
+	for _, bad := range [][]string{{}, {"--version", "1.0.0"}, {"standard", "--inherit"}, {"--set", "quotas=1"}, {"--set", "quotas.cpu"}} {
+		require.Equal(t, ui.CodeUsage, ui.ExitCode(use(bad...)), "%v", bad)
+	}
+}

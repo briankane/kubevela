@@ -28,7 +28,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -48,38 +47,11 @@ import (
 )
 
 // TenantCommandGroup is vela tenant (KEP-2.36).
-func TenantCommandGroup(f clientFactory, order string, streams util.IOStreams) *cobra.Command {
-	cmd := &cobra.Command{Use: "tenant", Short: "Show tenants, and bring existing namespaces into them.",
+func TenantCommandGroup(f velacmd.Factory, order string, streams util.IOStreams) *cobra.Command {
+	cmd := &cobra.Command{Use: "tenant", Short: "Make and change Tenants, their people and what is set up for them.",
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "list",
-		Short: "Show the tenant tree with each tenant's projects.",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var tl v1alpha1.TenantList
-			if err := f.Client().List(cmd.Context(), &tl); err != nil {
-				return err
-			}
-			children := map[string][]v1alpha1.Tenant{}
-			for _, t := range tl.Items {
-				children[t.Spec.Parent] = append(children[t.Spec.Parent], t)
-			}
-			var walk func(parent, indent string)
-			walk = func(parent, indent string) {
-				kids := children[parent]
-				sort.Slice(kids, func(i, j int) bool { return kids[i].Name < kids[j].Name })
-				for _, t := range kids {
-					ready := "Ready"
-					if c := meta.FindStatusCondition(t.Status.Conditions, "Ready"); c != nil && c.Status != metav1.ConditionTrue {
-						ready = c.Reason
-					}
-					streams.Infof("%s%-*s %-16s projects: %s\n", indent, 24-len(indent), t.Name, ready, strings.Join(t.Status.Projects, ", "))
-					walk(t.Name, indent+"  ")
-				}
-			}
-			walk("", "")
-			return nil
-		},
-	})
+	cmd.AddCommand(newTenantListCommand(f, streams), newTenantShowCommand(f, streams), newTenantCreateCommand(f, streams), newTenantEditCommand(f, streams),
+		newTenantDeleteCommand(f, streams), newTenantMembersCommand(f, streams))
 	var tenant, as string
 	adopt := &cobra.Command{
 		Use:   "adopt <namespace> --tenant <tenant>",
