@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/huh/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -251,4 +252,17 @@ func TestAnEditKeepsChangesAndClears(t *testing.T) {
 	require.Equal(t, map[string]any{"image": "nginx"}, got, "back to the default is a change")
 	require.NoError(t, image.answer("", got))
 	require.Equal(t, map[string]any{"image": nil}, got, "emptied")
+}
+
+func TestALongListKeepsItsTitle(t *testing.T) {
+	var of []Option
+	for i := range filterFrom {
+		of = append(of, Option{Value: fmt.Sprint(i)})
+	}
+	for _, n := range []int{2, filterFrom} {
+		var picked string
+		f := huh.NewForm(list("package", of[:n], &picked))
+		f.Init()
+		require.Contains(t, f.View(), "Package", "%d options", n)
+	}
 }
