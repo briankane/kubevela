@@ -509,7 +509,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 
 	// Apply PostDispatch traits for healthy components if not already done in workflow requeue branch
 	if err := applyPostDispatchTraits(); err != nil {
-		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
+		// The workflow is done, so a PostDispatch trait that fails leaves the
+		// app unhealthy, not running.
+		app.Status.Services = handler.services
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationUnhealthy)
 	}
 
 	// Re-resolve source values and refresh the ResourceTracker for opted-in
@@ -550,6 +553,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	result, gcErr := r.gcResourceTrackers(logCtx, handler, phase, true, componentsRemoved)
 	if gcErr == nil && releaseErr != nil {
 		return ctrl.Result{}, releaseErr
+	}
+	// Nothing else requeues a finished workflow before the resync, so a
+	// PostDispatch trait still waiting on its output is checked sooner.
+	if gcErr == nil && feature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
+		resync := r.result(nil).forApp(app).defaultResync
+		wait := postDispatchWait(handler.services, postDispatchTraitTypes(appFile),
+			app.Status.Workflow.EndTime.Time, time.Now(), resync)
+		if wait > 0 && wait < result.RequeueAfter {
+			result.RequeueAfter = wait
+		}
 	}
 	return result, gcErr
 }

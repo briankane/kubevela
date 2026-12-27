@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/helm"
 	"github.com/oam-dev/kubevela/pkg/utils/system"
@@ -47,6 +48,14 @@ import (
 )
 
 var assumeYes bool
+
+// noInput is a global flag that keeps every command from prompting
+var noInput bool
+
+// NewUI is how a command asks and answers, under the global flags.
+func NewUI(streams util.IOStreams) *ui.UI {
+	return ui.New(streams, ui.Options{NoInput: noInput, Yes: assumeYes})
+}
 
 // MaxDecompressedSpecBytesEnvName sets the most the compressed spec of a ResourceTracker or an
 // ApplicationRevision may decode to when the CLI reads it (vela cluster detach, vela delete
@@ -209,7 +218,9 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 	klog.SetLogger(velalog.NewLogger("vela-cli"))
 	// init global flags
 	cmds.PersistentFlags().BoolVarP(&assumeYes, "yes", "y", false, "Assume yes for all user prompts")
+	cmds.PersistentFlags().BoolVar(&noInput, "no-input", false, "Never prompt; a command that lacks something fails and says what")
 	cmds.PersistentFlags().AddFlag(pflg)
+	cmds.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return &ui.ExitError{Code: ui.CodeUsage, Err: err} })
 	return cmds
 }
 
