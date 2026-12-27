@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -278,7 +279,7 @@ func TestALimitedProjectIsAnsweredAsIfTheDefinitionWereNotThere(t *testing.T) {
 	for name, app := range map[string]func(string) *v1beta1.Application{
 		"alone": func(typ string) *v1beta1.Application { return accessApp("payments-api", []string{typ}, nil) },
 		"beside one it may": func(typ string) *v1beta1.Application {
-			return accessApp("payments-api", []string{"webservice", typ}, nil)
+			return accessApp("payments-api", []string{"aws-rds", typ}, nil)
 		},
 		"pinned to version": func(typ string) *v1beta1.Application { return accessApp("payments-api", []string{typ + "@v1"}, nil) },
 		"somewhere it can't": func(typ string) *v1beta1.Application {
@@ -290,7 +291,7 @@ func TestALimitedProjectIsAnsweredAsIfTheDefinitionWereNotThere(t *testing.T) {
 			missing, _ := h.ValidateCreate(ctx, app("no-objects"), admission.Request{})
 			require.NotEmpty(t, hidden)
 			require.Equal(t, strings.ReplaceAll(missing.ToAggregate().Error(), "no-objects", "k8s-objects"), hidden.ToAggregate().Error())
-			require.NotContains(t, hidden.ToAggregate().Error(), "may not use")
+			require.Contains(t, hidden.ToAggregate().Error(), "project payments/api has no component type of this name that it may use: Tenant payments's admins say what its projects may use")
 
 			hidden, _ = h.ValidateUpdate(ctx, app("k8s-objects"), stored, admission.Request{})
 			missing, _ = h.ValidateUpdate(ctx, app("no-objects"), stored, admission.Request{})
@@ -300,11 +301,21 @@ func TestALimitedProjectIsAnsweredAsIfTheDefinitionWereNotThere(t *testing.T) {
 	}
 }
 
+func TestALimitedProjectIsToldOfEachTypeItHasNot(t *testing.T) {
+	modes(t, access.ModeEnforce, tenancy.ProjectModeOff)
+	app := accessApp("payments-api", []string{"aws-rds", "k8s-objects", "made-up"}, nil)
+	app.Spec.Components[0].Traits = []common.ApplicationTrait{{Type: "made-up"}}
+	app.Spec.Workflow = &v1beta1.Workflow{Steps: []oamv1alpha1.WorkflowStep{{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "wait", Type: "suspend"}}}}
+	var got []string
+	for _, e := range (&ValidatingHandler{Client: limitedHub(t)}).ValidateAccess(context.Background(), app).Errs {
+		got = append(got, e.Field+" "+e.BadValue.(string))
+	}
+	require.ElementsMatch(t, []string{"spec.components[1].type k8s-objects", "spec.components[2].type made-up", "spec.components[0].traits[0].type made-up"}, got, "and not of a built-in step")
+}
+
 func TestAHiddenDefinitionIsRefusedThoughNothingElseIsWrong(t *testing.T) {
 	modes(t, access.ModeEnforce, tenancy.ProjectModeOff)
-	a := (&ValidatingHandler{Client: limitedHub(t)}).ValidateAccess(context.Background(), accessApp("payments-api", []string{"k8s-objects"}, nil))
-	require.Empty(t, a.Errs)
-	errs := a.Refuse(nil)
+	errs := (&ValidatingHandler{Client: limitedHub(t)}).ValidateAccess(context.Background(), accessApp("payments-api", []string{"k8s-objects"}, nil)).Errs
 	require.Len(t, errs, 1)
 	require.Equal(t, "spec.components[0].type", errs[0].Field)
 	require.NotContains(t, errs[0].Error(), "may not")

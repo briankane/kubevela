@@ -249,7 +249,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, time.Minute).Should(Succeed(), "what e2e-acme gives and e2e-pay allows is bound to the project")
 		err := hub.Create(ctx, app(webNS, "from-above", "k8s-objects"), client.DryRunAll)
 		Expect(err).Should(HaveOccurred())
-		Expect(err.Error()).Should(ContainSubstring("not found"))
+		Expect(err.Error()).Should(ContainSubstring("has no component type of this name that it may use"))
 	})
 
 	It("refuses a destination outside the project", func() {
