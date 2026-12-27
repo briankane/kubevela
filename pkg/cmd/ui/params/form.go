@@ -36,6 +36,9 @@ import (
 // Form is the parameters of one definition, for one command.
 type Form struct {
 	Schema schema.UISchema
+	// Prefix goes before each parameter's name in what is said, such as "source." in a command with several forms whose
+	// parameters are given as --set source.<name>.
+	Prefix string
 	// Mode is new or edit; empty reads as new.
 	Mode form.Mode
 	// Stored are the values there already, in an edit.
@@ -54,7 +57,7 @@ type Form struct {
 // checked before it is returned.
 func (f Form) Fill(ctx context.Context, u *ui.UI, given form.Values) (form.Values, error) {
 	values := merge(clone(f.Stored), given)
-	top := &level{Form: f, u: u, schema: f.Schema, values: values, stored: f.Stored, top: true}
+	top := &level{Form: f, u: u, schema: f.Schema, values: values, stored: f.Stored, path: f.Prefix, top: true}
 	if u.Interactive() {
 		var err error
 		if f.Mode == form.ModeEdit && len(given) == 0 {
