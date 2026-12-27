@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -52,6 +53,8 @@ type sessionHub struct {
 	// which token each was.
 	roles    []map[string]interface{}
 	deployed map[string]string
+	// assumable are the AccessRoles there are.
+	assumable []accessv1alpha1.AccessRole
 }
 
 func newSessionHub(t *testing.T, name string, phase accessv1alpha1.SessionPhase) *sessionHub {
@@ -135,7 +138,11 @@ func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resources("core.oam.dev/v1beta1", metav1.APIResource{Name: "applications", Kind: "Application", Namespaced: true})
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/namespaces/payments-api/accessroles/developer"):
 		reply(http.StatusOK, accessv1alpha1.AccessRole{TypeMeta: metav1.TypeMeta{APIVersion: "access.oam.dev/v1alpha1", Kind: "AccessRole"}, ObjectMeta: metav1.ObjectMeta{Name: "developer", Namespace: "payments-api"}})
+	case r.Method == http.MethodGet && r.URL.Path == "/apis/access.oam.dev/v1alpha1/accessroles":
+		reply(http.StatusOK, accessv1alpha1.AccessRoleList{TypeMeta: metav1.TypeMeta{APIVersion: "access.oam.dev/v1alpha1", Kind: "AccessRoleList"}, Items: h.assumable})
 	case strings.HasSuffix(r.URL.Path, "/selfsubjectaccessreviews"):
+		b, _ := io.ReadAll(r.Body)
+		inRole = inRole || strings.Contains(string(b), "assume")
 		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "status": map[string]interface{}{"allowed": inRole}})
 	case strings.HasSuffix(r.URL.Path, "/roleoptions"):
 		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "vela.oam.dev/v1alpha1", "kind": "RoleOptions", "status": map[string]interface{}{"roles": h.roles}})
@@ -305,4 +312,29 @@ func TestAHubThatDoesNotAnswerIsNotAskedForAnotherSession(t *testing.T) {
 	out, err := velaAccess(t, "token", "--role", payments, "--base-context", "a-alice")
 	require.NoError(t, err)
 	require.Contains(t, out, "token-of-developer-a-1")
+}
+
+func TestTheRolesYouMayAssumeAreListed(t *testing.T) {
+	hub := newSessionHub(t, "one", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"ann"}, hub)
+	_, err := velaAccess(t, "assume", payments, "--base-context", "one-ann")
+	require.NoError(t, err)
+	role := func(ns, name, who string, spec accessv1alpha1.AccessRoleSpec) accessv1alpha1.AccessRole {
+		spec.AssumableBy = []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: who}}
+		return accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Spec: spec}
+	}
+	hour := metav1.Duration{Duration: time.Hour}
+	hub.set(func() {
+		hub.assumable = []accessv1alpha1.AccessRole{role("payments-api", "developer", "ann", accessv1alpha1.AccessRoleSpec{MaxDuration: hour}), role("payments-api", "admin", "bob", accessv1alpha1.AccessRoleSpec{MaxDuration: hour}),
+			role("vela-tenant-payments", "tenant-admin", "ann", accessv1alpha1.AccessRoleSpec{MaxDuration: hour, RequireReason: true, RequireApproval: &accessv1alpha1.Approval{Count: 1}})}
+	})
+	out, err := velaAccess(t, "assumable", "--base-context", "one-ann")
+	require.NoError(t, err)
+	require.Regexp(t, `(?s)payments-api/developer +1h +- +\d+:\d\d[AP]M\n.*payments/tenant-admin +1h +a reason, an approval +-`, out, "with the session open here")
+	require.NotContains(t, out, "payments-api/admin", "it is somebody else's")
+	out, err = velaAccess(t, "assumable", "payments", "--base-context", "one-ann")
+	require.NoError(t, err)
+	require.NotContains(t, out, "developer")
+	_, err = velaAccess(t, "assume", "--base-context", "one-ann")
+	require.ErrorContains(t, err, "a role is required")
 }

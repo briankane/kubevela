@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,6 +40,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -57,7 +60,8 @@ func AccessCommandGroup(f velacmd.Factory, order string, streams util.IOStreams)
 		newAccessCanICommand(f, streams), newAccessWhyCommand(f, streams), newAccessListCommand(f, streams), newAccessRolesCommand(f, streams),
 		newAccessSessionsCommand(f, streams), newAccessMigrateCommand(f, streams), newAccessRenameCommand(f, streams),
 		newAccessGrantCommand(f, streams), newAccessRevokeCommand(f, streams), newAccessGrantableCommand(f, streams),
-		newAccessShareCommand(f, streams), newAccessUnshareCommand(f, streams), newAccessSharedCommand(f, streams), newAccessPrivateCommand(f, streams))
+		newAccessShareCommand(f, streams), newAccessUnshareCommand(f, streams), newAccessSharedCommand(f, streams), newAccessPrivateCommand(f, streams),
+		newAccessOffersCommand(f, streams), newAccessOfferCommand(f, streams, "offer"), newAccessOfferCommand(f, streams, "withdraw"), newAccessAssumableCommand(streams))
 	return cmd
 }
 
@@ -81,17 +85,26 @@ func newAccessAssumeCommand(streams util.IOStreams) *cobra.Command {
 	var sf sessionFlags
 	var printToken bool
 	cmd := &cobra.Command{
-		Use:   "assume <project>/<role>",
-		Short: "Open a session holding a role.",
+		Use:   "assume [<project>/<role>]",
+		Short: "Open a session holding a role. In a terminal, name none and pick one.",
 		Example: `  vela access assume payments-api/developer --for 1h --reason "INC-42"
   vela access assume payments-api/developer --exemption --reason "INC-42, second rollback today"`,
-		Args: cobra.ExactArgs(1),
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cached, err := assumeRole(cmd.Context(), args[0], sf)
+			role := ""
+			if len(args) > 0 {
+				role = args[0]
+			} else {
+				var err error
+				if role, err = pickRole(cmd.Context(), NewUI(streams), sf.baseContext); err != nil {
+					return err
+				}
+			}
+			cached, err := assumeRole(cmd.Context(), role, sf)
 			var pending *assume.Pending
 			if errors.As(err, &pending) {
 				streams.Infof("Session %s/%s is waiting: %s. Run this again once it is approved; vela access end %s withdraws it.\n",
-					pending.Namespace, pending.Session, pending.Message, args[0])
+					pending.Namespace, pending.Session, pending.Message, role)
 				return nil
 			}
 			if err != nil {
@@ -107,6 +120,118 @@ func newAccessAssumeCommand(streams util.IOStreams) *cobra.Command {
 	}
 	sf.add(cmd)
 	cmd.Flags().BoolVar(&printToken, "print-token", false, "Print the token instead of a summary.")
+	return cmd
+}
+
+// roleView is a role somebody may assume.
+type roleView struct {
+	Role            string     `json:"role"`
+	Longest         string     `json:"longest"`
+	RequireReason   bool       `json:"requireReason"`
+	RequireApproval bool       `json:"requireApproval"`
+	OpenUntil       *time.Time `json:"openUntil,omitempty"`
+}
+
+// assumableRoles are the roles somebody may assume, named as vela access assume takes them, and the sessions open here.
+func assumableRoles(ctx context.Context, h *assume.Hub, in string) ([]roleView, error) {
+	list, err := h.Assumable(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := []roleView{}
+	for _, c := range list {
+		ref := c.String()
+		// A Tenant's own is named by the Tenant, unless a project's namespace has that name and a role of this one.
+		if t, ok := strings.CutPrefix(c.Namespace, tenancy.TenantNamespacePrefix); ok &&
+			!slices.ContainsFunc(list, func(x assume.Candidate) bool { return x.Role == assume.Role{Namespace: t, Name: c.Name} }) {
+			ref = t + "/" + c.Name
+		}
+		if in != "" && c.Namespace != in && c.Namespace != tenancy.TenantNamespace(in) {
+			continue
+		}
+		v := roleView{Role: ref, Longest: short(c.MaxDuration), RequireReason: c.RequireReason, RequireApproval: c.RequireApproval}
+		kept, err := h.Kept.Get(c.Namespace, c.Name)
+		if err != nil {
+			return nil, err
+		}
+		if kept != nil && kept.Token != "" && time.Now().Before(kept.ExpiresAt) {
+			v.OpenUntil = &kept.ExpiresAt
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (v roleView) needs() string {
+	var out []string
+	if v.RequireReason {
+		out = append(out, "a reason")
+	}
+	if v.RequireApproval {
+		out = append(out, "an approval")
+	}
+	return strings.Join(out, ", ")
+}
+
+func pickRole(ctx context.Context, u *ui.UI, contextName string) (string, error) {
+	const usage = "vela access assume <project>/<role>"
+	if !u.Interactive() {
+		return u.Pick(ctx, "role", usage, nil)
+	}
+	h, err := openHub(ctx, contextName)
+	if err != nil {
+		return "", err
+	}
+	list, err := assumableRoles(ctx, h, "")
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 {
+		return "", errors.New("there is no role you may assume")
+	}
+	of := make([]ui.Option, len(list))
+	for i, r := range list {
+		of[i] = ui.Option{Value: r.Role, Note: "up to " + r.Longest}
+		if needs := r.needs(); needs != "" {
+			of[i].Note += ", needs " + needs
+		}
+	}
+	return u.Pick(ctx, "role", usage, of)
+}
+
+func newAccessAssumableCommand(streams util.IOStreams) *cobra.Command {
+	var format, baseContext string
+	cmd := &cobra.Command{
+		Use: "assumable [<project>]", Args: cobra.MaximumNArgs(1),
+		Short: "Show the roles you may assume, what a session in each takes, and those you have open.",
+		Example: "  vela access assumable\n" +
+			"  vela access assumable payments-api    # a project, by its namespace, or a Tenant",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			in := ""
+			if len(args) > 0 {
+				in = args[0]
+			}
+			h, err := openHub(cmd.Context(), baseContext)
+			if err != nil {
+				return err
+			}
+			all, err := assumableRoles(cmd.Context(), h, in)
+			if err != nil {
+				return err
+			}
+			table := ui.Table{Columns: []string{"ROLE", "UP TO", "NEEDS", "OPEN UNTIL"}, Empty: "There is no role you may assume."}
+			for _, v := range all {
+				until := ""
+				if v.OpenUntil != nil {
+					until = v.OpenUntil.Local().Format(time.Kitchen) //nolint:gosmopolitan // the clock of whoever reads it
+				}
+				table.Rows = append(table.Rows, []string{v.Role, v.Longest, v.needs(), until})
+			}
+			return NewUI(streams).Print(format, all, table)
+		},
+	}
+	cmd.Flags().StringVar(&baseContext, "base-context", "", "The kubeconfig context to ask as; the current one when empty.")
+	addOutputFlag(cmd, &format)
 	return cmd
 }
 

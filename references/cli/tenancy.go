@@ -51,7 +51,8 @@ func TenantCommandGroup(f velacmd.Factory, order string, streams util.IOStreams)
 	cmd := &cobra.Command{Use: "tenant", Short: "Make and change Tenants, their people and what is set up for them.",
 		Annotations: map[string]string{types.TagCommandType: types.TypePlatform, types.TagCommandOrder: order}}
 	cmd.AddCommand(newTenantListCommand(f, streams), newTenantShowCommand(f, streams), newTenantCreateCommand(f, streams), newTenantEditCommand(f, streams),
-		newTenantDeleteCommand(f, streams), newTenantMembersCommand(f, streams), newTenantLimitCommand(f, streams), newTenantOperatorsCommand(f, streams))
+		newTenantDeleteCommand(f, streams), newTenantMembersCommand(f, streams), newTenantLimitCommand(f, streams), newTenantOperatorsCommand(f, streams),
+		newTenantSessionsCommand(f, streams), newTenantDestinationsCommand(f, streams), newTenantResourcesCommand(f, streams))
 	var tenant, as string
 	adopt := &cobra.Command{
 		Use:   "adopt <namespace> --tenant <tenant>",

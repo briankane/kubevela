@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -58,6 +59,10 @@ type tenantView struct {
 	DeletionPolicy string   `json:"deletionPolicy,omitempty"`
 	Blueprint      string   `json:"blueprint,omitempty"`
 	BlueprintFrom  string   `json:"blueprintFrom,omitempty"`
+	// Attributes, LocalDefinitions and Destinations are the Tenant's own. Those above it have theirs.
+	Attributes       map[string]string `json:"attributes,omitempty"`
+	LocalDefinitions []string          `json:"localDefinitions,omitempty"`
+	Destinations     []destinationView `json:"destinations,omitempty"`
 	// Roles and Assumes are the caller's own, where the hub answers with what they belong to.
 	Roles   []string `json:"roles,omitempty"`
 	Assumes []string `json:"assumes,omitempty"`
@@ -67,6 +72,13 @@ func viewTenant(t *v1alpha1.Tenant) tenantView {
 	v := tenantView{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Projects: t.Status.Projects,
 		Tenants: t.Status.Tenants, StandingRoles: ptr.To(t.StandingGrantsEnabled()), DeletionPolicy: string(t.DeletionPolicyOrDefault())}
 	v.Status, v.Message = tenancy.Readiness(t, t.Status.Conditions)
+	v.Attributes = t.Spec.Attributes
+	for _, k := range t.Spec.LocalDefinitions {
+		v.LocalDefinitions = append(v.LocalDefinitions, string(k))
+	}
+	for _, d := range t.Spec.AllowedDestinations {
+		v.Destinations = append(v.Destinations, viewDestination(d))
+	}
 	if b := t.Status.Blueprint; b != nil {
 		if v.Blueprint, v.BlueprintFrom = b.Revision, b.From; v.Blueprint == "" {
 			v.Blueprint = b.Name
@@ -151,9 +163,17 @@ func newTenantShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			} else if from != "" {
 				from = "Tenant " + from
 			}
+			var attributes, destinations []string
+			for _, k := range slices.Sorted(maps.Keys(v.Attributes)) {
+				attributes = append(attributes, k+"="+v.Attributes[k])
+			}
+			for _, d := range v.Destinations {
+				destinations = append(destinations, strings.Join(d.Namespaces, ", ")+" on "+d.clusters())
+			}
 			var rows [][]string
 			for _, r := range [][]string{{"Tenant", v.Name}, {"Alias", v.Alias}, {"Below", v.Parent}, {"Status", strings.TrimSuffix(v.Status+": "+v.Message, ": ")}, {"Projects", strings.Join(v.Projects, ", ")}, {"Tenants below", strings.Join(v.Tenants, ", ")},
-				{"Members' roles", standing}, {"When deleted", "namespaces are " + map[string]string{"Delete": "deleted", "Retain": "kept"}[v.DeletionPolicy]}, {"Blueprint", v.Blueprint}, {"Blueprint from", from}} {
+				{"Members' roles", standing}, {"When deleted", "namespaces are " + map[string]string{"Delete": "deleted", "Retain": "kept"}[v.DeletionPolicy]}, {"Attributes", strings.Join(attributes, ", ")},
+				{"Its own definitions", strings.Join(v.LocalDefinitions, ", ")}, {"Destinations", strings.Join(destinations, "; ")}, {"Blueprint", v.Blueprint}, {"Blueprint from", from}} {
 				if r[1] != "" {
 					rows = append(rows, r)
 				}
@@ -353,26 +373,49 @@ func changeTenant(ctx context.Context, c client.Client, t *v1alpha1.Tenant, chan
 func newTenantEditCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	var alias, whenDeleted string
 	var standing bool
+	var attributes, dropped, kinds []string
 	who := &acting{}
 	cmd := &cobra.Command{
 		Use: "edit [<tenant>]", Args: cobra.MaximumNArgs(1),
 		Short: "Change a Tenant. Its admins change its alias; what it hands down is changed by the admins of the Tenant above, or a hub admin.",
 		Example: "  vela tenant edit payments --alias Payments\n" +
 			"  vela tenant edit payments --standing-roles=false    # members assume their roles for a session\n" +
-			"  vela tenant edit payments --when-deleted Delete",
+			"  vela tenant edit payments --when-deleted Delete\n" +
+			"  vela tenant edit payments --attribute costCentre=4410 --remove-attribute tier\n" +
+			"  vela tenant edit payments --local-definitions trait,policy",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			set := cmd.Flags().Changed
-			if !set("alias") && !set("standing-roles") && !set("when-deleted") {
-				return ui.Usagef("give --alias, --standing-roles or --when-deleted")
+			fromAbove := slices.ContainsFunc([]string{"standing-roles", "when-deleted", "attribute", "remove-attribute", "local-definitions"}, set)
+			if !fromAbove && !set("alias") {
+				return ui.Usagef("give --alias, --standing-roles, --when-deleted, --attribute, --remove-attribute or --local-definitions")
+			}
+			values, err := parseAttributes(attributes)
+			if err != nil {
+				return err
+			}
+			if set("local-definitions") && len(kinds) == 0 {
+				return ui.Usagef("--local-definitions names some kinds, or all")
+			}
+			own, err := parseDefinitionKinds(kinds)
+			if err != nil {
+				return err
 			}
 			policy := v1alpha1.DeletionPolicy(whenDeleted)
 			if set("when-deleted") && policy != v1alpha1.DeletionPolicyDelete && policy != v1alpha1.DeletionPolicyRetain {
 				return ui.Usagef("--when-deleted %s is not one of Delete, Retain", whenDeleted)
 			}
 			u := NewUI(streams)
-			t, f, err := editingTenant(cmd, args, u, who, f, "vela tenant edit <tenant>", "update", set("standing-roles") || set("when-deleted"))
+			t, f, err := editingTenant(cmd, args, u, who, f, "vela tenant edit <tenant>", "update", fromAbove)
 			if err != nil {
 				return err
+			}
+			var above []*v1alpha1.Tenant
+			if len(values) > 0 {
+				chain, _, err := seenChain(cmd.Context(), f.Client(), t)
+				if err != nil {
+					return err
+				}
+				above = chain[:len(chain)-1]
 			}
 			if err := changeTenant(cmd.Context(), f.Client(), t, func(t *v1alpha1.Tenant) error {
 				if set("alias") {
@@ -387,6 +430,12 @@ func newTenantEditCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Comm
 				if set("when-deleted") {
 					t.Spec.DeletionPolicy = policy
 				}
+				if set("local-definitions") {
+					t.Spec.LocalDefinitions = own
+				}
+				if len(values)+len(dropped) > 0 {
+					return tenancy.ChangeAttributes(t, above, values, dropped)
+				}
 				return nil
 			}); err != nil {
 				return err
@@ -399,7 +448,38 @@ func newTenantEditCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Comm
 	cmd.Flags().StringVar(&alias, "alias", "", "What people call it; empty takes it away.")
 	cmd.Flags().BoolVar(&standing, "standing-roles", true, "Whether members hold their roles all the time; false has them assume a role for a session.")
 	cmd.Flags().StringVar(&whenDeleted, "when-deleted", "", "What happens to its namespaces, and its projects', when they are deleted: Delete or Retain.")
+	cmd.Flags().StringArrayVar(&attributes, "attribute", nil, "An attribute that definitions may read, <key>=<value>; repeat for more.")
+	cmd.Flags().StringArrayVar(&dropped, "remove-attribute", nil, "The key of an attribute to take away; repeat for more.")
+	cmd.Flags().StringSliceVar(&kinds, "local-definitions", nil, "The kinds of definition its projects may write themselves: component, trait, policy, workflowstep, source, operation; or all that the Tenants above allow.")
 	return cmd
+}
+
+func parseAttributes(given []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, a := range given {
+		k, v, ok := strings.Cut(a, "=")
+		if !ok || k == "" {
+			return nil, ui.Usagef("--attribute %s is not <key>=<value>", a)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// parseDefinitionKinds reads kinds as people give them; all is no list, which narrows nothing.
+func parseDefinitionKinds(given []string) ([]v1alpha1.LocalDefinitionKind, error) {
+	if len(given) == 1 && given[0] == "all" {
+		return nil, nil
+	}
+	var out []v1alpha1.LocalDefinitionKind
+	for _, g := range given {
+		k := v1alpha1.LocalDefinitionKind(g)
+		if !slices.Contains(tenancy.AllLocalDefinitionKinds, k) {
+			return nil, ui.Usagef("--local-definitions %s is not one of component, trait, policy, workflowstep, source, operation, or all", g)
+		}
+		out = append(out, k)
+	}
+	return out, nil
 }
 
 func newTenantDeleteCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
