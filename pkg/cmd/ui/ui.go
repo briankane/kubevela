@@ -1,0 +1,185 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+	http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package ui is how vela commands ask and answer: prompts in a terminal, plain errors and data in a script. Prompts and
+// progress go to stderr, so stdout holds only what the command was asked for.
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"charm.land/huh/v2"
+	"github.com/mattn/go-isatty"
+	"golang.org/x/term"
+
+	"github.com/oam-dev/kubevela/pkg/utils/util"
+)
+
+// filterFrom is how many options a list has before it can be typed into.
+const filterFrom = 8
+
+// listHeight is how many lines a list takes before it scrolls.
+const listHeight = 12
+
+// UI asks and answers for one command.
+type UI struct {
+	util.IOStreams
+	interactive bool
+	yes         bool
+	accessible  bool
+}
+
+// Options are what a person set for every prompt.
+type Options struct {
+	// NoInput asks nothing, as in a script.
+	NoInput bool
+	// Yes agrees to every confirmation.
+	Yes bool
+}
+
+// New is the UI for streams. It is interactive only where both stdin and stderr are terminals.
+func New(streams util.IOStreams, o Options) *UI {
+	return &UI{
+		IOStreams:   streams,
+		interactive: !o.NoInput && os.Getenv("CI") == "" && isTerminal(streams.In) && isTerminal(streams.ErrOut),
+		yes:         o.Yes,
+		accessible:  os.Getenv("ACCESSIBLE") != "" || os.Getenv("TERM") == "dumb",
+	}
+}
+
+func isTerminal(stream any) bool {
+	f, ok := stream.(*os.File)
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
+}
+
+// width is how wide the terminal is.
+func (u *UI) width() int {
+	if f, ok := u.ErrOut.(*os.File); ok {
+		if w, _, err := term.GetSize(int(f.Fd())); err == nil && w > 0 { //nolint:gosec // file descriptors fit in int
+			return w
+		}
+	}
+	return 80
+}
+
+// Interactive reports whether there is somebody to ask.
+func (u *UI) Interactive() bool { return u.interactive }
+
+// Notef says something about the command that is not its answer.
+func (u *UI) Notef(format string, args ...any) {
+	_, _ = fmt.Fprintln(u.ErrOut, util.SanitizeTerminalKeepSGR(fmt.Sprintf(format, args...)))
+}
+
+// Option is one thing to pick.
+type Option struct {
+	// Value is what picking it gives.
+	Value string
+	// Label is what is shown, Value when empty.
+	Label string
+	// Note is shown after the label, such as a version or a state.
+	Note string
+}
+
+// options lines the labels up, so the notes read as a column.
+func options(of []Option) []huh.Option[string] {
+	width := 0
+	labels := make([]string, len(of))
+	for i, o := range of {
+		labels[i] = o.Label
+		if labels[i] == "" {
+			labels[i] = o.Value
+		}
+		labels[i] = util.SanitizeTerminalLine(labels[i])
+		width = max(width, len([]rune(labels[i])))
+	}
+	out := make([]huh.Option[string], len(of))
+	for i, o := range of {
+		label := labels[i]
+		if o.Note != "" {
+			label += strings.Repeat(" ", width-len([]rune(label))+2) + util.SanitizeTerminalLine(o.Note)
+		}
+		out[i] = huh.NewOption(label, o.Value)
+	}
+	return out
+}
+
+// Pick asks for one of the options. what names it, such as "cluster". Without anybody to ask it is an error that says how
+// to name it.
+func (u *UI) Pick(ctx context.Context, what, usage string, of []Option) (string, error) {
+	if !u.interactive {
+		return "", Usagef("a %s is required: %s", what, usage)
+	}
+	if len(of) == 0 {
+		return "", fmt.Errorf("there is no %s to pick", what)
+	}
+	var picked string
+	if err := u.run(ctx, huh.NewSelect[string]().Title(titled(what)).Options(options(of)...).
+		Height(min(len(of)+1, listHeight)).Filtering(len(of) >= filterFrom).Value(&picked)); err != nil {
+		return "", err
+	}
+	u.answered(what, picked)
+	return picked, nil
+}
+
+// answered leaves an answer on screen, where the prompt was.
+func (u *UI) answered(what, answer string) {
+	u.Notef("%s: %s", titled(what), util.SanitizeTerminalLine(answer))
+}
+
+// Confirm asks before a change. detail says what changes. Without anybody to ask it needs --yes.
+func (u *UI) Confirm(ctx context.Context, question, detail string) error {
+	if u.yes {
+		return nil
+	}
+	if !u.interactive {
+		return Usagef("this needs --yes: %s", question)
+	}
+	var agreed bool
+	if err := u.run(ctx, huh.NewConfirm().Title(util.SanitizeTerminalLine(question)).Description(util.SanitizeTerminal(detail)).
+		Affirmative("Yes").Negative("No").Value(&agreed)); err != nil {
+		return err
+	}
+	if !agreed {
+		return ErrCancelled
+	}
+	return nil
+}
+
+func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
+	return u.runGroups(ctx, huh.NewGroup(fields...))
+}
+
+func (u *UI) runGroups(ctx context.Context, groups ...*huh.Group) error {
+	err := huh.NewForm(groups...).WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16)).
+		WithAccessible(u.accessible).RunWithContext(ctx)
+	if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, io.EOF) {
+		return ErrCancelled
+	}
+	return err
+}
+
+func titled(what string) string {
+	what = util.SanitizeTerminalLine(what)
+	if what == "" {
+		return ""
+	}
+	return strings.ToUpper(what[:1]) + what[1:]
+}
