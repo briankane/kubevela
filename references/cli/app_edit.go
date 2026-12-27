@@ -59,6 +59,16 @@ type appEditor struct {
 // editsApp makes cmd one that changes an Application, whose arguments are its name and then parts. It has run do it once
 // the Application is read. checks are made first, of what is wrong with the command itself.
 func editsApp(cmd *cobra.Command, c common.Args, streams cmdutil.IOStreams, parts []string, run func(context.Context, *appEditor) error, checks ...func(interactive bool) error) {
+	onApp(cmd, c, streams, parts, func(ctx context.Context, r *appEditor) error {
+		if err := r.open(ctx); err != nil {
+			return err
+		}
+		return run(ctx, r)
+	}, checks...)
+}
+
+// onApp is editsApp for an Application that run reads, or makes.
+func onApp(cmd *cobra.Command, c common.Args, streams cmdutil.IOStreams, parts []string, run func(context.Context, *appEditor) error, checks ...func(interactive bool) error) {
 	use := cmd.Use
 	cmd.Use += " [app]"
 	usage := " <app>"
@@ -89,18 +99,14 @@ func editsApp(cmd *cobra.Command, c common.Args, streams cmdutil.IOStreams, part
 				return err
 			}
 		}
-		ctx := contextOf(cmd)
-		if err := r.open(ctx); err != nil {
-			return err
-		}
-		return run(ctx, r)
+		return run(contextOf(cmd), r)
 	}
 }
 
 func appNeed(verb, ns, name string) assume.Need { return fleetNeed(verb, "applications", ns, name) }
 
-// open reads the Application that is named, or picked, and has the rest be done as whoever may change it.
-func (r *appEditor) open(ctx context.Context) (err error) {
+// connect finds the hub and the namespace.
+func (r *appEditor) connect() (err error) {
 	if r.hub, err = r.from.GetClient(); err != nil {
 		return errors.Wrap(err, "failed to get k8s client")
 	}
@@ -109,9 +115,15 @@ func (r *appEditor) open(ctx context.Context) (err error) {
 	}
 	if !r.cmd.Flags().Changed(Namespace) && !r.cmd.Flags().Changed("env") {
 		// The line that says how to do it again is for any environment.
-		if err := r.cmd.Flags().Set(Namespace, r.ns); err != nil {
-			return err
-		}
+		return r.cmd.Flags().Set(Namespace, r.ns)
+	}
+	return nil
+}
+
+// open reads the Application that is named, or picked, and has the rest be done as whoever may change it.
+func (r *appEditor) open(ctx context.Context) (err error) {
+	if err := r.connect(); err != nil {
+		return err
 	}
 	if len(r.args) == 0 {
 		name, err := r.pickApp(ctx)
@@ -235,7 +247,8 @@ func (r *appEditor) fill(ctx context.Context, of definitionPart, typ string, mod
 	out, _ = withoutNulls(out).(map[string]any)
 	r.remember(asks, was, given, out)
 	var raw *runtime.RawExtension
-	return raw, putProps(&raw, out)
+	err = putProps(&raw, out)
+	return raw, err
 }
 
 // remember keeps what a form was answered with, for the line that says how to do it again.
@@ -343,14 +356,20 @@ func (r *appEditor) save(ctx context.Context, change func(*v1beta1.ApplicationSp
 	} else {
 		r.Notef("To see how it goes: vela status %s", at)
 	}
-	if r.picked || r.who.in != "" {
-		args := r.again()
-		if r.who.in != "" {
-			args = append(args, r.who.roleFlags(r.who.in)...)
-		}
-		r.Repeat(r.cmd.CommandPath(), append(args, ui.Arg{Flag: "--yes"})...)
-	}
+	r.sayAgain()
 	return nil
+}
+
+// sayAgain says how to do the same without being asked.
+func (r *appEditor) sayAgain() {
+	if !r.picked && r.who.in == "" {
+		return
+	}
+	args := r.again()
+	if r.who.in != "" {
+		args = append(args, r.who.roleFlags(r.who.in)...)
+	}
+	r.Repeat(r.cmd.CommandPath(), append(args, ui.Arg{Flag: "--yes"})...)
 }
 
 // update writes app, which was read as r.app. The controller writes an Application's status and metadata as it deploys, so a
