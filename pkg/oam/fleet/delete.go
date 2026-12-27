@@ -30,7 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
-// InUseError is a plane or a blueprint that can't be deleted for what uses it.
+// InUseError is a plane, a blueprint or shared infrastructure that can't be deleted for what uses it.
 type InUseError struct {
 	Kind Kind
 	Name string
@@ -55,7 +55,7 @@ type Removal struct {
 }
 
 // Removing is what deleting a plane or a blueprint would do. It is an InUseError where a cluster, a pool, a rollout, or a
-// blueprint as it is written or at its newest version, needs it.
+// blueprint as it is written or at its newest version, needs it. A pool takes its clusters with it, and nothing keeps it.
 func Removing(ctx context.Context, cli client.Reader, of Kind, namespace, name string) (*Removal, error) {
 	w, err := readWritten(ctx, cli, of, namespace, name)
 	if err != nil {
@@ -67,12 +67,18 @@ func Removing(ctx context.Context, cli client.Reader, of Kind, namespace, name s
 	}
 	out := &Removal{of: w}
 	var by []string
-	if of == KindPlane {
+	switch of {
+	case KindPool:
+	case KindShared:
+		for _, u := range f.SharedUsers(namespace, name) {
+			by = append(by, u.String())
+		}
+	case KindPlane:
 		for _, r := range f.PlaneVersionsOf(namespace, name) {
 			out.Versions, out.revs = append(out.Versions, r.Spec.Version), append(out.revs, r)
 		}
 		by, out.Breaks = f.needPlane(namespace, name)
-	} else {
+	default:
 		for _, r := range f.VersionsOf(namespace, name) {
 			out.Versions, out.revs = append(out.Versions, r.Spec.Version), append(out.revs, r)
 		}
@@ -92,6 +98,12 @@ func (r *Removal) Revisions() []string {
 		out[i] = rev.GetName()
 	}
 	return out
+}
+
+// Keeps is whether what shared infrastructure set up stays once it is deleted.
+func (r *Removal) Keeps() bool {
+	s, shared := r.of.(writtenShared)
+	return shared && s.Spec.DeletionPolicy == v1beta1.SharedDeletionPolicyOrphan
 }
 
 // Remove deletes the plane or the blueprint, and then its versions. KubeVela would make the newest again if it went first.

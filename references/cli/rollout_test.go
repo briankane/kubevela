@@ -31,6 +31,7 @@ import (
 	expect "github.com/Netflix/go-expect"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -65,6 +66,8 @@ type rolloutHub struct {
 	role bool
 	// as is the config of the person, for a hub that lends roles.
 	as *rest.Config
+	// mayNot is what a review of access says no to.
+	mayNot func(*authorizationv1.ResourceAttributes) bool
 }
 
 func inPlatform(name string) metav1.ObjectMeta {
@@ -139,6 +142,10 @@ func newRolloutHub(objs ...client.Object) *rolloutHub {
 			return nil
 		},
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+			if review, ok := o.(*authorizationv1.SelfSubjectAccessReview); ok {
+				review.Status.Allowed = h.mayNot == nil || !h.mayNot(review.Spec.ResourceAttributes)
+				return nil
+			}
 			if err := try("create", o); err != nil {
 				return err
 			}

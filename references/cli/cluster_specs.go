@@ -40,7 +40,8 @@ import (
 
 const flagFile = "file"
 
-// specCommands builds the commands of what is written and then published a version at a time: planes and blueprints.
+// specCommands builds the commands of what is written as a whole: planes and blueprints, which are then published a version at a
+// time, and pools and shared infrastructure, which are set up as they are written.
 type specCommands struct {
 	fleetCommands
 	kind fleet.Kind
@@ -59,16 +60,48 @@ func (c specCommands) group(order, short, long, example string, of ...*cobra.Com
 	return cmd
 }
 
-// verb is a command of one plane or blueprint.
+// ready is that of fleetCommands. What is part of `vela cluster` does without the cluster gateway that it looks for.
+func (c specCommands) ready(cmd *cobra.Command, run func(context.Context, *fleetRun, []string) error, checks ...func([]string) error) *cobra.Command {
+	if fleet.Versioned(c.kind) {
+		return c.fleetCommands.ready(cmd, run, checks...)
+	}
+	return managedClusterCommands{c.fleetCommands}.managing(cmd, run, checks...)
+}
+
+// verb is a command of one of a kind.
 func (c specCommands) verb(use, short, long, example string) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, Long: long, Example: example, Args: usageArgs(cobra.MaximumNArgs(1))}
 }
 
-func specResource(of fleet.Kind) string { return "cluster" + string(of) + "s" }
+func specResource(of fleet.Kind) string {
+	if of == fleet.KindShared {
+		return "sharedinfrastructures"
+	}
+	return "cluster" + string(of) + "s"
+}
+
+// commandOf is what the commands of a kind come after `vela`.
+func commandOf(of fleet.Kind) string {
+	if of == fleet.KindPool {
+		return "cluster pool"
+	}
+	if of == fleet.KindShared {
+		return "cluster shared"
+	}
+	return string(of)
+}
+
+// notPublished is what to add to a question or an answer about what waits to be published.
+func notPublished(of fleet.Kind, says string) string {
+	if fleet.Versioned(of) {
+		return says
+	}
+	return ""
+}
 
 func (c specCommands) resource() string { return specResource(c.kind) }
 
-// toChange is the plane or the blueprint with every value, which only whoever may change it is given. The rest of the command acts
+// toChange is something of a kind with every value, which only whoever may change it is given. The rest of the command acts
 // as them.
 func (r *fleetRun) toChange(ctx context.Context, of fleet.Kind, name string) (*fleet.Spec, error) {
 	is := &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: resourceOf[of]}}
@@ -84,7 +117,9 @@ func (c specCommands) needsName(verb string) func([]string) error {
 	return c.needs(string(c.kind), usageOf(c.kind, verb))
 }
 
-func usageOf(of fleet.Kind, verb string) string { return fmt.Sprintf("vela %s %s <name>", of, verb) }
+func usageOf(of fleet.Kind, verb string) string {
+	return fmt.Sprintf("vela %s %s <name>", commandOf(of), verb)
+}
 
 // title is of and name to begin a sentence with.
 func title(of fleet.Kind, name string) string {
@@ -117,7 +152,22 @@ func (r *fleetRun) pickSpec(ctx context.Context, of fleet.Kind, args []string, v
 	add := func(name, version string, p fleet.Publication) {
 		options = append(options, ui.Option{Value: name, Note: strings.TrimSpace(version + "  " + standing(p, version))})
 	}
-	if of == fleet.KindPlane {
+	switch of {
+	case fleet.KindPool, fleet.KindShared:
+		f, err := fleet.Load(ctx, r.hub, r.ns)
+		if err != nil {
+			return "", err
+		}
+		if of == fleet.KindPool {
+			for _, p := range f.ShowPools() {
+				options = append(options, ui.Option{Value: p.Metadata.Name, Note: poolSizeOf(p.Spec.Replicas, p.Spec.Autoscaling) + "  " + followed(p.Spec.Template.Spec.BlueprintRef)})
+			}
+			break
+		}
+		for _, s := range f.ShowAllShared() {
+			options = append(options, ui.Option{Value: s.Metadata.Name, Note: sharedHealth(s)})
+		}
+	case fleet.KindPlane:
 		all, err := fleet.ListPlanes(ctx, r.hub, r.ns)
 		if err != nil {
 			return "", err
@@ -125,7 +175,7 @@ func (r *fleetRun) pickSpec(ctx context.Context, of fleet.Kind, args []string, v
 		for _, p := range all {
 			add(p.Metadata.Name, p.Version, p.Unpublished)
 		}
-	} else {
+	default:
 		all, err := fleet.ListBlueprints(ctx, r.hub, r.ns)
 		if err != nil {
 			return "", err
@@ -244,7 +294,7 @@ func addFileFlag(cmd *cobra.Command, what string) *string {
 func (c specCommands) needsFile(verb string, file *string) func([]string) error {
 	return func([]string) error {
 		if *file == "" && !NewUI(c.streams).Interactive() {
-			return ui.Usagef("a file is required: vela %s %s -f <file>", c.kind, verb)
+			return ui.Usagef("a file is required: vela %s %s -f <file>", commandOf(c.kind), verb)
 		}
 		return nil
 	}
@@ -337,6 +387,9 @@ func (r *fleetRun) saveSpec(ctx context.Context, of fleet.Kind, name string, was
 		return err
 	}
 	_, _ = fmt.Fprintln(r.Out, says)
+	if !fleet.Versioned(of) {
+		return nil
+	}
 	now := fleet.Spec{Spec: kept, Published: was.Published}
 	if now.AsPublished() {
 		r.Notef("It is as version %s again.", was.Newest)
@@ -363,7 +416,7 @@ func (r *fleetRun) createSpec(ctx context.Context, of fleet.Kind, at metav1.Obje
 	if err := r.newSpec(ctx, of, at, spec, client.DryRunAll); err != nil {
 		return err
 	}
-	if err := r.Confirm(ctx, fmt.Sprintf("Create %s %s? It is not published.", of, at.Name), ""); err != nil {
+	if err := r.Confirm(ctx, fmt.Sprintf("Create %s %s?", of, at.Name)+notPublished(of, " It is not published."), ""); err != nil {
 		return err
 	}
 	return r.newSpec(ctx, of, at, spec)
@@ -374,10 +427,15 @@ func (r *fleetRun) newSpec(ctx context.Context, of fleet.Kind, at metav1.ObjectM
 	at = metav1.ObjectMeta{Namespace: r.ns, Name: at.Name, Labels: at.Labels, Annotations: at.Annotations}
 	err := fleet.CreateSpec(ctx, r.hub, of, at, spec, opts...)
 	if apierrors.IsAlreadyExists(err) {
-		return errors.Errorf("there is a %s %s in %s already: vela %s edit %s%s", of, at.Name, r.ns, of, at.Name, r.inNamespace())
+		return errors.Errorf("there is a %s %s in %s already: vela %s edit %s%s", of, at.Name, r.ns, commandOf(of), at.Name, r.inNamespace())
 	}
 	if err != nil || len(opts) > 0 {
 		return err
+	}
+	if !fleet.Versioned(of) {
+		_, _ = fmt.Fprintf(r.Out, "%s created.\n", title(of, at.Name))
+		r.Notef("To see how it stands: vela %s show %s%s", commandOf(of), at.Name, r.inNamespace())
+		return nil
 	}
 	_, _ = fmt.Fprintf(r.Out, "%s created, and not published.\n", title(of, at.Name))
 	r.toPublish(of, at.Name, "")
@@ -501,7 +559,7 @@ func (r *fleetRun) repeat(of fleet.Kind, verb string, args ...ui.Arg) {
 	if r.inNamespace() != "" {
 		args = append(args, ui.Arg{Flag: "-n", Value: r.ns})
 	}
-	r.Repeat(fmt.Sprintf("vela %s %s", of, verb), append(args, ui.Arg{Flag: "--yes"})...)
+	r.Repeat(fmt.Sprintf("vela %s %s", commandOf(of), verb), append(args, ui.Arg{Flag: "--yes"})...)
 }
 
 // published waits until a version is there, or KubeVela says why it can't be.

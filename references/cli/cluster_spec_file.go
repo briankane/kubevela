@@ -36,8 +36,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 )
 
-// resourceOf is what a plane, a blueprint or a cluster is called in a file.
-var resourceOf = map[fleet.Kind]string{fleet.KindPlane: "ClusterPlane", fleet.KindBlueprint: "ClusterBlueprint", fleet.KindCluster: "SpokeCluster"}
+// resourceOf is what each kind is called in a file.
+var resourceOf = map[fleet.Kind]string{fleet.KindPlane: "ClusterPlane", fleet.KindBlueprint: "ClusterBlueprint", fleet.KindCluster: "SpokeCluster",
+	fleet.KindPool: "ClusterPool", fleet.KindShared: v1beta1.SharedInfrastructureKind}
 
 // specFile is a plane, a blueprint or a cluster as a file has it.
 type specFile struct {

@@ -54,6 +54,8 @@ const (
 	KindVersion Kind = "version"
 	KindPlane   Kind = "plane"
 	KindCluster Kind = "cluster"
+	KindPool    Kind = "pool"
+	KindShared  Kind = "shared infrastructure"
 )
 
 // NotFoundError is something named that is not there, or that the caller may not see.

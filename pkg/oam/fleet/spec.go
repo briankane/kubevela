@@ -61,13 +61,13 @@ func (e *InvalidSpecError) Error() string { return e.err.Error() }
 // Unwrap gives what was wrong.
 func (e *InvalidSpecError) Unwrap() error { return e.err }
 
-// written is a ClusterPlane or a ClusterBlueprint with its versions.
+// written is a ClusterPlane or a ClusterBlueprint with its versions, or a ClusterPool or a SharedInfrastructure, which have none.
 type written interface {
 	object() client.Object
 	kind() Kind
-	// annotation is what asks for a version.
+	// annotation is what asks for a version, and empty for what has none.
 	annotation() string
-	// spec is a v1beta1.ClusterPlaneSpec or a v1beta1.ClusterBlueprintSpec.
+	// spec is the Spec of the object, not a pointer to it.
 	spec() any
 	set(spec any) error
 	status() *v1alpha1.PublishedStatus
@@ -154,7 +154,49 @@ func (w writtenBlueprint) versions(ctx context.Context, cli client.Reader) (*ver
 	return out, nil
 }
 
-// blank is a plane or a blueprint with nothing written.
+// Versioned is whether what is written of a kind waits to be published. A pool and shared infrastructure do not: KubeVela sets
+// them up as they are written.
+func Versioned(of Kind) bool { return of == KindPlane || of == KindBlueprint }
+
+type writtenPool struct{ *v1beta1.ClusterPool }
+
+func (w writtenPool) object() client.Object             { return w.ClusterPool }
+func (w writtenPool) kind() Kind                        { return KindPool }
+func (w writtenPool) annotation() string                { return "" }
+func (w writtenPool) spec() any                         { return w.Spec }
+func (w writtenPool) status() *v1alpha1.PublishedStatus { return &v1alpha1.PublishedStatus{} }
+func (w writtenPool) set(spec any) error {
+	to, ok := spec.(v1beta1.ClusterPoolSpec)
+	if !ok {
+		return &InvalidSpecError{errors.New("it is not the spec of a pool")}
+	}
+	w.Spec = to
+	return nil
+}
+func (w writtenPool) versions(context.Context, client.Reader) (*versionsOf, error) {
+	return &versionsOf{}, nil
+}
+
+type writtenShared struct{ *v1beta1.SharedInfrastructure }
+
+func (w writtenShared) object() client.Object             { return w.SharedInfrastructure }
+func (w writtenShared) kind() Kind                        { return KindShared }
+func (w writtenShared) annotation() string                { return "" }
+func (w writtenShared) spec() any                         { return w.Spec }
+func (w writtenShared) status() *v1alpha1.PublishedStatus { return &v1alpha1.PublishedStatus{} }
+func (w writtenShared) set(spec any) error {
+	to, ok := spec.(v1beta1.SharedInfrastructureSpec)
+	if !ok {
+		return &InvalidSpecError{errors.New("it is not the spec of shared infrastructure")}
+	}
+	w.Spec = to
+	return nil
+}
+func (w writtenShared) versions(context.Context, client.Reader) (*versionsOf, error) {
+	return &versionsOf{}, nil
+}
+
+// blank is something of a kind with nothing written.
 func blank(of Kind, namespace, name string) (written, error) {
 	at := metav1.ObjectMeta{Namespace: namespace, Name: name}
 	switch of {
@@ -162,8 +204,12 @@ func blank(of Kind, namespace, name string) (written, error) {
 		return writtenPlane{&v1beta1.ClusterPlane{ObjectMeta: at}}, nil
 	case KindBlueprint:
 		return writtenBlueprint{&v1beta1.ClusterBlueprint{ObjectMeta: at}}, nil
+	case KindPool:
+		return writtenPool{&v1beta1.ClusterPool{ObjectMeta: at}}, nil
+	case KindShared:
+		return writtenShared{&v1beta1.SharedInfrastructure{ObjectMeta: at}}, nil
 	default:
-		return nil, &InvalidSpecError{errors.New("only a plane or a blueprint is published")}
+		return nil, &InvalidSpecError{errors.New("only a plane, a blueprint, a pool or shared infrastructure is written this way")}
 	}
 }
 
@@ -178,7 +224,8 @@ func readWritten(ctx context.Context, cli client.Reader, of Kind, namespace, nam
 	return w, nil
 }
 
-// DecodeSpec reads the JSON of a plane's or a blueprint's spec, as a v1beta1.ClusterPlaneSpec or a v1beta1.ClusterBlueprintSpec.
+// DecodeSpec reads the JSON of a spec, as a v1beta1.ClusterPlaneSpec, ClusterBlueprintSpec, ClusterPoolSpec or
+// SharedInfrastructureSpec.
 // It refuses a field that is not there, which would be dropped without a word.
 func DecodeSpec(of Kind, raw []byte) (any, error) {
 	w, err := blank(of, "", "")
@@ -192,6 +239,10 @@ func DecodeSpec(of Kind, raw []byte) (any, error) {
 		err = d.Decode(&w.Spec)
 	case writtenBlueprint:
 		err = d.Decode(&w.Spec)
+	case writtenPool:
+		err = d.Decode(&w.Spec)
+	case writtenShared:
+		err = d.Decode(&w.Spec)
 	}
 	if err != nil {
 		return nil, &InvalidSpecError{err}
@@ -204,9 +255,9 @@ func Changeable(ctx context.Context, cli client.Client, o client.Object) error {
 	return cli.Patch(ctx, o.DeepCopyObject().(client.Object), client.RawPatch(types.MergePatchType, []byte("{}")), client.DryRunAll)
 }
 
-// Spec is a plane or a blueprint with every value, for whoever may change it.
+// Spec is a plane, a blueprint, a pool or shared infrastructure with every value, for whoever may change it.
 type Spec struct {
-	// Spec is a v1beta1.ClusterPlaneSpec or a v1beta1.ClusterBlueprintSpec.
+	// Spec is what DecodeSpec gives for its kind.
 	Spec any
 	// Published is the newest version as it was written, and Newest which it is, where there is one.
 	Published any
@@ -215,6 +266,8 @@ type Spec struct {
 	Changes []SpecChange
 	// Definitions are what a plane uses, at the version that publishing it now would keep.
 	Definitions []UsedDefinition
+	// Labels are the object's own.
+	Labels map[string]string
 	// State tells what is written from what it was or will be, and a change to it names it.
 	State string
 }
@@ -232,7 +285,7 @@ func GetSpec(ctx context.Context, cli client.Client, of Kind, namespace, name st
 	if err != nil {
 		return nil, err
 	}
-	out := &Spec{Spec: w.spec(), Published: has.spec, Newest: has.newest, State: stateOf(w)}
+	out := &Spec{Spec: w.spec(), Published: has.spec, Newest: has.newest, Labels: w.object().GetLabels(), State: stateOf(w)}
 	if has.spec != nil {
 		out.Changes = SpecChanges(has.spec, w.spec(), true)
 	}
@@ -317,20 +370,29 @@ func EditSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, 
 }
 
 // SetSpec writes the next version as to, where what is written is still as state says, and gives it as the hub keeps it: with the
-// defaults of what to leaves out.
+// defaults of what to leaves out. A pool or shared infrastructure is changed at once.
 func SetSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, state string, to any, opts ...client.UpdateOption) (any, error) {
+	kept, _, err := SetSpecAndLabels(ctx, cli, of, namespace, name, state, to, nil, opts...)
+	return kept, err
+}
+
+// SetSpecAndLabels is SetSpec, which also puts labels in the place of those there are unless it is nil, and gives the state after.
+func SetSpecAndLabels(ctx context.Context, cli client.Client, of Kind, namespace, name, state string, to any, labels *map[string]string, opts ...client.UpdateOption) (any, string, error) {
 	var kept written
-	_, err := changeSpec(ctx, cli, of, namespace, name, state, func(w written, has *versionsOf) (string, error) {
+	after, err := changeSpec(ctx, cli, of, namespace, name, state, func(w written, has *versionsOf) (string, error) {
 		kept = w
 		if err := w.set(to); err != nil {
 			return "", err
 		}
+		if labels != nil {
+			w.object().SetLabels(*labels)
+		}
 		return has.ifWritten(w), nil
 	}, opts...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return kept.spec(), nil
+	return kept.spec(), after, nil
 }
 
 func setTo(w written, change func(is any) (any, error)) error {
@@ -339,6 +401,10 @@ func setTo(w written, change func(is any) (any, error)) error {
 	case v1beta1.ClusterPlaneSpec:
 		is = *spec.DeepCopy()
 	case v1beta1.ClusterBlueprintSpec:
+		is = *spec.DeepCopy()
+	case v1beta1.ClusterPoolSpec:
+		is = *spec.DeepCopy()
+	case v1beta1.SharedInfrastructureSpec:
 		is = *spec.DeepCopy()
 	}
 	to, err := change(is)
@@ -364,6 +430,9 @@ func DiscardSpec(ctx context.Context, cli client.Client, of Kind, namespace, nam
 // PublishSpec asks KubeVela for version of what is written, where that is still as state says. KubeVela may not have made it yet:
 // Publishing tells.
 func PublishSpec(ctx context.Context, cli client.Client, of Kind, namespace, name, version, state string, opts ...client.UpdateOption) (string, error) {
+	if !Versioned(of) {
+		return "", &InvalidSpecError{errors.New("only a plane or a blueprint is published")}
+	}
 	version, err := PublishVersion(version)
 	if err != nil {
 		return "", err
@@ -410,6 +479,9 @@ func (v *versionsOf) ifWritten(w written) string {
 // stateOf tells one state of what people write from another. The resourceVersion does not: KubeVela's writes to the status move
 // it.
 func stateOf(w written) string {
+	if w.annotation() == "" {
+		return tenancy.SpecHash([]any{w.object().GetUID(), w.object().GetLabels(), w.spec()})
+	}
 	return tenancy.SpecHash([]any{w.object().GetUID(), w.object().GetAnnotations()[w.annotation()], w.spec()})
 }
 

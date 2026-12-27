@@ -29,6 +29,7 @@ import (
 
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -79,15 +80,8 @@ func (c managedClusterCommands) create() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVarP(&n.file, flagFile, "f", "", "a YAML file of the whole SpokeCluster, or - for stdin")
 	fs.StringVar(&n.mode, "mode", "", "connect for a cluster that is there already, or provision to make one")
-	fs.StringVar(&n.blueprint, "blueprint", "", "the blueprint to follow; with a version, as in gpu@1.4.0, it is pinned to that")
-	n.values.AddTo(fs)
-	fs.StringArrayVar(&n.shared, "shared", nil, "shared infrastructure to use, as name, or as alias=name where its planes read it by another; may be repeated")
+	n.addMaking(fs, "the Secret that has its kubeconfig or, with --kubeconfig, the one to write")
 	fs.StringVar(&n.signIn.KubeconfigPath, "kubeconfig", "", "a kubeconfig file of the cluster, which is kept in a Secret; for connect")
-	fs.StringVar(&n.signIn.SecretName, "secret", "", "the Secret that has its kubeconfig or, with --kubeconfig, the one to write")
-	fs.StringVar(&n.signIn.Provider, "provider", "", "the credential provider that signs in to it")
-	fs.StringArrayVar(&n.signIn.Config, "config", nil, "a setting of the provider as key=value; may be repeated")
-	fs.StringVar(&n.signIn.ConfigFile, "config-file", "", "a YAML file of settings of the provider")
-	fs.StringArrayVar(&n.signIn.ConfigFrom, "config-from", nil, "more settings of the provider, from configmap/<name>[:key] or secret/<name>[:key]; may be repeated")
 	fs.StringVar(&n.policy, "deletion-policy", "", "what deleting it does: delete (destroy it) or orphan (leave it running) with provision; detach or orphan (stay on the hub) with connect")
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		if n.file != "" {
@@ -113,6 +107,18 @@ func (c managedClusterCommands) create() *cobra.Command {
 		}
 		return nil
 	})
+}
+
+// addMaking adds the flags of what a cluster is made from, which are those of a pool's clusters too.
+func (n *newCluster) addMaking(fs *pflag.FlagSet, secret string) {
+	fs.StringVar(&n.blueprint, "blueprint", "", "the blueprint to follow; with a version, as in gpu@1.4.0, it is pinned to that")
+	n.values.AddTo(fs)
+	fs.StringArrayVar(&n.shared, "shared", nil, "shared infrastructure to use, as name, or as alias=name where its planes read it by another; may be repeated")
+	fs.StringVar(&n.signIn.SecretName, "secret", "", secret)
+	fs.StringVar(&n.signIn.Provider, "provider", "", "the credential provider that signs in to it")
+	fs.StringArrayVar(&n.signIn.Config, "config", nil, "a setting of the provider as key=value; may be repeated")
+	fs.StringVar(&n.signIn.ConfigFile, "config-file", "", "a YAML file of settings of the provider")
+	fs.StringArrayVar(&n.signIn.ConfigFrom, "config-from", nil, "more settings of the provider, from configmap/<name>[:key] or secret/<name>[:key]; may be repeated")
 }
 
 // check is an error where the flags don't go together, or leave out what nobody is there to be asked for.

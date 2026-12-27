@@ -258,36 +258,47 @@ func madeByPool(sc *v1beta1.SpokeCluster) string {
 
 // WithoutOutputs leaves out of c what its planes, and those it reads, gave, and keeps what each is called.
 func (c *Cluster) WithoutOutputs() *Cluster {
-	names := func(of map[string]string) map[string]string {
-		if of == nil {
-			return nil
-		}
-		out := make(map[string]string, len(of))
-		for name := range of {
-			out[name] = Hidden
-		}
-		return out
-	}
 	out := *c
 	out.Status.Planes = slices.Clone(c.Status.Planes)
 	for i := range out.Status.Planes {
-		out.Status.Planes[i].Outputs = names(out.Status.Planes[i].Outputs)
+		out.Status.Planes[i].Outputs = onlyNames(out.Status.Planes[i].Outputs)
 	}
-	out.Status.Shared = slices.Clone(c.Status.Shared)
-	for i := range out.Status.Shared {
-		out.Status.Shared[i].Outputs = names(out.Status.Shared[i].Outputs)
+	out.Status.Shared = usesWithoutOutputs(c.Status.Shared)
+	out.Status.Requirements = requirementsWithoutOutputs(c.Status.Requirements)
+	return &out
+}
+
+func onlyNames(of map[string]string) map[string]string {
+	if of == nil {
+		return nil
 	}
-	out.Status.Requirements = make([]v1beta1.SpokeClusterRequirement, 0, len(c.Status.Requirements))
-	for i := range c.Status.Requirements {
-		r := c.Status.Requirements[i].DeepCopy()
+	out := make(map[string]string, len(of))
+	for name := range of {
+		out[name] = Hidden
+	}
+	return out
+}
+
+func usesWithoutOutputs(all []v1beta1.SharedInfrastructureUse) []v1beta1.SharedInfrastructureUse {
+	out := slices.Clone(all)
+	for i := range out {
+		out[i].Outputs = onlyNames(out[i].Outputs)
+	}
+	return out
+}
+
+func requirementsWithoutOutputs(all []v1beta1.SpokeClusterRequirement) []v1beta1.SpokeClusterRequirement {
+	out := make([]v1beta1.SpokeClusterRequirement, 0, len(all))
+	for i := range all {
+		r := all[i].DeepCopy()
 		for j := range r.Clusters {
 			for k := range r.Clusters[j].Planes {
-				r.Clusters[j].Planes[k].Outputs = names(r.Clusters[j].Planes[k].Outputs)
+				r.Clusters[j].Planes[k].Outputs = onlyNames(r.Clusters[j].Planes[k].Outputs)
 			}
 		}
-		out.Status.Requirements = append(out.Status.Requirements, *r)
+		out = append(out, *r)
 	}
-	return &out
+	return out
 }
 
 // Hidden is in the place of a value that is not shown.

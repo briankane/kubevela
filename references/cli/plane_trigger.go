@@ -58,7 +58,7 @@ var sourceFields = map[v1beta1.ClusterPlaneTriggerSourceType][]ui.Field{
 	},
 }
 
-func (c planeCommands) trigger() *cobra.Command {
+func (c specCommands) trigger() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "trigger",
 		Short: "Manage what starts Operations on the clusters that have a plane.",
@@ -68,8 +68,53 @@ func (c planeCommands) trigger() *cobra.Command {
 		Args:    usageArgs(cobra.NoArgs),
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
+	if c.kind == fleet.KindShared {
+		cmd.Short = "Manage what starts Operations on shared infrastructure."
+		cmd.Long = "Manage the triggers of shared infrastructure, which start an Operation on the hub, on a schedule or when something on the hub changes. A change applies at once."
+		cmd.Example = "vela cluster shared trigger ls vpc-eu\nvela cluster shared trigger create vpc-eu nightly --source cronjob --source-param 'schedule=0 2 * * *' --template backup --service-account ops --yes"
+	}
 	cmd.AddCommand(c.triggerList(), c.triggerShow(), c.triggerCreate(), c.triggerEdit(), c.triggerDelete())
 	return cmd
+}
+
+// triggersIn are the triggers of the Spec of a plane or shared infrastructure.
+func triggersIn(spec any) []v1beta1.ClusterPlaneTrigger {
+	switch spec := spec.(type) {
+	case v1beta1.ClusterPlaneSpec:
+		return slices.Clone(spec.Triggers)
+	case v1beta1.SharedInfrastructureSpec:
+		return slices.Clone(spec.Plane.Triggers)
+	}
+	return nil
+}
+
+// withTriggers is spec with all as its triggers.
+func withTriggers(spec any, all []v1beta1.ClusterPlaneTrigger) any {
+	switch spec := spec.(type) {
+	case v1beta1.ClusterPlaneSpec:
+		spec.Triggers = all
+		return spec
+	case v1beta1.SharedInfrastructureSpec:
+		spec.Plane.Triggers = all
+		return spec
+	}
+	return spec
+}
+
+// triggerHelp puts the kind and an example's name in the help of a command of its triggers.
+func (c specCommands) triggerHelp(text string) string {
+	name := "net"
+	if c.kind == fleet.KindShared {
+		name = "vpc-eu"
+	}
+	return strings.NewReplacer("{command}", "vela "+commandOf(c.kind)+" trigger", "{name}", name, "{a}", aKind(c.kind)).Replace(text)
+}
+
+func aKind(of fleet.Kind) string {
+	if of == fleet.KindShared {
+		return string(of)
+	}
+	return "a " + string(of)
 }
 
 func firesOn(t fleet.PlaneTrigger) string {
@@ -97,9 +142,12 @@ func triggerTable(all []fleet.PlaneTrigger) ui.Table {
 	return out
 }
 
-func (c planeCommands) triggerList() *cobra.Command {
+func (c specCommands) triggerList() *cobra.Command {
 	cmd := c.verb("list [plane[@version]]", "List the triggers of a plane.", "List the triggers of a plane as it is written now, or of a version of it.",
 		"vela plane trigger ls net\nvela plane trigger ls net@1.1.0 -o json")
+	if c.kind == fleet.KindShared {
+		cmd = c.verb("list [name]", "List the triggers of shared infrastructure.", "", "vela cluster shared trigger ls vpc-eu")
+	}
 	cmd.Aliases = []string{"ls"}
 	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
@@ -107,82 +155,97 @@ func (c planeCommands) triggerList() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		all, err := r.triggersOf(ctx, arg)
+		all, err := r.triggersOf(ctx, c.kind, arg)
 		if err != nil {
 			return err
 		}
 		table := triggerTable(all)
-		table.Empty = "Plane " + arg + " has no triggers."
+		table.Empty = title(c.kind, arg) + " has no triggers."
 		return r.Print(r.output, all, table)
-	}, c.needs("plane", "vela plane trigger ls <plane>"), c.checkVersioned)
+	}, c.needsName("trigger ls"), c.checkVersioned)
 }
 
-func (r *fleetRun) triggersOf(ctx context.Context, arg string) ([]fleet.PlaneTrigger, error) {
-	name, version, err := atVersion(fleet.KindPlane, arg)
+func (r *fleetRun) triggersOf(ctx context.Context, of fleet.Kind, arg string) ([]fleet.PlaneTrigger, error) {
+	if of == fleet.KindShared {
+		return fleet.SharedTriggers(ctx, r.hub, r.ns, arg)
+	}
+	name, version, err := atVersion(of, arg)
 	if err != nil {
 		return nil, err
 	}
 	return fleet.PlaneTriggers(ctx, r.hub, r.ns, name, version)
 }
 
-// triggerVerb is a command of one trigger of a plane.
-func (c planeCommands) triggerVerb(verb, short, long, example string) *cobra.Command {
-	return &cobra.Command{Use: verb + " [plane] [trigger]", Short: short, Long: long, Example: example, Args: usageArgs(cobra.MaximumNArgs(2))}
+// triggerVerb is a command of one trigger.
+func (c specCommands) triggerVerb(verb, short, long, example string) *cobra.Command {
+	of := string(c.kind)
+	if c.kind == fleet.KindShared {
+		of = "name"
+	}
+	return &cobra.Command{Use: verb + " [" + of + "] [trigger]", Short: c.triggerHelp(short), Long: c.triggerHelp(long), Example: c.triggerHelp(example), Args: usageArgs(cobra.MaximumNArgs(2))}
+}
+
+func triggerUsage(of fleet.Kind, verb string) string {
+	name := string(of)
+	if of == fleet.KindShared {
+		name = "name"
+	}
+	return "vela " + commandOf(of) + " trigger " + verb + " <" + name + "> <trigger>"
 }
 
 // needsTrigger is an error where args leave out what there is nobody to ask for.
-func (c planeCommands) needsTrigger(verb string) func([]string) error {
+func (c specCommands) needsTrigger(verb string) func([]string) error {
 	return func(args []string) error {
-		usage := "vela plane trigger " + verb + " <plane> <trigger>"
-		if err := c.needs("plane", usage)(args); err != nil || len(args) == 0 {
+		usage := triggerUsage(c.kind, verb)
+		if err := c.needs(string(c.kind), usage)(args); err != nil || len(args) == 0 {
 			return err
 		}
 		return c.needs("trigger", usage)(args[1:])
 	}
 }
 
-// pickTrigger asks for the plane and the trigger that args leave out.
-func (r *fleetRun) pickTrigger(ctx context.Context, args []string, verb string) (plane, trigger string, all []fleet.PlaneTrigger, err error) {
-	if plane, err = r.pickSpec(ctx, fleet.KindPlane, args[:min(1, len(args))], "trigger "+verb); err != nil {
+// pickTrigger asks for what args leave out: which of a kind, and which of its triggers.
+func (r *fleetRun) pickTrigger(ctx context.Context, of fleet.Kind, args []string, verb string) (name, trigger string, all []fleet.PlaneTrigger, err error) {
+	if name, err = r.pickSpec(ctx, of, args[:min(1, len(args))], "trigger "+verb); err != nil {
 		return "", "", nil, err
 	}
-	if all, err = r.triggersOf(ctx, plane); err != nil {
+	if all, err = r.triggersOf(ctx, of, name); err != nil {
 		return "", "", nil, err
 	}
 	if len(args) > 1 {
 		trigger = args[1]
 	} else {
-		var of []ui.Option
+		var options []ui.Option
 		for _, t := range all {
-			of = append(of, ui.Option{Value: t.Name, Note: firesOn(t)})
+			options = append(options, ui.Option{Value: t.Name, Note: firesOn(t)})
 		}
-		if trigger, err = r.Pick(ctx, "trigger", "vela plane trigger "+verb+" <plane> <trigger>", of); err != nil {
+		if trigger, err = r.Pick(ctx, "trigger", triggerUsage(of, verb), options); err != nil {
 			return "", "", nil, err
 		}
 	}
 	if !slices.ContainsFunc(all, func(t fleet.PlaneTrigger) bool { return t.Name == trigger }) {
-		return "", "", nil, noTrigger(plane, trigger, all)
+		return "", "", nil, noTrigger(of, name, trigger, all)
 	}
-	return plane, trigger, all, nil
+	return name, trigger, all, nil
 }
 
-func noTrigger(plane, trigger string, all []fleet.PlaneTrigger) error {
+func noTrigger(of fleet.Kind, name, trigger string, all []fleet.PlaneTrigger) error {
 	if len(all) == 0 {
-		return errors.Errorf("plane %s has no triggers", plane)
+		return errors.Errorf("%s %s has no triggers", of, name)
 	}
 	names := make([]string, len(all))
 	for i, t := range all {
 		names[i] = t.Name
 	}
-	return errors.Errorf("plane %s has no trigger %s: it has %s", plane, trigger, strings.Join(names, ", "))
+	return errors.Errorf("%s %s has no trigger %s: it has %s", of, name, trigger, strings.Join(names, ", "))
 }
 
-func (c planeCommands) triggerShow() *cobra.Command {
-	cmd := c.triggerVerb("show", "Show a trigger of a plane.", "Show a trigger of a plane as it is written now, or of a version of it. What it gives the Operation is named, and not shown.",
-		"vela plane trigger show net nightly")
+func (c specCommands) triggerShow() *cobra.Command {
+	cmd := c.triggerVerb("show", "Show a trigger of {a}.", "Show a trigger of {a}"+notPublished(c.kind, " as it is written now, or of a version of it")+". What it gives the Operation is named, and not shown.",
+		"{command} show {name} nightly")
 	addFleetOutputFlag(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
-		_, name, all, err := r.pickTrigger(ctx, args, "show")
+		_, name, all, err := r.pickTrigger(ctx, c.kind, args, "show")
 		if err != nil {
 			return err
 		}
@@ -366,12 +429,12 @@ func setSource(of v1beta1.ClusterPlaneTriggerSourceType, props map[string]any, p
 	return nil
 }
 
-func (c planeCommands) triggerCreate() *cobra.Command {
-	c.writing("update", "clusterplanes")
-	cmd := c.triggerVerb("create", "Add a trigger to a plane.",
-		"Add a trigger to a plane. It is part of the plane's next version, and starts nothing until that is published and rolled out. "+
+func (c specCommands) triggerCreate() *cobra.Command {
+	c.writing("update", c.resource())
+	cmd := c.triggerVerb("create", "Add a trigger to {a}.",
+		"Add a trigger to {a}. "+notPublished(c.kind, "It is part of the plane's next version, and starts nothing until that is published and rolled out. ")+
 			"To give the template its parameters use --set or --values.",
-		"vela plane trigger create net\nvela plane trigger create net nightly --source cronjob --source-param 'schedule=0 2 * * *' --template backup --service-account ops --set keep=3 --yes")
+		"{command} create {name}\n{command} create {name} nightly --source cronjob --source-param 'schedule=0 2 * * *' --template backup --service-account ops --set keep=3 --yes")
 	f := addTriggerFlags(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		plane, err := r.pickSpec(ctx, c.kind, args[:min(1, len(args))], "trigger create")
@@ -389,35 +452,34 @@ func (c planeCommands) triggerCreate() *cobra.Command {
 		if err := r.writeTrigger(ctx, t, f, false); err != nil {
 			return err
 		}
-		spec := is.Spec.(v1beta1.ClusterPlaneSpec)
-		if slices.ContainsFunc(spec.Triggers, func(o v1beta1.ClusterPlaneTrigger) bool { return o.Name == t.Name }) {
-			return errors.Errorf("there is a trigger %s already: vela plane trigger edit %s %s%s", t.Name, plane, t.Name, r.inNamespace())
+		all := triggersIn(is.Spec)
+		if slices.ContainsFunc(all, func(o v1beta1.ClusterPlaneTrigger) bool { return o.Name == t.Name }) {
+			return errors.Errorf("there is a trigger %s already: vela %s trigger edit %s %s%s", t.Name, commandOf(c.kind), plane, t.Name, r.inNamespace())
 		}
-		spec.Triggers = append(slices.Clone(spec.Triggers), *t)
-		if err := r.askToSave(ctx, c.kind, plane, is, spec, fmt.Sprintf("Add trigger %s to plane %s? It is not published.", t.Name, plane),
-			fmt.Sprintf("Trigger %s added to plane %s, and not published.", t.Name, plane)); err != nil {
+		if err := r.askToSave(ctx, c.kind, plane, is, withTriggers(is.Spec, append(all, *t)), fmt.Sprintf("Add trigger %s to %s %s?", t.Name, c.kind, plane)+notPublished(c.kind, " It is not published."),
+			fmt.Sprintf("Trigger %s added to %s %s%s.", t.Name, c.kind, plane, notPublished(c.kind, ", and not published"))); err != nil {
 			return err
 		}
 		if f.file == "" {
 			r.repeat(c.kind, "trigger create", append([]ui.Arg{{Value: plane}, {Value: t.Name}}, triggerArgs(*t, f.asks)...)...)
 		}
 		return nil
-	}, f.check, c.needs("plane", "vela plane trigger create <plane> <trigger>"), func(args []string) error {
+	}, f.check, c.needs(string(c.kind), triggerUsage(c.kind, "create")), func(args []string) error {
 		if f.file == "" && len(args) == 1 {
-			return c.needs("trigger", "vela plane trigger create <plane> <trigger>")(nil)
+			return c.needs("trigger", triggerUsage(c.kind, "create"))(nil)
 		}
 		return nil
 	})
 }
 
-func (c planeCommands) triggerEdit() *cobra.Command {
-	c.writing("update", "clusterplanes")
-	cmd := c.triggerVerb("edit", "Change a trigger of a plane.",
-		"Change a trigger of a plane. What the flags do not name stays. The change is part of the plane's next version, and not published.",
-		"vela plane trigger edit net nightly\nvela plane trigger edit net nightly --source-param 'schedule=0 3 * * *' --yes")
+func (c specCommands) triggerEdit() *cobra.Command {
+	c.writing("update", c.resource())
+	cmd := c.triggerVerb("edit", "Change a trigger of {a}.",
+		"Change a trigger of {a}. What the flags do not name stays."+notPublished(c.kind, " The change is part of the plane's next version, and not published."),
+		"{command} edit {name} nightly\n{command} edit {name} nightly --source-param 'schedule=0 3 * * *' --yes")
 	f := addTriggerFlags(cmd)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
-		plane, name, _, err := r.pickTrigger(ctx, args, "edit")
+		plane, name, _, err := r.pickTrigger(ctx, c.kind, args, "edit")
 		if err != nil {
 			return err
 		}
@@ -425,19 +487,18 @@ func (c planeCommands) triggerEdit() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		spec := is.Spec.(v1beta1.ClusterPlaneSpec)
-		spec.Triggers = slices.Clone(spec.Triggers)
-		i := slices.IndexFunc(spec.Triggers, func(o v1beta1.ClusterPlaneTrigger) bool { return o.Name == name })
+		all := triggersIn(is.Spec)
+		i := slices.IndexFunc(all, func(o v1beta1.ClusterPlaneTrigger) bool { return o.Name == name })
 		if i < 0 {
-			return errors.Errorf("plane %s has no trigger %s", plane, name)
+			return errors.Errorf("%s %s has no trigger %s", c.kind, plane, name)
 		}
-		t := spec.Triggers[i].DeepCopy()
+		t := all[i].DeepCopy()
 		if err := r.writeTrigger(ctx, t, f, true); err != nil {
 			return err
 		}
-		spec.Triggers[i] = *t
-		return r.askToSave(ctx, c.kind, plane, is, spec, fmt.Sprintf("Change trigger %s of plane %s? It is not published.", name, plane),
-			fmt.Sprintf("Trigger %s of plane %s changed, and not published.", name, plane))
+		all[i] = *t
+		return r.askToSave(ctx, c.kind, plane, is, withTriggers(is.Spec, all), fmt.Sprintf("Change trigger %s of %s %s?", name, c.kind, plane)+notPublished(c.kind, " It is not published."),
+			fmt.Sprintf("Trigger %s of %s %s changed%s.", name, c.kind, plane, notPublished(c.kind, ", and not published")))
 	}, f.check, c.needsTrigger("edit"), func([]string) error {
 		if f.file == "" && !f.given() && !NewUI(c.streams).Interactive() {
 			return ui.Usagef("there is nothing to change: name it with a flag such as --source-param, or -f <file>")
@@ -446,12 +507,12 @@ func (c planeCommands) triggerEdit() *cobra.Command {
 	})
 }
 
-func (c planeCommands) triggerDelete() *cobra.Command {
-	c.writing("update", "clusterplanes")
-	cmd := c.triggerVerb("delete", "Remove a trigger from a plane.", "Remove a trigger from a plane. Clusters have it until the plane is published and rolled out without it.",
-		"vela plane trigger delete net nightly --yes")
+func (c specCommands) triggerDelete() *cobra.Command {
+	c.writing("update", c.resource())
+	cmd := c.triggerVerb("delete", "Remove a trigger from {a}.", "Remove a trigger from {a}."+notPublished(c.kind, " Clusters have it until the plane is published and rolled out without it."),
+		"{command} delete {name} nightly --yes")
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
-		plane, name, _, err := r.pickTrigger(ctx, args, "delete")
+		plane, name, _, err := r.pickTrigger(ctx, c.kind, args, "delete")
 		if err != nil {
 			return err
 		}
@@ -459,10 +520,9 @@ func (c planeCommands) triggerDelete() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		spec := is.Spec.(v1beta1.ClusterPlaneSpec)
-		spec.Triggers = slices.DeleteFunc(slices.Clone(spec.Triggers), func(o v1beta1.ClusterPlaneTrigger) bool { return o.Name == name })
-		if err := r.askToSave(ctx, c.kind, plane, is, spec, fmt.Sprintf("Remove trigger %s from plane %s? It is not published.", name, plane),
-			fmt.Sprintf("Trigger %s removed from plane %s, and not published.", name, plane)); err != nil {
+		left := slices.DeleteFunc(triggersIn(is.Spec), func(o v1beta1.ClusterPlaneTrigger) bool { return o.Name == name })
+		if err := r.askToSave(ctx, c.kind, plane, is, withTriggers(is.Spec, left), fmt.Sprintf("Remove trigger %s from %s %s?", name, c.kind, plane)+notPublished(c.kind, " It is not published."),
+			fmt.Sprintf("Trigger %s removed from %s %s%s.", name, c.kind, plane, notPublished(c.kind, ", and not published"))); err != nil {
 			return err
 		}
 		r.repeat(c.kind, "trigger delete", ui.Arg{Value: plane}, ui.Arg{Value: name})

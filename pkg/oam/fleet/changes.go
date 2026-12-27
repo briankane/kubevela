@@ -23,6 +23,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
 const (
@@ -62,7 +64,7 @@ type FieldChange struct {
 	To   any    `json:"to,omitempty"`
 }
 
-// SpecChanges is what differs between two versions of a plane or a blueprint. values is whether to say what each is set to.
+// SpecChanges is what differs between two versions of a plane or a blueprint, or two states of a pool or shared infrastructure. values is whether to say what each is set to.
 func SpecChanges(was, is any, values bool) []SpecChange {
 	var out []SpecChange
 	from, to := specSections(was), specSections(is)
@@ -114,6 +116,12 @@ func (i *specItems) add(name string, v any) {
 func specSections(spec any) map[string]*specItems {
 	raw, _ := json.Marshal(spec)
 	fields, _ := decoded(raw).(map[string]any)
+	if _, shared := spec.(v1beta1.SharedInfrastructureSpec); shared {
+		// Its parts are told as those of any other plane.
+		plane, _ := fields["plane"].(map[string]any)
+		delete(fields, "plane")
+		maps.Copy(fields, plane)
+	}
 	out := map[string]*specItems{}
 	in := func(section string) *specItems {
 		if out[section] == nil {
@@ -136,6 +144,7 @@ func specSections(spec any) map[string]*specItems {
 	}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		switch v := fields[key].(type) {
+		case nil:
 		case []any:
 			named(key, v)
 		case map[string]any:
@@ -164,6 +173,8 @@ func specSections(spec any) map[string]*specItems {
 					in(sectionParameters).add(p.Name, decoded(raw))
 				}
 			}
+		default:
+			in(sectionDetails).add(key, map[string]any{key: v})
 		}
 	}
 	return out

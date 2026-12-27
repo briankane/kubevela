@@ -109,6 +109,8 @@ func ClusterCommandGroup(f velacmd.Factory, order string, c common.Args, ioStrea
 		NewClusterExportConfigCommand(f, ioStreams),
 		NewSpokeClusterCommandGroup(&c),
 		NewClusterPlaneCommand(c, ioStreams),
+		NewClusterPoolCommand(c, ioStreams),
+		NewClusterSharedCommand(c, ioStreams),
 	)
 	cmd.AddCommand(NewManagedClusterCommands(c, ioStreams)...)
 	return cmd

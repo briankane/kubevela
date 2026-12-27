@@ -93,7 +93,8 @@ func (r *fleetRun) readsAs(ctx context.Context, writes assume.Need) error {
 	return r.may(append(needs, writes)...)
 }
 
-var fleetKinds = map[string]string{"spokeclusters": "SpokeCluster", "clusterplanes": "ClusterPlane", "clusterblueprints": "ClusterBlueprint", "clusterrollouts": "ClusterRollout"}
+var fleetKinds = map[string]string{"spokeclusters": "SpokeCluster", "clusterplanes": "ClusterPlane", "clusterblueprints": "ClusterBlueprint", "clusterrollouts": "ClusterRollout",
+	"clusterpools": "ClusterPool", "sharedinfrastructures": "SharedInfrastructure"}
 
 // may has the rest of the command act as whoever may do needs, the person or a role they assume. It comes before anything is
 // tried on the hub.

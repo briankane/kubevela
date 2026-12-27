@@ -47,9 +47,14 @@ func NewManagedClusterCommands(c common.Args, ioStreams util.IOStreams) []*cobra
 	return []*cobra.Command{m.show(), m.create(), m.edit(), m.remove()}
 }
 
-// ready has cmd do run on the hub. It does without a cluster gateway, where `vela cluster` otherwise insists on one.
+// ready has cmd, which is of one cluster, do run on the hub.
 func (c managedClusterCommands) ready(cmd *cobra.Command, run func(context.Context, *fleetRun, []string) error, checks ...func([]string) error) *cobra.Command {
 	cmd.Args = usageArgs(cobra.MaximumNArgs(1))
+	return c.managing(cmd, run, checks...)
+}
+
+// managing has cmd do run on the hub. It does without a cluster gateway, where `vela cluster` otherwise insists on one.
+func (c managedClusterCommands) managing(cmd *cobra.Command, run func(context.Context, *fleetRun, []string) error, checks ...func([]string) error) *cobra.Command {
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		cli, err := c.args.GetClient()
 		if err != nil {
@@ -311,8 +316,18 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 	for _, p := range st.Planes {
 		planes.Rows = append(planes.Rows, []string{p.Name, string(p.Stage), planeVersionOf(c, p), string(p.Phase), strings.Join(c.Spec.Properties[p.Name], ", "), p.Message})
 	}
-	requires := ui.Table{Columns: []string{"REQUIRES", "BLUEPRINT", "VERSION", "CLUSTERS", "MET", "MESSAGE"}}
-	for _, q := range st.Requirements {
+	wrong := ui.Table{Columns: []string{"CONDITION", "REASON", "MESSAGE"}}
+	for _, x := range st.Conditions {
+		if x.Status != "True" {
+			wrong.Rows = append(wrong.Rows, []string{x.Type, x.Reason, x.Message})
+		}
+	}
+	return r.sections([]section{{"Planes", planes}, {"Requires", requirementRows(st.Requirements)}, {"Shared infrastructure", sharedRows(c.Spec.Shared, st.Shared)}, {"Not met", wrong}})
+}
+
+func requirementRows(all []v1beta1.SpokeClusterRequirement) ui.Table {
+	out := ui.Table{Columns: []string{"REQUIRES", "BLUEPRINT", "VERSION", "CLUSTERS", "MET", "MESSAGE"}}
+	for _, q := range all {
 		var on []string
 		for _, x := range q.Clusters {
 			on = append(on, x.Name)
@@ -321,23 +336,21 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 		if q.Met {
 			met = "yes"
 		}
-		requires.Rows = append(requires.Rows, []string{q.Name, q.Blueprint, q.Version, strings.Join(on, ", "), met, q.Message})
+		out.Rows = append(out.Rows, []string{q.Name, q.Blueprint, q.Version, strings.Join(on, ", "), met, q.Message})
 	}
-	shared := ui.Table{Columns: []string{"NAME", "SHARED INFRASTRUCTURE", "READY"}}
-	for _, name := range slices.Sorted(maps.Keys(c.Spec.Shared)) {
+	return out
+}
+
+func sharedRows(named map[string]v1beta1.SharedInfrastructureReference, uses []v1beta1.SharedInfrastructureUse) ui.Table {
+	out := ui.Table{Columns: []string{"NAME", "SHARED INFRASTRUCTURE", "READY"}}
+	for _, name := range slices.Sorted(maps.Keys(named)) {
 		ready := "no"
-		if slices.ContainsFunc(st.Shared, func(u v1beta1.SharedInfrastructureUse) bool { return u.Name == name && u.Ready }) {
+		if slices.ContainsFunc(uses, func(u v1beta1.SharedInfrastructureUse) bool { return u.Name == name && u.Ready }) {
 			ready = "yes"
 		}
-		shared.Rows = append(shared.Rows, []string{name, c.Spec.Shared[name].Name, ready})
+		out.Rows = append(out.Rows, []string{name, named[name].Name, ready})
 	}
-	wrong := ui.Table{Columns: []string{"CONDITION", "REASON", "MESSAGE"}}
-	for _, x := range st.Conditions {
-		if x.Status != "True" {
-			wrong.Rows = append(wrong.Rows, []string{x.Type, x.Reason, x.Message})
-		}
-	}
-	return r.sections([]section{{"Planes", planes}, {"Requires", requires}, {"Shared infrastructure", shared}, {"Not met", wrong}})
+	return out
 }
 
 // standsOn is the blueprint that c follows and the version it is on.

@@ -93,7 +93,7 @@ func (c planeCommands) show() *cobra.Command {
 
 // checkVersioned is an error where the argument is not a name, or a name@version.
 func (c specCommands) checkVersioned(args []string) error {
-	if len(args) == 0 {
+	if len(args) == 0 || !fleet.Versioned(c.kind) {
 		return nil
 	}
 	_, _, err := atVersion(c.kind, args[0])
@@ -108,6 +108,19 @@ func (r *fleetRun) showPlane(p *fleet.Plane) error {
 	}
 	r.facts(append([][2]string{{"Name", name}, {"Version", orUnpublished(is.Version)}, {"Description", is.Description}, {"Stage", string(is.Stage)}, {"Kubernetes", is.Kubernetes},
 		{"Namespace", is.Namespace}, {"Changes in place", inPlace}}, r.standsAt(fleet.KindPlane, name, p.Version, p.Unpublished)...))
+	used := ui.Table{Columns: []string{"BLUEPRINT", "VERSION", "PLANE VERSION"}}
+	for _, u := range p.UsedBy {
+		used.Rows = append(used.Rows, []string{u.Blueprint, versionOf(u.Blueprint, u.Revision), versionOf(name, u.Plane)})
+	}
+	clusters := ui.Table{Columns: []string{"CLUSTER", "VERSION"}}
+	for _, x := range p.Clusters {
+		clusters.Rows = append(clusters.Rows, []string{x.Name, versionOf(name, x.Revision)})
+	}
+	return r.sections(append(planeSections(is), section{"Blueprints", used}, section{"Clusters", clusters}))
+}
+
+// planeSections are the tables of what a plane is made of.
+func planeSections(is *fleet.PlaneSpec) []section {
 	params := ui.Table{Columns: []string{"PARAMETER", "TYPE", "REQUIRED", "DESCRIPTION"}}
 	for _, x := range is.Parameters {
 		required := ""
@@ -131,16 +144,8 @@ func (r *fleetRun) showPlane(p *fleet.Plane) error {
 	for _, x := range is.Outputs {
 		outputs.Rows = append(outputs.Rows, []string{x.Name, x.Component})
 	}
-	used := ui.Table{Columns: []string{"BLUEPRINT", "VERSION", "PLANE VERSION"}}
-	for _, u := range p.UsedBy {
-		used.Rows = append(used.Rows, []string{u.Blueprint, versionOf(u.Blueprint, u.Revision), versionOf(name, u.Plane)})
-	}
-	clusters := ui.Table{Columns: []string{"CLUSTER", "VERSION"}}
-	for _, x := range p.Clusters {
-		clusters.Rows = append(clusters.Rows, []string{x.Name, versionOf(name, x.Revision)})
-	}
-	return r.sections([]section{{"Parameters", params}, {"Components", components}, {"Sources", parts("SOURCE", is.Sources)}, {"Policies", parts("POLICY", is.Policies)},
-		{"Steps", specSteps(is.Steps)}, {"Outputs", outputs}, {"Triggers", triggerTable(is.Triggers)}, {"Blueprints", used}, {"Clusters", clusters}})
+	return []section{{"Parameters", params}, {"Components", components}, {"Sources", parts("SOURCE", is.Sources)}, {"Policies", parts("POLICY", is.Policies)},
+		{"Steps", specSteps(is.Steps)}, {"Outputs", outputs}, {"Triggers", triggerTable(is.Triggers)}}
 }
 
 type section struct {
