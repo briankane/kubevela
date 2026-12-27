@@ -72,6 +72,7 @@ func partKey(path, cluster string) string { return path + "@" + cluster }
 // The engine's compiler must hold the guarded vela/http, which is what
 // honours the plan: any other sends the calls.
 func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*PlanResult, error) {
+	p.Cluster = Cluster(p.Cluster)
 	pe, before, plan := e.planner()
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
 	r, err := pe.Reconcile(ctx, name, typ, properties, p)

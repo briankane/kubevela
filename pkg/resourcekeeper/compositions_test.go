@@ -70,3 +70,27 @@ func TestCompositionsLiveOnTheRootTracker(t *testing.T) {
 	require.Len(t, root.Spec.Compositions, 1)
 	require.Equal(t, "local", root.Spec.Compositions[0].Cluster)
 }
+
+// The hub is one place whether an entry names it or not: an entry recorded
+// with no cluster is found as local and replaced, never kept beside it.
+func TestTheHubIsOnePlaceOnTheTracker(t *testing.T) {
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).Build()
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "default", Generation: 1}}
+	rk, err := newAppKeeper(ctx, cli, app, Policies{})
+	require.NoError(t, err)
+	store := rk.Compositions()
+	require.NoError(t, store.Save(ctx, &v1beta1.CompositionEntry{Path: "db", Type: "dbaas-database", InputHash: "h1"}))
+
+	got := store.Get("db", "local")
+	require.NotNil(t, got)
+	require.Equal(t, "local", got.Cluster)
+	require.Equal(t, "local", store.List()[0].Cluster)
+
+	require.NoError(t, store.Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "local", Type: "dbaas-database", InputHash: "h2"}))
+	require.Len(t, store.List(), 1)
+	require.Equal(t, "h2", store.Get("db", "").InputHash)
+
+	require.NoError(t, store.Remove(ctx, "db", ""))
+	require.Empty(t, store.List())
+}

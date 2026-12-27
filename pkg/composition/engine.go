@@ -285,7 +285,12 @@ func (c Conflict) Message() string {
 
 // clusterName is how a message names a placement's cluster, the hub's
 // included.
-func clusterName(c string) string {
+func clusterName(c string) string { return Cluster(c) }
+
+// Cluster is a placement's cluster as entries are kept under it: the hub is
+// "local" whether a caller names it or leaves it empty, so one part on the
+// hub is one entry, and one object, however it was reconciled.
+func Cluster(c string) string {
 	if c == "" {
 		return multicluster.Local
 	}
@@ -327,6 +332,7 @@ func (e *Engine) recheck() time.Duration {
 // due, and health from the status rules. A Store failure is returned; what
 // the composition reports goes in the Result.
 func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
+	p.Cluster = Cluster(p.Cluster)
 	e.sensitiveValues()
 	n, err := e.reconcile(ctx, name, typ, properties, nil, p)
 	if err != nil {

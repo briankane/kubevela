@@ -19,6 +19,7 @@ package resourcekeeper
 import (
 	"context"
 
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -41,8 +42,10 @@ func (s compositionStore) Get(path, cluster string) *v1beta1.CompositionEntry {
 		return nil
 	}
 	for i := range s.h._rootRT.Spec.Compositions {
-		if e := &s.h._rootRT.Spec.Compositions[i]; e.Path == path && e.Cluster == cluster {
-			return e.DeepCopy()
+		if e := &s.h._rootRT.Spec.Compositions[i]; e.Path == path && entryCluster(e.Cluster) == entryCluster(cluster) {
+			out := e.DeepCopy()
+			out.Cluster = entryCluster(out.Cluster)
+			return out
 		}
 	}
 	return nil
@@ -56,7 +59,9 @@ func (s compositionStore) List() []v1beta1.CompositionEntry {
 	}
 	out := make([]v1beta1.CompositionEntry, 0, len(s.h._rootRT.Spec.Compositions))
 	for _, e := range s.h._rootRT.Spec.Compositions {
-		out = append(out, *e.DeepCopy())
+		c := *e.DeepCopy()
+		c.Cluster = entryCluster(c.Cluster)
+		out = append(out, c)
 	}
 	return out
 }
@@ -88,10 +93,12 @@ func (s compositionStore) write(ctx context.Context, path, cluster string, entry
 	var kept []v1beta1.CompositionEntry
 	found := false
 	for _, e := range rt.Spec.Compositions {
-		if e.Path == path && e.Cluster == cluster {
+		if e.Path == path && entryCluster(e.Cluster) == entryCluster(cluster) {
 			found = true
 			if entry != nil {
-				kept = append(kept, *entry.DeepCopy())
+				w := *entry.DeepCopy()
+				w.Cluster = entryCluster(w.Cluster)
+				kept = append(kept, w)
 			}
 			continue
 		}
@@ -101,7 +108,9 @@ func (s compositionStore) write(ctx context.Context, path, cluster string, entry
 		if entry == nil {
 			return nil
 		}
-		kept = append(kept, *entry.DeepCopy())
+		w := *entry.DeepCopy()
+		w.Cluster = entryCluster(w.Cluster)
+		kept = append(kept, w)
 	}
 	rt.Spec.Compositions = kept
 	if err := resourcetracker.Patch(localCluster(ctx), h.Client, rt, client.MergeFrom(h._rootRT)); err != nil {
@@ -109,4 +118,13 @@ func (s compositionStore) write(ctx context.Context, path, cluster string, entry
 	}
 	h._rootRT = rt
 	return nil
+}
+
+// entryCluster is the cluster an entry is kept under: the hub is "local"
+// whether it was named or left empty, as the composition engine keys it.
+func entryCluster(c string) string {
+	if c == "" {
+		return pkgmulticluster.Local
+	}
+	return c
 }

@@ -24,7 +24,7 @@ import (
 )
 
 // MemoryStore keeps entries in memory, for runs with no tracker to keep them
-// in (tests, dry-run).
+// in (tests, dry-run), keyed by path and Cluster.
 type MemoryStore struct {
 	mu      sync.Mutex
 	entries map[[2]string]*v1beta1.CompositionEntry
@@ -39,7 +39,7 @@ func NewMemoryStore() *MemoryStore {
 func (s *MemoryStore) Get(path, cluster string) *v1beta1.CompositionEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.entries[[2]string{path, cluster}]; e != nil {
+	if e := s.entries[[2]string{path, Cluster(cluster)}]; e != nil {
 		return e.DeepCopy()
 	}
 	return nil
@@ -60,7 +60,9 @@ func (s *MemoryStore) List() []v1beta1.CompositionEntry {
 func (s *MemoryStore) Save(_ context.Context, e *v1beta1.CompositionEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.entries[[2]string{e.Path, e.Cluster}] = e.DeepCopy()
+	kept := e.DeepCopy()
+	kept.Cluster = Cluster(e.Cluster)
+	s.entries[[2]string{e.Path, kept.Cluster}] = kept
 	return nil
 }
 
@@ -68,6 +70,6 @@ func (s *MemoryStore) Save(_ context.Context, e *v1beta1.CompositionEntry) error
 func (s *MemoryStore) Remove(_ context.Context, path, cluster string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.entries, [2]string{path, cluster})
+	delete(s.entries, [2]string{path, Cluster(cluster)})
 	return nil
 }

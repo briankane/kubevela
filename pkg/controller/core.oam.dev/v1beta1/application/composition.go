@@ -127,7 +127,7 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 		namespace = h.app.Namespace
 	}
 	runs := h.compositions()
-	key := comp.Name + "\x00" + cluster
+	key := comp.Name + "\x00" + composition.Cluster(cluster)
 	runs.mu.Lock()
 	defer runs.mu.Unlock()
 	if r, ok := runs.results[key]; ok {

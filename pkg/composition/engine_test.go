@@ -585,3 +585,40 @@ func TestRecordedParts(t *testing.T) {
 	require.Empty(t, f.api.take())
 	require.Nil(t, f.e.RecordedParts("nothing", "local"))
 }
+
+// The hub is one place whether it is named or not: a part reconciled with no
+// cluster and again as local keeps one entry and one object.
+func TestTheHubIsOnePlaceNamedOrNot(t *testing.T) {
+	f := newFixture(t, "", "")
+	props := map[string]any{"base": f.base}
+	f.reconcile(t, "x", "thing", props, Placement{Namespace: "team-a"})
+	require.Equal(t, []string{"PUT x", "GET x"}, f.api.take())
+
+	f.reconcile(t, "x", "thing", props, local)
+	require.Empty(t, f.api.take(), "the same part on the same cluster is not made again")
+	require.Len(t, f.store.List(), 1)
+	require.Equal(t, "local", f.store.List()[0].Cluster)
+
+	res, err := f.e.Prune(context.Background(), func(e v1beta1.CompositionEntry) bool { return e.Cluster == "local" })
+	require.NoError(t, err)
+	require.Empty(t, res.Held)
+	require.Empty(t, f.api.take(), "keeping local keeps the part")
+}
+
+// An entry an earlier build recorded with no cluster is the hub's.
+func TestAnUnnamedHubEntryIsTheHubs(t *testing.T) {
+	f := newFixture(t, "", "")
+	props := map[string]any{"base": f.base}
+	f.reconcile(t, "x", "thing", props, local)
+	f.api.take()
+	for _, e := range f.store.List() {
+		require.NoError(t, f.store.Remove(context.Background(), e.Path, e.Cluster))
+		e.Cluster = ""
+		require.NoError(t, f.store.Save(context.Background(), &e))
+	}
+	f.reconcile(t, "x", "thing", props, local)
+	require.Empty(t, f.api.take())
+	require.NotNil(t, f.store.Get("x", "local"))
+	require.NotNil(t, f.store.Get("x", ""))
+	require.Len(t, f.store.List(), 1)
+}
