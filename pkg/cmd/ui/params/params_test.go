@@ -97,6 +97,9 @@ func TestReadTypesWhatSetGives(t *testing.T) {
 		require.EqualError(t, err, want)
 		require.Equal(t, ui.CodeUsage, ui.ExitCode(err))
 	}
+	got, err = (&Flags{Sets: []string{"args={}", "ports={}", "other={}"}}).Read(parse(t, cluster), nil)
+	require.NoError(t, err)
+	require.Equal(t, form.Values{"args": []any{}, "ports": []any{}, "other": []any{}}, got)
 	got, err = (&Flags{Files: []string{"-"}}).Read(nil, strings.NewReader("a: 1"))
 	require.NoError(t, err)
 	require.Equal(t, form.Values{"a": int64(1)}, got)
@@ -142,6 +145,21 @@ func TestAScriptIsHeldToTheForm(t *testing.T) {
 			require.Contains(t, said.String(), tt.says)
 		})
 	}
+}
+
+func TestAPrefixIsPartOfEachName(t *testing.T) {
+	f := Form{Schema: parse(t, cluster), Prefix: "source."}
+	u, _ := script()
+	_, err := f.Fill(context.Background(), u, nil)
+	require.EqualError(t, err, "missing source.region, source.nodes.count: set with --set <name>=<value> or --values <file>")
+	_, err = f.Fill(context.Background(), u, form.Values{"region": "mars", "nodes": map[string]any{"count": int64(1)}})
+	require.EqualError(t, err, "source.region must be one of eu-west-1, us-east-2")
+
+	f.Schema = parse(t, `[{"jsonKey":"kind","uiType":"Input","validate":{"required":true}},{"jsonKey":"of","uiType":"Group","validate":{"required":true},"subParameters":[{"jsonKey":"n","uiType":"Number","validate":{"required":true}}]}]`)
+	u, said := typing("Pod", "3")
+	got, err := f.Fill(context.Background(), u, nil)
+	require.NoError(t, err, said.String())
+	require.Equal(t, form.Values{"kind": "Pod", "of": map[string]any{"n": int64(3)}}, got, "the values themselves have no prefix")
 }
 
 func TestAnAddonThatIsNotEnabled(t *testing.T) {
