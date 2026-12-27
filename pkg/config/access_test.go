@@ -199,6 +199,42 @@ func TestConfigsAndTemplatesAreSharedDownTheTenantChain(t *testing.T) {
 	require.NotNil(t, got.Review, "unless private")
 }
 
+// KubeVela's own settings are told to nobody by default, whatever their label or template says.
+func TestSettingsConfigsAreNotShared(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.AuthenticateApplication, false)
+	cfg := func(ns, name, template string) *configv1alpha1.Config {
+		c := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}
+		if template != "" {
+			c.Spec.TemplateRef = &configv1alpha1.ConfigTemplateReference{Name: template}
+		}
+		return c
+	}
+	template := func(name string) *configv1alpha1.ConfigTemplate {
+		return &configv1alpha1.ConfigTemplate{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system"}, Spec: configv1alpha1.ConfigTemplateSpec{Scope: configv1alpha1.ConfigTemplateScopeSystem}}
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{access.LabelTenant: "payments"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "plain"}},
+		template("namespace-sharing"), template("image-registry"),
+		cfg("vela-system", "links", "namespace-access"), cfg("vela-system", "crds", "cluster-scoped-access"), cfg("vela-system", "spaces", "platform-namespace-access"),
+		cfg("vela-system", "shares", "namespace-sharing"), cfg("vela-system", "access-roles", ""), cfg("vela-system", "identity-links", "identity-links"), cfg("vela-system", "tenancy", "tenancy"),
+		cfg("vela-system", "mirror", "image-registry"), cfg("vela-tenant-payments", "access-roles", ""),
+	).Build()
+	ctx := context.Background()
+	for _, from := range []string{"payments-api", "plain"} {
+		for _, name := range []string{"links", "crds", "spaces", "shares", "access-roles", "identity-links", "tenancy"} {
+			require.Error(t, AllowConfigAccess(ctx, cli, "get", "vela-system", name, "", from), "%s reading %s", from, name)
+		}
+		require.Error(t, AllowConfigAccess(ctx, cli, "list", "vela-system", "", "namespace-sharing", from))
+		require.NoError(t, AllowConfigAccess(ctx, cli, "get", "vela-system", "mirror", "", from))
+		require.NoError(t, AllowConfigAccess(ctx, cli, "list", "vela-system", "", "image-registry", from))
+	}
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "vela-tenant-payments", "access-roles", "", "payments-api"), "only vela-system's is KubeVela's")
+	require.NoError(t, AllowConfigAccess(ctx, cli, "get", "vela-system", "links", "", "vela-system"))
+}
+
 // A namespace-sharing Config lets named namespaces read its namespace's Configs, legacy
 // Secrets and Config CRs alike, with no user to ask. Sensitive templates, and Configs whose
 // properties come from a Secret, are never shared, and writes never are.

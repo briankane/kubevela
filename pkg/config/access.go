@@ -77,13 +77,14 @@ func AccessToConfig(verb, namespace, name, fromNamespace string, sharedSystemCon
 }
 
 // SharedSystemConfig reports whether the config name in the system namespace was made from a
-// system-scoped template, as platform configs are, which makes it readable from any namespace.
+// system-scoped template, as platform configs are, which makes it readable from any namespace. KubeVela's own settings
+// never are.
 func SharedSystemConfig(ctx context.Context, cli client.Client, name string) (bool, error) {
 	ref, found, _, err := configTemplateRef(ctx, cli, client.ObjectKey{Namespace: apitypes.DefaultKubeVelaNS, Name: name})
 	if err != nil {
 		return false, err
 	}
-	if !found || ref == nil {
+	if !found || ref == nil || access.IsSettings(apitypes.DefaultKubeVelaNS, name, ref) {
 		return false, nil
 	}
 	tmpl, _, err := TemplateScopeOf(ctx, cli, ref)
@@ -202,7 +203,7 @@ func sharedConfig(ctx context.Context, cli client.Client, namespace, name, fromN
 	var cfg configv1alpha1.Config
 	switch err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cfg); {
 	case err == nil:
-		return cfg.Labels[access.LabelPrivate] != "true", nil
+		return cfg.Labels[access.LabelPrivate] != "true" && !access.IsSettings(namespace, name, cfg.Spec.TemplateRef), nil
 	case apierrors.IsNotFound(err), IsCRDTypeMissing(err):
 		return false, nil
 	default:
@@ -250,7 +251,11 @@ func sharedSystemConfigs(ctx context.Context, cli client.Client, name, template 
 	if name != "" {
 		return SharedSystemConfig(ctx, cli, name)
 	}
-	tmpl, _, err := TemplateScopeOf(ctx, cli, &configv1alpha1.ConfigTemplateReference{Name: ParseTemplateRef(template).Name})
+	parsed := ParseTemplateRef(template)
+	if access.IsSettingsTemplate(parsed.Name) {
+		return false, nil
+	}
+	tmpl, _, err := TemplateScopeOf(ctx, cli, &configv1alpha1.ConfigTemplateReference{Name: parsed.Name})
 	if errors.Is(err, ErrTemplateNotFound) {
 		return false, nil
 	}
