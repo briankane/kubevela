@@ -80,7 +80,7 @@ func TestTemplatesAreThoseTheProjectMayInstall(t *testing.T) {
 		require.NoError(t, err)
 		b, err := json.Marshal(all)
 		require.NoError(t, err)
-		for _, no := range []string{"SECRETSAUCE", `"schema"`, `"readme"`} {
+		for _, no := range []string{"SECRETSAUCE", `"schema"`, `"uiSchema"`, `"readme"`} {
 			require.NotContains(t, string(b), no)
 		}
 		return all
@@ -107,6 +107,7 @@ func TestATemplateSaysWhatToFillInAndNeverItsCode(t *testing.T) {
 		require.Equal(t, version, got.Spec.Version, name)
 		require.Equal(t, "read "+version, got.Spec.Readme)
 		require.Contains(t, string(got.Spec.Schema.Raw), "How big")
+		require.Contains(t, string(got.Spec.UISchema.Raw), "\"jsonKey\":\"size\"")
 		b, err := json.Marshal(got)
 		require.NoError(t, err)
 		require.NotContains(t, string(b), "SECRETSAUCE")

@@ -299,6 +299,8 @@ type TemplateSpec struct {
 	Granted string `json:"granted,omitempty"`
 	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.
 	Schema *runtime.RawExtension `json:"schema,omitempty"`
+	// UISchema is how a form asks for the parameters, from the template's +ui hints and conditions, on get only.
+	UISchema *runtime.RawExtension `json:"uiSchema,omitempty"`
 	// Readme is markdown, on get only.
 	Readme string `json:"readme,omitempty"`
 }

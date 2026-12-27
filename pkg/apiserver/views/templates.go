@@ -99,7 +99,7 @@ func (v *Views) Template(ctx context.Context, ns, name string) (*views.Template,
 		}
 		out, files := t.at(ns, version), t.revisions[version].Spec.Template.Files
 		out.Spec.Readme = files["README.md"]
-		if out.Spec.Schema, err = parameterSchema(ctx, files); err != nil {
+		if out.Spec.Schema, out.Spec.UISchema, err = parameterSchemas(ctx, files); err != nil {
 			klog.ErrorS(err, "no parameter schema for a template", "template", n, "version", version)
 		}
 		return &out, nil
@@ -168,15 +168,22 @@ func (t *publishedTemplate) at(ns, version string) views.Template {
 	}
 }
 
-func parameterSchema(ctx context.Context, files map[string]string) (*runtime.RawExtension, error) {
+func parameterSchemas(ctx context.Context, files map[string]string) (openAPI, ui *runtime.RawExtension, err error) {
 	src, err := apptemplate.Source(files)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	schemas, err := schema.GenerateParameterSchemas(ctx, src)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	raw, err := json.Marshal(schemas.OpenAPI)
-	return &runtime.RawExtension{Raw: raw}, err
+	if err != nil {
+		return nil, nil, err
+	}
+	hints, err := json.Marshal(schemas.UI)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &runtime.RawExtension{Raw: raw}, &runtime.RawExtension{Raw: hints}, nil
 }

@@ -1493,6 +1493,12 @@ func schema_pkg_apiserver_apis_v1alpha1_TemplateSpec(ref common.ReferenceCallbac
 							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
 						},
 					},
+					"uiSchema": {
+						SchemaProps: spec.SchemaProps{
+							Description: "UISchema is how a form asks for the parameters, from the template's +ui hints and conditions, on get only.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
 					"readme": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Readme is markdown, on get only.",
