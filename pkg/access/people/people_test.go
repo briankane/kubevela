@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	authnv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -90,4 +91,22 @@ func TestLinks(t *testing.T) {
 	require.ErrorContains(t, err, "bob is listed more than once")
 	_, err = load(`{"people":"ann"}`)
 	require.ErrorContains(t, err, LinksConfig)
+}
+
+func TestWhoIsRecordedBesideARequest(t *testing.T) {
+	const developer = "system:serviceaccount:web:vela-role-developer"
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(session("web", "one", "developer", "ann", "", "JTI=1")).Build()
+	in := func(user, credential string) authnv1.UserInfo {
+		return authnv1.UserInfo{Username: user, Extra: map[string]authnv1.ExtraValue{"authentication.kubernetes.io/credential-id": {credential}}}
+	}
+	for _, tc := range []struct{ user, credential, behind, recorded string }{
+		{"ann", "X509SHA256=1", "", "ann"},
+		{developer, "JTI=1", "ann", "ann"},
+		{developer, "JTI=9", "", ""},
+	} {
+		behind, err := Behind(context.Background(), c, in(tc.user, tc.credential))
+		require.NoError(t, err)
+		require.Equal(t, tc.behind, behind)
+		require.Equal(t, tc.recorded, Recorded(tc.user, behind))
+	}
 }
