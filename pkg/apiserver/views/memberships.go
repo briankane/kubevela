@@ -23,9 +23,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/tenancy/grants"
 )
 
 // Members says what somebody belongs to (KEP-2.38, What you belong to).
@@ -41,6 +43,7 @@ func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*view
 	if err != nil {
 		return nil, err
 	}
+	cfg := grants.Config(hub(ctx), m.Client)
 	out := &views.Membership{TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Membership"}}
 	in, of := tenancy.Belongs(user.Username, user.Groups, tenants, projects)
 	own := map[string][]string{}
@@ -66,6 +69,9 @@ func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*view
 		v := views.TenantMembership{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Projects: own[t.Name], Roles: b.Holds, Assumes: b.Assumes}
 		if b.In() {
 			v.Status, v.Message = tenancy.Readiness(t, t.Status.Conditions)
+			for _, o := range tenancy.Operators(roles.Chain(t.Name, tenants), cfg) {
+				v.Operators = append(v.Operators, views.TenantOperator{Role: o.Role, Runs: o.Run, Approves: o.Approve})
+			}
 			for _, r := range tenancy.SharesWith(tenants, conns, t.Name) {
 				c := connection(r.Connection)
 				c.To = r.Tenant

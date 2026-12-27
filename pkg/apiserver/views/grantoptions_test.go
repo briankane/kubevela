@@ -27,10 +27,12 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	api "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
@@ -116,6 +118,49 @@ func TestWhatMayBeGranted(t *testing.T) {
 	require.True(t, apierrors.IsBadRequest(err))
 	_, _, err = ask("root", "vela-tenant-vela-system", api.GrantOptionsSpec{})
 	require.Error(t, err)
+}
+
+func TestThePlatformsRulesAreGrantedLikeAnythingElse(t *testing.T) {
+	config := func(name, template, props string) client.Object {
+		return &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}, Spec: configv1alpha1.ConfigSpec{TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: template},
+			Properties: &runtime.RawExtension{Raw: []byte(props)}}}
+	}
+	admin := []v1alpha1.TenantAdmin{{Subject: rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "lead"}}}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{PlatformNamespaceRules: []string{"ingress"}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme", Admins: admin, ClusterScopedRules: []string{"gone"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}},
+		config("crds", "cluster-scoped-access", `{"rules":[{"name":"team-crds","title":"Its own CRDs","tenants":["payments"],"read":["CustomResourceDefinition.v1.apiextensions.k8s.io"]},
+			{"name":"not-yours","tenants":["other"],"read":["Node.v1"]},{"name":"api-only","projects":["payments/api"],"read":["Node.v1"]}]}`),
+		config("spaces", "platform-namespace-access", `{"rules":[{"name":"ingress","tenants":["acme"],"namespaces":["ingress"],"configMaps":true}]}`)).Build()
+	ask := func(ns string, spec api.GrantOptionsSpec) (map[string]api.GrantOption, api.GrantLists, error) {
+		got, err := (&views.GrantFinder{Client: c}).Find(context.Background(), ns, &api.GrantOptions{Spec: spec}, authenticationv1.UserInfo{Username: "lead"})
+		if err != nil {
+			return nil, api.GrantLists{}, err
+		}
+		by := map[string]api.GrantOption{}
+		for _, o := range got.Status.Options {
+			by[o.Name] = o
+		}
+		return by, got.Status.Next, nil
+	}
+	by, _, err := ask("vela-tenant-payments", api.GrantOptionsSpec{})
+	require.NoError(t, err)
+	require.Equal(t, map[string]api.GrantOption{"cluster-rule/team-crds": {Name: "cluster-rule/team-crds", Title: "Its own CRDs"}, "namespace-rule/ingress": {Name: "namespace-rule/ingress", From: []string{"acme"}}}, by)
+	_, next, err := ask("vela-tenant-payments", api.GrantOptionsSpec{Add: []string{"cluster-rule/team-crds"}, Remove: []string{"cluster-rule/gone"}})
+	require.NoError(t, err)
+	require.Equal(t, api.GrantLists{ClusterScopedRules: []string{"team-crds"}}, next, "one offered no longer can still be given up")
+	for want, spec := range map[string]api.GrantOptionsSpec{
+		"there is no cluster-rule/not-yours to grant here":               {Add: []string{"cluster-rule/not-yours"}},
+		"there is no cluster-rule/no-such to grant here":                 {Add: []string{"cluster-rule/no-such"}},
+		"namespace-rule/ingress is not granted here: it comes from acme": {Remove: []string{"namespace-rule/ingress"}},
+	} {
+		_, _, err = ask("vela-tenant-payments", spec)
+		require.EqualError(t, err, want)
+	}
+	by, _, err = ask("payments-api", api.GrantOptionsSpec{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"the Platform"}, by["cluster-rule/api-only"].From)
 }
 
 func sorted(in []string) []string {

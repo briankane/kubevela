@@ -71,6 +71,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection":               schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule":           schema_pkg_apiserver_apis_v1alpha1_TenantConnectionRule(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership":               schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator":                 schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource":                schema_pkg_apiserver_apis_v1alpha1_TrackedResource(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition":                 schema_pkg_apiserver_apis_v1alpha1_UsedDefinition(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload":                       schema_pkg_apiserver_apis_v1alpha1_Workload(ref),
@@ -889,7 +890,7 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantLists(ref common.ReferenceCallback)
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "GrantLists are the roles in a Tenant's or a project's grants and operations, or in a Tenant's ceiling for a limit.",
+				Description: "GrantLists are a Tenant's or a project's fields of these names, or a Tenant's ceiling for a limit.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"grants": {
@@ -931,6 +932,32 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantLists(ref common.ReferenceCallback)
 							},
 						},
 					},
+					"clusterScopedRules": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"platformNamespaceRules": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
@@ -953,9 +980,16 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantOption(ref common.ReferenceCallback
 					},
 					"role": {
 						SchemaProps: spec.SchemaProps{
-							Default: "",
-							Type:    []string{"string"},
-							Format:  "",
+							Description: "Role grants it; one of the Platform's rules, cluster-rule/<name> or namespace-rule/<name>, has none.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"title": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Title says what a rule is for.",
+							Type:        []string{"string"},
+							Format:      "",
 						},
 					},
 					"granted": {
@@ -987,7 +1021,7 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantOption(ref common.ReferenceCallback
 						},
 					},
 				},
-				Required: []string{"name", "role"},
+				Required: []string{"name"},
 			},
 		},
 	}
@@ -2155,12 +2189,72 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCal
 							},
 						},
 					},
+					"operators": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Operators are told to them too.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator"),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"name"},
 			},
 		},
 		Dependencies: []string{
-			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection"},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TenantOperator is what a project role runs and approves in a Tenant, by impact.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"role": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"runs": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"approves": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"role"},
+			},
+		},
 	}
 }
 

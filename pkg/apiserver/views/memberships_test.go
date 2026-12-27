@@ -76,4 +76,10 @@ func TestATenantsPeopleAreToldItsConnections(t *testing.T) {
 	}
 	require.Equal(t, []api.TenantConnection{{To: "retail", Configs: true, Rules: []api.TenantConnectionRule{{Kinds: []string{"Deployment.v1.apps"}, Verbs: []string{"get"}}}}, {From: "search", Secrets: true}}, of("lead"))
 	require.Empty(t, of("dev"), "somebody in one project shares nothing")
+
+	got, err := (&views.Members{Client: c}).Of(context.Background(), authenticationv1.UserInfo{Username: "lead"})
+	require.NoError(t, err)
+	require.Len(t, got.Status.Tenants[0].Operators, 3)
+	require.Equal(t, "admin", got.Status.Tenants[0].Operators[0].Role)
+	require.NotEmpty(t, got.Status.Tenants[0].Operators[0].Runs)
 }

@@ -241,7 +241,7 @@ func Load(ctx context.Context, reader client.Reader) (*Catalogue, error) {
 		return nil, err
 	}
 	c.Default = b.RoleRef.Name
-	c.Operations = config(ctx, reader).DefaultOperations
+	c.Operations = Config(ctx, reader).DefaultOperations
 	if c.Operations == "none" {
 		c.Operations = ""
 	}
@@ -492,8 +492,8 @@ func Names(nodes []Node) map[string]string {
 	return out
 }
 
-// config is the access-roles Config, or what holds with none.
-func config(ctx context.Context, reader client.Reader) roles.Config {
+// Config is the access-roles Config, or what holds with none.
+func Config(ctx context.Context, reader client.Reader) roles.Config {
 	cfg := &configv1alpha1.Config{}
 	if err := reader.Get(ctx, client.ObjectKey{Namespace: tenancy.PlatformTenant(), Name: roles.ConfigName}, cfg); err != nil {
 		return roles.Parity()
