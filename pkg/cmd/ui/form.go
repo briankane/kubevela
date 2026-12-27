@@ -203,7 +203,7 @@ func (u *UI) ask(ctx context.Context, fields []Field, into map[string]any) error
 			return err
 		}
 		if answers[i] != f.text(f.opens()) {
-			u.answered(f.label(), f.shown(answers[i]))
+			u.Notef("%s: %s", util.SanitizeTerminalLine(f.label()), util.SanitizeTerminalLine(f.shown(answers[i])))
 		}
 	}
 	return nil
@@ -223,9 +223,9 @@ func (f Field) prompt(answer *string) huh.Field {
 		return huh.NewSelect[string]().Title(f.title()).Description(desc).Options(options(of)...).
 			Height(min(len(of)+2, listHeight)).Value(answer)
 	case f.Kind == KindList:
-		return huh.NewText().Title(f.title()).Description(strings.TrimSpace(desc + "\nOne a line.")).Validate(f.check).Value(answer)
+		return huh.NewText().Lines(3).Title(f.title()).Description(strings.TrimSpace(desc + "\nOne a line.")).Validate(f.check).Value(answer)
 	case f.Kind == KindObject:
-		return huh.NewText().Title(f.title()).Description(desc).EditorExtension("yaml").Validate(f.check).Value(answer)
+		return huh.NewText().Lines(3).Title(f.title()).Description(desc).EditorExtension("yaml").Validate(f.check).Value(answer)
 	default:
 		return huh.NewInput().Title(f.title()).Description(desc).Password(f.Secret).Suggestions(f.Suggest).Validate(f.check).Value(answer)
 	}
