@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/describe"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -96,9 +97,9 @@ func TestPackageList(t *testing.T) {
 	assert.Equal(t, []string{"Authorization"}, got[0].Provider.Headers, "header names, never their values")
 
 	_, err = runPackageCommand(t, objs, "list", "-n", "team-a", "-A")
-	assert.Error(t, err)
+	assert.Equal(t, ui.CodeUsage, ui.ExitCode(err))
 	_, err = runPackageCommand(t, objs, "list", "-o", "xml")
-	assert.ErrorContains(t, err, "unknown output format")
+	assert.Equal(t, ui.CodeUsage, ui.ExitCode(err))
 }
 
 func TestPackageShow(t *testing.T) {
@@ -127,9 +128,13 @@ func TestPackageShow(t *testing.T) {
 	assert.Empty(t, d.FileList, "files only with --files")
 
 	_, err = runPackageCommand(t, objs, "show")
-	assert.ErrorContains(t, err, "a package is required")
+	assert.ErrorContains(t, err, "a package is required", "nobody to ask in a test")
+	assert.Equal(t, ui.CodeUsage, ui.ExitCode(err))
 	_, err = runPackageCommand(t, objs, "show", "nope/nope")
 	assert.ErrorContains(t, err, "no package")
+	assert.Equal(t, ui.CodeFailed, ui.ExitCode(err))
+	_, err = runPackageCommand(t, objs, "show", "acme.com/naming", "-o", "cue")
+	assert.Equal(t, ui.CodeUsage, ui.ExitCode(err))
 }
 
 // A path more than one package has is refused, naming each; --compiler picks a built-in's variant.
@@ -139,6 +144,7 @@ func TestPackageShowAmbiguous(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "vela cuex package show team-a/naming")
 	assert.Contains(t, err.Error(), "vela cuex package show team-b/naming")
+	assert.Equal(t, ui.CodeUsage, ui.ExitCode(err))
 
 	_, err = runPackageCommand(t, nil, "show", "vela/kube")
 	require.Error(t, err)
