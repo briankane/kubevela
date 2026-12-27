@@ -77,6 +77,7 @@ type RolloutWorkflow struct {
 type RolloutStatus struct {
 	Phase            v1beta1.ClusterRolloutPhase     `json:"phase,omitempty"`
 	Message          string                          `json:"message,omitempty"`
+	WaitsFor         []string                        `json:"waitsFor,omitempty"`
 	TargetRevision   string                          `json:"targetRevision,omitempty"`
 	TargetBlueprints []v1beta1.ClusterRolloutTarget  `json:"targetBlueprints,omitempty"`
 	Steps            []Step                          `json:"steps,omitempty"`
@@ -226,7 +227,7 @@ func show(ro *v1beta1.ClusterRollout) *Rollout {
 	out := &Rollout{Metadata: MetaOf(ro),
 		Spec: RolloutSpec{TargetBlueprint: spec.TargetBlueprint, TargetBlueprints: spec.TargetBlueprints, StrategyRef: spec.StrategyRef,
 			Paused: spec.Paused, BreakRequirements: spec.BreakRequirements},
-		Status: RolloutStatus{Phase: st.Phase, Message: st.Message, TargetRevision: st.TargetRevision, TargetBlueprints: st.TargetBlueprints,
+		Status: RolloutStatus{Phase: st.Phase, Message: st.Message, WaitsFor: st.WaitsFor, TargetRevision: st.TargetRevision, TargetBlueprints: st.TargetBlueprints,
 			Steps: showSteps(st.Steps), Counts: st.Counts, Clusters: st.Clusters, Children: st.Children, Parent: st.Parent, Request: st.Request, Requests: st.Requests,
 			StartTime: st.StartTime, CompletionTime: st.CompletionTime},
 	}

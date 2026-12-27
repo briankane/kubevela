@@ -246,6 +246,9 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 	case r.InProject != nil && r.InProject(ctx, ro.Namespace):
 		return "", "namespace " + ro.Namespace + " belongs to a project: rollouts can only be created in a platform namespace", nil
 	}
+	// It keeps its place in the queue unless what is missing now is something else.
+	place := ro.Status.WaitsFor
+	ro.Status.WaitsFor = nil
 	revision := ""
 	if !isParent(ro) {
 		if revision, waits, err = r.revision(ctx, ro.Namespace, ro.Spec.TargetBlueprint); err != nil || waits != "" {
@@ -266,6 +269,7 @@ func (r *Reconciler) start(ctx context.Context, ro *v1beta1.ClusterRollout) (wai
 	if err != nil {
 		return "", "", err
 	}
+	ro.Status.WaitsFor = place
 	if isParent(ro) {
 		if ro.Status.TargetBlueprints, waits, err = r.settled(ctx, ro); err != nil || waits != "" {
 			return waits, "", err
@@ -582,6 +586,9 @@ func answer(ro *v1beta1.ClusterRollout) {
 // say puts ro in phase, and says why.
 func say(ro *v1beta1.ClusterRollout, phase v1beta1.ClusterRolloutPhase, message string) {
 	ro.Status.Phase, ro.Status.Message = phase, message
+	if phase != v1beta1.RolloutPending {
+		ro.Status.WaitsFor = nil
+	}
 	ro.Status.Counts = count(ro)
 	is := metav1.ConditionUnknown
 	if ro.Over() {

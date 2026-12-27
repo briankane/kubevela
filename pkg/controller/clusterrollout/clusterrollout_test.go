@@ -709,6 +709,85 @@ func TestOneRolloutAtATime(t *testing.T) {
 	require.Equal(t, "2 2 2", w.on())
 }
 
+// made has ro be created that many minutes after the first.
+func made(minutes int) func(ro *v1beta1.ClusterRollout) {
+	return func(ro *v1beta1.ClusterRollout) {
+		ro.CreationTimestamp = metav1.NewTime(time.Date(2026, 1, 1, 0, minutes, 0, 0, time.UTC))
+	}
+}
+
+func onlyTier(tier string) func(ro *v1beta1.ClusterRollout) {
+	return func(ro *v1beta1.ClusterRollout) {
+		ro.Spec.ClusterSelector = &metav1.LabelSelector{MatchLabels: map[string]string{"tier": tier}}
+	}
+}
+
+const allAtOnce = `[{name: prod, type: roll-clusters}]`
+
+func TestTheOldestThatWaitsGoesFirst(t *testing.T) {
+	w := newWorld(t)
+	running := w.begin("running", allAtOnce, made(0), onlyTier("prod"))
+	w.look(running, 1)
+	// Its name comes last, so nothing but its age puts it first.
+	older := w.begin("z-older", allAtOnce, made(1))
+	w.look(older, 1)
+	require.Equal(t, []string{"running"}, older.Status.WaitsFor)
+	newer := w.begin("newer", allAtOnce, made(2), onlyTier("prod"))
+	w.look(newer, 1)
+	require.Equal(t, []string{"running", "z-older"}, newer.Status.WaitsFor)
+	free := w.begin("free", allAtOnce, made(3), onlyTier("canary"))
+	w.look(free, 1)
+	require.Equal(t, "waiting for other rollouts to finish: z-older is ahead in the queue", free.Status.Message, "no cluster of its own is taken yet")
+
+	w.obey()
+	w.until(running)
+	w.look(newer, 2)
+	require.Equal(t, v1beta1.RolloutPending, newer.Status.Phase, "whichever is looked at first")
+	require.Equal(t, []string{"z-older"}, newer.Status.WaitsFor)
+	w.look(older, 1)
+	require.NotNil(t, older.Status.StartTime)
+	require.Empty(t, older.Status.WaitsFor)
+	w.obey()
+	w.until(older)
+	w.until(newer)
+	require.Equal(t, v1beta1.RolloutSucceeded, newer.Status.Phase, newer.Status.Message)
+	w.until(free)
+}
+
+// One that something else keeps from starting is no reason for another to wait.
+func TestOneThatCannotStartHoldsUpNoOther(t *testing.T) {
+	for name, stop := range map[string]func(w *world, ro *v1beta1.ClusterRollout){
+		"paused": func(w *world, ro *v1beta1.ClusterRollout) {
+			ro.Spec.Paused = true
+			require.NoError(w, w.Update(context.Background(), ro))
+		},
+		"without its version": func(w *world, ro *v1beta1.ClusterRollout) {
+			ro.Spec.TargetBlueprint.Revision = "standard-v9.0.0"
+			require.NoError(w, w.Update(context.Background(), ro))
+		},
+		"deleted": func(w *world, ro *v1beta1.ClusterRollout) { require.NoError(w, w.Delete(context.Background(), ro)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			running := w.begin("running", allAtOnce, made(0), onlyTier("prod"))
+			w.look(running, 1)
+			older, newer := w.begin("older", allAtOnce, made(1)), w.begin("newer", allAtOnce, made(2), onlyTier("prod"))
+			w.look(older, 1)
+			w.look(newer, 1)
+			require.Equal(t, []string{"running", "older"}, newer.Status.WaitsFor)
+			stop(w, older)
+			if name != "deleted" {
+				w.look(older, 1)
+				require.Empty(t, older.Status.WaitsFor)
+			}
+			w.obey()
+			w.until(running)
+			w.until(newer)
+			require.Equal(t, v1beta1.RolloutSucceeded, newer.Status.Phase, newer.Status.Message)
+		})
+	}
+}
+
 // Of two that start at once, one gives back what it took.
 func TestAClusterTakenMeanwhile(t *testing.T) {
 	w := newWorld(t)

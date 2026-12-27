@@ -273,6 +273,59 @@ func TestClustersStayWithARolloutUntilTheChainIsOver(t *testing.T) {
 	require.Equal(t, v1beta1.RolloutSucceeded, chained.Status.Phase, chained.Status.Message)
 }
 
+// What a rollout that runs starts does not queue behind one from outside, which may be waiting for it.
+func TestAChainThatRunsDoesNotQueue(t *testing.T) {
+	w := newWorld(t)
+	outside := w.begin("a-first", allAtOnce, made(0), func(ro *v1beta1.ClusterRollout) { ro.Spec.Paused = true })
+	ro := w.parent("all", chain, made(1))
+	w.look(ro, 1)
+	w.look(w.child(ro, "canary"), 1)
+	outside.Spec.Paused = false
+	require.NoError(t, w.Update(context.Background(), outside))
+	w.look(outside, 1)
+	require.Len(t, outside.Status.WaitsFor, 1)
+	w.untilOver(ro)
+	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+	w.untilOver(outside)
+	require.Equal(t, v1beta1.RolloutSucceeded, outside.Status.Phase, outside.Status.Message)
+}
+
+func TestTheOldestChainThatWaitsGoesFirst(t *testing.T) {
+	w := newWorld(t)
+	running := w.parent("running", chain, made(0), lists("standard"))
+	w.look(running, 1)
+	older := w.parent("z-older", chain, made(1), lists("standard"))
+	w.look(older, 1)
+	newer := w.parent("newer", chain, made(2), lists("standard"))
+	w.look(newer, 1)
+	require.Equal(t, []string{"running", "z-older"}, newer.Status.WaitsFor)
+	older.Spec.TargetBlueprints[0].Revision = "standard-v9.0.0"
+	require.NoError(t, w.Update(context.Background(), older))
+	w.look(older, 1)
+	w.look(newer, 1)
+	require.Equal(t, []string{"running"}, newer.Status.WaitsFor, "without its version it has no place")
+	older.Spec.TargetBlueprints[0].Revision = ""
+	require.NoError(t, w.Update(context.Background(), older))
+	w.look(older, 1)
+	w.look(newer, 1)
+	require.Equal(t, []string{"running", "z-older"}, newer.Status.WaitsFor)
+	single := w.begin("single", allAtOnce, made(3))
+	w.look(single, 1)
+	require.Contains(t, single.Status.WaitsFor, "z-older", "it lists the blueprint that the other is of")
+	for i := 0; i < 40 && !running.Over(); i++ {
+		w.everyone(running, 1)
+	}
+	w.reread(newer)
+	for i := 0; i < 40 && newer.Status.StartTime == nil; i++ {
+		w.everyone(newer, 1)
+	}
+	w.reread(older)
+	require.True(t, older.Over(), "the newer one starts only once the older one is done")
+	w.untilOver(newer)
+	w.untilOver(single)
+	require.Equal(t, v1beta1.RolloutSucceeded, single.Status.Phase, single.Status.Message)
+}
+
 func TestPausingAChainPausesWhatItRuns(t *testing.T) {
 	w := newWorld(t)
 	ro := w.parent("all", chain)

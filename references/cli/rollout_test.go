@@ -420,6 +420,37 @@ func TestARolloutIsStarted(t *testing.T) {
 	require.True(t, json.Valid([]byte(out)), out)
 }
 
+func TestARolloutSaysWhichItWouldWaitFor(t *testing.T) {
+	h := newRolloutHub(aRollout("gpu-1", waitingAt("approve-eu")), aRollout("gpu-2", func(ro *v1beta1.ClusterRollout) {
+		ro.Status = v1beta1.ClusterRolloutStatus{Phase: v1beta1.RolloutPending, WaitsFor: []string{"gpu-1"}}
+	}))
+	eu := &v1beta1.SpokeCluster{}
+	require.NoError(t, h.Client.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: "eu"}, eu))
+	eu.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: "gpu-1", UID: "gpu-1"}
+	require.NoError(t, h.Client.Update(context.Background(), eu))
+
+	out, errOut, err := runRollout(t, h, "preview", "gpu")
+	require.NoError(t, err)
+	require.Contains(t, squeeze(out), "Would wait for these rollouts to finish\nROLLOUT|STATUS|HAS CLUSTERS\ngpu-1|Paused|eu\ngpu-2|Pending|-\n")
+	require.Contains(t, errOut, "Nothing changes until those rollouts finish. To end one: vela rollout terminate gpu-1")
+	out, _, err = runRollout(t, h, "preview", "gpu", "-o", "json")
+	require.NoError(t, err)
+	var got struct {
+		WaitsFor []struct{ Name, Phase string } `json:"waitsFor"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Len(t, got.WaitsFor, 2)
+	out, _, err = runRollout(t, h, "preview", "llm")
+	require.NoError(t, err)
+	require.NotContains(t, out, "wait")
+
+	setGlobal(t, &assumeYes, true)
+	out, errOut, err = runRollout(t, h, "start", "gpu")
+	require.NoError(t, err)
+	require.Contains(t, errOut, "Would wait for these rollouts to finish")
+	require.Equal(t, "Rollout "+h.created[0].Name+" created. It waits for gpu-1, gpu-2 to finish.\n", out)
+}
+
 func TestARolloutIsStartedFromATerminal(t *testing.T) {
 	h := newRolloutHub()
 	// The blueprint, its version, the strategy, and yes.
