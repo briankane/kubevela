@@ -240,7 +240,18 @@ type v2Header struct {
 		Stage        v1beta1.StageType               `json:"stage"`
 		Requirements *v1beta1.DefinitionRequirements `json:"requirements"`
 		Idempotent   *bool                           `json:"idempotent"`
+		// Type is a component's own type: composition, or none.
+		Type v1beta1.ComponentType `json:"type"`
 	} `json:"attributes"`
+}
+
+// category is how the runtime renders a definition of h: a composition
+// through the composition engine, anything else as CUE.
+func (h v2Header) category() types.CapabilityCategory {
+	if h.Type == "component" && h.Attributes.Type == v1beta1.ComponentTypeComposition {
+		return types.CompositionCategory
+	}
+	return types.CUECategory
 }
 
 // headerOf is d's header as the runtime reads it.
@@ -267,7 +278,7 @@ func loadDefinition(ctx context.Context, cli client.Client, name, kind string) (
 	if header.Type != kind {
 		return nil, errors.Errorf("definition %s is a %s, not a %s", name, header.Type, kind)
 	}
-	return &Template{Definition: d, CapabilityCategory: types.CUECategory, Reference: header.Attributes.Workload}, nil
+	return &Template{Definition: d, CapabilityCategory: header.category(), Reference: header.Attributes.Workload}, nil
 }
 
 // v2StepDefinition is a Definitions 2.0 step as the WorkflowStepDefinition an

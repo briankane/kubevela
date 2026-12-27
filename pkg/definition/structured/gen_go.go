@@ -73,7 +73,8 @@ func writeMirror(b *strings.Builder, name, doc string, fields []mirrorField) {
 	}
 }
 
-// goIdent makes a JSON name a Go identifier.
+// goIdent makes a JSON name a Go identifier: a character no identifier
+// has starts a word, except at the start, so #apply is apply.
 func goIdent(name string) string {
 	var b strings.Builder
 	up := false
@@ -88,7 +89,7 @@ func goIdent(name string) string {
 				b.WriteRune(r)
 			}
 		default:
-			up = true
+			up = b.Len() > 0
 		}
 	}
 	return b.String()

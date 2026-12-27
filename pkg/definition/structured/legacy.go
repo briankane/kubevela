@@ -527,7 +527,8 @@ func outputsUnder(d ast.Decl) (ast.Decl, bool) {
 }
 
 // template routes the template's members to the role's fields: the
-// parameters, the #definitions to the file's top level, and the rest by role.
+// parameters, the #definitions the role does not map to the file's top
+// level, and the rest by role.
 // top is whether elts are the template's own, rather than a comprehension's.
 func (c *legacyConverter) template(elts []ast.Decl, top bool) ([]ast.Decl, *ast.StructLit, error) {
 	var out []ast.Decl
@@ -564,7 +565,7 @@ func (c *legacyConverter) template(elts []ast.Decl, top bool) ([]ast.Decl, *ast.
 				}
 				params = p
 				c.top = append(c.top, defs...)
-			case strings.HasPrefix(label, "#") && top:
+			case strings.HasPrefix(label, "#") && top && !c.mapsTemplate(label):
 				c.top = append(c.top, x)
 			case program:
 				out = append(out, x)
@@ -580,6 +581,13 @@ func (c *legacyConverter) template(elts []ast.Decl, top bool) ([]ast.Decl, *ast.
 		}
 	}
 	return out, params, nil
+}
+
+// mapsTemplate is whether the role maps the template's field label, such as
+// a composition's #apply.
+func (c *legacyConverter) mapsTemplate(label string) bool {
+	_, ok := c.m.templateEntry(label)
+	return ok
 }
 
 // member routes one template field of a role that renders resources.

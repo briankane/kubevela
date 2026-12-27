@@ -292,7 +292,9 @@ func genOf(e ast.Expr) (*genType, error) {
 					t.embeds = append(t.embeds, contextTypeName(labelName(x.Sel)))
 				}
 			case *ast.Field:
-				if isDefinition(el.Label) {
+				// A definition is a type, not a field, but for one the schema
+				// renders: a composition's #apply, which a definition sets.
+				if isDefinition(el.Label) && !hasMarker(knownMarkers(el), "render") {
 					continue
 				}
 				if _, pattern := el.Label.(*ast.ListLit); pattern {
@@ -396,7 +398,7 @@ func goStruct(name string, t *genType, goType func(string, genField, *genType) s
 		if f.doc != "" {
 			fmt.Fprintf(&b, "\t// %s\n", f.doc)
 		}
-		fmt.Fprintf(&b, "\t%s %s `json:\"%s\"`\n", exported(f.name), typ, tag)
+		fmt.Fprintf(&b, "\t%s %s `json:\"%s\"`\n", exported(goIdent(f.name)), typ, tag)
 	}
 	b.WriteString("}\n")
 	return b.String()
@@ -447,7 +449,7 @@ func GenerateTS() (string, error) {
 				if f.optional {
 					opt = "?"
 				}
-				parts = append(parts, fmt.Sprintf("%s%s: %s", f.name, opt, tsType(f.typ)))
+				parts = append(parts, fmt.Sprintf("%s%s: %s", tsKey(f.name), opt, tsType(f.typ)))
 			}
 			return "{ " + strings.Join(parts, "; ") + " }"
 		}
@@ -473,7 +475,7 @@ func GenerateTS() (string, error) {
 			if f.optional {
 				opt = "?"
 			}
-			fmt.Fprintf(&b, "  %s%s: %s;\n", f.name, opt, tsType(f.typ))
+			fmt.Fprintf(&b, "  %s%s: %s;\n", tsKey(f.name), opt, tsType(f.typ))
 		}
 		if t.open {
 			b.WriteString("  [field: string]: unknown;\n")

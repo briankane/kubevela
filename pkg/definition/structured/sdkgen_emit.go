@@ -947,7 +947,7 @@ func emitTS(d *sdkDef) (string, error) {
 		head += "import type { " + strings.Join(sortedSet(l.typed), ", ") + " } from \"../../ts/k8s\";\n"
 	}
 	if len(used) > 0 {
-		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[roleSet(d.kind)] + "\";\n"
+		head += "import { " + strings.Join(sortedSet(used), ", ") + " } from \"../../ts/" + sdkModule[d.set] + "\";\n"
 	}
 	for _, path := range sortedSet(local) {
 		head += "import { " + tsNamespace(path) + " } from \"./" + localModule(path) + "\";\n"
@@ -1269,7 +1269,7 @@ func emitPy(d *sdkDef) (string, error) {
 		head += "from vela_definitions.k8s import " + strings.Join(refs, ", ") + "\n"
 	}
 	if len(used) > 0 {
-		head += "from vela_definitions." + sdkModule[roleSet(d.kind)] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
+		head += "from vela_definitions." + sdkModule[d.set] + " import " + strings.Join(sortedSet(used), ", ") + "\n"
 	}
 	for _, path := range slices.Sorted(maps.Keys(local)) {
 		head += "from " + localModule(path) + " import " + strings.Join(sortedSet(local[path]), ", ") + "\n"
@@ -1382,7 +1382,7 @@ func emitGo(d *sdkDef, fn string) (string, error) {
 	l.locs = map[string]bool{}
 	l.results = actionResults(d)
 	l.loopVars = map[string]int{}
-	set := roleSet(d.kind)
+	set := d.set
 	q := "sdk"
 	if set != "workflow" {
 		q = set

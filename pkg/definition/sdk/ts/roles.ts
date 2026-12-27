@@ -21,6 +21,14 @@ export interface ComponentDefinition extends RoleDefinition {
   podDisruptive?: unknown;
   /** requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name. */
   requirements?: unknown;
+  /** type is composition for a component that drives an outside system through #apply, #read and #delete, rather than outputting resources. */
+  type?: unknown;
+  /** #apply makes the outside system match the parameters, as a vela/composition #Resource. Each of the three is a definition, so it makes its calls only when the composition engine runs it. */
+  "#apply"?: unknown;
+  /** #read observes the outside system without changing it, as a vela/composition #Observe. */
+  "#read"?: unknown;
+  /** #delete removes what #apply made, once the component goes. */
+  "#delete"?: unknown;
   workload?: unknown;
   /** errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads. */
   errors?: unknown;
@@ -30,7 +38,7 @@ export interface ComponentDefinition extends RoleDefinition {
 
 /** defineComponent publishes a component definition. */
 export function defineComponent(d: ComponentDefinition): string {
-  return publishRole("component", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "requirements", "workload", "errors", "legacyErrors"]);
+  return publishRole("component", d, ["description", "alias", "replaces", "labels", "annotations", "params", "parameter", "attributes", "extends", "abstract", "outputs", "status", "podDisruptive", "requirements", "type", "#apply", "#read", "#delete", "workload", "errors", "legacyErrors"]);
 }
 
 /** TraitDefinition is a trait definition: its schema's fields, built like a spec. */

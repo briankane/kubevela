@@ -169,7 +169,7 @@ func emitKt(d *sdkDef, fn string) (string, error) {
 	}
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\npackage ported\n\nimport " + KotlinPackage + ".*\n"
 	if usesSet {
-		head += "import " + KotlinPackage + "." + sdkModule[roleSet(d.kind)] + ".*\n"
+		head += "import " + KotlinPackage + "." + sdkModule[d.set] + ".*\n"
 	}
 	if len(l.typed) > 0 {
 		head += "import " + KotlinPackage + ".k8s.*\n"

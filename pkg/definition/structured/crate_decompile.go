@@ -58,10 +58,10 @@ type crateDoc struct {
 	Condition   string            `json:"condition"`
 	Auxiliary   []json.RawMessage `json:"auxiliary"`
 	Lines       []struct {
-		APIVersion string          `json:"apiVersion"`
-		Enabled    *bool           `json:"enabled"`
-		Placement  string          `json:"placement"`
-		Condition  string          `json:"condition"`
+		APIVersion string `json:"apiVersion"`
+		Enabled    *bool  `json:"enabled"`
+		Placement  string `json:"placement"`
+		Condition  string `json:"condition"`
 		Packages   []struct {
 			Name      string            `json:"name"`
 			Templates map[string]string `json:"templates"`

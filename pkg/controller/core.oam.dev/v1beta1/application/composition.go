@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/composition"
@@ -50,6 +51,7 @@ import (
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
+	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -620,11 +622,9 @@ func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composit
 	if err != nil {
 		return nil, err
 	}
-	def := &composition.Definition{Name: typ, Template: tmpl.TemplateStr, HealthPolicy: tmpl.Health, CustomStatus: tmpl.CustomStatus}
-	if cd := tmpl.ComponentDefinition; cd != nil {
-		def.Name, def.Namespace = cd.Name, cd.Namespace
-		def.Revision = fmt.Sprintf("%s/%d", cd.UID, cd.Generation)
-		def.Composition = cd.Spec.Type == v1beta1.ComponentTypeComposition
+	def, kind, err := compositionOf(typ, tmpl)
+	if err != nil {
+		return nil, err
 	}
 	if def.Composition {
 		ok, err := compositionNamespaceAllowed(ctx, d.h.Client, def.Namespace)
@@ -632,12 +632,43 @@ func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composit
 			return nil, err
 		}
 		if !ok {
-			return nil, fmt.Errorf("ComponentDefinition %s/%s: %w, or a namespace the Config %s/%s lists in allowedNamespaces",
-				def.Namespace, def.Name, errNotHonoured, oam.SystemDefinitionNamespace, CompositionSettingsName)
+			return nil, fmt.Errorf("%s %s/%s: %w, or a namespace the Config %s/%s lists in allowedNamespaces",
+				kind, def.Namespace, def.Name, errNotHonoured, oam.SystemDefinitionNamespace, CompositionSettingsName)
 		}
 	}
 	d.cache[typ] = def
 	return def, nil
+}
+
+// compositionOf is the composition the template of type typ is, and the kind
+// of object it was read from: a ComponentDefinition of type composition, or
+// a Definitions 2.0 component declaring it, judged through its status slots.
+func compositionOf(typ string, tmpl *appfile.Template) (*composition.Definition, string, error) {
+	def := &composition.Definition{Name: typ, Template: tmpl.TemplateStr, HealthPolicy: tmpl.Health, CustomStatus: tmpl.CustomStatus}
+	switch {
+	case tmpl.ComponentDefinition != nil:
+		cd := tmpl.ComponentDefinition
+		def.Name, def.Namespace = cd.Name, cd.Namespace
+		def.Revision = fmt.Sprintf("%s/%d", cd.UID, cd.Generation)
+		def.Composition = cd.Spec.Type == v1beta1.ComponentTypeComposition
+		return def, v1beta1.ComponentDefinitionKind, nil
+	case tmpl.Definition != nil:
+		d := tmpl.Definition
+		def.Name, def.Namespace = d.Name, d.Namespace
+		def.Revision = fmt.Sprintf("%s/%d", d.UID, d.Generation)
+		def.Composition = tmpl.CapabilityCategory == types.CompositionCategory
+		if def.Composition {
+			var err error
+			if def.Template, err = v2engine.Program(&d.Spec); err != nil {
+				return nil, "", err
+			}
+			if def.Judge, err = v2engine.CompositionJudge(&d.Spec); err != nil {
+				return nil, "", err
+			}
+		}
+		return def, v2alpha1.DefinitionKind, nil
+	}
+	return def, v1beta1.ComponentDefinitionKind, nil
 }
 
 // plainParts renders a composition's plain inner parts as the deploy step

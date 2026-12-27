@@ -164,11 +164,15 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 		return nil, true, err
 	}
 
-	ctxText, err := contextText(pf.role)
+	surface, err := templateSurface(pf.role, pf.body)
 	if err != nil {
 		return nil, true, err
 	}
-	if err := checkContextReads(pf.role, append(append(append([]ast.Decl{}, pf.top...), runDecls...), &ast.EmbedDecl{Expr: pf.body})); err != nil {
+	ctxText, err := contextText(surface)
+	if err != nil {
+		return nil, true, err
+	}
+	if err := checkContextReads(surface, append(append(append([]ast.Decl{}, pf.top...), runDecls...), &ast.EmbedDecl{Expr: pf.body})); err != nil {
 		return nil, true, fmt.Errorf("%s: %w", name, err)
 	}
 	v, err := compile(importsText(d.Imports) + schemaText() + d.Helpers + "\n_def: " + schemaLet + "." + pf.role + " & " + written + "\n" + ctxText)
@@ -430,16 +434,12 @@ func mistakes(err error) error {
 	return fmt.Errorf("%s", strings.Join(kept, "; "))
 }
 
-// contextText declares context as the role's surface, closed, so a read of a
+// contextText declares context as surface, closed, so a read of a
 // field the surface does not offer is refused when the definition is read.
 // output, outputs and status are added: status and traits read the rendered
 // objects, which no surface offers since they do not exist when properties
 // are substituted.
-func contextText(role string) (string, error) {
-	surface, err := roleContext(role)
-	if err != nil {
-		return "", err
-	}
+func contextText(surface string) (string, error) {
 	text, err := propexpr.SurfaceCUE(surface)
 	if err != nil {
 		return "", err
@@ -448,6 +448,42 @@ func contextText(role string) (string, error) {
 		text += "\n" + f + "?: _"
 	}
 	return "context: {\n" + text + "\noutput?: _\noutputs?: [string]: _\nstatus?: _\n}\n", nil
+}
+
+// templateSurface is the context role's template reads: a component's,
+// unless it declares itself a composition, whose apply, read and delete the
+// composition engine runs in a context of its own.
+func templateSurface(role string, body ast.Expr) (string, error) {
+	surface, err := roleContext(role)
+	if err != nil || surface != "component" {
+		return surface, err
+	}
+	if declaresComposition(body) {
+		return "composition-template", nil
+	}
+	return surface, nil
+}
+
+// declaresComposition is whether body, a struct or the structs it unifies,
+// sets type: "composition".
+func declaresComposition(body ast.Expr) bool {
+	switch x := body.(type) {
+	case *ast.BinaryExpr:
+		return x.Op == token.AND && (declaresComposition(x.X) || declaresComposition(x.Y))
+	case *ast.ParenExpr:
+		return declaresComposition(x.X)
+	case *ast.StructLit:
+		for _, e := range x.Elts {
+			if f, ok := e.(*ast.Field); ok && labelName(f.Label) == "type" {
+				if b, ok := f.Value.(*ast.BasicLit); ok {
+					if v, _ := unquote(b.Value); v == "composition" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // templateOnly are the context fields a template reads beside its surface:
@@ -466,15 +502,11 @@ func templateReads(surface, field string) bool {
 	return templateOnly[field] || slices.Contains(renderFields[surface], field)
 }
 
-// checkContextReads refuses a read of a context field the role's surface does
-// not offer, naming where it is offered. A missing field of a closed struct is
+// checkContextReads refuses a read of a context field surface does not
+// offer, naming where it is offered. A missing field of a closed struct is
 // only incomplete to CUE, so the read is checked here rather than left to
 // fail at render.
-func checkContextReads(role string, decls []ast.Decl) error {
-	surface, err := roleContext(role)
-	if err != nil {
-		return err
-	}
+func checkContextReads(surface string, decls []ast.Decl) error {
 	offered, err := propexpr.Readable(surface)
 	if err != nil {
 		return err

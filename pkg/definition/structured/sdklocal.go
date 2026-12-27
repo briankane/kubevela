@@ -43,7 +43,7 @@ func (b Bindings) WithLocal(pkgs map[string]string) (Bindings, error) {
 	for set, paths := range b {
 		out[set] = maps.Clone(paths)
 	}
-	for _, set := range []string{"workflow", "workload", "source", localSet} {
+	for _, set := range []string{"workflow", "workload", "source", "composition", localSet} {
 		if out[set] == nil {
 			out[set] = map[string]map[string]*genType{}
 		}

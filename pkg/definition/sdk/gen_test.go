@@ -50,10 +50,11 @@ const ktDir = "kotlin/src/io/kubevela/definitions/"
 
 func TestGeneratedSDKs(t *testing.T) {
 	// Steps render with the workflow compiler's packages, sources with the
-	// source compiler's, and the other roles with the workload compiler's.
+	// source compiler's, compositions with the composition engine's, and the
+	// other roles with the workload compiler's.
 	workflow := templates(providers.WorkflowPackages())
 	files := map[string]string{}
-	for name, pkgs := range map[string][]cuexruntime.Package{"workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages()} {
+	for name, pkgs := range map[string][]cuexruntime.Package{"workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages(), "composition": velacuex.CompositionPackages()} {
 		tpl := templates(pkgs)
 		ts, err := structured.GenerateTSProviders(tpl)
 		require.NoError(t, err)

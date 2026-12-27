@@ -32,6 +32,14 @@ pub struct ComponentDefinition<'a> {
     pub pod_disruptive: Field,
     /// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
     pub requirements: Field,
+    /// type is composition for a component that drives an outside system through #apply, #read and #delete, rather than outputting resources.
+    pub r#type: Field,
+    /// #apply makes the outside system match the parameters, as a vela/composition #Resource. Each of the three is a definition, so it makes its calls only when the composition engine runs it.
+    pub apply: Field,
+    /// #read observes the outside system without changing it, as a vela/composition #Observe.
+    pub read: Field,
+    /// #delete removes what #apply made, once the component goes.
+    pub delete: Field,
     pub workload: Field,
     /// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
     pub errors: Field,
@@ -58,6 +66,10 @@ impl ComponentDefinition<'_> {
             ("status", self.status),
             ("podDisruptive", self.pod_disruptive),
             ("requirements", self.requirements),
+            ("type", self.r#type),
+            ("#apply", self.apply),
+            ("#read", self.read),
+            ("#delete", self.delete),
             ("workload", self.workload),
             ("errors", self.errors),
             ("legacyErrors", self.legacy_errors),

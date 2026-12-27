@@ -59,6 +59,14 @@ export interface Component extends Common {
   podDisruptive?: boolean;
   /** requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name. */
   requirements?: Requirements;
+  /** type is composition for a component that drives an outside system through #apply, #read and #delete, rather than outputting resources. */
+  type?: "composition";
+  /** #apply makes the outside system match the parameters, as a vela/composition #Resource. Each of the three is a definition, so it makes its calls only when the composition engine runs it. */
+  "#apply"?: Record<string, unknown>;
+  /** #read observes the outside system without changing it, as a vela/composition #Observe. */
+  "#read"?: Record<string, unknown>;
+  /** #delete removes what #apply made, once the component goes. */
+  "#delete"?: Record<string, unknown>;
   workload: Workload;
   /** errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads. */
   errors?: Expr<Array<string>>;

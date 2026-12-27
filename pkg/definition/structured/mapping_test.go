@@ -18,6 +18,7 @@ package structured
 
 import (
 	"encoding/json"
+	"regexp"
 	"testing"
 
 	"cuelang.org/go/cue"
@@ -50,7 +51,8 @@ func TestMappingRoundTrip(t *testing.T) {
 			}
 			bs, err := json.Marshal(def)
 			require.NoError(t, err)
-			defText := "_def: " + string(bs) + "\n"
+			// A #name a role maps, a composition's #apply, is a definition.
+			defText := "_def: " + regexp.MustCompile(`"(#\w+)":`).ReplaceAllString(string(bs), "$1:") + "\n"
 
 			legacyHeader := evaluate(t, defText+m.forwardHeader()+computedCUE(kind, "header.cue"), "header")
 			got, err := nested(m.headerFields(legacyHeader))
@@ -150,6 +152,16 @@ func evaluate(t *testing.T, src, path string) map[string]any {
 	}
 	require.NoError(t, v.Decode(&out), src)
 	delete(out, "_def")
+	// Decode leaves definitions out; a role may map one.
+	it, err := v.Fields(cue.Definitions(true))
+	require.NoError(t, err)
+	for it.Next() {
+		if it.Selector().IsDefinition() {
+			var d any
+			require.NoError(t, it.Value().Decode(&d), src)
+			out[it.Selector().String()] = d
+		}
+	}
 	return out
 }
 

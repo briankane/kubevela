@@ -139,7 +139,9 @@ type sdkDef struct {
 	// cue is what the SDK code would write as CUE, which none may.
 	cue        []string
 	kind, name string
-	imports    []string
+	// set is the package set the definition renders with.
+	set     string
+	imports []string
 	// local are the imports of the crate's own packages, which code reads
 	// from the program's own SDK of them.
 	local   map[string]bool
@@ -211,7 +213,11 @@ func readSDKDef(src string, bindings Bindings, exact bool) (*sdkDef, error) {
 	if d.kind, _, err = roleMarkers(role); err != nil {
 		return nil, err
 	}
-	c := &converter{scope: map[string]int{}, loops: map[string][]string{}, locals: localNames(f), alias: alias, imports: aliases, bind: bindings[roleSet(d.kind)], exact: exact}
+	d.set = roleSet(d.kind)
+	if d.kind == "component" && declaresComposition(def.Value) {
+		d.set = "composition"
+	}
+	c := &converter{scope: map[string]int{}, loops: map[string][]string{}, locals: localNames(f), alias: alias, imports: aliases, bind: bindings[d.set], exact: exact}
 	if len(rest) > 0 {
 		if o, ok := c.object(&ast.StructLit{Elts: rest}, false); ok {
 			d.helpers = o

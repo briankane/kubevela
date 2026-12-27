@@ -40,6 +40,7 @@ type markedField struct {
 var slots = map[string]bool{
 	"output": true, "outputs": true, "patch": true, "patchOutputs": true, "errs": true, "legacyErrs": true,
 	"health": true, "message": true, "details": true, "kstatus": true, "run": true,
+	"#apply": true, "#read": true, "#delete": true,
 }
 
 // markerKeys are the markers a schema may carry; usage and reason are the

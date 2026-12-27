@@ -204,6 +204,7 @@ labels: {
 	trait:                   "trait"
 	workflowstep:            "workflow step"
 	"workflowstep-template": "workflow step template"
+	"composition-template":  "composition"
 	"policy-default":        "built-in policy"
 	"policy-rendered":       "policy"
 	"policy-app":            "application-scoped policy"
@@ -218,6 +219,7 @@ plurals: {
 	trait:                   "traits"
 	workflowstep:            "workflow steps"
 	"workflowstep-template": "workflow step templates"
+	"composition-template":  "compositions"
 	"policy-default":        "built-in policies"
 	"policy-rendered":       "policies"
 	"policy-app":            "application-scoped policies"
@@ -363,6 +365,36 @@ templates: {
 			// The item's forEach.key, or its index when the loop has none.
 			key: *"\(index)" | string
 		}
+	}
+
+	// A composition's #apply, #read and #delete, as the composition engine
+	// runs each for one part at one placement. Its status reads observed and
+	// outputs alone.
+	"composition-template": {
+		// +usage=The part being run: the last segment of its path
+		name: string
+		// +usage=The part's path in the composition, its parent parts first
+		path: string
+		// +usage=The namespace of the placement the part runs at
+		namespace: string
+		// +usage=The cluster of the placement the part runs at
+		cluster: string
+		// +usage=The Application's name
+		appName: string
+		// +usage=The Application's namespace
+		appNamespace: string
+		// +usage=What the part has recorded of the outside system, by kind and id
+		records: [...{
+			kind: string
+			id: {...}
+			fields: {...}
+		}]
+		// +usage=Whether the part only observes, changing nothing
+		observeOnly: bool
+		// +usage=The key the part creates its object under, once it has one
+		createKey?: string
+		// +usage=What #read last kept of the outside system
+		observed?: {...}
 	}
 }
 

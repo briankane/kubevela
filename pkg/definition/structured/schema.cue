@@ -194,7 +194,23 @@ package definition
 	// used there: planes of its blueprint, by name.
 	// +header=attributes.requirements
 	requirements?: #Requirements
-	workload:       #Workload
+	// type is composition for a component that drives an outside system
+	// through #apply, #read and #delete, rather than outputting resources.
+	// +header=attributes.type
+	type?: "composition"
+	// #apply makes the outside system match the parameters, as a
+	// vela/composition #Resource. Each of the three is a definition, so it
+	// makes its calls only when the composition engine runs it.
+	// +render=#apply
+	#apply?: {...}
+	// #read observes the outside system without changing it, as a
+	// vela/composition #Observe.
+	// +render=#read
+	#read?: {...}
+	// #delete removes what #apply made, once the component goes.
+	// +render=#delete
+	#delete?: {...}
+	workload: #Workload
 	// errors are why the component refuses what a user set, in its own
 	// words. Last, so it publishes after what it reads.
 	// +expr

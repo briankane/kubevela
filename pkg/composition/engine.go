@@ -77,6 +77,9 @@ type Definition struct {
 	Template string
 	// HealthPolicy and CustomStatus are the status rules.
 	HealthPolicy, CustomStatus string
+	// Judge, when set, takes the place of the status rules: a definition
+	// whose status is not written as them, such as a Definitions 2.0 one.
+	Judge func(observed, outputs map[string]any) (healthy, failed bool, message string, err error)
 }
 
 // Definitions finds the ComponentDefinition a type names, refusing one the

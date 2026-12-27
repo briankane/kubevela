@@ -22,15 +22,18 @@ import (
 
 	"cuelang.org/go/cue"
 	"github.com/kubevela/pkg/cue/cuex"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/types"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 func v2Def(name, header string) *v2alpha1.Definition {
@@ -77,3 +80,17 @@ notify: definition.#WorkflowStep & {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A v2 component declaring itself a composition is rendered as one, through
+// the composition engine; any other is rendered as CUE.
+func TestV2CompositionIsLoadedAsOne(t *testing.T) {
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		v2Def("thing", `{"type":"component","attributes":{"type":"composition","workload":{"type":"autodetects.core.oam.dev"}}}`),
+		v2Def("web", `{"type":"component","attributes":{"workload":{"type":"deployments.apps"}}}`),
+	).Build()
+	for name, want := range map[string]types.CapabilityCategory{"thing": types.CompositionCategory, "web": types.CUECategory} {
+		tmpl, err := loadDefinition(context.Background(), cli, name, "component")
+		require.NoError(t, err)
+		require.Equal(t, want, tmpl.CapabilityCategory, name)
+	}
+}

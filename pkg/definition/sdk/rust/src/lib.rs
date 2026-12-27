@@ -22,6 +22,7 @@ limitations under the License.
 use std::marker::PhantomData;
 
 mod attributes;
+pub mod composition;
 mod crate_data;
 mod crates;
 pub mod functions;

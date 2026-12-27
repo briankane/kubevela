@@ -46,6 +46,7 @@ func packageBindings(t *testing.T) structured.Bindings {
 	sets := map[string]map[string]string{}
 	for set, pkgs := range map[string][]cuexruntime.Package{
 		"workflow": providers.WorkflowPackages(), "workload": velacuex.WorkloadPackages(), "source": velacuex.SourcePackages(),
+		"composition": velacuex.CompositionPackages(),
 	} {
 		sets[set] = map[string]string{}
 		for _, p := range pkgs {

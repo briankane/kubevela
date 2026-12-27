@@ -310,7 +310,8 @@ func decodeErrs(v cue.Value) []string {
 	return errs
 }
 
-// judge runs the status rules over what #read kept.
+// judge runs the status rules over what #read kept. The context follows
+// each rule, which may import packages first.
 func judge(def *Definition, observed, outputs map[string]any) (healthy, failed bool, message string, err error) {
 	if outputs == nil {
 		outputs = map[string]any{}
@@ -319,9 +320,12 @@ func judge(def *Definition, observed, outputs map[string]any) (healthy, failed b
 	if err != nil {
 		return false, false, "", err
 	}
+	if def.Judge != nil {
+		return def.Judge(observed, outputs)
+	}
 	healthy, _ = observed["exists"].(bool)
 	if def.HealthPolicy != "" {
-		v := cuecontext.New().CompileString("context: " + string(cj) + "\n" + def.HealthPolicy)
+		v := cuecontext.New().CompileString(def.HealthPolicy + "\ncontext: " + string(cj) + "\n")
 		if err := v.LookupPath(pathOf("isHealth")).Decode(&healthy); err != nil {
 			return false, false, "", fmt.Errorf("healthPolicy: %w", err)
 		}
@@ -330,7 +334,7 @@ func judge(def *Definition, observed, outputs map[string]any) (healthy, failed b
 		}
 	}
 	if def.CustomStatus != "" {
-		v := cuecontext.New().CompileString("context: " + string(cj) + "\n" + def.CustomStatus)
+		v := cuecontext.New().CompileString(def.CustomStatus + "\ncontext: " + string(cj) + "\n")
 		_ = v.LookupPath(pathOf("message")).Decode(&message)
 	}
 	return healthy && !failed, failed, message, nil

@@ -31,7 +31,15 @@ type ComponentDefinition struct {
 	PodDisruptive any
 	// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
 	Requirements any
-	Workload     any
+	// type is composition for a component that drives an outside system through #apply, #read and #delete, rather than outputting resources.
+	Type any
+	// #apply makes the outside system match the parameters, as a vela/composition #Resource. Each of the three is a definition, so it makes its calls only when the composition engine runs it.
+	Apply any
+	// #read observes the outside system without changing it, as a vela/composition #Observe.
+	Read any
+	// #delete removes what #apply made, once the component goes.
+	Delete   any
+	Workload any
 	// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
 	Errors any
 	// legacyErrors are refusals a --legacy-* flag may let through, by the flag's name less its prefix: service-account-role-verbs.
@@ -55,6 +63,10 @@ func (d ComponentDefinition) Publish() ([]byte, error) {
 		{"status", d.Status},
 		{"podDisruptive", d.PodDisruptive},
 		{"requirements", d.Requirements},
+		{"type", d.Type},
+		{"#apply", d.Apply},
+		{"#read", d.Read},
+		{"#delete", d.Delete},
 		{"workload", d.Workload},
 		{"errors", d.Errors},
 		{"legacyErrors", d.LegacyErrors},

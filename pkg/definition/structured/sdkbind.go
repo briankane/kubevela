@@ -87,7 +87,8 @@ func NewBindings(sets map[string]map[string]string) (Bindings, error) {
 // k8s.#Service: a value, never called.
 var schemaBinding = &genType{kind: "schema"}
 
-// roleSet is the package set a role renders with.
+// roleSet is the package set a role renders with; a composition, a
+// component of its own kind, renders with the composition engine's.
 func roleSet(kind string) string {
 	switch kind {
 	case "workflow-step":
@@ -99,7 +100,7 @@ func roleSet(kind string) string {
 }
 
 // sdkModule is where each SDK keeps a set's bindings.
-var sdkModule = map[string]string{"workflow": "providers", "workload": "workload", "source": "source"}
+var sdkModule = map[string]string{"workflow": "providers", "workload": "workload", "source": "source", "composition": "composition"}
 
 // gCall is a bound package function called with params: pkg.#Fn & {$params: {...}}.
 // A bare one is the function as a value, unified with whatever sets its

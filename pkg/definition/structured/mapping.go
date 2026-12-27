@@ -20,6 +20,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"cuelang.org/go/cue/ast"
 )
 
 // roleMapping is where a role's fields sit in a legacy X-Definition, read
@@ -84,7 +86,8 @@ func mappingOfLegacyType(typ string) (*roleMapping, error) {
 
 // templateSlots are the runtime slots that are a legacy template's field of
 // the same name.
-var templateSlots = map[string]bool{"output": true, "patch": true, "patchOutputs": true, "errs": true, "legacyErrs": true}
+var templateSlots = map[string]bool{"output": true, "patch": true, "patchOutputs": true, "errs": true, "legacyErrs": true,
+	"#apply": true, "#read": true, "#delete": true}
 
 func loadMappings() (map[string]*roleMapping, error) {
 	out := map[string]*roleMapping{}
@@ -188,11 +191,20 @@ func (m *roleMapping) forwardRender() string {
 	return b.String()
 }
 
+// legacyLabel is a legacy path's label: a definition, such as a
+// composition's #apply, stays one.
+func legacyLabel(name string) string {
+	if strings.HasPrefix(name, "#") && ast.IsValidIdent(name) {
+		return name
+	}
+	return label(name)
+}
+
 // writePaths writes each mapped field as its own legacy path, present only
 // when the field is: a template's fields exist only where they are set.
 func writePaths(b *strings.Builder, entries []mapEntry, prefix string) {
 	for _, e := range entries {
-		path := prefix + label(e.legacy) + ": "
+		path := prefix + legacyLabel(e.legacy) + ": "
 		if e.sub == nil && e.spread == "" {
 			fmt.Fprintf(b, "if _def.%s != _|_ {%s_def.%s}\n", e.to, path, e.to)
 			continue
@@ -210,10 +222,10 @@ func writeForward(b *strings.Builder, entries []mapEntry, depth int) {
 	indent := strings.Repeat("\t", depth)
 	for _, e := range entries {
 		if e.sub == nil && e.spread == "" {
-			fmt.Fprintf(b, "%sif _def.%s != _|_ {%s: _def.%s}\n", indent, e.to, label(e.legacy), e.to)
+			fmt.Fprintf(b, "%sif _def.%s != _|_ {%s: _def.%s}\n", indent, e.to, legacyLabel(e.legacy), e.to)
 			continue
 		}
-		fmt.Fprintf(b, "%s%s: {\n", indent, label(e.legacy))
+		fmt.Fprintf(b, "%s%s: {\n", indent, legacyLabel(e.legacy))
 		if e.spread != "" {
 			fmt.Fprintf(b, "%s\tif _def.%s != _|_ {_def.%s}\n", indent, e.spread, e.spread)
 		}

@@ -66,6 +66,31 @@ func Program(spec *v2alpha1.DefinitionSpec) (string, error) {
 	return program, nil
 }
 
+// CompositionJudge judges a composition written as a Definition: its status
+// slots read what #read kept, as context.observed and context.outputs. With
+// no health slot, a part is healthy once what it observes exists.
+func CompositionJudge(spec *v2alpha1.DefinitionSpec) (func(observed, outputs map[string]any) (bool, bool, string, error), error) {
+	program, err := Program(spec)
+	if err != nil {
+		return nil, err
+	}
+	e := &engine{program: program, slots: spec.Slots, compiler: velacuex.CompositionCompiler.Get()}
+	return func(observed, outputs map[string]any) (bool, bool, string, error) {
+		if outputs == nil {
+			outputs = map[string]any{}
+		}
+		res, err := e.Status(map[string]interface{}{"observed": observed, "outputs": outputs}, nil)
+		if err != nil {
+			return false, false, "", err
+		}
+		healthy := res.Healthy
+		if spec.Slots["health"] == "" {
+			healthy, _ = observed["exists"].(bool)
+		}
+		return healthy, false, res.Message, nil
+	}, nil
+}
+
 // engine renders a Definitions 2.0 definition. Rendering is the legacy
 // engine of its role, given the prepared program, so parameters, context, the
 // workload, its outputs and patches meet everything else exactly as they always
@@ -74,6 +99,9 @@ type engine struct {
 	program string
 	slots   map[string]string
 	legacy  definition.AbstractEngine
+	// compiler evaluates status: the workload compiler, or the composition
+	// engine's for a composition.
+	compiler *cuex.Compiler
 }
 
 // NewComponent returns the engine for a component written as a Definition.
@@ -91,7 +119,7 @@ func newEngine(spec *v2alpha1.DefinitionSpec, legacy definition.AbstractEngine) 
 	if err != nil {
 		return nil, err
 	}
-	return &engine{program: program, slots: spec.Slots, legacy: legacy}, nil
+	return &engine{program: program, slots: spec.Slots, legacy: legacy, compiler: velacuex.WorkloadCompiler.Get()}, nil
 }
 
 // Complete renders the definition; the template a caller passes is ignored,
@@ -125,8 +153,11 @@ func (c *engine) Status(templateContext map[string]interface{}, request *health.
 		if err != nil {
 			return cue.Value{}, err
 		}
-		v, err := velacuex.WorkloadCompiler.Get().CompileStringWithOptions(context.Background(),
+		v, err := c.compiler.CompileStringWithOptions(context.Background(),
 			c.program+"\nparameter: "+string(param)+"\ncontext: "+string(ctxJSON)+"\n", cuex.DisableResolveProviderFunctions{})
+		if err == nil {
+			err = v.Err()
+		}
 		if err != nil {
 			return cue.Value{}, fmt.Errorf("evaluate status: %w", err)
 		}
@@ -140,6 +171,7 @@ func (c *engine) Status(templateContext map[string]interface{}, request *health.
 	}
 	def, err := eval()
 	if err != nil {
+		res.Healthy = false
 		return res, err
 	}
 	slot := func(name string) cue.Value {

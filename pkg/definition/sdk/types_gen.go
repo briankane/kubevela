@@ -29,7 +29,15 @@ type Component struct {
 	PodDisruptive *bool `json:"podDisruptive,omitzero"`
 	// requirements are what a cluster has to have for the definition to be used there: planes of its blueprint, by name.
 	Requirements Requirements `json:"requirements,omitzero"`
-	Workload     Workload     `json:"workload"`
+	// type is composition for a component that drives an outside system through #apply, #read and #delete, rather than outputting resources.
+	Type string `json:"type,omitzero"`
+	// #apply makes the outside system match the parameters, as a vela/composition #Resource. Each of the three is a definition, so it makes its calls only when the composition engine runs it.
+	Apply map[string]any `json:"#apply,omitzero"`
+	// #read observes the outside system without changing it, as a vela/composition #Observe.
+	Read map[string]any `json:"#read,omitzero"`
+	// #delete removes what #apply made, once the component goes.
+	Delete   map[string]any `json:"#delete,omitzero"`
+	Workload Workload       `json:"workload"`
 	// errors are why the component refuses what a user set, in its own words. Last, so it publishes after what it reads.
 	Errors Val[[]string] `json:"errors,omitzero"`
 	// legacyErrors are refusals a --legacy-* flag may let through, by the flag's name less its prefix: service-account-role-verbs.

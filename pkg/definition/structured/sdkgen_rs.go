@@ -214,7 +214,7 @@ func emitRs(d *sdkDef, fn string) (string, error) {
 	code = strings.Replace(code, "() -> String {\n", "() -> String {\n"+decls, 1)
 	head := "// " + d.name + ", generated from its CUE by structured.GenerateSDK.\nuse " + RustCrate + "::*;\n"
 	if usesSet {
-		head += "use " + RustCrate + "::" + sdkModule[roleSet(d.kind)] + "::*;\n"
+		head += "use " + RustCrate + "::" + sdkModule[d.set] + "::*;\n"
 	}
 	for _, path := range sortedSet(local) {
 		head += "use crate::" + localModule(path) + "::*;\n"
