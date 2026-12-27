@@ -45,7 +45,7 @@ func SplitOptions(options []schema.GroupOption) (common, more []schema.GroupOpti
 // when there are no options.
 func ChosenOption(options []schema.GroupOption, value Values) (chosen schema.GroupOption, ok bool) {
 	common, more := SplitOptions(options)
-	ordered := append(common, more...)
+	ordered := slices.Concat(common, more)
 	if len(ordered) == 0 {
 		return schema.GroupOption{}, false
 	}
