@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -32,6 +33,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
 // Rollout is what is shown of a ClusterRollout. It leaves out what the steps are given, which can be a password, and the groups
@@ -357,7 +359,34 @@ type StartRequest struct {
 	BreakRequirements bool
 }
 
+// BreaksError is a rollout that KubeVela refuses since clusters or Applications would lose what they require. With
+// BreakRequirements it would start.
+type BreaksError struct {
+	// Says is who would lose what.
+	Says string
+
+	err error
+}
+
+// Error implements error.
+func (e *BreaksError) Error() string { return e.err.Error() }
+
+// Unwrap gives what the API server answered.
+func (e *BreaksError) Unwrap() error { return e.err }
+
+// refusal is what comes before the words of a webhook, and the field they are of.
+var refusal = regexp.MustCompile(`(?s)^admission webhook ".*?" denied the request: (?:[\w.\[\]]+: Forbidden: )?`)
+
+// Refusal is what a webhook said in refusing something, and whether err is one.
+func Refusal(err error) (string, bool) {
+	if says := err.Error(); refusal.MatchString(says) {
+		return refusal.ReplaceAllString(says, ""), true
+	}
+	return "", false
+}
+
 // StartRollout creates a rollout, and gives back its name. With client.DryRunAll it only finds out whether the hub would.
+// It is a BreaksError where only BreakRequirements is missing.
 func StartRollout(ctx context.Context, cli client.Client, request StartRequest, opts ...client.CreateOption) (types.NamespacedName, error) {
 	none := types.NamespacedName{}
 	targets := request.TargetBlueprints
@@ -382,6 +411,11 @@ func StartRollout(ctx context.Context, cli client.Client, request StartRequest, 
 		ro.Spec.Workflow = &v1beta1.ClusterRolloutWorkflow{Steps: request.Steps}
 	}
 	if err := cli.Create(ctx, ro, opts...); err != nil {
+		if says, refused := Refusal(err); refused {
+			if says, ok := clusterrequires.Overridable(says); ok {
+				return none, &BreaksError{Says: says, err: err}
+			}
+		}
 		return none, err
 	}
 	return client.ObjectKeyFromObject(ro), nil

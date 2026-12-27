@@ -119,7 +119,7 @@ func (f *fleet) claim(revision string) (waits, refused string, err error) {
 	case len(not) > 0:
 		return "", fmt.Sprintf("%s may not update %s", f.ro.Spec.Invoker.User, strings.Join(not, ", ")), nil
 	case len(broken) > 0:
-		return "", refusal(broken, revision), nil
+		return "", clusterrequires.RolloutBreaks(revision, broken), nil
 	case len(busy) > 0:
 		if refused, err := f.stuck(list); err != nil || refused != "" {
 			return "", refused, err

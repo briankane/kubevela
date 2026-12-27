@@ -20,9 +20,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -132,25 +130,24 @@ func addAllNamespacesFlag(cmd *cobra.Command) {
 	cmd.Flags().BoolP("all-namespaces", "A", false, "look in every namespace")
 }
 
-// refusal is what comes before the words of one of KubeVela's webhooks.
-var refusal = regexp.MustCompile(`(?s)^admission webhook ".*?" denied the request: (?:[\w.\[\]]+: Forbidden: )?`)
-
 // fleetError is err in words for whoever ran the command, with the code to exit with.
 func fleetError(err error) error {
 	var coded *ui.ExitError
 	var gone *fleet.NotFoundError
 	var invalid *fleet.InvalidSpecError
-	switch {
-	case err == nil, errors.As(err, &coded), errors.As(err, &gone):
+	var breaks *fleet.BreaksError
+	if err == nil || errors.As(err, &coded) || errors.As(err, &gone) {
 		return err
-	case meta.IsNoMatchError(err):
-		return errors.New("cluster blueprints and rollouts are not installed on this hub: install or upgrade the vela-core chart, with the CRDs under its crds/")
-	case refusal.MatchString(err.Error()):
-		says := refusal.ReplaceAllString(err.Error(), "")
-		if to, ok := strings.CutSuffix(says, "Set spec.breakRequirements to override"); ok {
-			says = to + "To go ahead all the same, add --break-requirements"
+	}
+	if says, refused := fleet.Refusal(err); refused {
+		if errors.As(err, &breaks) {
+			says = breaks.Says + ". To go ahead all the same, add --break-requirements"
 		}
 		return errors.New(says)
+	}
+	switch {
+	case meta.IsNoMatchError(err):
+		return errors.New("cluster blueprints and rollouts are not installed on this hub: install or upgrade the vela-core chart, with the CRDs under its crds/")
 	case apierrors.IsForbidden(err), apierrors.IsUnauthorized(err):
 		return ui.Exit(ui.CodeNotPermitted, "%w", err)
 	case errors.As(err, &invalid), errors.Is(err, fleet.ErrPublishVersion):

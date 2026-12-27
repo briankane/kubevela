@@ -17,6 +17,7 @@ limitations under the License.
 package fleet
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
 func family() []client.Object {
@@ -239,6 +241,31 @@ func TestStartARollout(t *testing.T) {
 			require.Nil(t, ro.Spec.Invoker, "KubeVela writes it")
 		})
 	}
+}
+
+func TestARolloutThatWouldBreakRequirements(t *testing.T) {
+	refused := func(why string) error {
+		return &apierrors.StatusError{ErrStatus: metav1.Status{Status: metav1.StatusFailure, Code: 403, Reason: metav1.StatusReasonForbidden,
+			Message: `admission webhook "validating.core.oam.dev.v1beta1.clusterrollouts" denied the request: ` + why}}
+	}
+	start := func(why string) error {
+		cli := hub(func(verb, _ string) error {
+			if verb == "create" {
+				return refused(why)
+			}
+			return nil
+		}, &v1beta1.ClusterBlueprint{ObjectMeta: named("data")})
+		_, err := StartRollout(ctx, cli, StartRequest{Namespace: ns, TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: "data"}})
+		return err
+	}
+	broken := []string{"eu, as Application shop/chat: llm needs the plane serving", "us, as web requires data ^1.0"}
+	err := start("spec.targetBlueprint: Forbidden: " + clusterrequires.RolloutBreaks("data-v2.0.0", broken))
+	var breaks *BreaksError
+	require.ErrorAs(t, err, &breaks)
+	require.Equal(t, "updating to data-v2.0.0 breaks what requires the current version: eu, as Application shop/chat: llm needs the plane serving; us, as web requires data ^1.0", breaks.Says)
+	require.True(t, apierrors.IsForbidden(err), "it is still what the API server answered")
+
+	require.False(t, errors.As(start("spec.targetBlueprint: Forbidden: another rollout moves these clusters"), &breaks), "any other refusal stands")
 }
 
 func TestTheNameOfARolloutFits(t *testing.T) {

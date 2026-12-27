@@ -223,7 +223,7 @@ func (h Validator) breaks(ctx context.Context, ro *v1beta1.ClusterRollout) (stri
 	if len(broken) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("spec.targetBlueprint: Forbidden: updating to %s breaks what requires the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; ")), nil
+	return "spec.targetBlueprint: Forbidden: " + clusterrequires.RolloutBreaks(revision, broken), nil
 }
 
 func changed(ro, old *v1beta1.ClusterRollout) string {

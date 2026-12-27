@@ -412,3 +412,14 @@ func Says(all []Break) string {
 func MayBreak(sc *v1beta1.SpokeCluster) bool {
 	return sc.Annotations[v1beta1.AnnotationBreakRequirements] == "true"
 }
+
+// overrides is how a refusal of RolloutBreaks says that it can be overridden.
+const overrides = ". Set spec.breakRequirements to override"
+
+// RolloutBreaks refuses a rollout to revision for the clusters in broken, each with what needs it where it is.
+func RolloutBreaks(revision string, broken []string) string {
+	return fmt.Sprintf("updating to %s breaks what requires the current version: %s%s", revision, strings.Join(broken, "; "), overrides)
+}
+
+// Overridable is a refusal without how to override it, and whether RolloutBreaks made it.
+func Overridable(says string) (string, bool) { return strings.CutSuffix(says, overrides) }

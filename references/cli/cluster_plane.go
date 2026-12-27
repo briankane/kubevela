@@ -41,7 +41,7 @@ import (
 
 // NewClusterPlaneCommand groups the commands for the planes that are on a cluster.
 func NewClusterPlaneCommand(c common.Args, ioStreams util.IOStreams) *cobra.Command {
-	p := planeCommands{rolloutCommands{args: c, streams: ioStreams}}
+	p := clusterPlaneCommands{fleetCommands{args: c, streams: ioStreams}}
 	cmd := &cobra.Command{
 		Use:   "plane",
 		Short: "Show and act on the planes of a cluster.",
@@ -57,11 +57,11 @@ func NewClusterPlaneCommand(c common.Args, ioStreams util.IOStreams) *cobra.Comm
 	return cmd
 }
 
-type planeCommands struct{ rolloutCommands }
+type clusterPlaneCommands struct{ fleetCommands }
 
 // onPlane is one plane of one cluster, or of shared infrastructure.
 type onPlane struct {
-	*rollouts
+	*fleetRun
 
 	sc    *v1beta1.SpokeCluster
 	plane *v1beta1.SpokeClusterPlane
@@ -115,7 +115,7 @@ func suspendedIn(ws *corecommon.WorkflowStatus) []string {
 }
 
 // ready has cmd do run on the plane that its arguments name, or that is picked of those that fit.
-func (c planeCommands) ready(cmd *cobra.Command, verb string, fits func(*v1beta1.SpokeClusterPlane) bool, run func(context.Context, *onPlane) error, checks ...func([]string) error) *cobra.Command {
+func (c clusterPlaneCommands) ready(cmd *cobra.Command, verb string, fits func(*v1beta1.SpokeClusterPlane) bool, run func(context.Context, *onPlane) error, checks ...func([]string) error) *cobra.Command {
 	cmd.Use = verb + " [cluster] [plane]"
 	cmd.Args = usageArgs(cobra.MaximumNArgs(2))
 	shared := cmd.Flags().Bool("shared", false, "the name is that of shared infrastructure")
@@ -134,7 +134,7 @@ func (c planeCommands) ready(cmd *cobra.Command, verb string, fits func(*v1beta1
 		}
 		return c.needs("cluster", usage())(args)
 	})
-	return c.rolloutCommands.ready(cmd, func(ctx context.Context, r *rollouts, args []string) error {
+	return c.fleetCommands.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		p, err := r.planeNamed(ctx, args, *shared, verb, usage(), fits)
 		if err == nil {
 			err = run(ctx, p)
@@ -146,7 +146,7 @@ func (c planeCommands) ready(cmd *cobra.Command, verb string, fits func(*v1beta1
 	}, checks...)
 }
 
-func (r *rollouts) planeNamed(ctx context.Context, args []string, shared bool, verb, usage string, fits func(*v1beta1.SpokeClusterPlane) bool) (*onPlane, error) {
+func (r *fleetRun) planeNamed(ctx context.Context, args []string, shared bool, verb, usage string, fits func(*v1beta1.SpokeClusterPlane) bool) (*onPlane, error) {
 	kind := "cluster"
 	if shared {
 		kind = "shared infrastructure"
@@ -208,13 +208,13 @@ func (r *rollouts) planeNamed(ctx context.Context, args []string, shared bool, v
 	}
 	for i := range sc.Status.Planes {
 		if p := &sc.Status.Planes[i]; p.Name == plane {
-			return &onPlane{rollouts: r, sc: sc, plane: p}, nil
+			return &onPlane{fleetRun: r, sc: sc, plane: p}, nil
 		}
 	}
 	return nil, fmt.Errorf("plane %s is not on %s", plane, name)
 }
 
-func (r *rollouts) clusterNamed(ctx context.Context, name string, shared bool) (*v1beta1.SpokeCluster, error) {
+func (r *fleetRun) clusterNamed(ctx context.Context, name string, shared bool) (*v1beta1.SpokeCluster, error) {
 	key := types.NamespacedName{Namespace: r.ns, Name: name}
 	if shared {
 		si := &v1beta1.SharedInfrastructure{}
@@ -231,7 +231,7 @@ func (p *onPlane) ask(ctx context.Context, action v1beta1.ClusterPlaneAction, st
 	return fleet.ActOnPlane(ctx, p.hub, p.sc, v1beta1.ClusterPlaneRequest{Action: action, Plane: p.plane.Name, Step: step})
 }
 
-func (c planeCommands) approve() *cobra.Command {
+func (c clusterPlaneCommands) approve() *cobra.Command {
 	cmd := &cobra.Command{
 		Short:   "Approve a step of a plane that waits for it.",
 		Long:    "Let a plane go on past a step that waits for approval. Where several wait, --step says which.",
@@ -269,7 +269,7 @@ func (c planeCommands) approve() *cobra.Command {
 	}, notEmpty(cmd, FlagStep))
 }
 
-func (c planeCommands) restart() *cobra.Command {
+func (c clusterPlaneCommands) restart() *cobra.Command {
 	cmd := &cobra.Command{
 		Short:   "Run the workflow of a plane again.",
 		Long:    "Run the workflow of a plane again from its first step.",
@@ -280,7 +280,7 @@ func (c planeCommands) restart() *cobra.Command {
 	})
 }
 
-func (c planeCommands) terminate() *cobra.Command {
+func (c clusterPlaneCommands) terminate() *cobra.Command {
 	cmd := &cobra.Command{
 		Short:   "End the workflow of a plane.",
 		Long:    "End the workflow of a plane where it stands. What it has applied stays, and the steps that remain are skipped.",
@@ -325,7 +325,7 @@ type planeWorkflowShown struct {
 	Steps   []workflowv1alpha1.WorkflowStepStatus `json:"steps"`
 }
 
-func (c planeCommands) show() *cobra.Command {
+func (c clusterPlaneCommands) show() *cobra.Command {
 	cmd := &cobra.Command{
 		Short:   "Show how a plane stands on a cluster, with its steps and components.",
 		Example: "vela cluster plane show data-eu postgres",
@@ -381,7 +381,7 @@ func (c planeCommands) show() *cobra.Command {
 }
 
 // planesHeld is an error where a plane that ro sent to a cluster waits for approval. What can't be read is left to the rollout.
-func (r *rollouts) planesHeld(ctx context.Context, ro *fleet.Rollout) error {
+func (r *fleetRun) planesHeld(ctx context.Context, ro *fleet.Rollout) error {
 	for _, one := range append([]*fleet.Rollout{ro}, ro.Children...) {
 		if one.Over() || one.Status.Request != nil {
 			continue
@@ -396,7 +396,7 @@ func (r *rollouts) planesHeld(ctx context.Context, ro *fleet.Rollout) error {
 			}
 			for i := range sc.Status.Planes {
 				if p := &sc.Status.Planes[i]; waitsForApproval(p) {
-					on := &onPlane{rollouts: r, sc: sc, plane: p}
+					on := &onPlane{fleetRun: r, sc: sc, plane: p}
 					return ui.Exit(ui.CodeSuspended, "rollout %s waits for approval of %s: `vela cluster plane approve %s`", one.Metadata.Name, on, on.flags())
 				}
 			}

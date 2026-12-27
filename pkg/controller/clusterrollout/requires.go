@@ -105,8 +105,3 @@ func holdsBack(sc *v1beta1.SpokeCluster, revision string) string {
 	}
 	return clusterrequires.Unmet(slices.DeleteFunc(slices.Clone(sc.Status.Requirements), func(e v1beta1.SpokeClusterRequirement) bool { return e.Revision != revision }))
 }
-
-// refusal is what claim says where the clusters in broken cannot go, each with who needs it where it is.
-func refusal(broken []string, revision string) string {
-	return fmt.Sprintf("updating to %s breaks what requires the current version: %s. Set spec.breakRequirements to override", revision, strings.Join(broken, "; "))
-}
