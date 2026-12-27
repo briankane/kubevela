@@ -1056,7 +1056,8 @@ The solid path is the only part that does any work: the target is rendered and i
 | `context.startTime` | ISO8601 timestamp when the Operation was triggered | all three | **new** |
 | `context.stepName` | the name of the step currently executing | all three | existing |
 | `context.appName` | owning Application name | Component, Application | existing |
-| `context.namespace` | target namespace | all three | existing |
+| `context.namespace` | the target's namespace in this cluster, which a placement can make other than its Application's; the `Operation`'s own where the target has none | all three | existing |
+| `context.appNamespace` | the `Operation`'s own namespace, which is its Application's. Secrets that an HTTP request sends, and what the shipped steps read or write on the hub, are there | all three | existing |
 | `context.appLabels` / `context.appAnnotations` | owning Application labels / annotations | Component, Application | existing |
 | `context.appRevision` / `context.appRevisionNum` | the Application revision the target was rendered from | Component, Application | existing |
 | `context.components` | the Application's components | Component, Application | existing |
@@ -2637,7 +2638,7 @@ While the loop is still going the count is only how many are done, since how man
 
 ### Logs
 
-`vela op logs <name>` shows the logs of a step whose definition says where they are, with `util.#Log`: pods, by name or by label and in any cluster, or a URL. Of what KubeVela ships, `vela-cli` and `build-push-image` do. It works as `vela workflow logs` does.
+`vela op logs <name>` shows the logs of a step whose definition says where they are, with `util.#Log`: pods, by name or by label and in any cluster, or a URL. Of what KubeVela ships, `vela-cli` and `build-push-image` do. It works as `vela workflow logs` does, but ends once the step is over and what it logged has been shown.
 
 A pod's logs are read in the cluster the step names, and followed until the command is interrupted.
 
