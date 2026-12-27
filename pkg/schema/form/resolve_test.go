@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/onsi/gomega"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -149,4 +150,130 @@ func TestResolve(t *testing.T) {
 		require.Nil(t, r.APISchema)
 		require.Nil(t, r.UISchema)
 	})
+}
+
+// TestSortDefaultCases are VelaUX's cases for the order a drawn form takes.
+func TestSortDefaultCases(t *testing.T) {
+	g := gomega.NewWithT(t)
+	Expect := g.Expect
+	Equal := gomega.Equal
+	var params = []*schema.UIParameter{
+		{
+			Label: "P1",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "P1S1"},
+			},
+			Sort: 100,
+		}, {
+			Label: "T2",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "T2S1"},
+				{Label: "T2S2"},
+				{Label: "T2S3"},
+			},
+			Sort: 100,
+		}, {
+			Label: "T3",
+			Validate: &schema.Validate{
+				Required: false,
+			},
+			Sort: 100,
+		}, {
+			Label: "P4",
+			Validate: &schema.Validate{
+				Required: false,
+			},
+			Sort: 100,
+		}, {
+			Label: "T5",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "T5S1"},
+				{Label: "T5S2"},
+			},
+			Sort: 100,
+		}, {
+			Label: "P6",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "P6S1"},
+				{Label: "P6S2"},
+				{Label: "P6S3"},
+			},
+			Sort: 100,
+		},
+	}
+
+	var expectedParams = []*schema.UIParameter{
+		{
+			Label: "P1",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "P1S1"},
+			},
+			Sort: 100,
+		}, {
+			Label: "T5",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "T5S1"},
+				{Label: "T5S2"},
+			},
+			Sort: 101,
+		}, {
+			Label: "P6",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "P6S1"},
+				{Label: "P6S2"},
+				{Label: "P6S3"},
+			},
+			Sort: 102,
+		}, {
+			Label: "T2",
+			Validate: &schema.Validate{
+				Required: true,
+			},
+			SubParameters: []*schema.UIParameter{
+				{Label: "T2S1"},
+				{Label: "T2S2"},
+				{Label: "T2S3"},
+			},
+			Sort: 103,
+		}, {
+			Label: "P4",
+			Validate: &schema.Validate{
+				Required: false,
+			},
+			Sort: 104,
+		}, {
+			Label: "T3",
+			Validate: &schema.Validate{
+				Required: false,
+			},
+			Sort: 105,
+		},
+	}
+
+	sortDefault(params)
+	for i, param := range params {
+		Expect(param.Label).Should(Equal(expectedParams[i].Label))
+		Expect(param.Sort).Should(Equal(expectedParams[i].Sort))
+	}
 }
