@@ -3091,6 +3091,15 @@ Three separate questions, answered with existing mechanisms rather than new ones
 
 **The webhook says who asked.** It stamps `spec.invoker` from the request on create, and `by` on every [attempt](#attempts), and refuses either from a client. A child copies its parent's `invoker`.
 
+**An `Operation` started from a role needs its session until it starts.** Somebody who has assumed a role (KEP-2.37) asks as the role's ServiceAccount, which every holder shares and which outlives their session. So the webhook also records the person behind it (`invoker.person`) and the ID of the credential they used (`invoker.credential`), and the controller looks at that session until a step has run:
+
+| The session ends | The `Operation` |
+|---|---|
+| before its first step, whatever it waits for: an approval, its `startDelay`, a resume, or another Operation on the target | ends `Cancelled`, saying whose session ended and to start a new one. A newer session of the same role doesn't rescue it, nor does a restart |
+| after a step has run (`status.firstStepTime`) | goes on to its end, and so do its children |
+
+Where the sessions can't be read just then, it waits: it is neither run nor refused.
+
 This mirrors what creating an `Application` requires when a platform has opted in: RBAC on the `Application` resource itself, *and* a `SubjectAccessReview` against every X-Definition it references. An `Operation` is the same shape, with the target in place of the Application and the template in place of the definitions. Note the Application check is gated on `authorization.definitionValidationEnabled`, which defaults to `false`, so wherever this document says Applications already do something, it means they can be configured to.
 
 Two paths, checked at two different moments against two different people. [Design 02](./design/02-permission-scenarios.md) works the whole model through five scenarios with real roles and grants, including the ones that get refused.
