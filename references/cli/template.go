@@ -55,7 +55,8 @@ func NewTemplateCommandGroup(f velacmd.Factory, order string, streams util.IOStr
 		Long:        "Work with Application templates: ready-made Applications, each a folder of files, that projects install with a few parameters.",
 		Annotations: map[string]string{types.TagCommandOrder: order, types.TagCommandType: types.TypeExtension},
 	}
-	cmd.AddCommand(newTemplateListCommand(f, streams), newTemplateShowCommand(f, streams), newTemplateLintCommand(streams), newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams),
+	cmd.AddCommand(newTemplateListCommand(f, streams), newTemplateShowCommand(f, streams), newTemplateInitCommand(streams), newTemplateLintCommand(streams), newTemplateTestCommand(streams),
+		newTemplatePackageCommand(f, streams), newTemplatePushCommand(f, streams), newTemplatePublishCommand(f, streams),
 		newTemplateInstallCommand(f, streams), newTemplateUpgradeCommand(f, streams), newTemplateInstallsCommand(f, streams))
 	return cmd
 }
@@ -88,8 +89,12 @@ func templateRun(streams util.IOStreams, format *string, run func(cmd *cobra.Com
 var (
 	// webhookSays is what comes before the words of one of KubeVela's webhooks.
 	webhookSays = regexp.MustCompile(`(?s)^admission webhook ".*?" denied the request: `)
-	// notGranted is admission refusing a template that the project was not granted.
-	notGranted = regexp.MustCompile(`spec\.template: Forbidden: `)
+	// onlyProblem is how one lists a single problem, with the field it is in.
+	onlyProblem = regexp.MustCompile(`^\s*1\) "[^"]*": `)
+	// requestUID is how one ends.
+	requestUID = regexp.MustCompile(`\.? \(requestUID=[^)]*\)\s*$`)
+	// notGranted is a template the project, or the person, was not granted.
+	notGranted = regexp.MustCompile(`"spec\.template": (project \S+ may not use|user "[^"]*" cannot get) template `)
 )
 
 // templateError is err in words for whoever ran the command, with the code to exit with.
@@ -100,8 +105,13 @@ func templateError(err error) error {
 	}
 	if text := err.Error(); webhookSays.MatchString(text) {
 		says := webhookSays.ReplaceAllString(text, "")
-		if notGranted.MatchString(says) {
-			return ui.Exit(ui.CodeNotPermitted, "%s", notGranted.ReplaceAllString(says, ""))
+		denied := notGranted.MatchString(says)
+		says = requestUID.ReplaceAllString(says, "")
+		if !strings.Contains(says, "\n  2) ") {
+			says = onlyProblem.ReplaceAllString(says, "")
+		}
+		if denied {
+			return ui.Exit(ui.CodeNotPermitted, "%s", says)
 		}
 		return errors.New(says)
 	}
@@ -190,6 +200,9 @@ func pushTemplate(ctx context.Context, o *cratePublishOptions, getClient func() 
 	if _, err := lintTemplate(dir, streams.ErrOut); err != nil {
 		return err
 	}
+	if err := passesItsTests(ctx, dir, streams.ErrOut); err != nil {
+		return err
+	}
 	p, err := registry.Pack(dir)
 	if err != nil {
 		return err
@@ -214,8 +227,11 @@ type templateSource struct {
 	warn   io.Writer
 }
 
-// fromRegistry starts what a templateSource says of a template it read from a registry.
-const fromRegistry = "registry "
+// What a templateSource says of where it read a template starts with one of these.
+const (
+	fromRegistry = "registry "
+	fromFolder   = "folder "
+)
 
 // read loads and lints ref, as load does.
 func (s templateSource) read(ctx context.Context, ref, version string) (t *v1alpha1.ApplicationTemplate, from string, err error) {
@@ -229,7 +245,7 @@ func (s templateSource) read(ctx context.Context, ref, version string) (t *v1alp
 func (s templateSource) load(ctx context.Context, ref, version string) (t *v1alpha1.ApplicationTemplate, from string, err error) {
 	if info, err := os.Stat(ref); version == "" && err == nil && info.IsDir() {
 		t, err := apptemplate.Load(ref)
-		return t, "folder " + ref, err
+		return t, fromFolder + ref, err
 	}
 	reg, name, ok := strings.Cut(ref, "/")
 	if !ok || reg == "" || strings.HasPrefix(reg, ".") || len(validation.IsDNS1123Label(name)) > 0 {
@@ -250,8 +266,8 @@ func newTemplatePublishCommand(f clientFactory, streams util.IOStreams) *cobra.C
 	cmd := &cobra.Command{
 		Use:   "publish <folder | registry/name>",
 		Short: "Publish a template to the hub.",
-		Long: "Publish a version of a template to the hub, once what it requires is there. A version never changes: " +
-			"publishing it again with other content is refused.",
+		Long: "Publish a version of a template to the hub, once a folder's own tests pass and what it requires is there. " +
+			"A version never changes: publishing it again with other content is refused.",
 		Example: `  vela template publish ./redis
   vela template publish catalog/redis --version 1.2.0`,
 		Args: templateArgs(cobra.ExactArgs(1)),
@@ -259,6 +275,11 @@ func newTemplatePublishCommand(f clientFactory, streams util.IOStreams) *cobra.C
 			t, from, err := templateSource{client: f.Client, warn: streams.ErrOut}.read(cmd.Context(), args[0], version)
 			if err != nil {
 				return err
+			}
+			if from == fromFolder+args[0] {
+				if err := passesItsTests(cmd.Context(), args[0], streams.ErrOut); err != nil {
+					return err
+				}
 			}
 			rev, err := publishTemplate(cmd.Context(), f.Client(), t, timeout)
 			if err != nil {

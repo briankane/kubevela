@@ -390,9 +390,10 @@ func findTemplate(ctx context.Context, f velacmd.Factory, ns, ref, version strin
 // templateData is a version of a template as show answers with it: all but its code.
 type templateData struct {
 	listedTemplate `json:",inline"`
-	From           string                    `json:"from"`
-	Icon           string                    `json:"icon,omitempty"`
-	Requires       v1alpha1.TemplateRequires `json:"requires"`
+	From           string `json:"from"`
+	Icon           string `json:"icon,omitempty"`
+	// Requires is left out where the hub does not say.
+	Requires *v1alpha1.TemplateRequires `json:"requires,omitempty"`
 	// Definitions are what the hub resolved the ones it requires to.
 	Definitions []v1alpha1.PinnedDefinition `json:"definitions,omitempty"`
 	// Schema is of its parameters, as OpenAPI v3.
@@ -410,8 +411,11 @@ func (s *shownTemplate) data(ctx context.Context, u *ui.UI) templateData {
 	if err != nil {
 		u.Notef("the parameters could not be read: %s", err)
 	}
-	return templateData{listedTemplate: about, From: s.from, Icon: s.spec.Icon, Requires: s.spec.Requires, Definitions: s.pinned,
-		Schema: of, Readme: s.spec.Files["README.md"]}
+	out := templateData{listedTemplate: about, From: s.from, Icon: s.spec.Icon, Definitions: s.pinned, Schema: of, Readme: s.spec.Files["README.md"]}
+	if s.parameters == nil {
+		out.Requires = &s.spec.Requires
+	}
+	return out
 }
 
 func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {

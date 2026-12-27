@@ -174,7 +174,7 @@ func TestARefusedParameterIsAskedForAgain(t *testing.T) {
 }
 
 func TestANotGrantedTemplateExitsAsNotPermitted(t *testing.T) {
-	refused := errors.New(`admission webhook "x" denied the request: spec.template: Forbidden: project acme/demo may not use template db: nothing grants it`)
+	refused := errors.New(`admission webhook "x" denied the request: ` + "\n  1) \"spec.template\": project acme/demo may not use template db: nothing grants it. (requestUID=1)")
 	_, _, err := runTemplate(t, as(asker(t, true, []error{refused})), "install", "db", "-n", "demo", "--set", "size=a", "--set", "zone=b")
 	require.Equal(t, ui.CodeNotPermitted, ui.ExitCode(err))
 	require.EqualError(t, err, "project acme/demo may not use template db: nothing grants it")

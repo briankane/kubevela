@@ -19,6 +19,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"testing"
 
@@ -128,5 +129,36 @@ func TestTemplateExitCodes(t *testing.T) {
 			require.Equal(t, c.want, ui.ExitCode(err), "%v", err)
 			require.Empty(t, out)
 		})
+	}
+}
+
+func TestShowSaysNothingOfWhatItCannotTell(t *testing.T) {
+	member, _ := developer(t)
+	out, _, err := runTemplate(t, member, "show", "redis", "-o", "json")
+	require.NoError(t, err)
+	require.NotContains(t, out, `"requires"`, "a project is not told what a template requires, which is not that it requires nothing")
+
+	out, _, err = runTemplate(t, as(twoTemplates()), "show", "redis", "-o", "json")
+	require.NoError(t, err)
+	require.Contains(t, out, `"requires"`)
+}
+
+func TestTemplateErrorIsInTheHubsWords(t *testing.T) {
+	const denied = `admission webhook "validating.core.oam.dev.v1beta1.applications" denied the request: `
+	for says, want := range map[string]string{
+		denied + "\n  1) \"spec.policies[0]\": there is no cluster nowhere. (requestUID=d19a4bca-d38f)":            "there is no cluster nowhere",
+		denied + "\n  1) \"spec\": no step deploy\n  2) \"spec.policies[0]\": no cluster x. (requestUID=d19a4bca)": "\n  1) \"spec\": no step deploy\n  2) \"spec.policies[0]\": no cluster x",
+		denied + "not today": "not today",
+		"something else":     "something else",
+	} {
+		require.EqualError(t, templateError(errors.New(says)), want)
+	}
+	for says, want := range map[string]string{
+		`"spec.template": project risk/web may not use template store: no role it holds grants use of it`: "project risk/web may not use template store: no role it holds grants use of it",
+		`"spec.template": user "dev" cannot get template store`:                                           `user "dev" cannot get template store`,
+	} {
+		err := templateError(errors.New(denied + "\n  1) " + says + ". (requestUID=d19a4bca)"))
+		require.EqualError(t, err, want)
+		require.Equal(t, ui.CodeNotPermitted, ui.ExitCode(err))
 	}
 }
