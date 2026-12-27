@@ -261,6 +261,8 @@ func platformRoles() []rbacv1.ClusterRole {
 		r([]string{access.VerbOperate}, []string{"cluster.core.oam.dev"}, "virtualclusters"))
 	admin := append(append([]rbacv1.PolicyRule{}, operate...),
 		r(write, []string{"core.oam.dev"}, clusterKinds...),
+		// Nothing else takes a plane's or a blueprint's published versions away with it.
+		r([]string{"delete"}, []string{"core.oam.dev"}, clusterRevisions...),
 		// A plane is resumed or restarted through the status of the cluster it is on.
 		r([]string{"patch"}, []string{"core.oam.dev"}, "spokeclusters/status", "sharedinfrastructures/status"))
 	definitions := []string{"operationtemplates", "crates"}

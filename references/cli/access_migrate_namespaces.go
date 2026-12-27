@@ -192,6 +192,8 @@ func (m *migratedProjects) named(ref string) *v1alpha1.Project {
 
 // planNamespaces puts every eligible namespace no Project holds in one, adopted where it is, and writes the Tenants
 // they name that do not exist. A namespace alone in its Project is the project's own; several are its environments.
+//
+//nolint:gocyclo // one flat pass over the namespaces
 func planNamespaces(in migrationInput, newTenants map[string]*v1alpha1.Tenant, projects *migratedProjects, report func(string, ...interface{})) {
 	existing := map[string]v1alpha1.Project{}
 	for _, p := range in.projects {

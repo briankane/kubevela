@@ -230,7 +230,7 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 		switch cm.Labels["table"] {
 		case "vela_project":
 			var r struct{ Name, Alias, Description, Owner, Namespace string }
-			if err = json.Unmarshal(data, &r); err == nil {
+			if err = json.Unmarshal(data, &r); err == nil { //nolint:musttag // VelaUX's records, whose keys json matches whatever their case
 				d.Projects = append(d.Projects, tenancy.VelaUXProject{Name: r.Name, Alias: r.Alias, Description: r.Description, Owner: r.Owner, Namespace: r.Namespace})
 			}
 		case "vela_env":
@@ -238,7 +238,7 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 				Name, Alias, Description, Project, Namespace string
 				Targets                                      []string
 			}
-			if err = json.Unmarshal(data, &r); err == nil {
+			if err = json.Unmarshal(data, &r); err == nil { //nolint:musttag // VelaUX's records, whose keys json matches whatever their case
 				d.Envs = append(d.Envs, tenancy.VelaUXEnv{Name: r.Name, Alias: r.Alias, Description: r.Description, Project: r.Project, Namespace: r.Namespace, Targets: r.Targets})
 			}
 		case "vela_target":
@@ -256,7 +256,7 @@ func loadVelaUX(ctx context.Context, c client.Client, ns string) (*tenancy.VelaU
 				Username, ProjectName string
 				UserRoles             []string
 			}
-			if err = json.Unmarshal(data, &r); err == nil {
+			if err = json.Unmarshal(data, &r); err == nil { //nolint:musttag // VelaUX's records, whose keys json matches whatever their case
 				d.Members = append(d.Members, tenancy.VelaUXMember{Username: r.Username, Project: r.ProjectName, Roles: r.UserRoles})
 			}
 		case "vela_user":
@@ -342,6 +342,8 @@ func loadSpokePrivileges(ctx context.Context, c client.Client) ([]spokeBinding, 
 func isGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
 
 // planMigration maps what in holds onto Tenants, Projects and grants (KEP-2.37, Migration).
+//
+//nolint:gocyclo // one flat pass over what there is to migrate
 func planMigration(in migrationInput) migrationResult {
 	var out migrationResult
 	report := func(format string, args ...interface{}) {
