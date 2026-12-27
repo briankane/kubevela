@@ -76,6 +76,19 @@ type RemoveTarget func() (Outcome, error)
 // UpgradeAddon says how the rollout of the new version stands of the addon that the running Operation upgrades.
 type UpgradeAddon func() (Outcome, error)
 
+// The kinds of thing that Access is asked about.
+const (
+	AccessToCluster           = "Cluster"
+	AccessToApplication       = "Application"
+	AccessToOperationTemplate = "OperationTemplate"
+)
+
+// AccessTo is something that a step means to use: a cluster, an Application in the Operation's namespace, or a template.
+type AccessTo struct{ Kind, Namespace, Name string }
+
+// Access says why whoever runs the Operation may not have a step use something, or "". An error is about the asking.
+type Access func(what AccessTo) (refusal string, err error)
+
 // Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
 type Outcome struct {
 	Failed  bool
@@ -101,6 +114,7 @@ const (
 	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
 	removeTargetKey         providertypes.ContextKey = "removeTarget"
 	upgradeAddonKey         providertypes.ContextKey = "upgradeAddon"
+	accessKey               providertypes.ContextKey = "access"
 )
 
 // RuntimeParams is the params for runtime
@@ -118,13 +132,14 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget and UpgradeAddon are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeAddon and Access are there in a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
 	MigrateComponent   MigrateComponent
 	RemoveTarget       RemoveTarget
 	UpgradeAddon       UpgradeAddon
+	Access             Access
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -235,6 +250,7 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
 	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
+	ctx = context.WithValue(ctx, accessKey, params.Access)
 	return WithUpgradeAddon(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeAddon)
 }
 
@@ -323,6 +339,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if upgrade, ok := ctx.Value(upgradeAddonKey).(UpgradeAddon); ok {
 		params.UpgradeAddon = upgrade
+	}
+	if access, ok := ctx.Value(accessKey).(Access); ok {
+		params.Access = access
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

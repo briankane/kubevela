@@ -1,6 +1,6 @@
 # e2e-reach writes to a cluster its Operation does not run in. e2e-look is of no target: it reads in the cluster it runs in,
 # and writes there what it read, and e2e-look-later does so after a wait. e2e-mark names the other cluster in a step of
-# KubeVela's own.
+# KubeVela's own. e2e-ask asks whether its invoker may operate there, and notes the answer in the cluster it runs in.
 apiVersion: core.oam.dev/v1beta1
 kind: WorkflowStepDefinition
 metadata: {name: e2e-reach, namespace: vela-system}
@@ -45,6 +45,44 @@ spec:
           }}
         }
         parameter: {}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-ask, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        import (
+          "vela/access"
+          "vela/kube"
+        )
+        there: access.#Cluster & {$params: {name: parameter.cluster, optional: parameter.optional}}
+        if there.$returns != _|_ {
+          apply: kube.#Apply & {$params: {
+            cluster: context.cluster
+            value: {
+              apiVersion: "v1"
+              kind:       "ConfigMap"
+              metadata: {name: context.name, namespace: context.namespace}
+              data: {allowed: "\(there.$returns.allowed)", reason: there.$returns.reason}
+            }
+          }}
+        }
+        parameter: {
+          cluster:  string
+          optional: *false | bool
+        }
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-ask, namespace: vela-system}
+spec:
+  attach: {scope: Component, allowedComponentTypes: [e2e-db]}
+  parameters: {cue: "parameter: optional: *false | bool"}
+  workflow:
+    steps:
+      - {name: ask, type: e2e-ask, properties: {cluster: spoke, optional: "$(context.operationParams.optional)"}}
 ---
 apiVersion: core.oam.dev/v2alpha1
 kind: OperationTemplate

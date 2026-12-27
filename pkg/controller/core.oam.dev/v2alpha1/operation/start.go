@@ -94,7 +94,7 @@ func pinnedDefinitions(op *v2alpha1.Operation, defs map[string]*v1beta1.Workflow
 
 // stepContext is ctx as op's steps run with it: acting as the identity of the template, and confined, as an
 // Application's steps are, to the Operation's namespace and what the target's placements add, and to the clusters that
-// clusterCheck lets them reach.
+// asking lets them reach.
 func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, target *resolvedTarget, defs map[string]*v1beta1.WorkflowStepDefinition) (context.Context, error) {
 	tmpl := op.Status.Template
 	who, err := opoperation.RunsAs(ctx, op.Namespace, tmpl.Namespace, tmpl.Spec.RunAs, op.Spec.Invoker)
@@ -128,11 +128,16 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 	if err != nil {
 		return nil, errors.Wrap(err, "find who the steps run as in other clusters")
 	}
-	ctx = auth.WithClusterCheck(auth.WithHubStepUser(ctx, who, away), r.clusterCheck(op))
+	asking := r.asks(op)
+	own := ctx
+	ctx = auth.WithClusterCheck(auth.WithHubStepUser(ctx, who, away), asking.aboutCluster)
 	ctx = oamprovidertypes.WithRuntimeParams(ctx, oamprovidertypes.RuntimeParams{
 		KubeClient:    r.StepClient,
 		KubeConfig:    r.StepConfig,
 		ConfigFactory: config.NewConfigFactory(r.StepClient),
+		Access: func(what oamprovidertypes.AccessTo) (string, error) {
+			return asking.about(own, what)
+		},
 	})
 	return providers.WithStepDefinitions(ctx, providers.NewStepDefinitions(tmpl.Spec.Workflow.Steps, defs)), nil
 }

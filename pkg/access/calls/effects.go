@@ -63,11 +63,12 @@ var BuiltinEffects = map[string]map[string]string{
 		effect(cuexruntime.EffectList, "#ListClusters")),
 	"vela/oam": effect(cuexruntime.EffectRead, "#LoadComponets", "#LoadComponetsInOrder", "#LoadPolicies", "#RenderComponent"),
 	// Renders read a chart, an addon or a crate and write nothing.
-	"vela/helm":  effect(cuexruntime.EffectRead, "#Render"),
-	"vela/addon": effect(cuexruntime.EffectRead, "#Render"),
-	"vela/crate": effect(cuexruntime.EffectRead, "#Render"),
-	"vela/ql":    queryReads,
-	"vela/query": queryReads,
+	"vela/helm":   effect(cuexruntime.EffectRead, "#Render"),
+	"vela/addon":  effect(cuexruntime.EffectRead, "#Render"),
+	"vela/crate":  effect(cuexruntime.EffectRead, "#Render"),
+	"vela/access": effect(cuexruntime.EffectRead, "#Cluster", "#Application", "#OperationTemplate"),
+	"vela/ql":     queryReads,
+	"vela/query":  queryReads,
 	"vela/op": merged(pureWorkflow, effect(cuexruntime.EffectRead, "#Read", "#ReadConfig", "#GetConnectionStatus",
 		"#GetPlacementsFromTopologyPolicies", "#LoadComponets", "#LoadComponetsInOrder", "#LoadPolicies", "#RenderComponent",
 		"#PromCheck"), effect(cuexruntime.EffectList, "#List", "#ListConfig", "#ListClusters")),
@@ -97,6 +98,7 @@ var groupsByFunction = map[string]string{
 	"#GetConnectionStatus": "terraform", "#LoadTerraformComponents": "terraform",
 	"#Render": "registries", "#ReadFile": "registries",
 	"#Dispatch": "operations", "#ControlWorkflow": "operations", "#WriteStatus": "operations", "#MigrateComponent": "operations", "#RemoveTarget": "operations", "#UpgradeAddon": "operations",
+	"#Cluster": "operations", "#Application": "operations", "#OperationTemplate": "operations",
 }
 
 // builtinGroup is the group of a built-in function, or "" for one that reaches nothing.

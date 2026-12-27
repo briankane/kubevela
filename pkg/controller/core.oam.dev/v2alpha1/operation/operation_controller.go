@@ -74,7 +74,7 @@ type Reconciler struct {
 	// request is made, and authorized, as the identity the steps run as.
 	StepClient client.Client
 	StepConfig *rest.Config
-	// Decider says which joined clusters the steps may reach for whoever invoked an Operation (clusterCheck).
+	// Decider says what the steps may do for whoever invoked an Operation (asking).
 	Decider access.Decider
 	// DefaultOperationTTL is how long a terminal Operation is kept before
 	// being deleted, when the Operation itself sets no

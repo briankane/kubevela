@@ -1114,7 +1114,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		mayOperateOn := func(clusters ...string) []rbacv1.PolicyRule {
 			return []rbacv1.PolicyRule{
 				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations"}, Verbs: []string{"create", "get"}},
-				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.e2e-reach", "vela-system.e2e-mark", "vela-system.e2e-look", "vela-system.e2e-look-later"}, Verbs: []string{access.VerbInvoke}},
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.e2e-reach", "vela-system.e2e-ask", "vela-system.e2e-mark", "vela-system.e2e-look", "vela-system.e2e-look-later"}, Verbs: []string{access.VerbInvoke}},
 				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"applications"}, ResourceNames: []string{"till"}, Verbs: []string{access.VerbOperate}},
 				{APIGroups: []string{"cluster.core.oam.dev"}, Resources: []string{"virtualclusters"}, ResourceNames: clusters, Verbs: []string{access.VerbOperate}},
 			}
@@ -1161,6 +1161,24 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(ann.Create(ctx, &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "mark-refused"}, Spec: mark})).Should(
 			MatchError(ContainSubstring("its step mark goes to cluster " + spokeName + ", and e2e-ann may not operate on it for " + webNS)))
 
+		By("or at the step that asks, before it does anything")
+		answer := func(name string) map[string]string {
+			cm := &corev1.ConfigMap{}
+			if err := hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, cm); err != nil {
+				return map[string]string{"error": string(apierrors.ReasonForError(err))}
+			}
+			return cm.Data
+		}
+		no := "e2e-ann may not operate on cluster " + spokeName + " for " + webNS
+		ask, asOption := *reach.DeepCopy(), *reach.DeepCopy()
+		ask.Template, asOption.Template = "e2e-ask", "e2e-ask"
+		asOption.Parameters = &runtime.RawExtension{Raw: []byte(`{"optional":true}`)}
+		op = run("ask-refused", *ask.DeepCopy())
+		Expect(over(op, v2alpha1.OperationPhaseFailed)).Should(And(ContainSubstring(no), ContainSubstring(`"reason":"Action"`)))
+		Expect(answer("ask-refused")).Should(Equal(map[string]string{"error": "NotFound"}))
+		over(run("ask-optional", asOption), v2alpha1.OperationPhaseSucceeded)
+		Expect(answer("ask-optional")).Should(Equal(map[string]string{"allowed": "false", "reason": no}))
+
 		By("once they are given it")
 		edit(role, client.ObjectKeyFromObject(role), func() { role.Rules = mayOperateOn("local", spokeName) })
 		Eventually(func() bool {
@@ -1168,6 +1186,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}, time.Minute).Should(BeTrue())
 		over(run("reach-allowed", *reach.DeepCopy()), v2alpha1.OperationPhaseSucceeded)
 		Expect(onSpoke("reach-allowed")).Should(Equal(map[string]string{"from": "local"}))
+		over(run("ask-allowed", ask), v2alpha1.OperationPhaseSucceeded)
+		Expect(answer("ask-allowed")).Should(Equal(map[string]string{"allowed": "true", "reason": ""}))
 
 		By("an Operation of no target reads in the cluster it runs in")
 		Expect(spoke.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "seen"}, Data: map[string]string{"says": "hello"}})).Should(Succeed())

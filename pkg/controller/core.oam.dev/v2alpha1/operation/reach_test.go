@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
 // roster decides that a user may operate on the clusters it lists for them, and notes what it was asked.
@@ -261,4 +262,70 @@ func TestAnOperationOfNoTargetReadsWhereItRuns(t *testing.T) {
 	require.NoError(t, reads("east", "team"))
 	require.ErrorContains(t, reads("east", "others"), "may not read")
 	require.ErrorContains(t, reads("west", "team"), "may not read")
+}
+
+func to(kind, namespace, name string) oamprovidertypes.AccessTo {
+	return oamprovidertypes.AccessTo{Kind: kind, Namespace: namespace, Name: name}
+}
+
+func TestAStepIsToldWhatItsInvokerMayDo(t *testing.T) {
+	const cluster, app, tmpl = oamprovidertypes.AccessToCluster, oamprovidertypes.AccessToApplication, oamprovidertypes.AccessToOperationTemplate
+	who := &roster{may: map[string][]string{"ann": {"west", "shop", "vela-system.backup"}}}
+	ctx := newHub(t).steps(t, runBy("ann", localCluster), who)
+	may := oamprovidertypes.RuntimeParamsFrom(ctx).Access
+	for what, want := range map[oamprovidertypes.AccessTo]string{
+		to(cluster, "", "west"):            "",
+		to(cluster, "", "north"):           "ann may not operate on cluster north for team",
+		to(app, "", "shop"):                "",
+		to(app, "", "billing"):             "ann may not operate on Application billing in team",
+		to(tmpl, "vela-system", "backup"):  "",
+		to(tmpl, "vela-system", "restore"): "ann may not run OperationTemplate vela-system/restore for team",
+		to(tmpl, "team", "backup"):         "ann may not run OperationTemplate team/backup for team",
+	} {
+		got, err := may(what)
+		require.NoError(t, err)
+		require.Equal(t, want, got, what)
+	}
+	asked := len(who.asked)
+	require.Contains(t, who.asked, access.Request{Subject: access.Subject{User: "ann", Groups: []string{"crew"}}, Verb: access.VerbInvoke,
+		Group: "core.oam.dev", Resource: "operationtemplates", Name: "vela-system.backup", Namespace: "team"})
+	require.Contains(t, who.asked, access.Request{Subject: access.Subject{User: "ann", Groups: []string{"crew"}}, Verb: access.VerbOperate,
+		Group: "core.oam.dev", Resource: "applications", Name: "shop", Namespace: "team"})
+	why, err := reaches(t, ctx, http.MethodPost, "north")
+	require.NoError(t, err)
+	require.Contains(t, why, "ann may not operate on cluster north for team")
+	require.Len(t, who.asked, asked, "the client goes by the same answer")
+}
+
+func TestAStepOfAChangeIsToldWhereItMayGo(t *testing.T) {
+	const cluster, app, tmpl = oamprovidertypes.AccessToCluster, oamprovidertypes.AccessToApplication, oamprovidertypes.AccessToOperationTemplate
+	kubevela := "system:serviceaccount:vela-system:kubevela-vela-core"
+	who := &roster{may: map[string][]string{kubevela: {"north", "billing", "vela-system.restore"}}}
+	op := runBy(kubevela, localCluster)
+	op.Spec.Migration = &v2alpha1.OperationMove{}
+	op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "db"}
+	op.Status.ChildTemplates = []v2alpha1.OperationTemplateSnapshot{{Namespace: "vela-system", Name: "backup"}}
+	may := oamprovidertypes.RuntimeParamsFrom(newHub(t, shopIn(t, "east", "west")...).steps(t, op, who)).Access
+	for what, allowed := range map[oamprovidertypes.AccessTo]bool{
+		to(cluster, "", localCluster): true, to(cluster, "", "west"): true, to(cluster, "", "north"): false,
+		to(app, "", "shop"): true, to(app, "", "billing"): false,
+		to(tmpl, "vela-system", "backup"): true, to(tmpl, "team", "backup"): false, to(tmpl, "vela-system", "restore"): false,
+	} {
+		why, err := may(what)
+		require.NoError(t, err)
+		require.Equal(t, allowed, why == "", "%v: %s", what, why)
+		if !allowed {
+			require.Contains(t, why, "nobody started it")
+		}
+	}
+	require.Empty(t, who.asked)
+}
+
+func TestAuditAnswersYes(t *testing.T) {
+	was := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = was })
+	access.AccessMode = access.ModeAudit
+	why, err := oamprovidertypes.RuntimeParamsFrom(newHub(t).steps(t, runBy("ann", localCluster), &roster{})).Access(to(oamprovidertypes.AccessToApplication, "", "shop"))
+	require.NoError(t, err)
+	require.Empty(t, why)
 }
