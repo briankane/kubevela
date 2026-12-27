@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"strings"
 
+	authnv1 "k8s.io/api/authentication/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
@@ -69,6 +70,32 @@ func Username(ctx context.Context, c client.Reader, user, credential string) (st
 		}
 	}
 	return "", ErrUnnamed
+}
+
+// Behind is the username to record beside a request made in a role, which outlives the role's session: whoever opened
+// it, or "" where the request is a person's own or nobody can be named.
+func Behind(ctx context.Context, c client.Reader, who authnv1.UserInfo) (string, error) {
+	asked := sessions.Requester(who)
+	if _, _, ok := sessions.RoleOf(who.Username); !ok {
+		return "", nil
+	}
+	user, err := Username(ctx, c, who.Username, asked[sessions.AnnotationCredential])
+	if errors.Is(err, ErrUnnamed) {
+		return "", nil
+	}
+	return user, err
+}
+
+// Recorded is the username behind a request recorded as made by user, with behind what Behind gave; "" where nobody can
+// be named.
+func Recorded(user, behind string) string {
+	if behind != "" {
+		return behind
+	}
+	if _, _, ok := sessions.RoleOf(user); ok {
+		return ""
+	}
+	return user
 }
 
 // Links are the usernames that belong to one person.
