@@ -212,7 +212,7 @@ func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, templa
 	if err != nil {
 		return err
 	}
-	values, err := params.Form{Schema: asks}.Fill(ctx, u, given)
+	values, err := o.form(f, asks, formrules.ModeNew, nil).Fill(ctx, u, given)
 	if err != nil {
 		return err
 	}
@@ -235,7 +235,7 @@ func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, templa
 	if asked || o.dryRun {
 		err := create(client.DryRunAll)
 		for asked && refusedParameters(err) {
-			if values, err = correct(ctx, u, asks, values, err); err != nil {
+			if values, err = o.correct(ctx, f, u, asks, values, err); err != nil {
 				return err
 			}
 			err = create(client.DryRunAll)
@@ -269,6 +269,7 @@ func (o *templateInstall) install(ctx context.Context, f velacmd.Factory, templa
 		return err
 	}
 	u.Notef("Installed %s %s as %s in namespace %s", template, t.version, name, o.namespace)
+	o.sendConfigs(ctx, f, u, asks, app, nil, values)
 	err = o.wait.after(ctx, u, f.Client(), o.namespace, name)
 	if asked {
 		args := append([]ui.Arg{{Value: template}}, o.where()...)
@@ -318,7 +319,7 @@ func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name s
 	if u.Interactive() || o.dryRun {
 		err := send(true)
 		for u.Interactive() && refusedParameters(err) {
-			if o.chosen, err = correct(ctx, u, asks, o.chosen, err); err != nil {
+			if o.chosen, err = o.correct(ctx, f, u, asks, o.chosen, err); err != nil {
 				return err
 			}
 			err = send(true)
@@ -356,6 +357,7 @@ func (o *templateInstall) upgrade(ctx context.Context, f velacmd.Factory, name s
 	} else {
 		u.Notef("Moved %s from %s to %s", name, from, to)
 	}
+	o.sendNewConfigs(ctx, f, u, before, after)
 	err = o.wait.after(ctx, u, f.Client(), o.namespace, name)
 	if u.Interactive() {
 		args := append([]ui.Arg{{Value: name}}, o.where()...)
@@ -383,12 +385,12 @@ func (o *templateInstall) askUpgrade(ctx context.Context, f velacmd.Factory, nam
 	if err != nil {
 		return nil, err
 	}
-	form := params.Form{Schema: asks, Mode: formrules.ModeEdit, Stored: o.base}
+	form := o.form(f, asks, formrules.ModeEdit, o.base)
 	switch {
 	case some || len(asks) == 0:
 		o.chosen, err = form.Fill(ctx, u, given)
 	case len(o.base) == 0:
-		o.chosen, err = params.Form{Schema: asks}.Fill(ctx, u, nil)
+		o.chosen, err = o.form(f, asks, formrules.ModeNew, nil).Fill(ctx, u, nil)
 	default:
 		if added := addedParameters(ctx, f, app, asks); app.Spec.Template.Version != t.version && len(added) > 0 {
 			u.Notef("New in %s %s: %s", t.name, t.version, strings.Join(added, ", "))

@@ -36,7 +36,6 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
-	"github.com/oam-dev/kubevela/pkg/cmd/ui/params"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	formrules "github.com/oam-dev/kubevela/pkg/schema/form"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -232,12 +231,14 @@ func refusedParameters(err error) bool {
 }
 
 // correct says why the hub refused values, and opens them again. Changing nothing gives the refusal back.
-func correct(ctx context.Context, u *ui.UI, asks schema.UISchema, values map[string]any, refused error) (map[string]any, error) {
+func (o *templateInstall) correct(ctx context.Context, f velacmd.Factory, u *ui.UI, asks schema.UISchema, values map[string]any, refused error) (map[string]any, error) {
 	if len(asks) == 0 {
 		return nil, refused
 	}
 	u.Notef("%s", templateError(refused))
-	out, err := params.Form{Schema: asks, Mode: formrules.ModeEdit, Stored: values, Deployed: ptr.To(false)}.Fill(ctx, u, nil)
+	form := o.form(f, asks, formrules.ModeEdit, values)
+	form.Deployed = ptr.To(false)
+	out, err := form.Fill(ctx, u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -341,6 +342,8 @@ type flatParameter struct {
 	secret bool
 	// known is that a schema describes it.
 	known bool
+	// configs is which Configs it names one of, or nil.
+	configs *configSource
 }
 
 // flatParameters are values, one for each scalar and each list of scalars.
@@ -386,7 +389,7 @@ func flatParameters(asks schema.UISchema, values map[string]any) []flatParameter
 				return
 			}
 		}
-		out = append(out, flatParameter{path: path, value: v, secret: p != nil && p.UIType == "Password", known: p != nil})
+		out = append(out, flatParameter{path: path, value: v, secret: p != nil && p.UIType == "Password", known: p != nil, configs: configSourceOf(p)})
 	}
 	for _, k := range slices.Sorted(maps.Keys(values)) {
 		walk(parameterNamed(asks, k), escapeSet(k, ".,=[]"), values[k])
