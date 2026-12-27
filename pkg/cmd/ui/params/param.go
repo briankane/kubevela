@@ -246,73 +246,16 @@ func numbers(v any) any {
 
 // ordered puts a group's common shapes before its rarer ones.
 func ordered(of []schema.GroupOption) []schema.GroupOption {
-	var common, more []schema.GroupOption
-	for _, o := range of {
-		if o.Advanced {
-			more = append(more, o)
-		} else {
-			common = append(common, o)
-		}
-	}
+	common, more := form.SplitOptions(of)
 	return append(common, more...)
 }
 
 // branch is the fields of p for its values: all of them, or those of the shape the values were written for, where p is one
-// of several. That is the shape holding the most of them, and the first of those that tie.
+// of several.
 func branch(p *schema.UIParameter, values form.Values) schema.UISchema {
-	if len(p.SubParameterGroupOption) == 0 {
+	o, ok := form.ChosenOption(p.SubParameterGroupOption, values)
+	if !ok {
 		return p.SubParameters
 	}
-	of := ordered(p.SubParameterGroupOption)
-	best, most := of[0], 0.0
-	for _, o := range of {
-		score := 0.0
-		for key := range values {
-			if contains(o.Keys, key) {
-				score++
-			} else {
-				score -= 0.5
-			}
-		}
-		if score > most {
-			best, most = o, score
-		}
-	}
-	return shape(p, best)
-}
-
-// shape is the fields of one shape of p. A field no other shape has is what makes it this one, so it is required here.
-func shape(p *schema.UIParameter, o schema.GroupOption) schema.UISchema {
-	var out schema.UISchema
-	for _, key := range o.Keys {
-		for _, sub := range p.SubParameters {
-			if sub.JSONKey != key {
-				continue
-			}
-			own := true
-			for _, other := range p.SubParameterGroupOption {
-				own = own && (other.Label == o.Label || !contains(other.Keys, key))
-			}
-			if own {
-				with, rule := *sub, schema.Validate{}
-				if sub.Validate != nil {
-					rule = *sub.Validate
-				}
-				rule.Required = true
-				with.Validate = &rule
-				sub = &with
-			}
-			out = append(out, sub)
-		}
-	}
-	return out
-}
-
-func contains(keys []string, key string) bool {
-	for _, k := range keys {
-		if k == key {
-			return true
-		}
-	}
-	return false
+	return form.OptionParams(p.SubParameters, o, p.SubParameterGroupOption)
 }
