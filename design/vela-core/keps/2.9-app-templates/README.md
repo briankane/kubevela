@@ -121,7 +121,7 @@ ConfigTemplate, and the parameter holds its name:
 login: string
 ```
 
-The form lists the project's Configs of that template and makes a new one, and VelaUX sends the one chosen to wherever the install runs.
+The form lists the project's Configs of that template and makes a new one, and VelaUX and `vela template install` send the one chosen to wherever the install runs.
 `vela template lint`, `push` and `publish` refuse a parameter with `+ui:type=Password`.
 
 A template renders on the hub, the same way each time: it may use CueX packages that only read or compute, and
@@ -427,7 +427,8 @@ drift either way: the controller never writes the version it chose into `spec`, 
 | **Not all at once** | Installs of one template are taken a few at a time, so publishing a version does not re-render a hub of 2,000 Applications together. |
 | **An Application that sets `publishVersion`** | Looks for a new version only when that annotation changes, as it does for everything else. |
 
-A rollback goes to an earlier ApplicationRevision, template version included. One that follows a range stays there until a version newer
+A rollback goes to an earlier ApplicationRevision, template version included. In VelaUX, Settings opens with that revision's version and
+values and shows what changes before it is saved. One that follows a range stays there until a version newer
 than the one it left is published, so it does not upgrade straight back into the problem.
 
 ### Status
