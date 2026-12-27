@@ -192,6 +192,14 @@ func (u *UI) Menu(ctx context.Context, title string, of []Option) (string, error
 }
 
 // answered leaves an answer on screen, where the prompt was.
+// terminal is typed from a terminal, whose descriptor a prompt for a secret needs so as not to show what is typed.
+type terminal struct {
+	*typed
+	fd interface{ Fd() uintptr }
+}
+
+func (t terminal) Fd() uintptr { return t.fd.Fd() }
+
 func (u *UI) answered(what, answer string) {
 	u.Notef("%s: %s", titled(what), util.SanitizeTerminalLine(answer))
 }
@@ -258,7 +266,11 @@ func runPlain(ctx context.Context, form *huh.Form, in *typed) (err error) {
 		_ = recover()
 		err = io.EOF
 	}()
-	return form.WithInput(in).WithAccessible(true).RunWithContext(ctx)
+	var from io.Reader = in
+	if fd, ok := in.Reader.(interface{ Fd() uintptr }); ok {
+		from = terminal{in, fd}
+	}
+	return form.WithInput(from).WithAccessible(true).RunWithContext(ctx)
 }
 
 func titled(what string) string {
