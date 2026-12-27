@@ -68,6 +68,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptions":                    schema_pkg_apiserver_apis_v1alpha1_RoleOptions(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsSpec":                schema_pkg_apiserver_apis_v1alpha1_RoleOptionsSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsStatus":              schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection":               schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule":           schema_pkg_apiserver_apis_v1alpha1_TenantConnectionRule(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership":               schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource":                schema_pkg_apiserver_apis_v1alpha1_TrackedResource(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition":                 schema_pkg_apiserver_apis_v1alpha1_UsedDefinition(ref),
@@ -1963,6 +1965,104 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref common.ReferenceCa
 	}
 }
 
+func schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TenantConnection is one between a Tenant and another, and what it opens for sharing.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"to": {
+						SchemaProps: spec.SchemaProps{
+							Description: "To is a Tenant that this one may share with, or From one that may share with it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"from": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"configs": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"configMaps": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"secrets": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"rules": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule"),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TenantConnectionRule(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TenantConnectionRule opens further kinds, as Kind.version[.group], with the verbs listed.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kinds": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"verbs": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"kinds", "verbs"},
+			},
+		},
+	}
+}
+
 func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -2042,10 +2142,25 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCal
 							},
 						},
 					},
+					"connections": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Connections are told to its own people, not to those only in a project of it.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection"),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"name"},
 			},
 		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection"},
 	}
 }
 
