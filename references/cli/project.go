@@ -101,7 +101,7 @@ func newProjectListCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var list v1alpha1.ProjectList
 			if err := f.Client().List(cmd.Context(), &list); err != nil {
-				return err
+				return listing(err, "projects", "vela project show <tenant>/<project>")
 			}
 			all, table := make([]projectView, 0, len(list.Items)), ui.Table{Columns: []string{"PROJECT", "NAMESPACE", "STATUS", "DESTINATIONS"}, Empty: "There are no projects."}
 			for i := range list.Items {
@@ -148,7 +148,7 @@ func newProjectShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			for _, d := range v.Destinations {
 				rows = append(rows, []string{"May deploy to", d})
 			}
-			return u.Print(format, v, ui.Table{Columns: []string{"", ""}, Rows: rows})
+			return u.Print(format, v, ui.Table{Rows: rows})
 		},
 	}
 	addOutputFlag(cmd, &format)

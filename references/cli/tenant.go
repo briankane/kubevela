@@ -59,7 +59,7 @@ type tenantView struct {
 
 func viewTenant(t *v1alpha1.Tenant) tenantView {
 	v := tenantView{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Status: "Ready", Projects: t.Status.Projects,
-		StandingRoles: t.StandingGrantsEnabled(), DeletionPolicy: string(t.DeletionPolicyOrDefault())}
+		Tenants: t.Status.Tenants, StandingRoles: t.StandingGrantsEnabled(), DeletionPolicy: string(t.DeletionPolicyOrDefault())}
 	switch c := meta.FindStatusCondition(t.Status.Conditions, "Ready"); {
 	case t.DeletionTimestamp != nil:
 		v.Status = "Deleting"
@@ -84,7 +84,7 @@ func newTenantListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var list v1alpha1.TenantList
 			if err := f.Client().List(cmd.Context(), &list); err != nil {
-				return err
+				return listing(err, "Tenants", "vela tenant show <tenant>")
 			}
 			known, below := map[string]bool{}, map[string][]tenantView{}
 			for i := range list.Items {
@@ -103,10 +103,6 @@ func newTenantListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			walk = func(above string, depth int) {
 				slices.SortFunc(below[above], func(a, b tenantView) int { return strings.Compare(a.Name, b.Name) })
 				for _, v := range below[above] {
-					for _, c := range below[v.Name] {
-						v.Tenants = append(v.Tenants, c.Name)
-					}
-					slices.Sort(v.Tenants)
 					all = append(all, v)
 					name := v.Name
 					if depth > 0 {
@@ -151,17 +147,25 @@ func newTenantShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 				from = "Tenant " + from
 			}
 			var rows [][]string
-			for _, r := range [][]string{{"Tenant", v.Name}, {"Alias", v.Alias}, {"Below", v.Parent}, {"Status", strings.TrimSuffix(v.Status+": "+v.Message, ": ")}, {"Projects", strings.Join(v.Projects, ", ")},
+			for _, r := range [][]string{{"Tenant", v.Name}, {"Alias", v.Alias}, {"Below", v.Parent}, {"Status", strings.TrimSuffix(v.Status+": "+v.Message, ": ")}, {"Projects", strings.Join(v.Projects, ", ")}, {"Tenants below", strings.Join(v.Tenants, ", ")},
 				{"Members' roles", standing}, {"When deleted", "namespaces are " + map[string]string{"Delete": "deleted", "Retain": "kept"}[v.DeletionPolicy]}, {"Blueprint", v.Blueprint}, {"Blueprint from", from}} {
 				if r[1] != "" {
 					rows = append(rows, r)
 				}
 			}
-			return u.Print(format, v, ui.Table{Columns: []string{"", ""}, Rows: rows})
+			return u.Print(format, v, ui.Table{Rows: rows})
 		},
 	}
 	addOutputFlag(cmd, &format)
 	return cmd
+}
+
+// listing says what somebody who may not list a hub's kind can do instead.
+func listing(err error, kind, instead string) error {
+	if !apierrors.IsForbidden(err) {
+		return err
+	}
+	return ui.Exit(ui.CodeNotPermitted, "you may not list every one of the hub's %s. %s shows one you belong to", kind, instead)
 }
 
 func readTenant(ctx context.Context, c client.Client, name string) (*v1alpha1.Tenant, error) {
@@ -355,17 +359,8 @@ func newTenantDeleteCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if err != nil {
 				return err
 			}
-			var list v1alpha1.TenantList
-			var below []string
-			if err := f.Client().List(ctx, &list); err == nil {
-				for _, x := range list.Items {
-					if x.Spec.Parent == t.Name {
-						below = append(below, x.Name)
-					}
-				}
-			}
-			if len(below) > 0 {
-				return fmt.Errorf("delete %s first: a Tenant stays until those below it are gone", strings.Join(below, ", "))
+			if len(t.Status.Tenants) > 0 {
+				return fmt.Errorf("delete %s first: a Tenant stays until those below it are gone", strings.Join(t.Status.Tenants, ", "))
 			}
 			if err := u.Confirm(ctx, "Delete Tenant "+t.Name+"?", whatGoesWith(t)); err != nil {
 				return err

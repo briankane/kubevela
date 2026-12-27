@@ -39,7 +39,7 @@ import (
 func tenantHub(t *testing.T, objs ...client.Object) (client.Client, func(args ...string) (string, string, error)) {
 	t.Cleanup(func() { assumeYes = false })
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(append(objs,
-		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "1"}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "1"}, Status: v1alpha1.TenantStatus{Tenants: []string{"payments"}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments", UID: "2"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}, Status: v1alpha1.TenantStatus{Projects: []string{"api", "web"}}})...).Build()
 	return c, func(args ...string) (string, string, error) {
 		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
@@ -76,7 +76,7 @@ func TestTenantsAreMadeChangedAndShown(t *testing.T) {
 	require.NoError(t, err)
 	var got []tenantView
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
-	require.Equal(t, []string{"cards"}, got[1].Tenants)
+	require.Equal(t, []string{"payments"}, got[0].Tenants)
 
 	_, _, err = vela("edit", "cards", "--standing-roles=false", "--when-deleted", "Delete", "--alias", "")
 	require.NoError(t, err)
@@ -104,12 +104,13 @@ func TestATenantIsDeletedAfterThoseBelowIt(t *testing.T) {
 	require.ErrorContains(t, err, "delete payments first")
 	tenant(t, c, "acme")
 	require.Equal(t, "Its projects go too: api, web. Their namespaces, and what runs in them, stay in no project until a hub admin adopts or releases them.", whatGoesWith(tenant(t, c, "payments")))
+	assumeYes = false
+	_, _, err = vela("delete", "payments")
+	require.Equal(t, ui.CodeUsage, ui.ExitCode(err), "a script says --yes")
+	assumeYes = true
 	_, _, err = vela("delete", "payments")
 	require.NoError(t, err)
 	require.True(t, apierrors.IsNotFound(c.Get(context.Background(), client.ObjectKey{Name: "payments"}, &v1alpha1.Tenant{})))
-	assumeYes = false
-	_, _, err = vela("delete", "acme")
-	require.Equal(t, ui.CodeUsage, ui.ExitCode(err), "a script says --yes")
 }
 
 func TestTenantsPeople(t *testing.T) {
@@ -176,4 +177,13 @@ func TestATenantFollowsABlueprint(t *testing.T) {
 	for _, bad := range [][]string{{}, {"--version", "1.0.0"}, {"standard", "--inherit"}, {"--set", "quotas=1"}, {"--set", "quotas.cpu"}} {
 		require.Equal(t, ui.CodeUsage, ui.ExitCode(use(bad...)), "%v", bad)
 	}
+}
+
+func TestSomebodyWhoMayNotListIsToldWhatTheyMayDo(t *testing.T) {
+	refused := apierrors.NewForbidden(tenants.GroupResource(), "", nil)
+	err := listing(refused, "Tenants", "vela tenant show <tenant>")
+	require.Equal(t, ui.CodeNotPermitted, ui.ExitCode(err))
+	require.ErrorContains(t, err, "vela tenant show <tenant> shows one")
+	other := apierrors.NewTimeoutError("slow", 1)
+	require.Equal(t, error(other), listing(other, "Tenants", ""))
 }
