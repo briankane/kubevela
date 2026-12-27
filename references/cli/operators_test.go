@@ -49,6 +49,12 @@ func operatorsHub(t *testing.T) (client.Client, func(args ...string) (string, st
 				return apierrors.NewForbidden(configTemplates.GroupResource(), "", nil)
 			}
 			return w.List(ctx, list, opts...)
+		},
+		Get: func(ctx context.Context, w client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*configv1alpha1.ConfigTemplate); ok {
+				return apierrors.NewForbidden(configTemplates.GroupResource(), key.Name, nil)
+			}
+			return w.Get(ctx, key, obj, opts...)
 		}})
 	return c, func(args ...string) (string, string, error) {
 		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
@@ -117,6 +123,9 @@ func TestKeepingAConfigFromATenantsProjects(t *testing.T) {
 	require.Equal(t, map[string]string{"a": "b"}, labels())
 	_, _, err = vela("access", "private", "config/none", "--tenant", "payments")
 	require.ErrorContains(t, err, "there is no config/none in Tenant payments")
+	_, _, err = vela("access", "private", "config-template/registry", "--tenant", "payments")
+	require.Equal(t, ui.CodeNotPermitted, ui.ExitCode(err))
+	require.ErrorContains(t, err, "config templates are the Platform's")
 	for _, bad := range [][]string{{"config/registry"}, {"registry", "--tenant", "payments"}, {"--tenant", "payments", "--off"}} {
 		_, _, err = vela(append([]string{"access", "private"}, bad...)...)
 		require.Equal(t, ui.CodeUsage, ui.ExitCode(err), "%v: %v", bad, err)

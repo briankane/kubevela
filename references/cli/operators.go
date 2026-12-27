@@ -296,7 +296,8 @@ func newAccessPrivateCommand(f velacmd.Factory, streams util.IOStreams) *cobra.C
 	who := &acting{}
 	cmd := &cobra.Command{
 		Use: "private [<kind>/<name>...]", Args: cobra.ArbitraryArgs,
-		Short: "Keep a Tenant's own Configs and config templates from its projects, or show which are.",
+		Short: "Keep a Tenant's own Configs from its projects, or show which are.",
+		Long:  "Keep a Tenant's own Configs from its projects, or show which are. The templates behind them are the Platform's: a hub admin names one as config-template/<name>.",
 		Example: "  vela access private --tenant payments                        # which are\n" +
 			"  vela access private config/registry --tenant payments\n" +
 			"  vela access private config/registry --tenant payments --off  # its projects may read it again",
@@ -310,7 +311,7 @@ func newAccessPrivateCommand(f velacmd.Factory, streams util.IOStreams) *cobra.C
 			}
 			for _, a := range args {
 				if _, name := heldThing(a); name == "" {
-					return ui.Usagef("%q is not config/<name> or config-template/<name>", a)
+					return ui.Usagef("%q is not config/<name>", a)
 				}
 			}
 			verb := "update"
@@ -334,6 +335,9 @@ func newAccessPrivateCommand(f velacmd.Factory, streams util.IOStreams) *cobra.C
 			for _, a := range args {
 				obj, name := heldThing(a)
 				if err := c.Get(ctx, client.ObjectKey{Namespace: home, Name: name}, obj); err != nil {
+					if apierrors.IsForbidden(err) && strings.HasPrefix(a, heldTemplate) {
+						return ui.Exit(ui.CodeNotPermitted, "config templates are the Platform's: a hub admin says who reads them")
+					}
 					if client.IgnoreNotFound(err) == nil {
 						return fmt.Errorf("there is no %s in Tenant %s", a, tenant)
 					}
@@ -385,11 +389,11 @@ func listHeld(ctx context.Context, u *ui.UI, c client.Client, home, format, tena
 		return err
 	}
 	var templates configv1alpha1.ConfigTemplateList
-	// A Tenant's admins hold its Configs, and not its templates.
+	// The templates are for a hub admin to see.
 	if err := c.List(ctx, &templates, client.InNamespace(home)); err != nil && !apierrors.IsForbidden(err) {
 		return err
 	}
-	all, table := []heldView{}, ui.Table{Columns: []string{"NAME", "ITS PROJECTS MAY READ IT"}, Empty: "Tenant " + tenant + " holds no Configs or config templates."}
+	all, table := []heldView{}, ui.Table{Columns: []string{"NAME", "ITS PROJECTS MAY READ IT"}, Empty: "Tenant " + tenant + " holds no Configs."}
 	add := func(name string, labels map[string]string) {
 		v := heldView{Name: name, Private: labels[access.LabelPrivate] == "true"}
 		all = append(all, v)
