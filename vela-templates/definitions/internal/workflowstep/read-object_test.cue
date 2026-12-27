@@ -63,3 +63,38 @@ _app: {
 		reason: "Execute"
 	}
 }
+
+// An environment stands for its namespace, and its cluster where it has one.
+_project: context: project: environments: {prod: {namespace: "shop-web-prod", clusters: ["eu", "us"]}, dev: {namespace: "shop-web-dev", clusters: ["eu"]}}
+
+"uses the environment's namespace and only cluster": test.#WorkflowStepExec & _project & {
+	definition: "read-object"
+	parameter: {name: "x", environment: "dev"}
+	mocks: "vela/kube": "#Read": $returns: value: {}
+	expect: calls: "vela/kube": "#Read": [{$params: {cluster: "eu", value: metadata: namespace: "shop-web-dev"}}]
+}
+
+"cluster picks one of the environment's": test.#WorkflowStepExec & _project & {
+	definition: "read-object"
+	parameter: {name: "x", environment: "prod", cluster: "us"}
+	mocks: "vela/kube": "#Read": $returns: value: {}
+	expect: calls: "vela/kube": "#Read": [{$params: {cluster: "us", value: metadata: namespace: "shop-web-prod"}}]
+}
+
+"an environment on several clusters needs one named": test.#WorkflowStepExec & _project & {
+	definition: "read-object"
+	parameter: {name: "x", environment: "prod"}
+	expect: {phase: "failed", message: =~"environment prod is on several clusters: set cluster"}
+}
+
+"a cluster the environment is not on is refused": test.#WorkflowStepExec & _project & {
+	definition: "read-object"
+	parameter: {name: "x", environment: "dev", cluster: "us"}
+	expect: {phase: "failed", message: =~"environment dev is not on cluster us"}
+}
+
+"an environment the project does not have is refused": test.#WorkflowStepExec & _project & {
+	definition: "read-object"
+	parameter: {name: "x", environment: "qa"}
+	expect: {phase: "failed", message: =~"the project has no environment qa"}
+}

@@ -31,6 +31,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/composition"
 )
 
 func Test_applyComponentHealthToServices(t *testing.T) {
@@ -261,6 +262,19 @@ func TestFilterRemovedComponentsFromStatus(t *testing.T) {
 			expectedServices: []string{"frontend", "backend"},
 			servicesRemoved:  false,
 		},
+		{
+			name: "a composition's parts go with their component",
+			components: []common.ApplicationComponent{
+				{Name: "db", Type: "app-database"},
+			},
+			statusServices: []common.ApplicationComponentStatus{
+				{Name: "db", Namespace: "default"},
+				{Name: "db/user", Namespace: "default"},
+				{Name: "gone/user", Namespace: "default"},
+			},
+			expectedServices: []string{"db", "db/user"},
+			servicesRemoved:  true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -281,4 +295,49 @@ func TestFilterRemovedComponentsFromStatus(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A composition's health check rewrites its parts' entries in the services it
+// is iterating, so each status lands on the entry it names, not on whatever
+// entry now sits at that position.
+func TestApplyComponentHealthFollowsEntriesTheCheckRewrites(t *testing.T) {
+	ctx := monitorContext.NewTraceContext(context.Background(), "test")
+	handler := &AppHandler{
+		app: &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+			{Name: "orders", Type: "dbaas"}, {Name: "repo", Type: "github-repo"},
+		}}},
+		// A part's entry can sit ahead of its component's, as an earlier
+		// reconcile's status left them.
+		services: []common.ApplicationComponentStatus{
+			{Name: "orders/db", Cluster: "local"},
+			{Name: "orders", Cluster: "local"},
+			{Name: "repo", Cluster: "local"},
+		},
+	}
+	componentMap := map[string]common.ApplicationComponent{
+		"orders": {Name: "orders", Type: "dbaas"}, "repo": {Name: "repo", Type: "github-repo"},
+	}
+	check := func(_ context.Context, comp common.ApplicationComponent, _ *cue.Value, cluster, ns string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+		if comp.Name == "orders" {
+			handler.recordCompositionStatus("orders", cluster, ns, &composition.Result{
+				Healthy: true, Outputs: map[string]any{"host": "db.internal"},
+				Parts: []composition.Part{{Path: "orders/db", Healthy: true, Outputs: map[string]any{"host": "db.internal"}}},
+			})
+		}
+		details := map[string]string{"owner": comp.Name}
+		if comp.Name == "orders" {
+			details = map[string]string{"host": "db.internal"}
+		}
+		return true, &common.ApplicationComponentStatus{Name: comp.Name, Cluster: cluster, Healthy: true, Details: details}, nil, nil, nil
+	}
+
+	applyComponentHealthToServices(ctx, handler, componentMap, check)
+
+	got := map[string]map[string]string{}
+	for _, svc := range handler.services {
+		got[svc.Name] = svc.Details
+	}
+	assert.Equal(t, map[string]string{"host": "db.internal"}, got["orders"])
+	assert.Equal(t, map[string]string{"host": "db.internal"}, got["orders/db"])
+	assert.Equal(t, map[string]string{"owner": "repo"}, got["repo"])
 }

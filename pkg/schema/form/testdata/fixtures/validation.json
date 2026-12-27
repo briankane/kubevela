@@ -1,0 +1,213 @@
+{
+  "description": "What a save refuses, in order required, min, max, minLength, maxLength, pattern. An empty value is refused only when required. Lengths count UTF-16 code units, as JavaScript does. A message replaces every default but required's.",
+  "schema": [
+    {
+      "jsonKey": "name",
+      "label": "Name",
+      "sort": 100,
+      "uiType": "Input",
+      "validate": {
+        "required": true,
+        "minLength": 3,
+        "maxLength": 8,
+        "pattern": "^[a-z]+$"
+      }
+    },
+    {
+      "jsonKey": "replicas",
+      "label": "Replicas",
+      "sort": 100,
+      "uiType": "Number",
+      "validate": {
+        "min": 1,
+        "max": 5
+      }
+    },
+    {
+      "jsonKey": "port",
+      "label": "Port",
+      "sort": 100,
+      "uiType": "Number",
+      "validate": {
+        "min": 1,
+        "message": "Pick a port above 0"
+      }
+    },
+    {
+      "jsonKey": "emoji",
+      "label": "Emoji",
+      "sort": 100,
+      "uiType": "Input",
+      "validate": {
+        "maxLength": 2
+      }
+    },
+    {
+      "jsonKey": "ratio",
+      "label": "Ratio",
+      "sort": 100,
+      "uiType": "Number",
+      "validate": {
+        "max": 0.5
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "empty",
+      "input": {
+        "values": {
+          "name": ""
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "name",
+            "shown": true,
+            "tab": "General",
+            "required": true,
+            "errors": [
+              "This field is required."
+            ]
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "port",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "emoji",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "ratio",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "name": ""
+        }
+      }
+    },
+    {
+      "name": "every rule broken",
+      "input": {
+        "values": {
+          "name": "AB",
+          "replicas": 9,
+          "port": 0,
+          "emoji": "\ud83d\ude00\ud83d\ude00",
+          "ratio": 0.75
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "name",
+            "shown": true,
+            "tab": "General",
+            "required": true,
+            "errors": [
+              "Enter a minimum of 3 characters.",
+              "Please enter a value that conforms to the specification. ^[a-z]+$"
+            ]
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General",
+            "errors": [
+              "Enter a number less than 5"
+            ]
+          },
+          {
+            "jsonKey": "port",
+            "shown": true,
+            "tab": "General",
+            "errors": [
+              "Pick a port above 0"
+            ]
+          },
+          {
+            "jsonKey": "emoji",
+            "shown": true,
+            "tab": "General",
+            "errors": [
+              "Enter a maximum of 2 characters."
+            ]
+          },
+          {
+            "jsonKey": "ratio",
+            "shown": true,
+            "tab": "General",
+            "errors": [
+              "Enter a number less than 0.5"
+            ]
+          }
+        ],
+        "values": {
+          "name": "AB",
+          "replicas": 9,
+          "port": 0,
+          "emoji": "\ud83d\ude00\ud83d\ude00",
+          "ratio": 0.75
+        }
+      }
+    },
+    {
+      "name": "all good",
+      "input": {
+        "values": {
+          "name": "shop",
+          "replicas": 3,
+          "port": 8080,
+          "emoji": "ok"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "name",
+            "shown": true,
+            "tab": "General",
+            "required": true
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "port",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "emoji",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "ratio",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "name": "shop",
+          "replicas": 3,
+          "port": 8080,
+          "emoji": "ok"
+        }
+      }
+    }
+  ]
+}

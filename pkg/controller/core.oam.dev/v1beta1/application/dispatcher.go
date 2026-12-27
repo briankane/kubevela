@@ -17,6 +17,7 @@ limitations under the License.
 package application
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -44,7 +46,7 @@ import (
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 )
@@ -129,7 +131,7 @@ type manifestDispatcher struct {
 }
 
 func (h *AppHandler) generateDispatcher(appRev *v1beta1.ApplicationRevision, previousAppRev *v1beta1.ApplicationRevision, readyWorkload *unstructured.Unstructured, readyTraits []*unstructured.Unstructured, overrideNamespace string, annotations map[string]string,
-	autoUpdating map[string]struct{}) ([]*manifestDispatcher, error) {
+	followed map[string]struct{}) ([]*manifestDispatcher, error) {
 	// One read of the live baseline for the whole component. Every stage compares
 	// against it, so a stage running after the default one - which is where the
 	// new baseline is stamped - still sees the change that stage acted on.
@@ -198,7 +200,7 @@ func (h *AppHandler) generateDispatcher(appRev *v1beta1.ApplicationRevision, pre
 				cluster:   clusterName,
 				baseline:  baselineFor(ctx, clusterName),
 				hashes:    resolvedHashes,
-				updating:  autoUpdating,
+				updating:  followed,
 				consumes:  consumesSource,
 				trackable: !comp.SkipApplyWorkload && readyWorkload != nil,
 				settled:   settled,
@@ -391,15 +393,16 @@ func redispatchOnRun(comp *appfile.Component, autoUpdate bool) bool {
 }
 
 // componentReadsRequestRedispatch reports whether comp's render read other
-// components. What it renders follows the producers' live objects, which can
-// change while its own properties do not, so it is applied on every workflow
+// components or the Application's triggers. What it renders follows the
+// producers' live objects or what a trigger last found, which can change while
+// its own properties do not, so it is applied on every workflow
 // run like a definition that asks for that; an unchanged render is not
 // rewritten, as its render hash matches.
 func componentReadsRequestRedispatch(comp *appfile.Component) bool {
 	if comp == nil || comp.Ctx == nil {
 		return false
 	}
-	return sources.HasComponentScope(comp.Ctx.GetCtx())
+	return sources.HasComponentScope(comp.Ctx.GetCtx()) || sources.ReadsTriggers(comp.Ctx.GetCtx())
 }
 
 func componentPropertiesChanged(comp *appfile.Component, appRev *v1beta1.ApplicationRevision) bool {
@@ -416,8 +419,8 @@ func componentPropertiesChanged(comp *appfile.Component, appRev *v1beta1.Applica
 		return true
 	}
 
-	// Type changed
-	if revComponent.Type != comp.Type {
+	// Type changed. Both are as written: comp.Type names a pinned type by its revision, "webservice-v1".
+	if revComponent.Type != cmp.Or(comp.Reference, comp.Type) {
 		return true
 	}
 
@@ -469,8 +472,8 @@ type sourceRefreshInputs struct {
 	settled bool
 }
 
-// autoUpdatingSourceChanged reports whether a binding this component opted into
-// auto-updating has re-resolved since the live workload was stamped.
+// autoUpdatingSourceChanged reports whether a binding in in.updating (followedSources) that this component reads
+// has re-resolved since the live workload was stamped.
 //
 // Source values are substituted at render time and are invisible to the raw spec
 // comparison the caller does, which still sees only the unresolved expression.
@@ -582,6 +585,11 @@ func liveResolvedSourceHashes(ctx context.Context, cli client.Client, clusterNam
 	if err := cli.Get(getCtx, client.ObjectKey{Namespace: workload.GetNamespace(), Name: workload.GetName()}, live); err != nil {
 		return nil
 	}
+	return stampedSourceHashes(live)
+}
+
+// stampedSourceHashes are the hashes that stampResolvedSourceHashes put on a workload, by source.
+func stampedSourceHashes(live *unstructured.Unstructured) map[string]string {
 	raw := live.GetAnnotations()[oam.AnnotationSourceResolvedHash]
 	if raw == "" {
 		return nil
@@ -611,6 +619,19 @@ func sourceAutoUpdateEnabled(src v1beta1.ApplicationSource, defaultOn, pinned bo
 		return *src.AutoUpdate
 	}
 	return defaultOn && !pinned
+}
+
+// followedSources are those whose changed value has a component applied again: every one as the
+// workflow runs, and between runs those that update automatically.
+func (h *AppHandler) followedSources(all []v1beta1.ApplicationSource) map[string]struct{} {
+	if h.outsideWorkflow {
+		return autoUpdatingSources(all, sourceAutoUpdateDefault(), metav1.HasAnnotation(h.app.ObjectMeta, oam.AnnotationPublishVersion))
+	}
+	out := make(map[string]struct{}, len(all))
+	for _, src := range all {
+		out[src.Name] = struct{}{}
+	}
+	return out
 }
 
 // autoUpdatingSources is the set of binding names whose changes re-dispatch.

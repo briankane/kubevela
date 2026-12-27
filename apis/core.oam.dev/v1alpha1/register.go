@@ -55,8 +55,27 @@ var (
 	WorkflowGroupVersionKind = SchemeGroupVersion.WithKind(WorkflowKind)
 )
 
+// Tenancy meta (KEP-2.36).
+var (
+	TenantGroupVersionKind          = SchemeGroupVersion.WithKind("Tenant")
+	ProjectGroupVersionKind         = SchemeGroupVersion.WithKind("Project")
+	TenantPlaneGroupVersionKind     = SchemeGroupVersion.WithKind("TenantPlane")
+	TenantBlueprintGroupVersionKind = SchemeGroupVersion.WithKind("TenantBlueprint")
+)
+
+// Component meta
+var (
+	ComponentKind             = "Component"
+	ComponentGroupVersionKind = SchemeGroupVersion.WithKind(ComponentKind)
+)
+
 func init() {
 	SchemeBuilder.Register(&Policy{}, &PolicyList{})
+	SchemeBuilder.Register(&Tenant{}, &TenantList{}, &Project{}, &ProjectList{},
+		&TenantPlane{}, &TenantPlaneList{}, &TenantPlaneRevision{}, &TenantPlaneRevisionList{},
+		&TenantBlueprint{}, &TenantBlueprintList{}, &TenantBlueprintRevision{}, &TenantBlueprintRevisionList{},
+		&ApplicationTemplate{}, &ApplicationTemplateList{}, &ApplicationTemplateRevision{}, &ApplicationTemplateRevisionList{},
+		&Component{}, &ComponentList{})
 	SchemeBuilder.Register(&wfTypesv1alpha1.Workflow{}, &wfTypesv1alpha1.WorkflowList{})
 	_ = SchemeBuilder.AddToScheme(k8sscheme.Scheme)
 }

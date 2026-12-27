@@ -113,7 +113,7 @@ func TestSourceForNeedsASource(t *testing.T) {
 func TestPullCrateChartWrapsTheTransportError(t *testing.T) {
 	_, err := pullCrateChart(context.Background(), &component.Registry{Name: "gh", Git: &component.GitAddonSource{URL: "https://github.com/o/r"}}, "s3", "")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `crate "s3": pull OCI chart`)
+	assert.Contains(t, err.Error(), `"s3": pull OCI chart`)
 	assert.Contains(t, err.Error(), `registry "gh" is not an OCI registry`)
 }
 

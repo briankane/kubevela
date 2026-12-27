@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/logging"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	webhookutils "github.com/oam-dev/kubevela/pkg/webhook/utils"
 )
 
@@ -71,6 +72,9 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if err := nesting.CheckJSONStrings(req.Object.Raw, nesting.MaxDepth); err != nil {
 			return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 		}
+	}
+	if msg := tenancy.LocalDefinitionRefusal(ctx, h.Client, req, "component"); msg != "" {
+		return admission.Denied(msg)
 	}
 	startTime := time.Now()
 	ctx = logging.WithRequestID(ctx, string(req.UID))
@@ -185,6 +189,16 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			}
 		}
 
+		// A composition is judged against its type; a definition of no type
+		// with #apply, #read or #delete is refused.
+		if !specUnchanged {
+			if err := webhookutils.ValidateComposition(ctx, obj); err != nil {
+				logger.WithStep("validate-composition").WithError(err).Error(err, "ComponentDefinition refused as a composition")
+				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
+			}
+		}
+		isComposition := obj.Spec.Type == v1beta1.ComponentTypeComposition
+
 		// Validate CUE template
 		if obj.Spec.Schematic != nil && obj.Spec.Schematic.CUE != nil && !specUnchanged {
 			logger.WithStep("validate-cue").Debug("Validating CUE template syntax and semantics for ComponentDefinition schematic")
@@ -237,14 +251,18 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			} else if err := webhookutils.GuardCuexTemplate(ctx, cueTemplate); err != nil {
 				logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template refused by the admission guard")
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
+			} else if isComposition {
+				// Compiled against the CompositionCompiler by ValidateComposition.
 			} else if err := webhookutils.ValidateCuexTemplate(ctx, cueTemplate); err != nil {
 				logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 			}
 
-			if err := webhookutils.ValidateOutputResourcesExist(cueTemplate, h.Client.RESTMapper(), obj); err != nil {
-				logger.WithStep("validate-output-resources").WithError(err).Error(err, "CUE template references output resources that don't exist in cluster - unknown resource types detected")
-				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
+			if !isComposition {
+				if err := webhookutils.ValidateOutputResourcesExist(cueTemplate, h.Client.RESTMapper(), obj); err != nil {
+					logger.WithStep("validate-output-resources").WithError(err).Error(err, "CUE template references output resources that don't exist in cluster - unknown resource types detected")
+					return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
+				}
 			}
 			logger.WithStep("validate-cue").WithSuccess(true).Debug("CUE template validation completed successfully - template is syntactically correct and all output resources exist")
 		}

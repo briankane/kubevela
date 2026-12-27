@@ -50,6 +50,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -103,7 +105,10 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
   vela status first-vela-app -o jsonpath='{.status}'
   
   # Get Application metrics status
-  vela status first-vela-app --metrics`,
+  vela status first-vela-app --metrics
+
+  # Show each trigger, its last firings and what its source last found
+  vela status first-vela-app --triggers`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// check args
 			argsLength := len(args)
@@ -174,6 +179,10 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 				}, outputFormat, cmd.OutOrStdout())
 			}
 
+			if showTriggers, err := cmd.Flags().GetBool("triggers"); showTriggers && err == nil {
+				return printAppTriggers(newClient, namespace, appName, outputFormat, cmd.OutOrStdout(), time.Now())
+			}
+
 			if showDeps, err := cmd.Flags().GetBool("dependencies"); showDeps && err == nil {
 				component, _ := cmd.Flags().GetString("component")
 				return printAppDependencies(newClient, namespace, appName, Filter{Component: component}, outputFormat, cmd.OutOrStdout())
@@ -191,15 +200,16 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 	}
 	cmd.Flags().StringP("svc", "s", "", "service name")
 	cmd.Flags().BoolP("endpoint", "p", false, "show all service endpoints of the application")
-	cmd.Flags().StringP("component", "c", "", "filter the endpoints or pods by component name")
+	cmd.Flags().StringP("component", "c", "", "filter the endpoints or pods by component name, or a composition part's path (front/web)")
 	cmd.Flags().StringP("cluster", "", "", "filter the endpoints or pods by cluster name")
 	cmd.Flags().BoolP("tree", "t", false, "display the application resources into tree structure")
 	cmd.Flags().BoolP("pod", "", false, "show pod list of the application")
 	cmd.Flags().BoolVarP(&detail, "detail", "d", false, "display more details in the application like input/output data in context. Note that if you want to show the realtime details of application resources, please use it with --tree")
 	cmd.Flags().StringP("detail-format", "", "inline", "the format for displaying details, must be used with --detail. Can be one of inline, wide, list, table, raw.")
-	cmd.Flags().StringVarP(&outputFormat, "output", "o", "", "output format, also applies to --sources. One of: (json, yaml, jsonpath)")
+	cmd.Flags().StringVarP(&outputFormat, "output", "o", "", "output format, also applies to --sources and --triggers. One of: (json, yaml, jsonpath)")
 	cmd.Flags().BoolP("metrics", "m", false, "show resource quota and consumption metrics of the application")
 	cmd.Flags().BoolP("dependencies", "", false, "show what each component depends on: dependsOn, inputs, and the components its property expressions read")
+	cmd.Flags().BoolP("triggers", "", false, "show each trigger in spec.triggers: what fires it, what it does, its last firings and what its source last found")
 	cmd.Flags().BoolP("sources", "", false, "show what the application read from its declared sources, and which component, trait or workflow step used each value")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
@@ -225,16 +235,21 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	if ready := readyConditionText(app); ready != "" {
 		table.AddRow("  Ready:", cmdutil.SanitizeTerminalLine(ready))
 	}
+	if lost := app.Status.GetCondition("AccessWithdrawn"); lost.Status == corev1.ConditionTrue {
+		table.AddRow("  Access:", cmdutil.SanitizeTerminalLine(lost.Message))
+	}
 	cmd.Printf("%s\n\n", table.String())
+	printReconciliation(ioStreams, app)
 	if err := printWorkflowStatus(c, ioStreams, appName, namespace, detail); err != nil {
 		return err
 	}
-	if err := loopCheckStatus(c, ioStreams, appName, namespace); err != nil {
+	if err := loopCheckStatus(newRevisionReader(velaC, c), ioStreams, appName, namespace); err != nil {
 		return err
 	}
 	// After Services: a source feeds components, so it reads as context for what
 	// is above it rather than as a preamble to the workflow.
 	printSourcesOverview(ioStreams, app)
+	printTriggersOverview(ioStreams, app, time.Now())
 	return nil
 }
 
@@ -313,6 +328,38 @@ func withRedirect(redirects map[string]string, kind, typ string) string {
 		return fmt.Sprintf("%s (redirected to %s)", typ, to)
 	}
 	return typ
+}
+
+// servicesParts is the Application's composition parts keyed by cluster and
+// path, as its services are named. A tracker that cannot be read leaves the
+// services as they would read without compositions.
+func servicesParts(c client.Client, app *v1beta1.Application) map[string]composition.RecordedPart {
+	parts, err := composition.ReadParts(context.Background(), c, app)
+	if err != nil || len(parts) == 0 {
+		return nil
+	}
+	byName := make(map[string]composition.RecordedPart, len(parts))
+	for _, p := range parts {
+		cluster := p.Cluster
+		if cluster == "" {
+			cluster = multicluster.ClusterLocalName
+		}
+		byName[cluster+"/"+p.Path] = p
+	}
+	return byName
+}
+
+// partHealth is a part's health as status prints it: an unsettled part is
+// still being made, and a part that is not healthy names its state.
+func partHealth(p composition.RecordedPart) string {
+	switch state := p.State(); state {
+	case composition.StateHealthy:
+		return emojiSucceed
+	case composition.StateProgressing:
+		return emojiExecuting + state
+	default:
+		return emojiFail + state
+	}
 }
 
 func getComponentType(app *v1beta1.Application, name string) string {
@@ -432,6 +479,7 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 	}
 
 	redirects := redirectedTypes(remoteApp)
+	parts := servicesParts(c, remoteApp)
 	if len(remoteApp.Status.Services) > 0 {
 		ioStreams.Infof("Services:\n\n")
 	}
@@ -449,21 +497,39 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 		if comp.Namespace != "" {
 			ioStreams.Infof("%s", fmt.Sprintf("    Namespace: %s\n", cmdutil.SanitizeTerminalLine(comp.Namespace)))
 		}
-		ioStreams.Infof("    Type: %s\n", cmdutil.SanitizeTerminalLine(withRedirect(redirects, "ComponentDefinition", getComponentType(specApp, compName))))
+		part, isPart := parts[comp.Cluster+"/"+compName]
+		compType := getComponentType(specApp, compName)
+		if isPart && strings.Contains(compName, "/") {
+			compType = part.Type
+		}
+		ioStreams.Infof("    Type: %s\n", cmdutil.SanitizeTerminalLine(withRedirect(redirects, "ComponentDefinition", compType)))
 
 		var healthEmoji = emojiSucceed
 		if !comp.Healthy {
 			healthEmoji = emojiFail
 		}
+		if isPart {
+			healthEmoji = partHealth(part)
+		}
 		ioStreams.Infof("    Health: %s\n", healthEmoji)
 		if comp.Message != "" {
 			ioStreams.Infof("      Message: %s\n", indentContinuations(cmdutil.SanitizeTerminal(comp.Message), "        "))
+		}
+		if m := comp.Migration; m != nil {
+			ioStreams.Infof("    Migration: %s\n", cmdutil.SanitizeTerminalLine(fmt.Sprintf("%s from %s to %s, by Operation %s", m.State, m.From, m.To, m.Operation)))
 		}
 		if len(comp.Details) > 0 {
 			ioStreams.Infof("      Status Details: \n")
 			for k, v := range comp.Details {
 				ioStreams.Infof("        %s: %s\n", cmdutil.SanitizeTerminalLine(k), cmdutil.SanitizeTerminal(v))
 			}
+		}
+		if isPart && len(part.Records) > 0 {
+			records := make([]string, 0, len(part.Records))
+			for _, r := range part.Records {
+				records = append(records, strings.TrimSpace(r.Kind+" "+recordID(r)))
+			}
+			ioStreams.Infof("    Outside the cluster: %s\n", cmdutil.SanitizeTerminalLine(strings.Join(records, ", ")))
 		}
 
 		// workload Must found
@@ -656,12 +722,17 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		return err
 	}
 	ctx := context.Background()
-	_, currentRT, historyRTs, _, err := appkeeper.ListApplicationResourceTrackers(ctx, cli, app)
+	rootRT, currentRT, historyRTs, _, err := appkeeper.ListApplicationResourceTrackers(ctx, cli, app)
 	if err != nil {
 		return err
 	}
+	for _, rt := range append([]*v1beta1.ResourceTracker{currentRT}, historyRTs...) {
+		if rt != nil {
+			rt.Spec.ManagedResources = componentdispatch.ExpandComponents(ctx, cli, rt.Spec.ManagedResources)
+		}
+	}
 
-	clusterNameMapper, err := multicluster.NewClusterNameMapper(context.Background(), cli)
+	clusterNameMapper, err := clusterNames(ctx, c, cli, appNs)
 	if err != nil {
 		return errors.Wrapf(err, "failed to get cluster mapper")
 	}
@@ -685,7 +756,8 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		}
 		options.DetailRetriever = msgRetriever
 	}
-	options.PrintResourceTree(cmd.OutOrStdout(), placements, currentRT, historyRTs)
+	options.PrintResourceTree(cmd.OutOrStdout(), placements, withCompositionObjects(currentRT, rootRT), historyRTs)
+	printCompositionRecords(cmd.OutOrStdout(), rootRT, time.Now())
 	return nil
 }
 

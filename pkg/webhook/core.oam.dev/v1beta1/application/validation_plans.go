@@ -137,6 +137,11 @@ func planApplication(app *v1beta1.Application, appScoped func(string) bool) []bl
 			}
 		}
 	}
+	for i, at := range app.Spec.Triggers {
+		add(at.Source.Properties, blobPlan{base: field.NewPath("spec", "triggers").Index(i).Child("source", "properties"),
+			surface: sources.SurfaceTrigger, ctxSchema: propexpr.TriggerContext, sourceIndex: -1,
+			targetKind: triggerTarget, targetType: at.Source.Type})
+	}
 	for i, src := range app.Spec.Sources {
 		add(src.Properties, blobPlan{base: field.NewPath("spec", "sources").Index(i).Child("properties"),
 			surface: sources.SurfaceSource, ctxSchema: propexpr.ComponentContext, sourceIndex: i, binding: src.Name,
@@ -144,6 +149,10 @@ func planApplication(app *v1beta1.Application, appScoped func(string) bool) []bl
 	}
 	return out
 }
+
+// triggerTarget marks the blob planned for a trigger's source properties,
+// which feed the trigger's own parsing rather than a definition.
+const triggerTarget = "trigger"
 
 // forEachItemsTarget marks the blob planned for a step's forEach.items.
 const forEachItemsTarget = "forEach.items"
@@ -492,6 +501,8 @@ type typing struct {
 	// no context, so the typing holds it to stop inferring loop items once the
 	// request is done.
 	ctx context.Context
+	// offers is the context every source's consumer has, or nil where it is the registry's for the surface.
+	offers *propexpr.ContextSchema
 }
 
 func newTyping(ctx context.Context, schemas map[string]string, loadProduced func() map[string]schema.Produced) *typing {
@@ -500,12 +511,12 @@ func newTyping(ctx context.Context, schemas map[string]string, loadProduced func
 }
 
 func (t *typing) env(ctxSchema propexpr.ContextSchema) (*cel.Env, error) {
-	if env, ok := t.envs[ctxSchema.Surface]; ok {
+	if env, ok := t.envs[ctxSchema.ID()]; ok {
 		return env, nil
 	}
 	env, err := celexpr.EnvForContext(t.schemas, ctxSchema)
 	if err == nil && ctxSchema.Surface != "" {
-		t.envs[ctxSchema.Surface] = env
+		t.envs[ctxSchema.ID()] = env
 	}
 	return env, err
 }
@@ -637,7 +648,10 @@ func sourceParameterWording(sourceType string) wording {
 // consumerContexts is the context of each surface consuming a binding: a
 // source's properties are evaluated in its consumer's context. A binding nothing
 // consumes resolves nowhere, and is typed as a component would read it.
-func consumerContexts(surfaces []string) []propexpr.ContextSchema {
+func (t *typing) consumerContexts(surfaces []string) []propexpr.ContextSchema {
+	if t.offers != nil {
+		return []propexpr.ContextSchema{*t.offers}
+	}
 	if len(surfaces) == 0 {
 		return []propexpr.ContextSchema{propexpr.ComponentContext}
 	}

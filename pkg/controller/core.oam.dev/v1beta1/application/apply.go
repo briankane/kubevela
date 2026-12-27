@@ -25,7 +25,9 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -42,11 +44,13 @@ import (
 	terraforv1beta2 "github.com/oam-dev/terraform-controller/api/v1beta2"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/componenthealth"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -65,6 +69,37 @@ type AppHandler struct {
 	client.Client
 	// apiReader reads past the cache: the Reconciler's, nil when it has none.
 	apiReader client.Reader
+	// clusterReader reads past the cache from the cluster a context names: the
+	// Reconciler's, nil when it has none.
+	clusterReader client.Reader
+	// componentReconcilerTimeout and recorder report dispatched Components vela-agent has
+	// not applied in time: the Reconciler's.
+	componentReconcilerTimeout time.Duration
+	recorder                   event.Recorder
+	// agentRenderInterval is the least time between renders while vela-agent has yet to report
+	// a Component healthy: the Reconciler's.
+	agentRenderInterval time.Duration
+	// waitingOnAgent is set when this reconcile found a dispatched Component not yet healthy,
+	// and waitedOn holds those Components as last read or written.
+	waitingOnAgent atomic.Bool
+	waitedOn       []waitedComponent
+	// componentKeys signs dispatched Components and opens sealed observations: the
+	// Reconciler's, nil when dispatch is off.
+	componentKeys ComponentKeys
+	keyRingMu     sync.Mutex
+	ring          *componentdispatch.KeyRing
+	// live holds this reconcile's reads and writes of dispatched Components, by cluster/namespace/name.
+	liveMu sync.Mutex
+	live   map[string]*v1alpha1.Component
+	// tombstoneWaits names, in the order met, the Components whose delete waits on vela-agent
+	// collecting their resources.
+	tombstoneWaits []string
+	// writing holds the payload Secrets this reconcile is delivering, by cluster/namespace/name,
+	// which the hub writes as itself before the Component that names them exists.
+	// agentKeys holds each cluster's vela-agent status key, read once per reconcile.
+	agentKeys sync.Map
+	writingMu sync.Mutex
+	writing   map[string]bool
 
 	app           *v1beta1.Application
 	currentAppRev *v1beta1.ApplicationRevision
@@ -88,6 +123,17 @@ type AppHandler struct {
 	// recordRefusal is a dispatch's refusal at the tracker decode ceiling in this reconcile
 	// (keepRecordRefusal), reported as resourcesRecordedCondition.
 	recordRefusal atomic.Pointer[resourcetracker.RecordRefusedError]
+	// destinationRefusals are the clusters that refused a dispatch as the project (keepDestinationRefusal), reported as
+	// destinationAllowedCondition.
+	destinationRefusals destinationRefusals
+	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
+	blueprintGates blueprintGates
+	// migrations are the components changing type through an Operation, or nil where there are none.
+	migrations *migrations
+	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
+	madeDestinations sync.Map
+	// statusDetails are each component's status details as CUE typed them (StatusDetails).
+	statusDetails sync.Map
 	// lastReportedSources is what the Application arrived with, captured before
 	// this reconcile reports anything over it.
 	lastReportedSources []common.ApplicationSourceStatus
@@ -95,9 +141,18 @@ type AppHandler struct {
 	// keptSourceReads is, by source, what the current run's steps read as the
 	// last report gave it, for steps that do not read again this reconcile.
 	keptSourceReads map[string]*common.ApplicationSourceStatus
+	// outsideWorkflow is that components are applied between runs of the workflow.
+	outsideWorkflow bool
+	// ranBefore is that the workflow had succeeded before this reconcile, so what is live is what it applied.
+	ranBefore bool
+	// movedSources are those that a component reads another value of than it runs with.
+	movedSources map[string]bool
 	// stepReads is, by workflow step, the steps it waits on because a component
 	// it applies reads theirs (appfile.StepReadDependencies).
 	stepReads map[string][]string
+
+	// compRuns is this reconcile's composition engine; see compositions.
+	compRuns *compositionRuns
 
 	// Application-scoped PolicyDefinitions that were resolved and applied
 	// These need to be stored in the ApplicationRevision for version pinning
@@ -155,23 +210,32 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 		}))
 		defer subCtx.Commit("finish create appHandler")
 	}
-	resourceHandler, err := appkeeper.New(ctx, r.Client, app)
+	h := &AppHandler{
+		Client:                      r.Client,
+		apiReader:                   r.APIReader,
+		clusterReader:               r.ClusterReader,
+		componentReconcilerTimeout:  r.ComponentReconcilerTimeout,
+		agentRenderInterval:         r.ComponentAgentRenderInterval,
+		recorder:                    r.Recorder,
+		componentKeys:               r.ComponentKeys,
+		app:                         app,
+		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
+	}
+	resourceHandler, err := appkeeper.New(ctx, r.Client, app, h.keeperOptions)
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create resourceKeeper")
 	}
-	return &AppHandler{
-		Client:                      r.Client,
-		apiReader:                   r.APIReader,
-		app:                         app,
-		resourceKeeper:              resourceHandler,
-		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
-	}, nil
+	h.resourceKeeper = resourceHandler
+	return h, nil
 }
 
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
-	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
+	if err := h.makeDestinations(ctx, manifests); err != nil {
+		return err
+	}
+	if err := h.keepDestinationRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, adoptFromContext(ctx))); err != nil {
 		return h.keepRecordRefusal(err)
 	}
 	// A Package just applied is one a definition may use at once.
@@ -329,7 +393,7 @@ func (h *AppHandler) collectTraitHealthStatus(comp *appfile.Component, tr *appfi
 		traitOverrideNamespace = appRev.GetNamespace()
 		pCtx.SetCtx(pkgmulticluster.WithCluster(pCtx.GetCtx(), pkgmulticluster.Local))
 	}
-	_accessor := util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, traitOverrideNamespace)
+	_accessor := h.resourceNamespaces(traitOverrideNamespace)
 	templateContext, err := tr.GetTemplateContext(pCtx, h.Client, _accessor)
 	if err != nil {
 		return common.ApplicationTraitStatus{}, nil, errors.WithMessagef(err, "app=%s, comp=%s, trait=%s, get template context error", appName, comp.Name, tr.Name)
@@ -391,6 +455,9 @@ func (h *AppHandler) collectWorkloadHealthStatus(ctx context.Context, comp *appf
 			if statusResult.Details != nil {
 				status.Details = statusResult.Details
 			}
+			if evaluated, ok := templateContext["status"].(map[string]interface{}); ok {
+				h.statusDetails.Store(comp.Name, evaluated["details"])
+			}
 		} else {
 			status.Healthy = false
 		}
@@ -404,7 +471,7 @@ func (h *AppHandler) collectWorkloadHealthStatus(ctx context.Context, comp *appf
 func (h *AppHandler) collectHealthStatus(ctx context.Context, comp *appfile.Component, overrideNamespace string, skipWorkload bool, traitFilters ...TraitFilter) (*common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, bool, error) {
 	output := new(unstructured.Unstructured)
 	outputs := make([]*unstructured.Unstructured, 0)
-	accessor := util.NewApplicationResourceNamespaceAccessor(h.app.Namespace, overrideNamespace)
+	accessor := h.resourceNamespaces(overrideNamespace)
 	var (
 		status = common.ApplicationComponentStatus{
 			Name:               comp.Name,
@@ -422,7 +489,10 @@ func (h *AppHandler) collectHealthStatus(ctx context.Context, comp *appfile.Comp
 	// Reported on every path out, including the ones that give up: the resolver
 	// records what it knows before handing an error back, so a render that
 	// failed still has something to say about why.
-	defer func() { h.recordComponentSourceReads(comp, &status) }()
+	defer func() {
+		h.recordComponentSourceReads(comp, &status)
+		h.noteMovedSources(comp, output)
+	}()
 	if !skipWorkload {
 		isHealth, output, outputs, err = h.collectWorkloadHealthStatus(ctx, comp, &status, accessor)
 		if err != nil {
@@ -853,6 +923,7 @@ func (h *AppHandler) sourceStatusList() []common.ApplicationSourceStatus {
 		}
 		effective := sourceAutoUpdateEnabled(src, autoUpdateDefault, pinned)
 		entry.AutoUpdate = &effective
+		entry.UpdateAvailable = !effective && h.movedSources[src.Name]
 		// A bool cannot say why it is false, and one case is worth the words: the
 		// default would have turned it on and a pin took it away. The other two -
 		// the gate is off, or the author set autoUpdate: false - need no message.
@@ -888,6 +959,29 @@ func (h *AppHandler) recordComponentSourceReads(comp *appfile.Component, status 
 		cluster = multicluster.ClusterLocalName
 	}
 	h.recordSourceResolution(sourceKindComponent, status.Name, comp.Type, cluster, status.Namespace, resolvedStatuses)
+}
+
+// noteMovedSources compares what comp read just now with what its live workload was applied with. A source the
+// workload has no hash of is not known to have moved.
+func (h *AppHandler) noteMovedSources(comp *appfile.Component, live *unstructured.Unstructured) {
+	if !h.ranBefore || live == nil {
+		return
+	}
+	hashes, ok := resolvedSourceHashes(comp)
+	if !ok {
+		return
+	}
+	applied := stampedSourceHashes(live)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for name, hash := range hashes {
+		if was := applied[name]; was != "" && was != hash {
+			if h.movedSources == nil {
+				h.movedSources = map[string]bool{}
+			}
+			h.movedSources[name] = true
+		}
+	}
 }
 
 func mapToRawExtension(v map[string]interface{}) (*runtime.RawExtension, error) {
@@ -1008,6 +1102,10 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			continue
 		}
 
+		if h.migrations.hold(comp, svc.Cluster) != "" {
+			continue
+		}
+
 		// Parse the component to get all traits
 		wl, err := appParser.ParseComponentFromRevisionAndClient(ctx.GetContext(), comp, h.currentAppRev)
 		if err != nil {
@@ -1049,6 +1147,7 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		var noLiveOutput string
 		manifest, err := af.GenerateComponentManifest(wl, func(ctxData *velaprocess.ContextData) {
 			withComponentScope(ctxData, scope)
+			h.withTriggerScope(ctxData, comp)
 			if svc.Namespace != "" {
 				ctxData.Namespace = svc.Namespace
 			}
@@ -1076,12 +1175,20 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			}
 		})
 		if err != nil {
-			errs = append(errs, postDispatchManifestError(err, comp.Name, noLiveOutput))
+			err = postDispatchManifestError(err, comp.Name, noLiveOutput)
+			errs = append(errs, err)
+			h.addServiceStatus(true, withFailedPostDispatchTraits(svc, postDispatchTraits, err.Error()))
 			continue
+		}
+		if svc.Namespace != "" && h.forcedNamespace(svc.Namespace) == "" {
+			af.DefaultNamespace(manifest, svc.Namespace)
+		}
+		if err := af.SetOAMContract(manifest); err != nil {
+			return errors.WithMessagef(err, "failed to set the OAM contract on PostDispatch traits of component %s", comp.Name)
 		}
 
 		// Render traits
-		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, svc.Namespace)
+		_, readyTraits, err := renderComponentsAndTraits(manifest, h.currentAppRev, svc.Cluster, h.forcedNamespace(svc.Namespace))
 		if err != nil {
 			errs = append(errs, errors.WithMessagef(err, "failed to render PostDispatch traits for component %s", comp.Name))
 			continue
@@ -1095,8 +1202,8 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			})
 		}
 
-		// Dispatch the traits
-		dispatchCtx := multicluster.ContextWithClusterName(ctx.GetContext(), svc.Cluster)
+		// Dispatch the traits, adopting any a Component of this component still controls.
+		dispatchCtx := contextWithAdoptFrom(multicluster.ContextWithClusterName(ctx.GetContext(), svc.Cluster), h.dispatchedFrom(comp.Name))
 		if err := h.Dispatch(dispatchCtx, h.Client, svc.Cluster, common.WorkflowResourceCreator, readyTraits...); err != nil {
 			errs = append(errs, errors.WithMessagef(err, "failed to dispatch PostDispatch traits for component %s", comp.Name))
 			continue
@@ -1124,6 +1231,28 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 		}
 	}
 	return velaerrors.AggregateErrors(errs)
+}
+
+// withFailedPostDispatchTraits returns svc with traits recorded as unhealthy
+// with msg, in place of any status they had, so a trait that fails to render
+// shows in status.services instead of being left out.
+func withFailedPostDispatchTraits(svc common.ApplicationComponentStatus, traits []*appfile.Trait, msg string) common.ApplicationComponentStatus {
+	failed := make(map[string]bool, len(traits))
+	for _, tr := range traits {
+		failed[tr.Name] = true
+	}
+	statuses := make([]common.ApplicationTraitStatus, 0, len(svc.Traits)+len(traits))
+	for _, ts := range svc.Traits {
+		if !failed[ts.Type] {
+			statuses = append(statuses, ts)
+		}
+	}
+	for _, tr := range traits {
+		statuses = append(statuses, common.ApplicationTraitStatus{Type: tr.Name, Healthy: false, Message: msg})
+	}
+	svc.Traits = statuses
+	svc.Healthy = false
+	return svc
 }
 
 // postDispatchManifestError is the failure to generate a component's PostDispatch

@@ -44,6 +44,7 @@ import (
 	"k8s.io/klog/v2"
 	"k8s.io/utils/strings/slices"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	ctrlEvent "sigs.k8s.io/controller-runtime/pkg/event"
@@ -66,10 +67,15 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
@@ -79,10 +85,13 @@ import (
 	"github.com/oam-dev/kubevela/pkg/monitor/metrics"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/scopecatalog"
 	"github.com/oam-dev/kubevela/pkg/scopeconfine"
+	"github.com/oam-dev/kubevela/pkg/sources"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/workflow"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 	"github.com/oam-dev/kubevela/version"
@@ -114,10 +123,34 @@ type Reconciler struct {
 	// APIReader reads Applications from the API server, past the cache. Without it a reconcile
 	// trusts the cache, and a status write that conflicts is not retried.
 	APIReader client.Reader
+	// ClusterReader reads past the cache from the cluster a context names, as reads of
+	// dispatched Components must. Without it they go through APIReader, which reads the hub.
+	ClusterReader client.Reader
+	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
+	// before its Application reports it; defaultComponentReconcilerTimeout when zero.
+	ComponentReconcilerTimeout time.Duration
+	// ComponentAgentRenderInterval is the least time between renders of an Application waiting
+	// on vela-agent; defaultComponentAgentRenderInterval when zero.
+	ComponentAgentRenderInterval time.Duration
+	// ComponentAgentHealthInterval is how often such an Application reads its Components between
+	// renders; defaultComponentAgentHealthInterval when zero.
+	ComponentAgentHealthInterval time.Duration
+	// agentWaits is what each Application waiting on vela-agent waits on, by namespaced name;
+	// nil reads no Component between renders.
+	agentWaits *sync.Map
+	// ComponentKeys signs the Components dispatched for Applications that opt in
+	// (oam.AnnotationDispatch), and opens what vela-agent sealed. Nil when Component
+	// dispatch is off.
+	ComponentKeys ComponentKeys
+	// componentKeysNamespace holds the signing keys Secret, watched so that a new active key
+	// re-signs every dispatched Application's Components.
+	componentKeysNamespace string
 	options
 	// ownWrites holds, per existing Application, the resourceVersion of the last copy a reconcile
 	// finished with, its own status write included. Nil turns the read-your-writes check off.
 	ownWrites *sync.Map
+	// triggers runs spec.triggers; nil when EnableApplicationTriggers is off.
+	triggers *appTriggers
 }
 
 type options struct {
@@ -152,8 +185,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		} else {
 			auth.ForgetIdentityBinding(req.Namespace, req.Name)
 			deleteApplicationMetrics(req.Name, req.Namespace)
+			r.forgetAgentWait(req.NamespacedName)
 			if r.ownWrites != nil {
 				r.ownWrites.Delete(req.NamespacedName)
+			}
+			if r.triggers != nil {
+				r.triggers.remove(req.NamespacedName)
 			}
 		}
 		return r.result(client.IgnoreNotFound(err)).ret()
@@ -189,7 +226,26 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		// Another controller owns it now; the series this one exported for it would otherwise
 		// stay until this controller restarts.
 		deleteApplicationMetrics(app.Name, app.Namespace)
+		if r.triggers != nil {
+			r.triggers.remove(req.NamespacedName)
+		}
 		return ctrl.Result{}, nil
+	}
+	// Triggers run while the Application exists and this controller owns it; a terminating one
+	// has no workflow left to restart.
+	if r.triggers != nil {
+		if app.GetDeletionTimestamp() == nil {
+			// Every surface of this reconcile reads `triggers` from here: policies,
+			// renders, workflow steps and the sources they resolve.
+			if scope := r.triggers.syncWritten(ctx, app); scope != nil {
+				ctx = sources.WithTriggerScope(ctx, scope)
+			}
+		} else {
+			r.triggers.remove(req.NamespacedName)
+		}
+	}
+	if r.waitOnlyOnAgent(ctx, app) {
+		return ctrl.Result{RequeueAfter: r.agentHealthInterval()}, nil
 	}
 
 	timeReporter := timeReconcile(app)
@@ -211,6 +267,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	if feature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication) {
 		ctx = velaconfig.WithConsumerUser(ctx, auth.GetUserInfoInAnnotation(&app.ObjectMeta))
 	}
+	ctx = withTenancy(ctx, r.Client, app)
 	logCtx.SetContext(ctx)
 	setVelaVersion(app)
 	logCtx.AddTag("publish_version", app.GetAnnotations()[oam.AnnotationPublishVersion])
@@ -236,6 +293,27 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	}
 	if endReconcile {
 		return result, nil
+	}
+
+	if err := r.holdFromOlderControllers(ctx, app); err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationStarting)
+	}
+	hold, err := r.holdUpgrade(logCtx, app)
+	if err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationStarting)
+	}
+	if hold.Held {
+		again := removalRequeue
+		if hold.Reason == tenancy.RemovalReleased {
+			again = time.Second
+		}
+		return r.result(nil).requeue(again).ret()
+	}
+	// What a template makes stands in for the spec from here on, in memory. Where it cannot be rendered nothing below runs,
+	// so what the Application deployed keeps running.
+	if err := apptemplate.Expand(ctx, r.Client, app); err != nil {
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
+		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition(templateCondition, err), common.ApplicationRendering)
 	}
 
 	// A retired definition stops the whole Application before anything
@@ -294,6 +372,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition("Parsed", err), common.ApplicationRendering)
 	}
+	// Read from the spec that runs, which under a publishVersion pin is its revision's.
+	if app.Status.Template, err = apptemplate.Status(ctx, r.Client, app); err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRendering)
+	}
+	if app.Spec.Template != nil {
+		app.Status.SetConditions(condition.ReadyCondition(templateCondition))
+	}
 	if errs := renderedCUEDepth(app, appFile); len(errs) > 0 {
 		return r.endWithCUEDepthErrors(logCtx, app, errs)
 	}
@@ -302,8 +387,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition("Parsed", err), common.ApplicationRendering)
 	}
 	appFile.SourceCacheStore = newConfigAPISourceCacheStore(r.Client, sourceTemplateRefsByType(logCtx, r.Client, appFile)).forConsumer(app.Namespace)
+	// A trigger's properties may read sources, which are known from here.
+	if r.triggers != nil && len(app.Spec.Triggers) > 0 && app.GetDeletionTimestamp() == nil {
+		r.triggers.resolve(logCtx, app, appFile)
+	}
 	app.Status.SetConditions(condition.ReadyCondition("Parsed"))
 	r.recordRestrictionViolations(app, appvalidation.RestrictionViolations(logCtx, r.Client, app))
+	lost, err := appvalidation.WithdrawnAccess(logCtx, r.Client, appvalidation.RulesInForce(), app)
+	r.recordWithdrawnAccess(app, lost, err)
 	r.Recorder.Event(app, event.Normal(velatypes.ReasonParsed, velatypes.MessageParsed))
 
 	if err := handler.PrepareCurrentAppRevision(logCtx, appFile); err != nil {
@@ -346,6 +437,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	r.checkWorkflowRestart(logCtx, app, handler)
 	handler.keepStepSourceReads()
 
+	if handler.migrations, err = handler.findMigrations(logCtx); err != nil {
+		logCtx.Error(err, "Failed to find the components changing type")
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
+	}
+
 	workflowInstance, runners, err := handler.GenerateApplicationSteps(logCtx, app, appParser, appFile)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
@@ -364,6 +460,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	metrics.AppReconcileStageDurationHistogram.WithLabelValues("execute-workflow").Observe(time.Since(tBeginWorkflowExecution).Seconds())
 	// Before any status write that follows, so the run's failure is never written without it.
 	handler.reportRecordRefusal(&app.Status)
+	handler.reportDestinationRefusals(&app.Status)
+	handler.reportBlueprintGates(&app.Status)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedWorkflow, err))
@@ -409,7 +507,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		if postDispatchApplied || !feature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
 			return nil
 		}
-		if err := handler.applyPostDispatchTraits(logCtx, appParser, appFile); err != nil {
+		if err := handler.delivery().applyPostDispatch(logCtx, appParser, appFile); err != nil {
 			logCtx.Error(err, "Failed to apply PostDispatch traits")
 			r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedApply, err))
 			return err
@@ -418,6 +516,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		postDispatchApplied = true
 		return nil
 	}
+	// Reported whatever state the workflow is left in: a conflict holds it.
+	recordConflicts(app, handler.compRuns)
+	recordDrift(app, handler.compRuns)
 	switch workflowState {
 	case workflowv1alpha1.WorkflowStateSuspending:
 		if err := applyPostDispatchTraits(); err != nil {
@@ -428,7 +529,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			return r.result(err).requeue(duration).ret()
 		}
 		if !workflow.IsFailedAfterRetry(app) || !feature.DefaultMutableFeatureGate.Enabled(wffeatures.EnableSuspendOnFailure) {
-			r.stateKeep(logCtx, handler, app)
+			r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 		}
 		return r.gcResourceTrackers(logCtx, handler, common.ApplicationWorkflowSuspending, false, workflowUpdated)
 	case workflowv1alpha1.WorkflowStateTerminated:
@@ -446,9 +547,20 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
 		}
 		_, err = r.gcResourceTrackers(logCtx, handler, common.ApplicationRunningWorkflow, false, workflowUpdated)
-		return r.result(err).requeue(workflowExecutor.GetBackoffWaitTime()).ret()
+		backoff := workflowExecutor.GetBackoffWaitTime()
+		if err == nil {
+			backoff = r.requeueOnAgent(app, handler, backoff)
+		}
+		return r.result(err).requeue(backoff).ret()
 	case workflowv1alpha1.WorkflowStateSucceeded:
-		if workflowInstance.Status.EndTime.IsZero() {
+		if why := handler.migrations.end(); why != "" {
+			// What it migrates from is collected once the workflow is over.
+			app.Status.SetConditions(condition.ErrorCondition(common.WorkflowCondition.String(), errors.New(why)))
+			_, err = r.gcResourceTrackers(logCtx, handler, common.ApplicationRunningWorkflow, false, workflowUpdated)
+			return r.result(err).requeue(migrationRequeue).ret()
+		}
+		handler.ranBefore = !workflowInstance.Status.EndTime.IsZero()
+		if !handler.ranBefore {
 			r.doWorkflowFinish(logCtx, app, handler, workflowState)
 		}
 		if err := releasePendingDefinitions(logCtx, r.Client, app); err != nil {
@@ -477,13 +589,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// so the earlier call above saw an empty accumulator and reported every
 	// binding Unused.
 	app.Status.Sources = handler.sourceStatusList()
+	// On a succeeded workflow the health check is where compositions run.
+	recordConflicts(app, handler.compRuns)
+	recordDrift(app, handler.compRuns)
 	if !isHealthy {
 		phase = common.ApplicationUnhealthy
 	}
 
 	// Apply PostDispatch traits for healthy components if not already done in workflow requeue branch
 	if err := applyPostDispatchTraits(); err != nil {
-		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
+		// The workflow is done, so a PostDispatch trait that fails leaves the
+		// app unhealthy, not running.
+		app.Status.Services = handler.services
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationUnhealthy)
 	}
 
 	// Re-resolve source values and refresh the ResourceTracker for opted-in
@@ -501,19 +619,21 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		phase = common.ApplicationUnhealthy
 	}
 
-	r.stateKeep(logCtx, handler, app)
+	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
-	opts := []resourcekeeper.GCOption{
-		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
+	// A composition the Application no longer asks for runs its #delete
+	// before anything else is collected.
+	pruned, err := handler.pruneCompositions(logCtx, false)
+	if err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
 	}
-	if DisableAllApplicationRevision {
-		opts = append(opts, resourcekeeper.DisableRevisionGCOption{})
+	if len(pruned.Held) > 0 {
+		phase = common.ApplicationUnhealthy
 	}
-	if DisableAllComponentRevision {
-		opts = append(opts, resourcekeeper.DisableGCComponentRevisionOption{})
-	}
+	recordOrphaned(app, pruned)
+	app.Status.Services = handler.services
 
-	if _, _, err := handler.resourceKeeper.GarbageCollect(logCtx, opts...); err != nil {
+	if _, _, err := handler.resourceKeeper.GarbageCollect(logCtx, r.gcOptions(logCtx, handler)...); err != nil {
 		logCtx.Error(err, "Failed to run garbage collection")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
@@ -525,7 +645,33 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	if gcErr == nil && releaseErr != nil {
 		return ctrl.Result{}, releaseErr
 	}
+	// Nothing else requeues a finished workflow before the resync, so a
+	// PostDispatch trait still waiting on its output is checked sooner.
+	if gcErr == nil && feature.DefaultMutableFeatureGate.Enabled(features.MultiStageComponentApply) {
+		resync := r.result(nil).forApp(app).defaultResync
+		wait := postDispatchWait(handler.services, postDispatchTraitTypes(appFile),
+			app.Status.Workflow.EndTime.Time, time.Now(), resync)
+		if wait > 0 && wait < result.RequeueAfter {
+			result.RequeueAfter = wait
+		}
+	}
+
+	if gcErr == nil {
+		result = compositionRequeueAfter(result, handler)
+	}
 	return result, gcErr
+}
+
+// compositionRequeueAfter brings result forward to when a composition next
+// wants to run: the next read due, or soon while one is settling.
+func compositionRequeueAfter(result ctrl.Result, handler *AppHandler) ctrl.Result {
+	if handler.compRuns == nil || handler.compRuns.next <= 0 {
+		return result
+	}
+	if result.RequeueAfter == 0 || handler.compRuns.next < result.RequeueAfter {
+		result.RequeueAfter = handler.compRuns.next
+	}
+	return result
 }
 
 // refreshSourceDrivenComponents re-resolves source values and re-dispatches
@@ -571,6 +717,8 @@ func (r *Reconciler) refreshSourceDrivenComponents(logCtx monitorContext.Context
 // re-applied and judged in full.
 func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application, compByName map[string]common.ApplicationComponent) bool {
 	complete := true
+	handler.outsideWorkflow = true
+	defer func() { handler.outsideWorkflow = false }()
 	apply := handler.applyComponentFunc(appParser, af)
 	rendered, incomplete := renderedForPrune(logCtx, app, compByName, apply,
 		func(comp string, cluster string, err error) {
@@ -587,6 +735,10 @@ func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *A
 	// All-or-nothing per component. A partial view of what a component renders
 	// would make a transient render error look like a deletion, so a component
 	// with any failed placement is skipped entirely and retried next reconcile.
+	//
+	if !handler.delivery().prunesOnRefresh() {
+		return len(incomplete) == 0
+	}
 	for name, keep := range rendered {
 		if _, partial := incomplete[name]; partial {
 			logCtx.Info("skipping prune, the rendered set is incomplete", "component", name)
@@ -842,6 +994,47 @@ func withoutKeys(values map[string]string, keys []string) map[string]string {
 	return out
 }
 
+// handoverCondition reports a change of dispatch mode still in progress, and what it waits on.
+const handoverCondition condition.ConditionType = "Handover"
+
+// handoverAndStateKeep finishes what it can of a change of dispatch mode, then keeps state, so
+// state keep applies only what the Application still owns. The Handover condition says what is
+// left, including Components whose tombstones state keep found still waiting.
+func (r *Reconciler) handoverAndStateKeep(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application) {
+	inProgress, waits, err := handler.completeHandover(logCtx, appParser, af)
+	if err != nil {
+		logCtx.Error(err, "Failed to complete a change of dispatch mode")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
+	}
+	if err := handler.delivery().resign(logCtx, appParser, af); err != nil {
+		logCtx.Error(err, "Failed to sign Components with the active key")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedApply, err))
+	}
+	r.stateKeep(logCtx, handler, app)
+
+	var previous *condition.Condition
+	for i := range app.Status.Conditions {
+		if app.Status.Conditions[i].Type == handoverCondition {
+			previous = &app.Status.Conditions[i]
+		}
+	}
+	if previous != nil && previous.Status != corev1.ConditionTrue {
+		waits = append(waits, handler.tombstoneWaits...)
+	}
+	switch {
+	case inProgress || err != nil || len(waits) > 0:
+		message := strings.Join(waits, "; ")
+		if message == "" {
+			message = "moving resources to their new owner"
+		}
+		app.Status.SetConditions(condition.Condition{Type: handoverCondition, Status: corev1.ConditionFalse,
+			Reason: "InProgress", Message: message, LastTransitionTime: metav1.Now()})
+	case previous != nil:
+		app.Status.SetConditions(condition.Condition{Type: handoverCondition, Status: corev1.ConditionTrue,
+			Reason: "Complete", LastTransitionTime: metav1.Now()})
+	}
+}
+
 func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandler, app *v1beta1.Application) {
 	if feature.DefaultMutableFeatureGate.Enabled(features.ApplyOnce) {
 		return
@@ -850,11 +1043,28 @@ func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandle
 	defer func() {
 		metrics.AppReconcileStageDurationHistogram.WithLabelValues("state-keep").Observe(time.Since(t).Seconds())
 	}()
-	if err := handler.resourceKeeper.StateKeep(logCtx); err != nil {
+	if err := handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has); err != nil {
 		logCtx.Error(err, "Failed to run prevent-configuration-drift")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedStateKeep, err))
 		app.Status.SetConditions(condition.ErrorCondition("StateKeep", err))
 	}
+}
+
+// gcOptions are how any collection of what handler's Application no longer renders goes.
+func (r *Reconciler) gcOptions(ctx context.Context, handler *AppHandler) []resourcekeeper.GCOption {
+	options := []resourcekeeper.GCOption{
+		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
+	}
+	if keep := handler.leftovers(ctx); keep != nil {
+		options = append(options, keep)
+	}
+	if DisableAllApplicationRevision {
+		options = append(options, resourcekeeper.DisableRevisionGCOption{})
+	}
+	if DisableAllComponentRevision {
+		options = append(options, resourcekeeper.DisableGCComponentRevisionOption{})
+	}
+	return options
 }
 
 func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *AppHandler, phase common.ApplicationPhase, gcOutdated bool, isUpdate bool) (ctrl.Result, error) {
@@ -871,15 +1081,7 @@ func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *
 	// Ready follows the phase. A deletion still in progress overrides it below.
 	handler.app.Status.SetConditions(readyCondition(&handler.app.Status, phase))
 
-	options := []resourcekeeper.GCOption{
-		resourcekeeper.RevisionLimitGCOption(r.appRevisionLimit),
-	}
-	if DisableAllApplicationRevision {
-		options = append(options, resourcekeeper.DisableRevisionGCOption{})
-	}
-	if DisableAllComponentRevision {
-		options = append(options, resourcekeeper.DisableGCComponentRevisionOption{})
-	}
+	options := r.gcOptions(logCtx, handler)
 	if !gcOutdated {
 		options = append(options,
 			resourcekeeper.DisableMarkStageGCOption{},
@@ -905,6 +1107,10 @@ func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *
 		cond := condition.Deleting()
 		if len(waiting) > 0 {
 			cond.Message = fmt.Sprintf("Waiting for %s to delete. (At least %d resources are deleting.)", waiting[0].DisplayName(), len(waiting))
+		}
+		if len(handler.tombstoneWaits) > 0 {
+			cond.Message = handler.tombstoneWaits[0]
+			r.Recorder.Event(handler.app, event.Normal(velatypes.ReasonWaitingForTombstone, handler.tombstoneWaits[0]))
 		}
 		handler.app.Status.SetConditions(cond)
 		now := time.Now()
@@ -999,9 +1205,30 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 				metrics.AppReconcileStageDurationHistogram.WithLabelValues("remove-finalizer").Observe(v)
 			}))
 			defer subCtx.Commit("finish remove finalizers")
+			hold, err := r.holdAddon(ctx, app)
+			if err != nil {
+				return r.result(err).end(true)
+			}
+			if hold.Held {
+				return r.result(nil).requeue(removalRequeue).end(true)
+			}
 			rootRT, currentRT, historyRTs, crRT, err := appkeeper.ListApplicationResourceTrackers(ctx, r.Client, app)
 			if err != nil {
 				return r.result(err).end(true)
+			}
+			// Compositions run their #delete first; one that keeps failing
+			// holds the finalizer and its service names the failing call.
+			pruned, err := handler.pruneCompositions(ctx, true)
+			if err != nil {
+				return r.result(err).end(true)
+			}
+			recordOrphaned(app, pruned)
+			if len(pruned.Held) > 0 {
+				cond := condition.Deleting()
+				cond.Message = pruned.Held[0].Message()
+				app.Status.SetConditions(cond)
+				app.Status.Services = handler.services
+				return r.result(r.patchStatus(ctx, app, common.ApplicationDeleting)).requeue(composition.DefaultRecheck).end(true)
 			}
 			result, err := r.gcResourceTrackers(ctx, handler, common.ApplicationDeleting, true, true)
 			if err != nil {
@@ -1130,14 +1357,22 @@ func (r *Reconciler) updateStatus(ctx context.Context, app *v1beta1.Application,
 }
 
 func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app *v1beta1.Application, phase common.ApplicationPhase) error {
+	return keepingRendered(app, func() error { return r.writeStoredStatus(ctx, method, app, phase) })
+}
+
+func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *v1beta1.Application, phase common.ApplicationPhase) error {
 	// pre-check if the status is changed
 	app.Status.Phase = phase
 	updateObservedGeneration(app)
 	syncReadyCondition(&app.Status, phase)
-	if oldApp, ok := originalAppFrom(ctx); ok && oldApp != nil {
+	oldApp, _ := originalAppFrom(ctx)
+	if oldApp != nil {
 		keepConditionTransitionTimes(&app.Status.ConditionedStatus, oldApp.Status.ConditionedStatus)
 		if equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
 			return nil
+		}
+		if oldApp.Status.Template != nil && !equality.Semantic.DeepEqual(oldApp.Status.Template, app.Status.Template) {
+			method = update // a merge patch would leave what the template's status no longer has
 		}
 	}
 	ctx, cancel := ctrlrec.NewReconcileTerminationContext(ctx)
@@ -1156,7 +1391,7 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 	// conflicts with another writer is reapplied to the live Application rather than dropped.
 	// Only onto the same Application, and only while the live status is the one this reconcile last
 	// wrote or read: a status another writer set (a workflow resume, suspend or terminate) is kept,
-	// and the conflict requeues.
+	// and the conflict requeues. What Operations record is theirs alone, so it is taken as it is.
 	baseline, _ := ctx.Value(statusBaselineKey{}).(*statusBaseline)
 	for attempt := 1; ; attempt++ {
 		err := f()
@@ -1172,11 +1407,14 @@ func (r *Reconciler) writeStatusByMethod(ctx context.Context, method method, app
 			resetStepGuard(app, baseline)
 			return err
 		}
-		if live.UID != app.UID || !equality.Semantic.DeepEqual(live.Status, baseline.status) {
+		expected := baseline.status
+		expected.OperationStatus = live.Status.OperationStatus
+		if live.UID != app.UID || !equality.Semantic.DeepEqual(live.Status, expected) {
 			resetStepGuard(app, baseline)
 			return err
 		}
 		live.Status = app.Status
+		live.Status.OperationStatus = expected.OperationStatus
 		*app = *live
 	}
 	statusWritten(ctx, app)
@@ -1403,10 +1641,12 @@ func (r *Reconciler) recordRedirectedTypes(app *v1beta1.Application, redirects [
 }
 
 // keptOnRestart reports whether a workflow restart keeps cond: the conditions
-// of rendering, which it does not redo, and Redirected and DefinitionsActive,
-// which the reconcile set before it.
+// of rendering, which it does not redo, Redirected and DefinitionsActive,
+// which the reconcile set before it, and CompositionConflict, which is about
+// objects outside the revision and goes False only once placements agree.
 func keptOnRestart(cond condition.Condition) bool {
-	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition {
+	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == ConditionCompositionConflict ||
+		cond.Type == ConditionCompositionDrift {
 		return true
 	}
 	condType, err := common.ParseApplicationConditionType(string(cond.Type))
@@ -1535,7 +1775,11 @@ func isHealthy(services []common.ApplicationComponentStatus) bool {
 
 // SetupWithManager install to manager
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr)
+	if feature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		b = b.Watches(&v2alpha1.Operation{}, ctrlHandler.EnqueueRequestsFromMapFunc(migratedApplication), builder.WithPredicates(predicate.Funcs{UpdateFunc: migrationMoved}))
+	}
+	b = b.
 		Watches(
 			&v1beta1.ResourceTracker{},
 			ctrlHandler.EnqueueRequestsFromMapFunc(findObjectForResourceTracker)).
@@ -1554,8 +1798,15 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			},
 		}).
 		Watches(&v1beta1.PolicyDefinition{}, r.policyDefinitionEventHandler()).
-		For(&v1beta1.Application{}).
-		Complete(r)
+		For(&v1beta1.Application{})
+	if r.componentKeysNamespace != "" {
+		keys, err := r.watchSigningKeys(mgr, r.componentKeysNamespace)
+		if err != nil {
+			return err
+		}
+		b = b.WatchesRawSource(keys)
+	}
+	return b.Complete(r)
 }
 
 // applicationUpdateNeedsReconcile filters Application update events: workflow status changes are
@@ -1605,6 +1856,10 @@ func applicationUpdateNeedsReconcile(e ctrlEvent.UpdateEvent) bool {
 	// once the resources is added, the managed fields will also be changed
 	newApp.Status.AppliedResources = old.Status.AppliedResources
 	newApp.Status.Services = old.Status.Services
+	// what Operations record is no concern of this controller's
+	newApp.Status.OperationStatus = old.Status.OperationStatus
+	// status.triggers is written by the trigger engine, from what the Application already says
+	newApp.Status.Triggers = old.Status.Triggers
 	// the resource version will be changed if the object is changed
 	// ignore this change and let reflect.DeepEqual to compare the rest of the object
 	newApp.ResourceVersion = old.ResourceVersion
@@ -1632,15 +1887,41 @@ func Setup(mgr ctrl.Manager, args core.Args) error {
 		return err
 	}
 
-	reconciler := Reconciler{
-		Client:    mgr.GetClient(),
-		Scheme:    mgr.GetScheme(),
-		Recorder:  event.NewAPIRecorder(mgr.GetEventRecorderFor("Application")),
-		APIReader: mgr.GetAPIReader(),
-		options:   parseOptions(args),
-		ownWrites: &sync.Map{},
+	reconciler := NewReconciler(mgr.GetClient(), mgr.GetAPIReader(), mgr.GetScheme(), event.NewAPIRecorder(mgr.GetEventRecorderFor("Application")), args)
+	reconciler.ownWrites = &sync.Map{}
+	if args.ComponentKeysNamespace != "" {
+		reconciler.ComponentKeys = componentdispatch.HubKeys{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: args.ComponentKeysNamespace}
+		reconciler.componentKeysNamespace = args.ComponentKeysNamespace
+		clusterReader, err := multicluster.NewClusterReader(mgr.GetConfig(), mgr.GetRESTMapper())
+		if err != nil {
+			return err
+		}
+		reconciler.ClusterReader = clusterReader
+		reconciler.ComponentReconcilerTimeout = args.ComponentReconcilerTimeout
+		reconciler.ComponentAgentRenderInterval = args.ComponentAgentRenderInterval
+		reconciler.ComponentAgentHealthInterval = args.ComponentAgentHealthInterval
+		reconciler.agentWaits = &sync.Map{}
+	}
+	if feature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		t, err := newAppTriggers(mgr, reconciler.Recorder)
+		if err != nil {
+			return err
+		}
+		reconciler.triggers = t
 	}
 	return reconciler.SetupWithManager(mgr)
+}
+
+// NewReconciler returns the engine that runs an Application: it renders, dispatches, follows the workflow, judges health and
+// collects. It reads the Application from cli and reader, and writes it back through cli.
+func NewReconciler(cli client.Client, reader client.Reader, scheme *runtime.Scheme, recorder event.Recorder, args core.Args) *Reconciler {
+	return &Reconciler{Client: cli, APIReader: reader, Scheme: scheme, Recorder: recorder, options: parseOptions(args)}
+}
+
+// Through returns r for an Application that cli keeps, which may be somewhere other than the API server, with its events
+// going to recorder. cli reads it as it was last written, so nothing is read again past a cache.
+func (r *Reconciler) Through(cli client.Client, recorder event.Recorder) *Reconciler {
+	return &Reconciler{Client: cli, APIReader: cli, Scheme: r.Scheme, Recorder: recorder, options: r.options}
 }
 
 type cacheInitializer struct{}
@@ -1780,7 +2061,7 @@ func parseOptions(args core.Args) options {
 
 func (r *Reconciler) matchControllerRequirement(app *v1beta1.Application) bool {
 	if app.Annotations != nil {
-		if requireVersion, ok := app.Annotations[oam.AnnotationControllerRequirement]; ok {
+		if requireVersion, ok := app.Annotations[oam.AnnotationControllerRequirement]; ok && requireVersion != oam.ControllerRequirementTemplates {
 			return requireVersion == r.controllerVersion
 		}
 	}
@@ -1846,7 +2127,9 @@ func filterRemovedComponentsFromStatus(
 
 	filteredServices = make([]common.ApplicationComponentStatus, 0, len(services))
 	for _, svc := range services {
-		if _, found := componentMap[svc.Name]; found {
+		// A composition's parts are <component>/<inner>, kept with their component.
+		root, _, _ := strings.Cut(svc.Name, "/")
+		if _, found := componentMap[root]; found {
 			filteredServices = append(filteredServices, svc)
 		} else {
 			removed = true
@@ -1874,21 +2157,40 @@ func evalStatus(ctx monitorContext.Context, handler *AppHandler, appFile *appfil
 
 // applyComponentHealthToServices updates each service's health status by matching it to its corresponding component.
 // Components are matched to services by name using the provided map for O(1) lookup performance.
+// A health check may rewrite the services (a composition replaces its parts' entries), so each
+// status is written to the entry it names, found again after the check.
 func applyComponentHealthToServices(ctx monitorContext.Context, handler *AppHandler, componentMap map[string]common.ApplicationComponent, healthCheck oamprovidertypes.ComponentHealthCheck) {
-	// Iterate services and lookup matching component from the map
-	for idx, svc := range handler.services {
-		if component, exists := componentMap[svc.Name]; exists {
-			_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
-			if err != nil {
-				ctx.Error(err, "Failed to collect health status")
-			} else if status != nil {
+	for _, svc := range append([]common.ApplicationComponentStatus(nil), handler.services...) {
+		component, exists := componentMap[svc.Name]
+		if !exists {
+			continue
+		}
+		_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
+		if err != nil {
+			ctx.Error(err, "Failed to collect health status")
+			continue
+		}
+		if status == nil {
+			continue
+		}
+		for idx := range handler.services {
+			if handler.services[idx].Equal(svc) {
 				handler.services[idx].Healthy = status.Healthy
 				handler.services[idx].Message = status.Message
 				handler.services[idx].Details = status.Details
 				handler.services[idx].Traits = status.Traits
+				break
 			}
 		}
 	}
+}
+
+// installAccessRules makes store the rules every check reads: the render and
+// step checks, the dispatch check, ref-objects and Config reads.
+func installAccessRules(store *accessrules.Store) {
+	accessrules.Default = store
+	scopeconfine.Default.Rules = store
+	renderscope.DefaultGrants.Rules = store
 }
 
 // setupScopeCatalogue sets up the catalogue of which kinds are namespaced on
@@ -1899,6 +2201,11 @@ func setupScopeCatalogue(mgr ctrl.Manager) error {
 	scopecatalog.Default = scopecatalog.NewStore(scopecatalog.NewDiscoverer(mgr.GetConfig()), mgr.GetClient(), oam.SystemDefinitionNamespace)
 	scopeconfine.Default = scopeconfine.NewChecker(scopecatalog.Default.Lookup,
 		func() client.Reader { return mgr.GetClient() }, 10*time.Second)
+	scopeconfine.Default.LiveReader = func() client.Reader { return mgr.GetAPIReader() }
+	// Access rules ride on the same 10s as the Namespace grants they add to.
+	rules := accessrules.NewStore(func() client.Reader { return mgr.GetClient() }, 10*time.Second, mgr.GetEventRecorderFor("AccessRules"))
+	rules.Tenancy = tenancy.RuleAnnotations(mgr.GetClient())
+	installAccessRules(rules)
 	resourcekeeper.SetAdmissionCheck(scopeconfine.Default.Check)
 	return mgr.Add(scopecatalog.Runnable{Store: scopecatalog.Default, List: func(ctx context.Context) ([]string, error) {
 		clusters, err := multicluster.ListVirtualClusters(ctx, mgr.GetClient())

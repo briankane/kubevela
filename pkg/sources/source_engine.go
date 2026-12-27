@@ -64,6 +64,11 @@ type SourceEngineOptions struct {
 	// would otherwise get silent under-redaction.
 	Sensitive map[string][]string
 
+	// Namespaces maps a definition type to the namespace the definition is
+	// installed in. A type missing here is treated as installed outside the
+	// system definition namespace.
+	Namespaces map[string]string
+
 	// Store persists resolved values between reconciles. Nil resolves correctly
 	// and simply re-fetches every time.
 	Store velaprocess.SourceCacheStore
@@ -72,6 +77,9 @@ type SourceEngineOptions struct {
 	// ComponentReads is the `component` scope the controller delivered: producer
 	// name -> its output view. Nil when the render reads no component.
 	ComponentReads map[string]interface{}
+	// TriggerReads is the `triggers` scope: trigger name -> what it last found,
+	// nil before its first poll. Nil when the render is not handed one.
+	TriggerReads map[string]interface{}
 
 	// Validate runs Check before resolving, and refuses rather than resolving an
 	// expression that will not type.
@@ -215,14 +223,16 @@ func (e *SourceEngine) Resolve(ctx context.Context, properties interface{}) (Sou
 		}
 	}
 	r := newSourceResolver(ctx, e.opts.Context, e.opts.Surface, sourceInputs{
-		Bindings:  e.opts.Bindings,
-		Types:     e.opts.Types,
-		Templates: e.opts.Templates,
-		Sensitive: e.opts.Sensitive,
-		Store:     e.opts.Store,
-		Compiler:  e.opts.Compiler,
+		Bindings:   e.opts.Bindings,
+		Types:      e.opts.Types,
+		Templates:  e.opts.Templates,
+		Namespaces: e.opts.Namespaces,
+		Sensitive:  e.opts.Sensitive,
+		Store:      e.opts.Store,
+		Compiler:   e.opts.Compiler,
 
 		ComponentReads: e.opts.ComponentReads,
+		TriggerReads:   e.opts.TriggerReads,
 	})
 	// Overlap the round trips before walking. Behaviour-neutral: it only
 	// populates the memo the walk already consults, and anything it fails to

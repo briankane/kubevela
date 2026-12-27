@@ -71,6 +71,13 @@ func config(plural, kind, version string) CRD {
 	}
 }
 
+func access(plural, kind string) CRD {
+	return CRD{
+		Plural:           plural,
+		GroupVersionKind: schema.GroupVersionKind{Group: "access.oam.dev", Version: "v1alpha1", Kind: kind},
+	}
+}
+
 func core(plural, kind, version string) CRD {
 	return CRD{
 		Plural:           plural,
@@ -105,6 +112,12 @@ var Required = []CRD{
 // rather than omitted so that adding a CRD to the chart forces a decision about
 // it: TestEveryChartCRDIsClassified fails on anything in neither list.
 var Optional = []CRD{
+	// Read as a trigger needs them, with the EnableApplicationTriggers gate on.
+	core("actiondefinitions", "ActionDefinition", "v1alpha1"),
+	core("triggerdefinitions", "TriggerDefinition", "v1alpha1"),
+	// Watched only with the EnableOperations gate on.
+	core("operations", "Operation", "v2alpha1"),
+	core("operationtemplates", "OperationTemplate", "v2alpha1"),
 	// Both callers of LoadExternalPackages sit behind a flag and log-and-continue
 	// on failure, so a missing CRD costs the cuex external package feature and
 	// nothing else.
@@ -112,16 +125,54 @@ var Optional = []CRD{
 		Plural:           "packages",
 		GroupVersionKind: schema.GroupVersionKind{Group: "cue.oam.dev", Version: "v1alpha1", Kind: "Package"},
 	},
+	// Watched only with the EnableApplicationTemplates feature gate on.
+	core("applicationtemplates", "ApplicationTemplate", "v1alpha1"),
+	core("applicationtemplaterevisions", "ApplicationTemplateRevision", "v1alpha1"),
+	// Watched only with the EnableTenants feature gate on.
+	core("tenants", "Tenant", "v1alpha1"),
+	core("projects", "Project", "v1alpha1"),
+	core("tenantplanes", "TenantPlane", "v1alpha1"),
+	core("tenantplanerevisions", "TenantPlaneRevision", "v1alpha1"),
+	core("tenantblueprints", "TenantBlueprint", "v1alpha1"),
+	core("tenantblueprintrevisions", "TenantBlueprintRevision", "v1alpha1"),
+	access("accessroles", "AccessRole"),
+	access("accesssessions", "AccessSession"),
+	access("accessapprovals", "AccessApproval"),
+	// Watched only with the EnableClusterInfrastructure gate on. vela-cluster-core connects a
+	// SpokeCluster; vela-core sets up its blueprint.
+	core("spokeclusters", "SpokeCluster", "v1beta1"),
+	core("clusterplanes", "ClusterPlane", "v1beta1"),
+	core("clusterplanerevisions", "ClusterPlaneRevision", "v1beta1"),
+	core("clusterblueprints", "ClusterBlueprint", "v1beta1"),
+	core("clusterblueprintrevisions", "ClusterBlueprintRevision", "v1beta1"),
+	core("clusterpools", "ClusterPool", "v1beta1"),
+	core("sharedinfrastructures", "SharedInfrastructure", "v1beta1"),
+	core("clusterrollouts", "ClusterRollout", "v1beta1"),
+	core("clusterrolloutstrategies", "ClusterRolloutStrategy", "v1beta1"),
+	// Watched only with the EnableComponentDispatch gate, which requires it through Agent.
+	core("components", "Component", "v1alpha1"),
 }
 
-// Verify reports every required CRD the cluster does not serve.
+// Agent are the CRDs vela-agent watches and writes. They are all a cluster the hub
+// dispatches to needs, and the full controller needs them too once Component dispatch is on.
+var Agent = []CRD{
+	core("components", "Component", "v1alpha1"),
+	core("resourcetrackers", "ResourceTracker", "v1beta1"),
+}
+
+// Verify reports every Required CRD the cluster does not serve.
+func Verify(mapper meta.RESTMapper) error {
+	return VerifyCRDs(mapper, Required)
+}
+
+// VerifyCRDs reports every one of crds the cluster does not serve.
 //
 // A NoKindMatchError means the CRD is not installed. Any other error means
 // discovery itself failed, which usually means the API server is not up yet, and
 // reporting that as a missing CRD sends an operator down the wrong path.
-func Verify(mapper meta.RESTMapper) error {
+func VerifyCRDs(mapper meta.RESTMapper, crds []CRD) error {
 	var missing []CRD
-	for _, c := range Required {
+	for _, c := range crds {
 		if _, err := mapper.RESTMapping(c.GroupKind(), c.Version); err != nil {
 			if meta.IsNoMatchError(err) {
 				missing = append(missing, c)

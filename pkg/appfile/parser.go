@@ -44,7 +44,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/component"
@@ -189,6 +189,10 @@ func newAppFile(app *v1beta1.Application) *Appfile {
 		app: app,
 	}
 	for k, v := range app.Annotations {
+		// About this Application alone: an Application it deploys is not made from a template by that.
+		if k == oam.AnnotationControllerRequirement && v == oam.ControllerRequirementTemplates {
+			continue
+		}
 		file.AppAnnotations[k] = v
 	}
 	for k, v := range app.Labels {
@@ -235,7 +239,7 @@ func (p *Parser) isLatestPublishVersion(ctx context.Context, app *v1beta1.Applic
 	// controlled by core.oam.dev's Application with its UID and labelled with its name, as
 	// FinalizeAndApplyAppRevision writes it. Otherwise, under --legacy-pinned-revision-owner=off,
 	// fail rather than fall back to the live spec, which would quietly move a pinned Application on.
-	if !controlledByApplication(appRev, app) || appRev.GetLabels()[oam.LabelAppName] != app.GetName() {
+	if !controlledByApplication(ctx, appRev, app) || appRev.GetLabels()[oam.LabelAppName] != app.GetName() {
 		detail := fmt.Sprintf("application revision %s was not created by the controller for Application %s/%s, so the pinned publishVersion %q cannot be rendered from it",
 			appRev.Name, app.GetNamespace(), app.GetName(), app.GetAnnotations()[oam.AnnotationPublishVersion])
 		if err := LegacyPinnedRevisionOwner.Check(ctx, nil, nil, FlagPinnedRevisionOwner, detail); err != nil {
@@ -245,11 +249,12 @@ func (p *Parser) isLatestPublishVersion(ctx context.Context, app *v1beta1.Applic
 	return true, appRev, nil
 }
 
-// controlledByApplication reports whether rev's controller reference names app: its UID, the
-// core.oam.dev group and the Application kind.
-func controlledByApplication(rev *v1beta1.ApplicationRevision, app *v1beta1.Application) bool {
+// controlledByApplication reports whether rev's controller reference names app, or what ctx says controls app's records: its
+// UID, the core.oam.dev group and the kind.
+func controlledByApplication(ctx context.Context, rev *v1beta1.ApplicationRevision, app *v1beta1.Application) bool {
 	c := metav1.GetControllerOf(rev)
-	if c == nil || c.UID != app.GetUID() || c.Kind != v1beta1.ApplicationKind {
+	owner := oam.RecordOwner(ctx, metav1.OwnerReference{Kind: v1beta1.ApplicationKind, UID: app.GetUID()})
+	if c == nil || c.UID != owner.UID || c.Kind != owner.Kind {
 		return false
 	}
 	gv, err := schema.ParseGroupVersion(c.APIVersion)
@@ -483,6 +488,7 @@ func (p *Parser) parsePoliciesFromRevision(ctx context.Context, af *Appfile) (er
 		case v1alpha1.EnvBindingPolicyType:
 		case v1alpha1.TopologyPolicyType:
 		case v1alpha1.OverridePolicyType:
+		case v1alpha1.DriftPolicyType:
 		case v1alpha1.DebugPolicyType:
 			af.Debug = true
 		default:
@@ -526,6 +532,7 @@ func (p *Parser) parsePolicies(ctx context.Context, af *Appfile) (err error) {
 		case v1alpha1.EnvBindingPolicyType:
 		case v1alpha1.TopologyPolicyType:
 		case v1alpha1.ReplicationPolicyType:
+		case v1alpha1.DriftPolicyType:
 		case v1alpha1.DebugPolicyType:
 			af.Debug = true
 		case v1alpha1.OverridePolicyType:
@@ -1125,8 +1132,8 @@ func (p *Parser) validateExpressionSurfaces(ctx context.Context, af *Appfile) er
 //
 // `source` stays unavailable, matching what admission allows. Policy properties
 // are consumed outside any component render, so there is no resolver to reach a
-// source through; permitting context alone is what the surface can actually
-// honour.
+// source through; context, and the `triggers` the reconcile carries, are what
+// the surface can actually honour.
 //
 // The context is PolicyContext, not ScopedPolicyContext: this pass runs while the
 // appfile is built, so it has no cluster and no policy revision metadata. The
@@ -1140,7 +1147,11 @@ func (p *Parser) validateExpressionSurfaces(ctx context.Context, af *Appfile) er
 // expression the surface promises into a reconciliation error, and substituting
 // them is not possible from here. Leaving them alone hands them to
 // substituteScopedPolicyExpressions, which has the render's context.
-func evalWhatIsKnown(node interface{}, values map[string]interface{}) (interface{}, error) {
+//
+// trigs is the reconcile's `triggers` scope. Without one, as in a dry run, a
+// trigger read is left as written; a trigger that has found nothing yet fails
+// the pass, so the Application waits for its first poll.
+func evalWhatIsKnown(node interface{}, values, trigs map[string]interface{}) (interface{}, error) {
 	return template.Map(node, "", func(_, raw string) (interface{}, error) {
 		parsed, perr := template.Parse(raw)
 		if perr != nil || !parsed.HasExpr() {
@@ -1160,14 +1171,24 @@ func evalWhatIsKnown(node interface{}, values map[string]interface{}) (interface
 				if propexpr.IsSource(ref) || len(ref.Path) == 0 {
 					continue
 				}
+				if ref.Root == propexpr.TriggersIdent {
+					if trigs == nil {
+						return raw, nil
+					}
+					if _, err := sources.AnswerTriggerReads(trigs, []celengine.Read{{Reference: ref}}); err != nil {
+						return nil, err
+					}
+					continue
+				}
 				if _, known := values[ref.Path[0]]; !known {
 					return raw, nil
 				}
 			}
 		}
 		return celexpr.Vela.EvalProperty(celexpr.Vela.DynEnv(), raw, map[string]interface{}{
-			"context": values,
-			"source":  map[string]interface{}{},
+			"context":  values,
+			"source":   map[string]interface{}{},
+			"triggers": trigs,
 		})
 	})
 }
@@ -1243,7 +1264,7 @@ func (p *Parser) resolvePolicyExpressions(ctx context.Context, af *Appfile) erro
 			values["clusterVersion"] = controlPlaneClusterVersion()
 		}
 
-		resolved, err := evalWhatIsKnown(decoded, values)
+		resolved, err := evalWhatIsKnown(decoded, values, sources.TriggerScopeFrom(ctx))
 		if err != nil {
 			return fmt.Errorf("policy %q: %w", af.Policies[i].Name, err)
 		}

@@ -34,6 +34,9 @@ import (
 // digit and hold a run of hyphens.
 var hyphenatedComponentRead = regexp.MustCompile(`\bcomponent\.([A-Za-z0-9_][A-Za-z0-9_-]*-[A-Za-z0-9_-]*[A-Za-z0-9])`)
 
+// environmentVariable is all of an expression that is Kubernetes' own $(NAME) in a container's command, args or env.
+var environmentVariable = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
 // Explain adds to an expression's compile error the index form to write where
 // the error falls on a hyphenated component name read with a dot. The component
 // root is a map, so component["my-db"] reads it; the suggestion is the whole
@@ -41,8 +44,11 @@ var hyphenatedComponentRead = regexp.MustCompile(`\bcomponent\.([A-Za-z0-9_][A-Z
 //
 // The engine reports CEL's own error, so the expression is compiled again here
 // for the error's location; that happens only for an expression holding such a
-// read.
+// read. Where the whole expression is the name of an environment variable, it adds how Kubernetes is left to expand it.
 func Explain(expr string, err error) error {
+	if err != nil && environmentVariable.MatchString(expr) {
+		return fmt.Errorf("%w; to have Kubernetes expand an environment variable, write $$(%s)", err, expr)
+	}
 	if err == nil || !hyphenatedComponentRead.MatchString(expr) {
 		return err
 	}

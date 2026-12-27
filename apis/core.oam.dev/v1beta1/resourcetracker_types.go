@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/util/compression"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -73,6 +74,11 @@ type ResourceTrackerSpec struct {
 	ApplicationGeneration int64                      `json:"applicationGeneration"`
 	ManagedResources      []ManagedResource          `json:"managedResources,omitempty"`
 	Compression           ResourceTrackerCompression `json:"compression,omitempty"`
+	// Compositions is what each composition run keeps between reconciles:
+	// one entry per composition path and cluster. Only the root tracker
+	// holds them, so an update's garbage collection never drops a record
+	// that still needs #delete.
+	Compositions []CompositionEntry `json:"compositions,omitempty"`
 
 	// UndecodedReason records why Compression could not be decoded on read, or is empty; see
 	// DecodeError. It is set only by UnmarshalJSON and never serialized (json:"-", so it is in
@@ -146,6 +152,132 @@ func (in *ResourceTrackerSpec) UnmarshalJSON(src []byte) error {
 
 	(*ResourceTrackerSpec)(tmp.Alias).DeepCopyInto(in)
 	return nil
+}
+
+// CompositionEntry is one composition run's state: what it recorded outside
+// the cluster, what it last observed, its outputs and its inner parts.
+type CompositionEntry struct {
+	// Path names the run: the component's name, then each inner part's
+	// name, joined by "/".
+	Path string `json:"path"`
+	// Cluster is the placement the run is for.
+	Cluster string `json:"cluster,omitempty"`
+	// Namespace is the placement's namespace.
+	Namespace string `json:"namespace,omitempty"`
+	// Type is the ComponentDefinition the run used.
+	Type string `json:"type"`
+	// Definition is where Type was read from, namespace/name, so #delete
+	// runs the definition that made the entry.
+	Definition string `json:"definition,omitempty"`
+	// InputHash is the hash of the inputs #apply last settled on.
+	InputHash string `json:"inputHash,omitempty"`
+	// Settled is whether #apply last ran to the end without waiting.
+	Settled bool `json:"settled,omitempty"`
+	// Healthy and Failed are what the status rules last said.
+	Healthy bool `json:"healthy,omitempty"`
+	Failed  bool `json:"failed,omitempty"`
+	// Message is the status rules' message, or why the run is waiting.
+	Message string `json:"message,omitempty"`
+	// Properties are the inputs #apply last ran with, for #delete.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Properties *runtime.RawExtension `json:"properties,omitempty"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Outputs *runtime.RawExtension `json:"outputs,omitempty"`
+	// Records are what #Record kept, in the order they were made.
+	Records []CompositionRecord `json:"records,omitempty"`
+	// Observed is what #read last kept: observedAt, exists, drift, keep.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Observed *runtime.RawExtension `json:"observed,omitempty"`
+	// Children are the inner parts, in the order they were made.
+	Children []CompositionChild `json:"children,omitempty"`
+	// Objects are what an inner plain component dispatched.
+	Objects []common.ClusterObjectReference `json:"objects,omitempty"`
+	// DeleteFailingSince is when #delete first failed, while it keeps
+	// failing.
+	DeleteFailingSince *metav1.Time `json:"deleteFailingSince,omitempty"`
+	// AppRevision is the ApplicationRevision whose deploy last ran a root
+	// entry. Once that revision's workflow has finished, a root entry from
+	// an earlier one is a placement the topology no longer names.
+	AppRevision string `json:"appRevision,omitempty"`
+	// Hold is set while the run is held by a conflict: #apply and #read
+	// wait for it to end, and each look that still conflicts doubles it.
+	Hold *CompositionHold `json:"hold,omitempty"`
+	// Corrections are when drift was last corrected, within the drift
+	// policy's window; new inputs clear them.
+	Corrections []metav1.Time `json:"corrections,omitempty"`
+	// DriftHold is set while corrections are stopped: the drift policy's
+	// maxCorrections were reached within its window.
+	DriftHold *CompositionDriftHold `json:"driftHold,omitempty"`
+	// Secrets are the Secrets #WriteSecret wrote for the run, in its
+	// namespace and cluster; they are deleted with it.
+	Secrets []string `json:"secrets,omitempty"`
+	// CreateKey is the idempotency key of a create not yet recorded, kept
+	// before #apply runs so a create repeated after a crash sends the same
+	// key; it is cleared once the run records what it made.
+	CreateKey string `json:"createKey,omitempty"`
+	// Orphan is whether the drift policy the part last ran under keeps what
+	// it made when it goes: its records are dropped and #delete never runs.
+	Orphan bool `json:"orphan,omitempty"`
+}
+
+// CompositionDriftHold stops correcting a run another writer keeps changing:
+// drift is reported, not corrected, until the inputs change or the drift ends.
+type CompositionDriftHold struct {
+	// InputHash is the inputs the hold is for: other inputs end it.
+	InputHash string `json:"inputHash"`
+	// Fields are the parameters found drifted when the hold began.
+	Fields []string    `json:"fields,omitempty"`
+	Since  metav1.Time `json:"since"`
+}
+
+// CompositionHold is how long a run held by a conflict waits before it
+// looks again.
+type CompositionHold struct {
+	// InputHash is the inputs the hold is for: other inputs end it.
+	InputHash string `json:"inputHash"`
+	// Backoff is this hold's wait; Until is when it ends.
+	Backoff metav1.Duration `json:"backoff"`
+	Until   metav1.Time     `json:"until"`
+	// Conflicts are what the run was held for, reported while it waits.
+	Conflicts []CompositionConflict `json:"conflicts,omitempty"`
+}
+
+// CompositionConflict is a run held from changing an object another
+// placement of the same part recorded first, with different inputs.
+type CompositionConflict struct {
+	// Path and Cluster name the run held; Holder the cluster keeping it.
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	Holder  string `json:"holder,omitempty"`
+	// Kind and At name the object: its record's kind and where it is read.
+	Kind string `json:"kind"`
+	At   string `json:"at,omitempty"`
+}
+
+// CompositionRecord is one thing a composition made outside the cluster.
+type CompositionRecord struct {
+	Kind string `json:"kind"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	ID *runtime.RawExtension `json:"id,omitempty"`
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Fields *runtime.RawExtension `json:"fields,omitempty"`
+	// At is where the object is read from, the URL #Resource gets it at;
+	// placements recording the same kind at the same place hold one object.
+	At string `json:"at,omitempty"`
+	// Desired is a hash of what the placement last asked the object to be.
+	Desired string `json:"desired,omitempty"`
+	// RecordedAt is when the object was first recorded here: of placements
+	// that disagree on one object, the one that recorded it first keeps it.
+	RecordedAt *metav1.Time `json:"recordedAt,omitempty"`
+}
+
+// CompositionChild is an inner part a composition asked for.
+type CompositionChild struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	// Outputs name what a plain inner part passes on, each read from its
+	// live objects as an Application component's outputs are.
+	Outputs wfTypesv1alpha1.StepOutputs `json:"outputs,omitempty"`
 }
 
 // ManagedResource define the resource to be managed by ResourceTracker

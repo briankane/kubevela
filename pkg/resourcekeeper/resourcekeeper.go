@@ -36,8 +36,11 @@ type ResourceKeeper interface {
 	Dispatch(context.Context, []*unstructured.Unstructured, []apply.ApplyOption, ...DispatchOption) error
 	Delete(context.Context, []*unstructured.Unstructured, ...DeleteOption) error
 	GarbageCollect(context.Context, ...GCOption) (bool, []v1beta1.ManagedResource, error)
-	StateKeep(context.Context) error
+	// StateKeep puts back what drifted, leaving alone the resources that any of except picks.
+	StateKeep(ctx context.Context, except ...func(v1beta1.ManagedResource) bool) error
 	ContainsResources([]*unstructured.Unstructured) bool
+	// RecordsResources adds what earlier revisions recorded. See the implementation.
+	RecordsResources([]*unstructured.Unstructured) bool
 	ManifestMetadataChanged([]*unstructured.Unstructured) bool
 	RefreshRecordedMetadata(ctx context.Context, labels, annotations map[string]string, removed MetadataRemoval) (bool, error)
 	PolicyContextHash() (string, bool)
@@ -50,12 +53,27 @@ type ResourceKeeper interface {
 	// object. rendered is the owner's manifest for mr, used for the policies when
 	// the tracker stores none; it may be nil. See the implementation.
 	AppliesOver(mr v1beta1.ManagedResource, rendered, live *unstructured.Unstructured) bool
+	TrackedComponentResources(component string) []v1beta1.ManagedResource
+	ForgetTakenOver(context.Context, []v1beta1.ManagedResource) ([]v1beta1.ManagedResource, error)
 	// PruneComponentResources deletes what a component no longer renders. See
 	// the implementation for why this is not part of Dispatch.
 	PruneComponentResources(context.Context, string, []*unstructured.Unstructured) ([]v1beta1.ManagedResource, error)
 
 	// GetAppliedResources returns the current applied resources from the ResourceTracker.
 	GetAppliedResources() []common.ClusterObjectReference
+
+	// Compositions is the composition engine's state, kept on the root
+	// tracker.
+	Compositions() CompositionStore
+}
+
+// CompositionStore keeps composition entries, one per path and cluster. Get
+// and List return copies.
+type CompositionStore interface {
+	Get(path, cluster string) *v1beta1.CompositionEntry
+	List() []v1beta1.CompositionEntry
+	Save(ctx context.Context, entry *v1beta1.CompositionEntry) error
+	Remove(ctx context.Context, path, cluster string) error
 }
 
 type resourceKeeper struct {

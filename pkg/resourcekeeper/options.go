@@ -17,7 +17,10 @@ limitations under the License.
 package resourcekeeper
 
 import (
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
 type rtConfig struct {
@@ -57,6 +60,13 @@ func (option UseRootOption) ApplyToDispatchConfig(cfg *dispatchConfig) { cfg.use
 
 // ApplyToDeleteConfig apply change to delete config
 func (option UseRootOption) ApplyToDeleteConfig(cfg *deleteConfig) { cfg.useRoot = true }
+
+// KeepGCOption has a resource that is no longer wanted, which rt records last as mr and is obj, let go of rather than
+// deleted where it says so. An error leaves the resource for another pass.
+type KeepGCOption func(rt *v1beta1.ResourceTracker, mr v1beta1.ManagedResource, obj client.Object) (bool, error)
+
+// ApplyToGCConfig apply change to gc config
+func (option KeepGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.keep = option }
 
 // PassiveGCOption disable the active gc for outdated versions. Old versioned resourcetracker will not be recycled
 // except all of their managed resources have already been deleted or controlled by later resourcetrackers.

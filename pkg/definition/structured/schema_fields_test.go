@@ -27,7 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"

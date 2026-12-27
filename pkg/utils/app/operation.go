@@ -131,7 +131,7 @@ func RollbackApplicationWithRevision(ctx context.Context, cli client.Client, app
 
 	// freeze the application and switch it to the matched revision's spec
 	controllerRequirement, err := FreezeApplication(ctx, cli, app, func() {
-		app.Spec = matchedRev.Spec.Application.Spec
+		app.Spec = matchedRev.Spec.Application.Spec.AsWritten()
 		oam.SetPublishVersion(app, publishVersion)
 	})
 	if err != nil {
@@ -154,6 +154,8 @@ func RollbackApplicationWithRevision(ctx context.Context, cli client.Client, app
 		}
 		app.Status = apicommon.AppStatus{
 			LatestRevision: &apicommon.Revision{Name: revName, Revision: revisionNum, RevisionHash: matchedRev.GetLabels()[oam.LabelAppRevisionHash]},
+			// What Operations recorded is about what they did, whichever revision is deployed.
+			OperationStatus: app.Status.OperationStatus,
 		}
 		return cli.Status().Update(ctx, app)
 	}); err != nil {

@@ -17,6 +17,7 @@ limitations under the License.
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -32,6 +33,7 @@ import (
 
 	velaclient "github.com/kubevela/pkg/controller/client"
 	"github.com/kubevela/pkg/controller/sharding"
+	upstreamcuex "github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/meta"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/kubevela/pkg/util/profiling"
@@ -62,16 +64,28 @@ import (
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks"
 	"github.com/oam-dev/kubevela/cmd/core/app/hooks/crdvalidation"
 	"github.com/oam-dev/kubevela/cmd/core/app/options"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/calls"
+	"github.com/oam-dev/kubevela/pkg/access/clusterscoped"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
 	addonservice "github.com/oam-dev/kubevela/pkg/addon/service"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/auth/signature"
 	"github.com/oam-dev/kubevela/pkg/cache"
+	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	apptemplatectrl "github.com/oam-dev/kubevela/pkg/controller/apptemplate"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	oamv2alpha1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v2alpha1"
+	tenancyctrl "github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	crateservice "github.com/oam-dev/kubevela/pkg/crate/service"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	helmprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/logging"
@@ -79,8 +93,11 @@ import (
 	"github.com/oam-dev/kubevela/pkg/monitor/watcher"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/requiredcrds"
 	"github.com/oam-dev/kubevela/pkg/utils/servingcert"
@@ -88,6 +105,7 @@ import (
 	webhookcerts "github.com/oam-dev/kubevela/pkg/webhook/certs"
 	configwebhook "github.com/oam-dev/kubevela/pkg/webhook/config.oam.dev/v1alpha1"
 	oamwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev"
+	applicationwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	webhookutils "github.com/oam-dev/kubevela/pkg/webhook/utils"
 	"github.com/oam-dev/kubevela/version"
 )
@@ -114,6 +132,7 @@ func NewCoreCommand() *cobra.Command {
 		},
 	}
 
+	cmd.AddCommand(newAPIServerCommand())
 	flags := cmd.Flags()
 	namedFlagSets := coreOptions.Flags()
 	for _, flagSet := range namedFlagSets.FlagSets {
@@ -144,6 +163,13 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 	workerShard := sharding.EnableSharding && !sharding.IsMaster()
 	if err := checkAuthentication(utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateApplication),
 		workerShard, coreOptions.Webhook); err != nil {
+		klog.ErrorS(err, "Refusing to start")
+		return err
+	}
+	oamoperation.DefaultServiceAccount = coreOptions.Controller.DefaultOperationServiceAccount
+	oamoperation.MaxDepth = coreOptions.Controller.OperationMaxDepth
+	oamoperation.RequireDirectGrant = coreOptions.Controller.OperationRequireDirectGrant
+	if err := checkOperations(utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), workerShard, coreOptions.Webhook); err != nil {
 		klog.ErrorS(err, "Refusing to start")
 		return err
 	}
@@ -234,7 +260,16 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 		klog.InfoS("Multi-cluster gateway enabled, setting up multi-cluster capability",
 			"enableMetrics", coreOptions.MultiCluster.EnableClusterMetrics,
 			"metricsInterval", coreOptions.MultiCluster.ClusterMetricsInterval)
-		if err := setupMultiCluster(ctx, kubeConfig, coreOptions.MultiCluster, certClient, restartForNewCA(stop)); err != nil {
+		restart := restartForNewCA(stop)
+		if coreOptions.MultiCluster.ClusterGatewayTLSSecret == "" {
+			// vela-core does not manage the cluster-gateway serving cert, so it cannot tell when
+			// the CA changes: cert-manager or cluster-gateway itself replaces it. The direct-mode
+			// client reads the CA file once, so restart when that file changes.
+			if _, err := startGatewayCAWatcher(ctx, pkgmulticluster.DefaultClusterGatewayClientOptions, restart); err != nil {
+				return err
+			}
+		}
+		if err := setupMultiCluster(ctx, kubeConfig, coreOptions.MultiCluster, certClient, restart); err != nil {
 			klog.ErrorS(err, "Failed to setup multi-cluster")
 			return fmt.Errorf("failed to setup multi-cluster: %w", err)
 		}
@@ -262,63 +297,8 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 		go resyncWebhookTLS(ctx, certClient, webhookTLS, coreOptions.Webhook.CertDir, func() bool { return started(nil) == nil })
 	}
 
-	// Before anything registers a watch. Six of these kinds are watched with
-	// For(), and a watch on a kind the API server does not serve takes the manager
-	// down with it, reported as a bare "no matches for kind" from an informer.
-	// Helm never updates a chart's CRDs on upgrade, so that is a routine outcome
-	// of a `helm upgrade` onto a version that added one, and it deserves a cause.
-	//
-	// Deliberately not a hooks.PreStartHook, despite being exactly that shape.
-	// The hook list runs inside prepareRun, which a worker shard never reaches -
-	// it goes straight to application.Setup - and a worker shard watches
-	// Applications and reads definitions like any other process. Here is where
-	// both paths converge, and it is earlier than the hooks besides.
-	klog.V(2).InfoS("Verifying required CRDs are installed")
-	if err := requiredcrds.Verify(manager.GetRESTMapper()); err != nil {
-		klog.ErrorS(err, "Required CustomResourceDefinitions are missing")
+	if err := prepareManager(ctx, kubeConfig, manager, coreOptions, workerShard); err != nil {
 		return err
-	}
-
-	controllerNamespace := resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)
-	if err := setupAuthentication(ctx, kubeConfig, manager, controllerNamespace, coreOptions.Webhook.UseWebhook && !workerShard); err != nil {
-		klog.ErrorS(err, "Failed to set up identity signing")
-		return fmt.Errorf("failed to set up identity signing: %w", err)
-	}
-	httpguard.SetEnhancer(controllerHTTPPolicy)
-	resourcetracker.APIReader = manager.GetAPIReader()
-	// Use APIReader: GetClient() is cache-backed and is not ready before mgr.Start.
-	if err := loadHTTPDenyConfigMaps(ctx, manager.GetAPIReader(), coreOptions.Workflow.HTTPDenyConfigTemplateName, controllerNamespace); err != nil {
-		klog.ErrorS(err, "Failed to load the built-in workflow HTTP deny list")
-		return fmt.Errorf("failed to load the built-in workflow HTTP deny list: %w", err)
-	}
-	if err := httpguard.SetupWatcher(manager, coreOptions.Workflow.HTTPDenyConfigTemplateName, controllerNamespace); err != nil {
-		klog.ErrorS(err, "Failed to watch workflow HTTP deny ConfigMaps",
-			"template", coreOptions.Workflow.HTTPDenyConfigTemplateName, "namespace", controllerNamespace)
-		return fmt.Errorf("failed to watch workflow HTTP deny ConfigMaps: %w", err)
-	}
-
-	// Register health checks
-	klog.V(2).InfoS("Registering health and readiness checks")
-	if err := registerHealthChecks(manager); err != nil {
-		klog.ErrorS(err, "Failed to register health checks")
-		return fmt.Errorf("failed to register health checks: %w", err)
-	}
-
-	// Setup controllers based on sharding mode
-	klog.InfoS("Setting up controllers",
-		"shardingEnabled", sharding.EnableSharding,
-		"shardID", sharding.ShardID)
-	if err := setupControllers(ctx, manager, coreOptions); err != nil {
-		klog.ErrorS(err, "Failed to setup controllers")
-		return fmt.Errorf("failed to setup controllers: %w", err)
-	}
-	klog.InfoS("Controllers setup completed successfully")
-
-	// Start application monitor
-	klog.InfoS("Starting application metrics monitor")
-	if err := startApplicationMonitor(ctx, manager); err != nil {
-		klog.ErrorS(err, "Failed to start application monitor")
-		return fmt.Errorf("failed to start application monitor: %w", err)
 	}
 
 	// Start the manager
@@ -341,6 +321,12 @@ func syncConfigurations(ctx context.Context, coreOptions *options.CoreOptions) {
 		coreOptions.Workflow.SyncToWorkflowGlobals()
 	}
 	if coreOptions.CUE != nil {
+		if coreOptions.Agent != nil && coreOptions.Agent.AgentOnly {
+			// vela-agent renders with the CUE standard library alone, and the cluster it
+			// runs on need not serve Package CRs.
+			coreOptions.CUE.EnableExternalPackage = false
+			coreOptions.CUE.EnableExternalPackageWatch = false
+		}
 		klog.V(3).InfoS("Syncing CUE configuration")
 		coreOptions.CUE.SyncToCUEGlobals(ctx)
 	}
@@ -496,6 +482,45 @@ func checkAuthentication(authenticate, workerShard bool, webhook *config.Webhook
 			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (authentication.enabled)")
 	}
 	return auth.CheckGroupPattern()
+}
+
+// checkOperations refuses to run with EnableOperations on where an Operation could be created without the webhook being
+// asked: it is the webhook alone that checks who may run one. A worker shard serves no webhook, since the master shard
+// does for every shard.
+func checkOperations(enabled, workerShard bool, webhook *config.WebhookConfig) error {
+	if enabled {
+		if err := checkOperationIdentity(); err != nil {
+			return err
+		}
+	}
+	const why = ": the webhook is what checks who may run an Operation, and against what"
+	switch {
+	case !enabled || workerShard:
+		return nil
+	case !webhook.UseWebhook:
+		return errors.New("the EnableOperations feature gate needs --use-webhook" + why +
+			". Turn the webhook on (admissionWebhooks.enabled in the chart) or the gate off (operations.enabled)")
+	case webhook.FailurePolicy == string(admissionregistrationv1.Ignore):
+		return errors.New("the EnableOperations feature gate does not go with --webhook-failure-policy=Ignore" + why +
+			". Set the failure policy to Fail (admissionWebhooks.failurePolicy in the chart) or turn the gate off (operations.enabled)")
+	}
+	return nil
+}
+
+// checkOperationIdentity refuses to run where an Operation's steps could have nobody to run as but the controller, or
+// the depth they may dispatch to makes no sense.
+func checkOperationIdentity() error {
+	authenticate := utilfeature.DefaultMutableFeatureGate.Enabled(features.AuthenticateOperation)
+	switch {
+	case oamoperation.MaxDepth < 0:
+		return fmt.Errorf("--operation-max-depth must be >= 0, got %d", oamoperation.MaxDepth)
+	case utilfeature.DefaultMutableFeatureGate.Enabled(features.OperationsRunAsInvoker) && !authenticate:
+		return errors.New("the OperationsRunAsInvoker feature gate needs AuthenticateOperation, which is what lets an Operation run as its invoker")
+	case oamoperation.DefaultServiceAccount == "" && !authenticate && !oamoperation.ProjectsRunSteps():
+		return errors.New("the EnableOperations feature gate needs --default-operation-service-account (operations.defaultServiceAccount in the chart): " +
+			"the account steps run as when their template names none")
+	}
+	return nil
 }
 
 // identityVerifyTimeout bounds reading the published keys when a signature names one this
@@ -759,6 +784,41 @@ func webhookServerOptions(cfg *config.WebhookConfig) (ctrlwebhook.Options, error
 	return opts, nil
 }
 
+// startGatewayCAWatcher calls restart when the CA file of the direct-mode
+// cluster-gateway client changes. It reports whether it started: only a client
+// with both a gateway URL and a CA file reads the CA. Use it when vela-core does
+// not manage the cluster-gateway serving cert (no --cluster-gateway-tls-secret).
+func startGatewayCAWatcher(ctx context.Context, opts pkgmulticluster.ClusterGatewayClientOptions, restart func()) (bool, error) {
+	if opts.URL == "" || opts.CAFile == "" {
+		return false, nil
+	}
+	if err := watchCAFile(ctx, opts.CAFile, servingCertResyncPeriod, restart); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// watchCAFile reads file now and calls restart when its content changes later.
+// A file that cannot be read is logged and checked again at the next period.
+func watchCAFile(ctx context.Context, file string, period time.Duration, restart func()) error {
+	initial, err := os.ReadFile(file)
+	if err != nil {
+		return errors.Wrap(err, "failed to read the cluster-gateway CA file")
+	}
+	go wait.UntilWithContext(ctx, func(context.Context) {
+		current, err := os.ReadFile(file)
+		if err != nil {
+			klog.ErrorS(err, "Failed to read the cluster-gateway CA file", "file", file)
+			return
+		}
+		if !bytes.Equal(current, initial) {
+			klog.InfoS("The cluster-gateway CA changed, restarting so the direct-mode client trusts it", "file", file)
+			restart()
+		}
+	}, period)
+	return nil
+}
+
 // webhookTLSOptions checks the webhook TLS flags and converts them into the
 // options for webhookcerts.Ensure.
 func webhookTLSOptions(cfg *config.WebhookConfig) (webhookcerts.Options, error) {
@@ -867,8 +927,14 @@ func buildManagerOptions(ctx context.Context, coreOptions *options.CoreOptions) 
 		LeaseDuration:           &coreOptions.Server.LeaseDuration,
 		RenewDeadline:           &coreOptions.Server.RenewDeadline,
 		RetryPeriod:             &coreOptions.Server.RetryPeriod,
-		NewClient:               velaclient.DefaultNewControllerClient,
-		NewCache: cache.BuildCache(ctx,
+		NewClient: func(config *rest.Config, options ctrlclient.Options) (ctrlclient.Client, error) {
+			c, err := velaclient.DefaultNewControllerClient(config, options)
+			if err != nil {
+				return nil, err
+			}
+			return clusterscoped.NewClient(c, clusterscoped.InForce{}), nil
+		},
+		NewCache: newCache(ctx, coreOptions,
 			ctrlcache.Options{
 				Scheme:     scheme,
 				SyncPeriod: &coreOptions.Kubernetes.InformerSyncPeriod,
@@ -886,6 +952,19 @@ func buildManagerOptions(ctx context.Context, coreOptions *options.CoreOptions) 
 			},
 		},
 	}, nil
+}
+
+// newCache builds vela-core's informer cache. vela-agent alone gets a plain cache, without the
+// full controller's Application indexes and sharding: the cluster it runs on has only the
+// Component and ResourceTracker CRDs.
+func newCache(ctx context.Context, coreOptions *options.CoreOptions, opts ctrlcache.Options, shardingObjects ...ctrlclient.Object) ctrlcache.NewCacheFunc {
+	if coreOptions.Agent.AgentOnly {
+		return func(config *rest.Config, defaults ctrlcache.Options) (ctrlcache.Cache, error) {
+			opts.Mapper, opts.HTTPClient = defaults.Mapper, defaults.HTTPClient
+			return ctrlcache.New(config, opts)
+		}
+	}
+	return cache.BuildCache(ctx, opts, shardingObjects...)
 }
 
 // createControllerManager creates and configures the controller-runtime manager
@@ -912,6 +991,96 @@ func createControllerManager(ctx context.Context, kubeConfig *rest.Config, coreO
 	}
 
 	return manager, nil
+}
+
+// prepareManager readies a created manager to start: it checks the CRDs are served and
+// registers the health checks and controllers. vela-agent alone needs only its own CRDs
+// and controller.
+func prepareManager(ctx context.Context, kubeConfig *rest.Config, manager ctrl.Manager, coreOptions *options.CoreOptions, workerShard bool) error {
+	if err := coreOptions.Agent.Validate(); err != nil {
+		return err
+	}
+	if coreOptions.Agent.AgentOnly {
+		klog.InfoS("Running as vela-agent only", "cluster", coreOptions.Agent.ClusterName)
+		if err := requiredcrds.VerifyCRDs(manager.GetRESTMapper(), requiredcrds.Agent); err != nil {
+			klog.ErrorS(err, "Required CustomResourceDefinitions are missing")
+			return err
+		}
+		if err := registerHealthChecks(manager); err != nil {
+			return fmt.Errorf("failed to register health checks: %w", err)
+		}
+		return setupAgent(manager, coreOptions)
+	}
+
+	// Before anything registers a watch. Six of these kinds are watched with
+	// For(), and a watch on a kind the API server does not serve takes the manager
+	// down with it, reported as a bare "no matches for kind" from an informer.
+	// Helm never updates a chart's CRDs on upgrade, so that is a routine outcome
+	// of a `helm upgrade` onto a version that added one, and it deserves a cause.
+	//
+	// Deliberately not a hooks.PreStartHook, despite being exactly that shape.
+	// The hook list runs inside prepareRun, which a worker shard never reaches -
+	// it goes straight to application.Setup - and a worker shard watches
+	// Applications and reads definitions like any other process. Here is where
+	// both paths converge, and it is earlier than the hooks besides.
+	klog.V(2).InfoS("Verifying required CRDs are installed")
+	if err := requiredcrds.Verify(manager.GetRESTMapper()); err != nil {
+		klog.ErrorS(err, "Required CustomResourceDefinitions are missing")
+		return err
+	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableComponentDispatch) {
+		if err := requiredcrds.VerifyCRDs(manager.GetRESTMapper(), requiredcrds.Agent); err != nil {
+			klog.ErrorS(err, "Required CustomResourceDefinitions are missing")
+			return err
+		}
+	}
+
+	controllerNamespace := resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)
+	if err := setupAuthentication(ctx, kubeConfig, manager, controllerNamespace, coreOptions.Webhook.UseWebhook && !workerShard); err != nil {
+		klog.ErrorS(err, "Failed to set up identity signing")
+		return fmt.Errorf("failed to set up identity signing: %w", err)
+	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableComponentDispatch) {
+		coreOptions.Controller.Args.ComponentKeysNamespace = controllerNamespace
+	}
+	httpguard.SetEnhancer(controllerHTTPPolicy)
+	resourcetracker.APIReader = manager.GetAPIReader()
+	// Use APIReader: GetClient() is cache-backed and is not ready before mgr.Start.
+	if err := loadHTTPDenyConfigMaps(ctx, manager.GetAPIReader(), coreOptions.Workflow.HTTPDenyConfigTemplateName, controllerNamespace); err != nil {
+		klog.ErrorS(err, "Failed to load the built-in workflow HTTP deny list")
+		return fmt.Errorf("failed to load the built-in workflow HTTP deny list: %w", err)
+	}
+	if err := httpguard.SetupWatcher(manager, coreOptions.Workflow.HTTPDenyConfigTemplateName, controllerNamespace); err != nil {
+		klog.ErrorS(err, "Failed to watch workflow HTTP deny ConfigMaps",
+			"template", coreOptions.Workflow.HTTPDenyConfigTemplateName, "namespace", controllerNamespace)
+		return fmt.Errorf("failed to watch workflow HTTP deny ConfigMaps: %w", err)
+	}
+
+	// Register health checks
+	klog.V(2).InfoS("Registering health and readiness checks")
+	if err := registerHealthChecks(manager); err != nil {
+		klog.ErrorS(err, "Failed to register health checks")
+		return fmt.Errorf("failed to register health checks: %w", err)
+	}
+
+	// Setup controllers based on sharding mode
+	klog.InfoS("Setting up controllers",
+		"shardingEnabled", sharding.EnableSharding,
+		"shardID", sharding.ShardID)
+	if err := setupControllers(ctx, manager, coreOptions); err != nil {
+		klog.ErrorS(err, "Failed to setup controllers")
+		return fmt.Errorf("failed to setup controllers: %w", err)
+	}
+	klog.InfoS("Controllers setup completed successfully")
+
+	// Start application monitor
+	klog.InfoS("Starting application metrics monitor")
+	if err := startApplicationMonitor(ctx, manager); err != nil {
+		klog.ErrorS(err, "Failed to start application monitor")
+		return fmt.Errorf("failed to start application monitor: %w", err)
+	}
+
+	return nil
 }
 
 // setupControllers sets up controllers based on sharding configuration
@@ -1025,7 +1194,89 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		klog.ErrorS(err, "Unable to setup the OAM controller")
 		return err
 	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		if err := oamv2alpha1.Setup(manager, coreOptions.Controller.Args); err != nil {
+			klog.ErrorS(err, "Unable to setup the Operation controller")
+			return err
+		}
+	}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		var admit clusterblueprint.Admit
+		if args.UseWebhook {
+			admit = applicationwebhook.Admitter(manager)
+		}
+		if err := clusterblueprint.Setup(manager, args, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations), args.UseWebhook, admit); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterBlueprint controllers")
+			return err
+		}
+		if err := (&clusterpool.Reconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader(), InProject: clusterblueprint.InProject}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterPool controller")
+			return err
+		}
+		if err := clusterrollout.Setup(manager, clusterblueprint.InProject, args.UseWebhook); err != nil {
+			klog.ErrorS(err, "Unable to setup the ClusterRollout controller")
+			return err
+		}
+	}
 	klog.InfoS("OAM controllers setup completed successfully")
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTemplates) {
+		if err := (&apptemplatectrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller publishing Application templates")
+			return err
+		}
+	}
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		klog.InfoS("Setting up vela-access")
+		_, opsErr := manager.GetRESTMapper().RESTMapping(velaaccess.OperationTemplateGVK.GroupKind(), velaaccess.OperationTemplateGVK.Version)
+		_, templatesErr := manager.GetRESTMapper().RESTMapping(velaaccess.ApplicationTemplateGVK.GroupKind(), velaaccess.ApplicationTemplateGVK.Version)
+		rolesConfig := &velaaccess.ConfigSource{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, WithTemplates: templatesErr == nil, Config: rolesConfig}
+		if err := gen.SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access")
+			return err
+		}
+		// A render's provider calls are checked as the home of the definition making them.
+		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
+		velacuex.SetCallCheck(check.Call)
+		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
+		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
+		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}
+		if err := tenants.SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the Tenant controller")
+			return err
+		}
+		if err := (&tenancyctrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller publishing Tenant planes and blueprints")
+			return err
+		}
+		if err := (&tenancyctrl.Setup{Client: manager.GetClient(), Clusters: tenants}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller setting Tenants up")
+			return err
+		}
+		if err := (&velaaccess.Roles{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access roles")
+			return err
+		}
+		// vela-access-sessions runs in the manager here, but writes as its own identity, which alone may mint.
+		minterCfg := rest.CopyConfig(manager.GetConfig())
+		minterCfg.Impersonate = rest.ImpersonationConfig{UserName: sessions.Minter}
+		minter, err := ctrlclient.New(minterCfg, ctrlclient.Options{Scheme: manager.GetScheme(), Mapper: manager.GetRESTMapper()})
+		if err != nil {
+			return err
+		}
+		if err := (&velaaccess.Sessions{Reader: manager.GetClient(), Writer: minter}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup vela-access-sessions")
+			return err
+		}
+		if access.AccessMode == access.ModeEnforce {
+			klog.InfoS("Acting as the project for Applications in project namespaces (--access-mode=enforce)")
+			auth.ProjectIdentity = tenancy.ProjectIdentity(manager.GetClient())
+			// What a project made under a rule of the Platform's goes with it, though the rule was withdrawn since.
+			resourcekeeper.SetDeletesAsSelf(clusterscoped.ActsAsProject)
+		}
+	}
 
 	klog.InfoS("Setting up config controllers")
 	if err := configv1alpha1.Setup(manager, args); err != nil {
@@ -1033,6 +1284,14 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		return err
 	}
 	klog.InfoS("Config controllers setup completed successfully")
+
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableComponentDispatch) {
+		klog.InfoS("Setting up Component dispatch", "cluster", coreOptions.Agent.ClusterName)
+		if err := setupComponentDispatch(manager, coreOptions); err != nil {
+			klog.ErrorS(err, "Unable to setup Component dispatch")
+			return err
+		}
+	}
 
 	klog.V(2).InfoS("Initializing control plane cluster info")
 	if err := multicluster.InitClusterInfo(manager.GetConfig()); err != nil {

@@ -49,7 +49,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/cache"
@@ -307,6 +307,9 @@ func (h *AppHandler) gatherRevisionSpec(af *appfile.Appfile) (*v1beta1.Applicati
 	appRev.Spec.Workflow = af.ExternalWorkflow
 
 	appRevisionHash, err := ComputeAppRevisionHash(appRev)
+	if err == nil {
+		appRevisionHash, err = withDispatchMode(appRevisionHash, dispatchMode(h.app))
+	}
 	if err != nil {
 		klog.ErrorS(err, "Failed to compute hash of appRevision for application", "application", klog.KObj(h.app))
 		return appRev, "", errors.Wrapf(err, "failed to compute app revision hash")
@@ -448,6 +451,9 @@ func (h *AppHandler) currentAppRevIsNew(ctx context.Context) (bool, bool, error)
 	if h.latestAppRev != nil && oam.GetPublishVersion(h.app) != oam.GetPublishVersion(h.latestAppRev) {
 		isLatestRev = false
 	}
+	if h.latestAppRev != nil && dispatchMode(h.app) != dispatchMode(h.latestAppRev) {
+		isLatestRev = false
+	}
 	if h.policyUpdatesAdopted {
 		isLatestRev = false
 	}
@@ -482,8 +488,9 @@ func (h *AppHandler) currentAppRevIsNew(ctx context.Context) (bool, bool, error)
 		hashMatches := rev.GetLabels()[oam.LabelAppRevisionHash] == h.currentRevHash
 		deepEqual := DeepEqualRevision(rev, h.currentAppRev)
 		publishVersionMatches := oam.GetPublishVersion(rev) == oam.GetPublishVersion(h.app)
+		dispatchMatches := dispatchMode(rev) == dispatchMode(h.app)
 
-		if hashMatches && deepEqual && publishVersionMatches {
+		if hashMatches && deepEqual && publishVersionMatches && dispatchMatches {
 			// we set currentAppRev to existRevision
 			h.currentAppRev = rev
 			return true, false, nil
@@ -627,13 +634,13 @@ func (h *AppHandler) FinalizeAndApplyAppRevision(ctx context.Context) error {
 		util.AddAnnotations(appRev, map[string]string{oam.AnnotationAppGeneration: generation})
 	}
 	// ApplicationRevision must use Application as ctrl-owner
-	appRev.SetOwnerReferences([]metav1.OwnerReference{{
+	appRev.SetOwnerReferences([]metav1.OwnerReference{oam.RecordOwner(ctx, metav1.OwnerReference{
 		APIVersion: v1beta1.SchemeGroupVersion.String(),
 		Kind:       v1beta1.ApplicationKind,
 		Name:       h.app.Name,
 		UID:        h.app.UID,
 		Controller: ptr.To(true),
-	}})
+	})})
 	sharding.PropagateScheduledShardIDLabel(h.app, appRev)
 
 	gotAppRev := &v1beta1.ApplicationRevision{}
@@ -902,4 +909,20 @@ func recordedDefinition(d *v2alpha1.Definition, into client.Object) error {
 	}
 	into.SetAnnotations(annotations)
 	return nil
+}
+
+// dispatchMode is how an Application's components reach their clusters, as its
+// app.oam.dev/dispatch annotation says; empty for in-process. A change of mode is a new
+// revision, so the workflow runs again and each mode's records sit in their own tracker.
+func dispatchMode(obj metav1.Object) string {
+	return obj.GetAnnotations()[oam.AnnotationDispatch]
+}
+
+// withDispatchMode folds a dispatch mode into a revision hash. An in-process Application's
+// hash is left as it is.
+func withDispatchMode(hash, mode string) (string, error) {
+	if mode == "" {
+		return hash, nil
+	}
+	return utils.ComputeSpecHash(struct{ Hash, Dispatch string }{hash, mode})
 }

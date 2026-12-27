@@ -34,7 +34,7 @@ import (
 	ktypes "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/yaml"
 
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	pkgdef "github.com/oam-dev/kubevela/pkg/definition"

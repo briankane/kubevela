@@ -4,6 +4,7 @@ import (
 
 "read-config": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Config Management"
 	}

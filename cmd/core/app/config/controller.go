@@ -17,9 +17,12 @@ limitations under the License.
 package config
 
 import (
+	"time"
+
 	"github.com/spf13/pflag"
 
 	oamcontroller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // ControllerConfig wraps the oamcontroller.Args configuration.
@@ -42,6 +45,11 @@ func NewControllerConfig() *ControllerConfig {
 			ConcurrentReconciles:                         4,
 			IgnoreAppWithoutControllerRequirement:        false,
 			IgnoreDefinitionWithoutControllerRequirement: false,
+			DefaultOperationTTLSeconds:                   0,
+			OperationMaxDepth:                            oamoperation.DefaultMaxDepth,
+			ComponentReconcilerTimeout:                   2 * time.Minute,
+			ComponentAgentRenderInterval:                 5 * time.Second,
+			ComponentAgentHealthInterval:                 time.Second,
 		},
 	}
 }
@@ -64,4 +72,18 @@ func (c *ControllerConfig) AddFlags(fs *pflag.FlagSet) {
 		"If true, application controller will not process the app without 'app.oam.dev/controller-version-require' annotation")
 	fs.BoolVar(&c.IgnoreDefinitionWithoutControllerRequirement, "ignore-definition-without-controller-version", c.IgnoreDefinitionWithoutControllerRequirement,
 		"If true, trait/component/workflowstep definition controller will not process the definition without 'definition.oam.dev/controller-version-require' annotation")
+	fs.IntVar(&c.DefaultOperationTTLSeconds, "default-operation-ttl-seconds", c.DefaultOperationTTLSeconds,
+		"default-operation-ttl-seconds is how long a terminal core.oam.dev/v2alpha1 Operation is kept before being deleted, when the Operation itself sets no spec.ttlSecondsAfterFinished. 0 (default) disables automatic deletion.")
+	fs.StringVar(&c.DefaultOperationServiceAccount, "default-operation-service-account", c.DefaultOperationServiceAccount,
+		"default-operation-service-account is the ServiceAccount, in the OperationTemplate's namespace, that an Operation's steps run as when its template names none and the Operation is in no project. Required with the EnableOperations feature gate, unless AuthenticateOperation is on or --access-mode=enforce is set.")
+	fs.IntVar(&c.OperationMaxDepth, "operation-max-depth", c.OperationMaxDepth,
+		"operation-max-depth is how many Operations may be above one that another dispatches. 0 lets none dispatch any.")
+	fs.BoolVar(&c.OperationRequireDirectGrant, "operation-require-direct-grant", c.OperationRequireDirectGrant,
+		"operation-require-direct-grant has whoever invokes a template need the invoke verb on each template it dispatches too, whatever those say in requireDirectGrant.")
+	fs.DurationVar(&c.ComponentReconcilerTimeout, "component-reconciler-timeout", c.ComponentReconcilerTimeout,
+		"How long a dispatched Component may wait for vela-agent to apply its revision before its Application reports, by cluster, that nothing is applying it. The Application keeps waiting.")
+	fs.DurationVar(&c.ComponentAgentRenderInterval, "component-agent-render-interval", c.ComponentAgentRenderInterval,
+		"The least time between renders of an Application that waits on vela-agent to report a dispatched Component healthy. The workflow's backoff applies above it.")
+	fs.DurationVar(&c.ComponentAgentHealthInterval, "component-agent-health-interval", c.ComponentAgentHealthInterval,
+		"How often an Application that waits on vela-agent reads its dispatched Components between renders, rendering again as soon as one changes.")
 }

@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/helm"
 	"github.com/oam-dev/kubevela/pkg/utils/system"
@@ -47,6 +48,14 @@ import (
 )
 
 var assumeYes bool
+
+// noInput is a global flag that keeps every command from prompting
+var noInput bool
+
+// NewUI is how a command asks and answers, under the global flags.
+func NewUI(streams util.IOStreams) *ui.UI {
+	return ui.New(streams, ui.Options{NoInput: noInput, Yes: assumeYes})
+}
 
 // MaxDecompressedSpecBytesEnvName sets the most the compressed spec of a ResourceTracker or an
 // ApplicationRevision may decode to when the CLI reads it (vela cluster detach, vela delete
@@ -146,15 +155,25 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		RevisionCommandGroup(commandArgs, "6"),
 		NewDebugCommand(commandArgs, "7", ioStream),
 		PolicyCommandGroup(commandArgs, "8", ioStream),
+		AppCommandGroup(commandArgs, "9", ioStream),
 
 		// Continuous Delivery
 		NewWorkflowCommand(commandArgs, "1", ioStream),
 		NewAdoptCommand(f, "2", ioStream),
+		NewOperationCommand(commandArgs, "3", ioStream),
+		TriggerCommandGroup(commandArgs, "3", ioStream),
 
 		// Platform
 		NewTopCommand(commandArgs, "1", ioStream),
 		ClusterCommandGroup(f, "2", commandArgs, ioStream),
+		NewBlueprintCommand(commandArgs, "2", ioStream),
+		NewPlaneCommand(commandArgs, "2", ioStream),
+		NewRolloutCommand(commandArgs, "2", ioStream),
 		AuthCommandGroup(f, "3", ioStream),
+		withSpokeRBACGrant(AccessCommandGroup(f, "3", ioStream), f, ioStream),
+		TenantCommandGroup(f, "3", ioStream),
+		NewTemplateCommandGroup(f, "3", ioStream),
+		ProjectCommandGroup(f, commandArgs, "3", ioStream),
 		// Config management
 		ConfigCommandGroup(f, "4", ioStream),
 		TemplateCommandGroup(f, "5", ioStream),
@@ -205,7 +224,9 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 	klog.SetLogger(velalog.NewLogger("vela-cli"))
 	// init global flags
 	cmds.PersistentFlags().BoolVarP(&assumeYes, "yes", "y", false, "Assume yes for all user prompts")
+	cmds.PersistentFlags().BoolVar(&noInput, "no-input", false, "Never prompt; a command that lacks something fails and says what")
 	cmds.PersistentFlags().AddFlag(pflg)
+	cmds.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return &ui.ExitError{Code: ui.CodeUsage, Err: err} })
 	return cmds
 }
 

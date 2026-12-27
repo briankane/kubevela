@@ -39,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
 // Kind is the definition kind a template renders as.
@@ -63,6 +64,8 @@ const (
 	// KindApplicationPolicy is an Application-scoped policy, transforming the
 	// Application before it is parsed.
 	KindApplicationPolicy Kind = "application-policy"
+	// KindTrigger is one of an Application's triggers, fired over one event.
+	KindTrigger Kind = "trigger"
 )
 
 // Subject is the definition under test.
@@ -109,6 +112,14 @@ type Context struct {
 	PolicyRevisionName string `json:"policyRevisionName,omitempty"`
 	PolicyRevisionHash string `json:"policyRevisionHash,omitempty"`
 	PolicyRevision     int64  `json:"policyRevision,omitempty"`
+	// Tenant and Project are whose namespace the Application is in (KEP-2.36); outside a project when unset.
+	Tenant  tenancyctx.Tenant  `json:"tenant,omitzero"`
+	Project tenancyctx.Project `json:"project,omitzero"`
+}
+
+// withTenancy tells a render whose it is.
+func (c Context) withTenancy(ctx context.Context) context.Context {
+	return tenancyctx.With(ctx, tenancyctx.Info{Tenant: c.Tenant, Project: c.Project})
 }
 
 // LoopPass is the `context.each` a step sees inside a forEach.
@@ -321,6 +332,7 @@ func renderApplication(app *v1beta1.Application, defs []*unstructured.Unstructur
 		if d.Ctx == nil {
 			d.Ctx = context.Background()
 		}
+		d.Ctx = c.withTenancy(d.Ctx)
 		if c.Custom != nil {
 			// Where an Application-scoped policy's output.ctx is carried.
 			d.Ctx = context.WithValue(d.Ctx, oam.PolicyAdditionalContextKey, c.Custom)

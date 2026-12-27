@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/config"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/configread"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -182,7 +183,10 @@ func templateAllowed(ctx context.Context, deps Deps, tmpl config.NamespacedName,
 	if waiting {
 		return config.PendingTemplateError(resolved, tmpl.Namespace, tmpl.Name, from)
 	}
-	access := config.AccessToTemplate(resolved, from)
+	access, err := config.AccessToTemplateFrom(asController, deps.Client, resolved, from)
+	if err != nil {
+		return err
+	}
 	if access.Review == nil || resolved.Grandfathers(client.ObjectKey{Namespace: ccp.Namespace, Name: ccp.Name}) {
 		return nil
 	}
@@ -445,11 +449,17 @@ func List(ctx context.Context, deps Deps, vars ListVars) ([]map[string]any, erro
 	if err := configAllowed(ctx, deps, "list", vars.Namespace, "", vars.Template); err != nil {
 		return nil, err
 	}
+	// Each config is checked as the list was, for the Application's user;
+	// the list itself is read as the controller.
+	authCtx := ctx
 	ctx = readContext(ctx, deps, vars.Namespace)
 	template := config.ParseTemplateRef(vars.Template).Name
 	configs, err := deps.Factory.ListAllConfigs(ctx, vars.Namespace, template)
 	if err != nil {
 		return nil, err
+	}
+	if from := deps.AppLabels[oam.LabelAppNamespace]; from != "" {
+		configs = readableConfigs(authCtx, deps, vars.Namespace, from, configs)
 	}
 	contents := []map[string]any{}
 	for _, c := range configs {
@@ -461,6 +471,26 @@ func List(ctx context.Context, deps Deps, vars ListVars) ([]map[string]any, erro
 		})
 	}
 	return contents, nil
+}
+
+// readableConfigs keeps those of configs, listed in namespace, that an
+// Application in from may read one by one.
+func readableConfigs(ctx context.Context, deps Deps, namespace, from string, configs []*config.Config) []*config.Config {
+	names := make([]string, 0, len(configs))
+	for _, c := range configs {
+		names = append(names, c.Name)
+	}
+	keep := map[string]bool{}
+	for _, n := range config.ReadableConfigs(ctx, deps.Client, namespace, from, names) {
+		keep[n] = true
+	}
+	out := configs[:0:0]
+	for _, c := range configs {
+		if keep[c.Name] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // ListConfig lists the config
@@ -599,9 +629,10 @@ func DeleteConfig(ctx context.Context, params *oamprovidertypes.Params[config.Na
 //go:embed config.cue
 var template string
 
-// GetTemplate returns the cue template.
+// GetTemplate returns the cue template: the reads every definition has, and
+// the steps' own functions.
 func GetTemplate() string {
-	return template
+	return configread.GetTemplate() + template
 }
 
 // GetProviders returns the cue providers.

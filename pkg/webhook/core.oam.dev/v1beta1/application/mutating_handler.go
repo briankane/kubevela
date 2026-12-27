@@ -19,7 +19,6 @@ package application
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 
 	"github.com/kubevela/pkg/controller/sharding"
@@ -39,6 +38,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
@@ -156,29 +157,28 @@ func keepIdentity(oldApp, app *v1beta1.Application) bool {
 	return modified
 }
 
+// recordTypeChanges has app say who last changed the type of each component, which decides who may approve a migration.
+// vela-core's own writes keep what they carry: it writes for others, and who that is stays on record. A new Application
+// has nothing to migrate, so it says nothing.
+func (h *MutatingHandler) recordTypeChanges(req admission.Request, oldApp, app *v1beta1.Application) bool {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || slices.Contains(h.skipUsers, req.UserInfo.Username) {
+		return false
+	}
+	if req.Operation != admissionv1.Update {
+		_, claimed := app.Annotations[oam.AnnotationComponentTypeChangedBy]
+		delete(app.Annotations, oam.AnnotationComponentTypeChangedBy)
+		return claimed
+	}
+	return operation.RecordTypeChanges(oldApp, app, req.UserInfo.Username)
+}
+
 func (h *MutatingHandler) handleWorkflow(_ context.Context, _ admission.Request, _ *v1beta1.Application, app *v1beta1.Application) (modified bool, err error) {
 	return nameWorkflowSteps(app), nil
 }
 
 // nameWorkflowSteps names app's unnamed workflow steps and sub-steps after their position, and
 // reports whether it named any.
-func nameWorkflowSteps(app *v1beta1.Application) (modified bool) {
-	if app.Spec.Workflow != nil {
-		for i, step := range app.Spec.Workflow.Steps {
-			if step.Name == "" {
-				app.Spec.Workflow.Steps[i].Name = fmt.Sprintf("step-%d", i)
-				modified = true
-			}
-			for j, sub := range step.SubSteps {
-				if sub.Name == "" {
-					app.Spec.Workflow.Steps[i].SubSteps[j].Name = fmt.Sprintf("step-%d-%d", i, j)
-					modified = true
-				}
-			}
-		}
-	}
-	return modified
-}
+func nameWorkflowSteps(app *v1beta1.Application) bool { return oamutil.NameWorkflowSteps(app) }
 
 func (h *MutatingHandler) handleSharding(_ context.Context, _ admission.Request, oldApp *v1beta1.Application, newApp *v1beta1.Application) (bool, error) {
 	if sharding.EnableSharding && !utilfeature.DefaultMutableFeatureGate.Enabled(features.DisableWebhookAutoSchedule) {
@@ -206,7 +206,8 @@ func (h *MutatingHandler) Handle(ctx context.Context, req admission.Request) adm
 		}
 	}
 
-	modified := false
+	// Ahead of the identity, which an update that only leaves this record out does not change.
+	modified := h.recordTypeChanges(req, oldApp, newApp)
 	stamped := h.stampsIdentity(req, oldApp, newApp)
 	for _, handler := range []appMutator{h.handleIdentity, h.handleSharding, h.handleWorkflow} {
 		m, err := handler(ctx, req, oldApp, newApp)

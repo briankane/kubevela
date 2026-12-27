@@ -21,12 +21,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/rest"
 	k8scmdutil "k8s.io/kubectl/pkg/cmd/util"
@@ -59,7 +61,7 @@ type DryRun interface {
 // NewDryRunOption creates a dry-run option
 func NewDryRunOption(c client.Client, cfg *rest.Config, as []*unstructured.Unstructured, serverSideDryRun bool) *Option {
 	parser := appfile.NewDryRunApplicationParser(c, as)
-	return &Option{c, parser, parser.GenerateAppFileFromApp, cfg, as, serverSideDryRun}
+	return &Option{Client: c, Parser: parser, GenerateAppFile: parser.GenerateAppFileFromApp, cfg: cfg, Auxiliaries: as, serverSideDryRun: serverSideDryRun}
 }
 
 // GenerateAppFileFunc generate the app file model from an application
@@ -78,6 +80,11 @@ type Option struct {
 
 	// serverSideDryRun If set to true, means will dry run via the apiserver.
 	serverSideDryRun bool
+
+	// Compositions writes what the application's composition components
+	// would do, once, after everything rendered. A composition makes calls
+	// rather than objects, so it is never rendered; unset, each is only named.
+	Compositions func(w io.Writer, app *v1beta1.Application, names []string) error
 }
 
 // validateObjectFromFile will read file into Unstructured object
@@ -117,7 +124,10 @@ func (d *Option) ValidateApp(ctx context.Context, filename string) error {
 	if namespace != "" {
 		// Verify if namespace exists in cluster
 		ns := &corev1.Namespace{}
-		if err := d.Client.Get(ctx, client.ObjectKey{Name: namespace}, ns); err != nil {
+		if err := d.Client.Get(ctx, client.ObjectKey{Name: namespace}, ns); apierrors.IsForbidden(err) {
+			// Someone with a role in the namespace alone may not read it: the dry run below says whether it is there.
+			app.SetNamespace(namespace)
+		} else if err != nil {
 			if client.IgnoreNotFound(err) != nil {
 				// Non-NotFound error (RBAC, connectivity, etc.) - return the error
 				return err
@@ -175,6 +185,8 @@ func (d *Option) executeDryRun(ctx context.Context, application *v1beta1.Applica
 		appFile.Namespace = corev1.NamespaceDefault
 	}
 
+	// A composition has no manifest: its calls are written by Compositions.
+	appFile.ParsedComponents = withoutCompositions(appFile.ParsedComponents)
 	comps, err := appFile.GenerateComponentManifests()
 	if err != nil {
 		return nil, nil, errors.WithMessage(err, "cannot generate manifests from components and traits")
@@ -317,8 +329,45 @@ func (d *Option) ExecuteDryRunWithPolicies(ctx context.Context, application *v1b
 			return err
 		}
 	}
+	return d.writeCompositions(buff, app, compositionNames(af.ParsedComponents))
+}
 
+// writeCompositions writes the application's compositions after its
+// manifests: through Compositions where set, else naming each.
+func (d *Option) writeCompositions(w io.Writer, app *v1beta1.Application, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if d.Compositions != nil {
+		return d.Compositions(w, app, names)
+	}
+	for _, name := range names {
+		if _, err := fmt.Fprintf(w, "---\n# Application(%s) -- Composition(%s)\n---\n\n"+
+			"# A composition makes calls rather than objects: run dry-run against the cluster to see them.\n\n", app.Name, name); err != nil {
+			return errors.Wrap(err, "fail to write buff")
+		}
+	}
 	return nil
+}
+
+func withoutCompositions(comps []*appfile.Component) []*appfile.Component {
+	kept := make([]*appfile.Component, 0, len(comps))
+	for _, c := range comps {
+		if c.CapabilityCategory != types.CompositionCategory {
+			kept = append(kept, c)
+		}
+	}
+	return kept
+}
+
+func compositionNames(comps []*appfile.Component) []string {
+	var names []string
+	for _, c := range comps {
+		if c.CapabilityCategory == types.CompositionCategory {
+			names = append(names, c.Name)
+		}
+	}
+	return names
 }
 
 func filterPolicies(policies []v1beta1.AppPolicy, policyNames []string) ([]v1beta1.AppPolicy, []v1beta1.AppPolicy, error) {

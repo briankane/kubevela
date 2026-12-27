@@ -62,8 +62,7 @@ func TestFormatApplicationString(t *testing.T) {
 kind: Application
 metadata:
   name: app-name
-spec:
-  components: null
+spec: {}
 status: {}
 `), "formatted yaml is not correct")
 
@@ -75,9 +74,7 @@ status: {}
   "metadata": {
     "name": "app-name"
   },
-  "spec": {
-    "components": null
-  },
+  "spec": {},
   "status": {}
 }`), "formatted json is not correct")
 
@@ -149,8 +146,7 @@ spec:
     metadata:
       name: test-app
       namespace: dev
-    spec:
-      components: null`, err: ""}},
+    spec: {}`, err: ""}},
 		"json": {format: "json", apprev: &v1beta1.ApplicationRevision{
 			TypeMeta: v1.TypeMeta{
 				Kind:       "ApplicationRevision",
@@ -183,8 +179,7 @@ spec:
         "name": "test-app",
         "namespace": "dev"
       },
-      "spec": {
-        "components": null`, err: ""}},
+      "spec": {}`, err: ""}},
 		"jsonpath": {format: "jsonpath={.apiVersion}", apprev: &v1beta1.ApplicationRevision{
 			TypeMeta: v1.TypeMeta{
 				Kind:       "ApplicationRevision",

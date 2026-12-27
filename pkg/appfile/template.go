@@ -37,7 +37,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/cue/nesting"
@@ -617,6 +617,9 @@ func newTemplateOfCompDefinition(ctx context.Context, compDef *v1beta1.Component
 	}
 	if compDef.Annotations["type"] == string(types.TerraformCategory) {
 		tmpl.CapabilityCategory = types.TerraformCategory
+	}
+	if compDef.Spec.Type == v1beta1.ComponentTypeComposition && tmpl.CapabilityCategory == types.CUECategory {
+		tmpl.CapabilityCategory = types.CompositionCategory
 	}
 	return tmpl, nil
 }

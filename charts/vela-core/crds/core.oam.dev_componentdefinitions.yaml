@@ -133,6 +133,20 @@ spec:
                   PodSpecPath indicates where/if this workload has K8s podSpec field
                   if one workload has podSpec, trait can do lot's of assumption such as port, env, volume fields.
                 type: string
+              requirements:
+                description: Requirements are what a cluster has to have for this
+                  definition to be used there.
+                properties:
+                  planes:
+                    description: |-
+                      Planes are planes of the cluster's blueprint, by the name each has there. Clusters without one are left out where a
+                      topology picks clusters by labels, and refused where it names them.
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
               restrictions:
                 description: |-
                   Restrictions limits where this definition may be used. Absent or empty means
@@ -407,6 +421,14 @@ spec:
                       the abstraction
                     type: string
                 type: object
+              type:
+                description: |-
+                  Type is what kind of component this definition is. "composition" runs
+                  the template's #apply, #read and #delete instead of rendering output;
+                  empty is an ordinary component.
+                enum:
+                - composition
+                type: string
               version:
                 type: string
               workload:

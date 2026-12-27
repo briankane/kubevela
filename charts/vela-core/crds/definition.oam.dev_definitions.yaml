@@ -126,6 +126,13 @@ spec:
                       type: string
                     type:
                       type: string
+                    ui:
+                      description: |-
+                        UI are the parameter's +ui: hints, each as written after the prefix
+                        (advanced, requiresAddon=fluxcd), for the forms VelaUX draws.
+                      items:
+                        type: string
+                      type: array
                   required:
                   - name
                   - type

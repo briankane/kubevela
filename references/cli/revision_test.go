@@ -739,7 +739,7 @@ func TestPrintApprev(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			printApprevs(tc.out, []v1beta1.ApplicationRevision{tc.apprev})
+			printApprevs(tc.out, []v1beta1.ApplicationRevision{tc.apprev}, true)
 			assert.Contains(t, strings.ReplaceAll(tc.out.String(), " ", ""), strings.ReplaceAll(tc.out.String(), " ", ""))
 			if tc.apprev.Spec.Compression.Type != compression.Uncompressed {
 				assert.Contains(t, tc.out.String(), "Compressed")
@@ -755,9 +755,24 @@ func tableOut(name, pv, s, hash, bt, status string) string {
 	return table.String()
 }
 
+// withoutChartGuards drops the template's whole-line {{- if }} and {{- end }} guards, so the
+// object inside reads as plain YAML.
+func withoutChartGuards(content []byte) []byte {
+	var out [][]byte
+	for _, line := range bytes.Split(content, []byte("\n")) {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("{{- if ")) || bytes.Equal(trimmed, []byte("{{- end }}")) {
+			continue
+		}
+		out = append(out, line)
+	}
+	return bytes.Join(out, []byte("\n"))
+}
+
 func setupView() {
 	viewContent, err := os.ReadFile("../../charts/vela-core/templates/velaql/application-revision.yaml")
 	Expect(err).Should(BeNil())
+	viewContent = withoutChartGuards(viewContent)
 	viewContent = bytes.ReplaceAll(viewContent, []byte("{{ include \"systemDefinitionNamespace\" . }}"), []byte(types.DefaultKubeVelaNS))
 	cm := &v1.ConfigMap{}
 	Expect(yaml.Unmarshal(viewContent, cm)).Should(BeNil())

@@ -48,3 +48,23 @@ _placements: {
 	mocks: "vela/op": "#GetPlacementsFromTopologyPolicies": {}
 	expect: {phase: "failed", message: =~"parameter.kind"}
 }
+
+"exports to every cluster of an environment": test.#WorkflowStepExec & _placements & {
+	definition: "export-data"
+	context: project: environments: {prod: {namespace: "shop-web-prod", clusters: ["eu", "us"]}, dev: {namespace: "shop-web-dev", clusters: ["eu"]}}
+	parameter: {data: tier: "gold", environment: "prod"}
+	mocks: "vela/kube": "#Apply": $returns: value: {}
+	expect: {
+		phase: "succeeded"
+		calls: "vela/kube": {
+			"#Apply": [{$params: {cluster: "eu", value: metadata: namespace: "shop-web-prod"}}, {$params: {cluster: "us", value: metadata: namespace: "shop-web-prod"}}] @contains()
+		}
+	}
+}
+
+"an environment the project does not have is refused": test.#WorkflowStepExec & _placements & {
+	definition: "export-data"
+	context: project: environments: {prod: {namespace: "shop-web-prod", clusters: ["eu", "us"]}, dev: {namespace: "shop-web-dev", clusters: ["eu"]}}
+	parameter: {data: tier: "gold", environment: "qa"}
+	expect: {phase: "failed", message: =~"the project has no environment qa"}
+}

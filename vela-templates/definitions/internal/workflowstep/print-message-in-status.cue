@@ -4,6 +4,7 @@ import (
 
 "print-message-in-status": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Process Control"
 	}

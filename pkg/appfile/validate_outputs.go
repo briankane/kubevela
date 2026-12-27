@@ -42,6 +42,7 @@ var admissionNeutralPolicies = map[string]bool{
 	v1alpha1.ReadOnlyPolicyType:       true,
 	v1alpha1.ResourceUpdatePolicyType: true,
 	v1alpha1.DebugPolicyType:          true,
+	v1alpha1.DriftPolicyType:          true,
 }
 
 // admissionPlacements returns the namespaces the controller may render a's
@@ -83,6 +84,9 @@ func admissionPlacements(a *Appfile) (namespaces []string, ok bool) {
 			if err := json.Unmarshal(p.Properties.Raw, &spec); err != nil {
 				return nil, false
 			}
+		}
+		if spec.Environment != "" || spec.Targets != nil {
+			return nil, false
 		}
 		if spec.Namespace != "" && !slices.Contains(namespaces, spec.Namespace) {
 			namespaces = append(namespaces, spec.Namespace)

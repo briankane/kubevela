@@ -39,6 +39,14 @@ const (
 	LabelAppNamespace = "app.oam.dev/namespace"
 	// LabelAppCluster records the cluster of Application
 	LabelAppCluster = "app.oam.dev/cluster"
+	// LabelComponentCluster records the cluster a dispatched Component is addressed to.
+	LabelComponentCluster = "component.oam.dev/cluster"
+	// LabelControlPlaneFor marks a hub Component holding the control-plane-only resources of
+	// the component dispatched to the named cluster.
+	LabelControlPlaneFor = "component.oam.dev/control-plane-for"
+	// AnnotationDispatchedAt records when the hub wrote a Component's current revision
+	// (RFC 3339), so the hub can tell how long vela-agent has had to apply it.
+	AnnotationDispatchedAt = "component.oam.dev/dispatched-at"
 	// LabelAppUID records the uid of Application
 	LabelAppUID = "app.oam.dev/uid"
 
@@ -76,6 +84,9 @@ const (
 	// LabelControllerRevisionComponent indicate which component the revision belong to
 	LabelControllerRevisionComponent = "controller.oam.dev/component"
 
+	// LabelTemplateName is the ApplicationTemplate something is of
+	LabelTemplateName = "template.oam.dev/name"
+
 	// LabelAddonName indicates the name of the corresponding Addon
 	LabelAddonName = "addons.oam.dev/name"
 
@@ -108,6 +119,11 @@ const (
 	// AnnotationAddonInstalledVersion records, on an addon's Application, the
 	// version its upgrade rules compared when its workflow last succeeded.
 	AnnotationAddonInstalledVersion = "addons.oam.dev/installed-version"
+
+	// AnnotationAddonStaged is the SHA-256, on an addon's Application, of the
+	// definitions of its version that wait, in a Secret, for the Operation
+	// that holds the upgrade.
+	AnnotationAddonStaged = "addons.oam.dev/staged"
 
 	// AnnotationAllowDeprecated lists, comma separated, the deprecated
 	// definitions an Application may start using.
@@ -224,6 +240,17 @@ const (
 	// AnnotationPublishVersion is annotation that record the application workflow version.
 	AnnotationPublishVersion = "app.oam.dev/publishVersion"
 
+	// AnnotationPlacementNamespaceDefault, when "true", has the namespace of a topology policy or an apply-component step be
+	// where what names none goes. Without it everything placed goes to that namespace, whatever it names.
+	AnnotationPlacementNamespaceDefault = "app.oam.dev/placement-namespace-default"
+
+	// AnnotationDispatch chooses how an Application's components reach their clusters. With
+	// DispatchComponent, and the EnableComponentDispatch feature gate, each is delivered as a
+	// signed Component that vela-agent applies.
+	AnnotationDispatch = "app.oam.dev/dispatch"
+	// DispatchComponent is the AnnotationDispatch value for Component dispatch.
+	DispatchComponent = "component"
+
 	// AnnotationAutoUpdate is annotation that let application auto update when it finds definition changes
 	AnnotationAutoUpdate = "app.oam.dev/autoUpdate"
 
@@ -316,6 +343,11 @@ const (
 	// AnnotationControllerRequirement indicates the controller version that can process the application/definition.
 	AnnotationControllerRequirement = "app.oam.dev/controller-version-require"
 
+	// ControllerRequirementTemplates is the controller requirement of an Application made from a template. It is no
+	// version, so a vela-core from before templates, which reads such an Application as having no components and deletes
+	// what it runs, leaves it alone.
+	ControllerRequirementTemplates = "application-templates"
+
 	// AnnotationApplicationServiceAccountName indicates the name of the ServiceAccount to use to apply Components and run Workflow.
 	// ServiceAccount will be used in the local cluster only.
 	AnnotationApplicationServiceAccountName = "app.oam.dev/service-account-name"
@@ -333,6 +365,11 @@ const (
 	// UID yet, the time it was signed. It shows the controller that the identity came from the
 	// webhook, for this Application and this spec, and not from whoever wrote the Application.
 	AnnotationApplicationIdentitySignature = "app.oam.dev/identity-signature"
+
+	// AnnotationComponentTypeChangedBy is who last changed the type of each component of the Application, as a JSON object
+	// by component name. Only the mutating webhook writes it, and only for updates while Operations are on: whoever is
+	// named may not approve the migration the change led to.
+	AnnotationComponentTypeChangedBy = "app.oam.dev/component-type-changed-by"
 
 	// AnnotationAppSharedBy records who share the application
 	AnnotationAppSharedBy = "app.oam.dev/shared-by"

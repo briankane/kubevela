@@ -20,6 +20,9 @@ import (
 	"context"
 	"github.com/oam-dev/kubevela/pkg/definition/kubeschema"
 
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
+
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
@@ -34,20 +37,27 @@ import (
 	"github.com/kubevela/workflow/pkg/providers/time"
 	"github.com/kubevela/workflow/pkg/providers/util"
 
+	"github.com/oam-dev/kubevela/pkg/auth"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	addonprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
+	applicationprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/application"
+	clusterprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/cluster"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/configread"
 	crateprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
+	platformprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/platform"
 	velaregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	velaconfig "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/cue/externalpackages"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	"github.com/oam-dev/kubevela/pkg/utils/kubeconfig"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/config"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers/fleet"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/legacy"
 	legacyquery "github.com/oam-dev/kubevela/pkg/workflow/providers/legacy/query"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/oam"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/query"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/terraform"
 )
@@ -79,9 +89,11 @@ func WorkflowPackages() []cuexruntime.Package {
 
 		// kubevela internal packages
 		runtime.Must(cuexruntime.NewInternalPackage("multicluster", multicluster.GetTemplate(), multicluster.GetProviders())),
-		runtime.Must(cuexruntime.NewInternalPackage("config", config.GetTemplate(), config.GetProviders())),
+		runtime.Must(cuexruntime.NewInternalPackage("config", config.GetTemplate(), withReads(config.GetProviders(), asStep(configread.GetProviders())))),
 		runtime.Must(cuexruntime.NewInternalPackage("helm", helm.GetTemplate(), helm.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("oam", oam.GetTemplate(), oam.GetProviders())),
+		runtime.Must(cuexruntime.NewInternalPackage(fleet.ProviderName, fleet.GetTemplate(), asStep(fleet.GetProviders()))),
+		runtime.Must(cuexruntime.NewInternalPackage(operation.ProviderName, operation.GetTemplate(), operation.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("query", query.GetTemplate(), confineQuery(query.GetProviders(), false))),
 		runtime.Must(cuexruntime.NewInternalPackage("terraform", terraform.GetTemplate(), terraform.GetProviders())),
 
@@ -102,12 +114,31 @@ func WorkflowPackages() []cuexruntime.Package {
 		velaconfig.Package,
 		// The Kubernetes API, so a definition's resources are built against it.
 		kubeschema.Package,
+		// vela def render and dry-run compile compositions here, with calls
+		// disabled.
+		composition.Package,
+		semver.Package,
+		runtime.Must(cuexruntime.NewInternalPackage(applicationprovider.ProviderName, applicationprovider.GetTemplate(), asStep(applicationprovider.GetProviders()))),
+		runtime.Must(cuexruntime.NewInternalPackage(clusterprovider.ProviderName, clusterprovider.GetTemplate(), asStep(clusterprovider.GetProviders()))),
+		runtime.Must(cuexruntime.NewInternalPackage(platformprovider.ProviderName, platformprovider.GetTemplate(), asStep(platformprovider.GetProviders()))),
 	}
+}
+
+// withReads returns a step package's functions with the reads it shares with
+// other definitions.
+func withReads(own, reads map[string]cuexruntime.ProviderFn) map[string]cuexruntime.ProviderFn {
+	for do, fn := range reads {
+		own[do] = fn
+	}
+	return own
 }
 
 // compiler is the workflow default compiler
 var compiler = singleton.NewSingletonE[*cuex.Compiler](func() (*cuex.Compiler, error) {
-	return cuex.NewCompilerWithInternalPackages(WorkflowPackages()...), nil
+	c := cuex.NewCompilerWithInternalPackages(WorkflowPackages()...)
+	c.CallCheck = checkCall
+	c.CallContext = auth.ContextAsStepUser
+	return c, nil
 })
 
 func init() {

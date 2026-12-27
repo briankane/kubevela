@@ -24,6 +24,7 @@ import (
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/kubevela/pkg/cue/cuex/providers/base64"
 	cueext "github.com/kubevela/pkg/cue/cuex/providers/cue"
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
 	cuexutil "github.com/kubevela/pkg/cue/cuex/providers/util"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/singleton"
@@ -32,11 +33,16 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/application"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/cluster"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/config"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/configread"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/kuberead"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/platform"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/cue/externalpackages"
@@ -45,9 +51,9 @@ import (
 
 // ConfigCompiler ...
 var ConfigCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(
+	compiler := checked(cuex.NewCompilerWithInternalPackages(
 		config.Package,
-	)
+	))
 	return compiler
 })
 
@@ -60,8 +66,8 @@ var ConfigCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compile
 // helm and addon are excluded for that reason rather than for tidiness.
 // helm.#Render calls installOrUpgradeChart outside dry-run, and the render path
 // sets no dry-run, so a source importing vela/helm would install a real release
-// on every cache miss. config is excluded too: it validates registry
-// credentials, which is not a fetch.
+// on every cache miss. vela/config's registry checks and
+// its writes are left out too; configread.Package is its reads.
 //
 // Adding one here widens what every SourceDefinition on the cluster can do.
 // TestSourceCompilerPackageSetIsDeliberate fails when this drifts from
@@ -77,6 +83,10 @@ func SourcePackages() []cuexruntime.Package {
 		base64.Package,
 		registry.Package,
 		velaconfig.Package,
+		configread.Package,
+		application.Package,
+		cluster.Package,
+		platform.Package,
 		cueext.Package,
 	}
 }
@@ -91,7 +101,7 @@ func sourceCompilerPackageNames() []string {
 
 // SourceCompiler is the compiler a SourceDefinition's template is resolved with.
 var SourceCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(SourcePackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(SourcePackages()...))
 	externalpackages.GuardProviderClient()
 	// Guarded for the same reason as WorkloadCompiler below.
 	if cuex.EnableExternalPackageForDefaultCompiler {
@@ -115,7 +125,7 @@ func ConditionPackages() []cuexruntime.Package {
 // ConditionCompiler is the compiler crate enabled conditions are evaluated
 // with. It loads no external packages.
 var ConditionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	return cuex.NewCompilerWithInternalPackages(ConditionPackages()...)
+	return checked(cuex.NewCompilerWithInternalPackages(ConditionPackages()...))
 })
 
 // WorkloadPackages are the packages a component, trait or policy template
@@ -123,7 +133,7 @@ var ConditionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Comp
 //
 // A render can run many times per reconcile, in admission, in dry-run and in
 // vela mcp, so these templates get only what was built for them (helm, addon,
-// crate) and pure computation (base64, cue, util). vela/kube and
+// crate) and pure computation (base64, cue, util, semver). vela/kube and
 // vela/velaconfig keep their read schemas so existing templates compile, and
 // refuse every call unless vela-core runs with
 // --legacy-workload-read-providers (workload_providers.go); vela/kube has no
@@ -140,6 +150,7 @@ func WorkloadPackages() []cuexruntime.Package {
 		base64.Package,
 		cueext.Package,
 		cuexutil.Package,
+		semver.Package,
 		workloadKubePackage,
 		workloadVelaConfigPackage,
 		// The Kubernetes API, so a definition's resources are built against it.
@@ -147,19 +158,47 @@ func WorkloadPackages() []cuexruntime.Package {
 	}
 }
 
-// WorkloadCompiler is the compiler for workload/component definitions
-var WorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(WorkloadPackages()...)
-	loadExternalPackages(compiler, "workload compiler", nil)
+// CompositionPackages are what a composition's #apply, #read and #delete may
+// import: vela/composition, the guarded vela/http, vela/config's #ReadConfig
+// for credentials, and the pure packages. External packages (generated API
+// Packages) are loaded beside them.
+func CompositionPackages() []cuexruntime.Package {
+	return []cuexruntime.Package{
+		composition.Package,
+		guardedhttp.Package,
+		compositionConfigPackage,
+		kuberead.DefaultPackage,
+		base64.Package,
+		cueext.Package,
+		cuexutil.Package,
+	}
+}
+
+// CompositionCompiler compiles and runs compositions. Its calls reach outside
+// the cluster, so only the composition engine resolves them; everything else
+// compiles a composition with calls disabled.
+var CompositionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
+	compiler := cuex.NewCompilerWithInternalPackages(CompositionPackages()...)
+	LoadExternalPackages(compiler, "composition compiler", nil)
 	return compiler
 })
 
-// loadExternalPackages loads the Packages in the system definition namespace,
+// WorkloadCompiler is the compiler for workload/component definitions
+var WorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
+	// vela/composition too, so a composition compiles wherever a component
+	// does (vela def, admission); its calls resolve only under the composition
+	// engine.
+	compiler := checked(cuex.NewCompilerWithInternalPackages(append(WorkloadPackages(), composition.Package)...))
+	LoadExternalPackages(compiler, "workload compiler", nil)
+	return compiler
+})
+
+// LoadExternalPackages loads the Packages in the system definition namespace,
 // or in every namespace under --legacy-namespaced-packages, into compiler,
 // and keeps them current when the watch is enabled, as the
 // upstream default compiler does. what names the compiler in logs. dyn is
 // the client the Packages are listed with; nil is the process's.
-func loadExternalPackages(compiler *cuex.Compiler, what string, dyn dynamic.Interface) {
+func LoadExternalPackages(compiler *cuex.Compiler, what string, dyn dynamic.Interface) {
 	externalpackages.GuardProviderClient()
 	// See the note in pkg/workflow/providers/compiler.go: LoadExternalPackages
 	// and ListenExternalPackages reach config.GetConfigOrDie, which exits the
@@ -211,7 +250,7 @@ var guardDefaultCompilerOnce sync.Once
 
 // guardDefaultCompiler builds and installs the guarded default compiler.
 func guardDefaultCompiler() {
-	compiler := cuex.NewCompilerWithInternalPackages(DefaultPackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(DefaultPackages()...))
 	externalpackages.GuardProviderClient()
 	if cuex.EnableExternalPackageForDefaultCompiler || cuex.EnableExternalPackageWatchForDefaultCompiler {
 		if err := kubeconfig.CheckFor("external CUE packages for the default compiler"); err != nil {

@@ -1,4 +1,5 @@
 import (
+	"list"
 	"vela/kube"
 	"encoding/base64"
 	"encoding/json"
@@ -6,12 +7,34 @@ import (
 
 "export2secret": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Resource Management"
 	}
 	description: "Export data to Kubernetes Secret in your workflow."
 }
 template: {
+	// The environment's namespace and cluster, or those given.
+	_place: {
+		if parameter.environment == _|_ {
+			namespace: [if parameter.namespace != _|_ {parameter.namespace}, context.namespace][0]
+			cluster: parameter.cluster
+		}
+		if parameter.environment != _|_ {
+			let at = [
+				if context.project.environments[parameter.environment] != _|_ {context.project.environments[parameter.environment]},
+				error("the project has no environment \(parameter.environment)"),
+			][0]
+			namespace: at.namespace
+			cluster: [
+				if parameter.cluster == "" && len(at.clusters) == 1 {at.clusters[0]},
+				if parameter.cluster == "" {error("environment \(parameter.environment) is on several clusters: set cluster")},
+				if list.Contains(at.clusters, parameter.cluster) {parameter.cluster},
+				error("environment \(parameter.environment) is not on cluster \(parameter.cluster)"),
+			][0]
+		}
+	}
+
 	secret: {
 		data: *parameter.data | {}
 		if parameter.kind == "docker-registry" && parameter.dockerRegistry != _|_ {
@@ -40,23 +63,20 @@ template: {
 						type: parameter.type
 					}
 					metadata: {
-						name: parameter.secretName
-						if parameter.namespace != _|_ {
-							namespace: parameter.namespace
-						}
-						if parameter.namespace == _|_ {
-							namespace: context.namespace
-						}
+						name:      parameter.secretName
+						namespace: _place.namespace
 					}
 					stringData: data
 				}
-				cluster: parameter.cluster
+				cluster: _place.cluster
 			}
 		}
 	}
 	parameter: {
 		// +usage=Specify the name of the secret
 		secretName: string
+		// +usage=The project's environment to use, in place of a namespace
+		environment?: string
 		// +usage=Specify the namespace of the secret
 		namespace?: string
 		// +usage=Specify the type of the secret

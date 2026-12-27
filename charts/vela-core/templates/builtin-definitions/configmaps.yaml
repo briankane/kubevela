@@ -1,5 +1,6 @@
+{{- if not .Values.agent.only }}
 {{- $byKind := dict -}}
-{{- range $path, $_ := .Files.Glob "definitions/*.yaml" -}}
+{{- range $path := include "kubevela.builtinDefinitionFiles" . | fromYamlArray -}}
 {{-   $content := tpl ($.Files.Get $path) $ -}}
 {{-   $kind := (fromYaml $content).kind -}}
 {{-   $files := get $byKind $kind | default dict -}}
@@ -20,4 +21,5 @@ metadata:
     {{- include "kubevela.labels" $ | nindent 4 }}
 data:
   {{- toYaml (get $byKind $kind) | nindent 2 }}
+{{- end }}
 {{- end }}

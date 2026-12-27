@@ -183,6 +183,32 @@ type ApplicationComponentStatus struct {
 	Message         string                   `json:"message,omitempty"`
 	Traits          []ApplicationTraitStatus `json:"traits,omitempty"`
 	Scopes          []corev1.ObjectReference `json:"scopes,omitempty"`
+	// Migration is the change of type the component is part way through, while an Operation migrates it and after one that
+	// did not succeed.
+	// +optional
+	Migration *ComponentMigrationStatus `json:"migration,omitempty"`
+}
+
+// ComponentMigrationState is how a component's migration stands.
+// +kubebuilder:validation:Enum=Migrating;MigrationFailed
+type ComponentMigrationState string
+
+const (
+	// ComponentMigrating is a component that an Operation is migrating, or is about to.
+	ComponentMigrating ComponentMigrationState = "Migrating"
+	// ComponentMigrationFailed is a component whose Operation ended without having migrated it.
+	ComponentMigrationFailed ComponentMigrationState = "MigrationFailed"
+)
+
+// ComponentMigrationStatus is a component's change from one type to another, and the Operation it goes through.
+type ComponentMigrationStatus struct {
+	State ComponentMigrationState `json:"state"`
+	// Operation is the name of the Operation, in the Application's namespace.
+	Operation string `json:"operation"`
+	// From is the type the component had.
+	From string `json:"from"`
+	// To is the type it changes to.
+	To string `json:"to"`
 }
 
 // Equal check if two ApplicationComponentStatus are equal
@@ -257,6 +283,11 @@ type ApplicationSourceStatus struct {
 	// binding asked for true, Message says which of them won.
 	// +optional
 	AutoUpdate *bool `json:"autoUpdate,omitempty"`
+	// UpdateAvailable says that a component read another value than the one it
+	// runs with, and keeps, since AutoUpdate is false. The next run of the
+	// workflow takes it. It is worked out once the workflow has succeeded.
+	// +optional
+	UpdateAvailable bool `json:"updateAvailable,omitempty"`
 	// Message explains a result about the binding as a whole - most often why
 	// AutoUpdate is false on a binding that asked for true. A failure to resolve
 	// belongs to the entry that failed, and is reported on that Resolution.
@@ -398,6 +429,17 @@ type AppliedApplicationPolicy struct {
 	RevisionHash string `json:"revisionHash,omitempty"`
 }
 
+// AppTemplateStatus is the template an Application runs.
+type AppTemplateStatus struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Revision is the ApplicationTemplateRevision.
+	Revision string `json:"revision"`
+	// Available is the newest version published, where it is newer than the one running.
+	// +optional
+	Available string `json:"available,omitempty"`
+}
+
 // AppStatus defines the observed state of Application
 type AppStatus struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
@@ -412,6 +454,10 @@ type AppStatus struct {
 
 	// Components record the related Components created by Application Controller
 	Components []corev1.ObjectReference `json:"components,omitempty"`
+
+	// Template is the template the Application was made from.
+	// +optional
+	Template *AppTemplateStatus `json:"template,omitempty"`
 
 	// Services record the status of the application services
 	Services []ApplicationComponentStatus `json:"services,omitempty"`
@@ -437,6 +483,10 @@ type AppStatus struct {
 	// +optional
 	AppliedApplicationPolicies []AppliedApplicationPolicy `json:"appliedApplicationPolicies,omitempty"`
 
+	// Triggers is what the controller knows about each of spec.triggers.
+	// +optional
+	Triggers []ApplicationTriggerStatus `json:"triggers,omitempty"`
+
 	// ApplicationPoliciesConfigMap references the ConfigMap containing rendered policy outputs
 	// Format: "application-policies-{namespace}-{name}"
 	// +optional
@@ -457,9 +507,37 @@ type AppStatus struct {
 	// +optional
 	Dependencies []ComponentDependency `json:"dependencies,omitempty"`
 
+	// OperationStatus is what Operations recorded about the Application and its components with a
+	// write-status step, such as when each was last backed up. The Application controller never writes it.
+	// +optional
+	OperationStatus []ApplicationOperationStatus `json:"operationStatus,omitempty"`
+
 	// PolicyStatus records the status of policy
 	// Deprecated This field is only used by EnvBinding Policy which is deprecated.
 	PolicyStatus []PolicyStatus `json:"policy,omitempty"`
+}
+
+// ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.
+type ApplicationOperationStatus struct {
+	// Component is the component it is about. Empty for the Application as a whole.
+	// +optional
+	Component string `json:"component,omitempty"`
+
+	// Cluster is the cluster it is about, the hub being "local". Empty for what an Operation that runs once
+	// for the whole Application recorded.
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
+
+	// Operation is the last Operation to write it.
+	Operation string `json:"operation"`
+
+	// Time is when that was.
+	Time metav1.Time `json:"time"`
+
+	// Values is what they recorded, each merged into what was there.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	Values *runtime.RawExtension `json:"values,omitempty"`
 }
 
 // PolicyStatus records the status of policy
@@ -800,4 +878,42 @@ type NamespaceQuota struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	Limit *int32 `json:"limit,omitempty"`
+}
+
+// ApplicationTriggerStatus is one trigger's state.
+type ApplicationTriggerStatus struct {
+	Name string `json:"name"`
+	// +optional
+	LastFired *metav1.Time `json:"lastFired,omitempty"`
+	// LastResult is Succeeded, Failed, or Dropped for an event refused while
+	// the last action ran.
+	// +optional
+	LastResult string `json:"lastResult,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+	// +optional
+	NextFire *metav1.Time `json:"nextFire,omitempty"`
+	// Suspended is true while spec.triggers[].suspend is.
+	// +optional
+	Suspended bool `json:"suspended,omitempty"`
+	// Observed is the last output of the trigger's TriggerDefinition, such as
+	// a version, tag, digest or commit, or a list of the components that turned.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Type=object
+	Observed *runtime.RawExtension `json:"observed,omitempty"`
+	// History is the trigger's last five firings, newest first, those
+	// dropped included.
+	// +optional
+	History []ApplicationTriggerFiring `json:"history,omitempty"`
+}
+
+// ApplicationTriggerFiring is one event that passed a trigger's filter.
+type ApplicationTriggerFiring struct {
+	// Time the event was handed to the action, or dropped.
+	Time metav1.Time `json:"time"`
+	// Result is Succeeded, Failed or Dropped.
+	Result string `json:"result"`
+	// +optional
+	Message string `json:"message,omitempty"`
 }

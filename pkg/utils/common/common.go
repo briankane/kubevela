@@ -24,7 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	defv2alpha1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"io"
 	"net/http"
 	neturl "net/url"
@@ -41,6 +41,7 @@ import (
 	"cuelang.org/go/cue/cuecontext"
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/hashicorp/hcl/v2/hclparse"
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
 	cuexv1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
@@ -70,6 +71,7 @@ import (
 	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 	"sigs.k8s.io/yaml"
 
+	accessoam "github.com/oam-dev/kubevela/apis/access.oam.dev"
 	configoam "github.com/oam-dev/kubevela/apis/config.oam.dev"
 	oamcore "github.com/oam-dev/kubevela/apis/core.oam.dev"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -92,6 +94,7 @@ func init() {
 	_ = crdv1.AddToScheme(Scheme)
 	_ = oamcore.AddToScheme(Scheme)
 	_ = configoam.AddToScheme(Scheme)
+	_ = accessoam.AddToScheme(Scheme)
 	_ = kruise.AddToScheme(Scheme)
 	_ = terraformapi.AddToScheme(Scheme)
 	_ = terraformapiv1.AddToScheme(Scheme)
@@ -105,6 +108,7 @@ func init() {
 	_ = workflowv1alpha1.AddToScheme(Scheme)
 	_ = cuexv1alpha1.AddToScheme(Scheme)
 	_ = defv2alpha1.AddToScheme(Scheme)
+	_ = triggerv1alpha1.AddToScheme(Scheme)
 	// +kubebuilder:scaffold:scheme
 }
 

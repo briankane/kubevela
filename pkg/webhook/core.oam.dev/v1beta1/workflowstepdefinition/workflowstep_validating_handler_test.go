@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -501,4 +502,39 @@ func TestHandleValidatesIdentityFields(t *testing.T) {
 		resp := h.Handle(context.Background(), req)
 		require.False(t, resp.Allowed)
 	})
+}
+
+// A stored definition that calls a function its package does not have can still
+// have the rest of its spec changed.
+func TestHandleRefusesAFunctionThePackageDoesNotHave(t *testing.T) {
+	sc := runtime.NewScheme()
+	require.NoError(t, v1beta1.SchemeBuilder.AddToScheme(sc))
+	h := &ValidatingHandler{Decoder: admission.NewDecoder(sc), Client: fake.NewClientBuilder().WithScheme(sc).Build()}
+	raw := func(template, version string) runtime.RawExtension {
+		def := &v1beta1.WorkflowStepDefinition{
+			TypeMeta:   metav1.TypeMeta{Kind: "WorkflowStepDefinition", APIVersion: "core.oam.dev/v1beta1"},
+			ObjectMeta: metav1.ObjectMeta{Name: "typo", Namespace: "vela-system"},
+			Spec:       v1beta1.WorkflowStepDefinitionSpec{Version: version, Schematic: &common.Schematic{CUE: &common.CUE{Template: template}}},
+		}
+		b, err := json.Marshal(def)
+		require.NoError(t, err)
+		return runtime.RawExtension{Raw: b}
+	}
+	handle := func(op admissionv1.Operation, obj, old runtime.RawExtension) admission.Response {
+		return h.Handle(context.Background(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
+			UID: "test-uid", Operation: op, Object: obj, OldObject: old,
+			Resource: metav1.GroupVersionResource{Group: workflowStepDefGVR.Group, Version: workflowStepDefGVR.Version, Resource: workflowStepDefGVR.Resource},
+		}})
+	}
+	const typo = "import \"vela/config\"\nread: config.#Gett & {$params: name: \"db\"}\nparameter: {}\n"
+
+	resp := handle(admissionv1.Create, raw(typo, ""), runtime.RawExtension{})
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "vela/config has no #Gett")
+	resp = handle(admissionv1.Update, raw(typo, "1.0.0"), raw(typo, ""))
+	require.True(t, resp.Allowed, "%v", resp.Result)
+	resp = handle(admissionv1.Update, raw(typo+"x: 1\n", ""), raw(typo, ""))
+	require.False(t, resp.Allowed)
+	resp = handle(admissionv1.Create, raw(strings.ReplaceAll(typo, "#Gett", "#Get"), ""), runtime.RawExtension{})
+	require.True(t, resp.Allowed, "%v", resp.Result)
 }

@@ -71,6 +71,13 @@ type ComponentDefinitionSpec struct {
 	// +optional
 	Abstract bool `json:"abstract,omitempty"`
 
+	// Type is what kind of component this definition is. "composition" runs
+	// the template's #apply, #read and #delete instead of rendering output;
+	// empty is an ordinary component.
+	// +kubebuilder:validation:Enum=composition
+	// +optional
+	Type ComponentType `json:"type,omitempty"`
+
 	// Workload is a workload type descriptor
 	Workload common.WorkloadTypeDescriptor `json:"workload"`
 
@@ -105,7 +112,18 @@ type ComponentDefinitionSpec struct {
 	// definition.oam.dev/restrict-namespaces annotation.
 	// +optional
 	Restrictions *common.DefinitionRestrictions `json:"restrictions,omitempty"`
+
+	// Requirements are what a cluster has to have for this definition to be used there.
+	// +optional
+	Requirements *DefinitionRequirements `json:"requirements,omitempty"`
 }
+
+// ComponentType is what kind of component a ComponentDefinition is.
+type ComponentType string
+
+// ComponentTypeComposition is a component whose template holds #apply, #read
+// and #delete, run by the composition engine, instead of output.
+const ComponentTypeComposition ComponentType = "composition"
 
 // ComponentDefinitionStatus is the status of ComponentDefinition
 type ComponentDefinitionStatus struct {

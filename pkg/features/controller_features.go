@@ -151,11 +151,41 @@ const (
 	// both directions, and a publishVersion pin suppresses the refresh regardless.
 	EnableSourceAutoUpdate featuregate.Feature = "EnableSourceAutoUpdate"
 
+	// EnableApplicationTemplates turns on publishing ApplicationTemplates (KEP-2.9).
+	EnableApplicationTemplates featuregate.Feature = "EnableApplicationTemplates"
+
+	// EnableTenants turns on the Tenant, Project, TenantPlane, TenantBlueprint, AccessRole and AccessSession
+	// controllers and their admission checks (KEP-2.36, KEP-2.37).
+	EnableTenants featuregate.Feature = "EnableTenants"
+
+	// EnableOperations runs Operations: OperationTemplates invoked against a Component, an Application or
+	// nothing (KEP-2.15).
+	EnableOperations featuregate.Feature = "EnableOperations"
+
+	// AuthenticateOperation has Operations act as the account they run as in joined clusters too, which must be granted
+	// what they need there. It also allows OperationTemplates that run as their invoker (runAs.mode Invoker), and lets one that
+	// names no account be refused at admission where no default is configured, rather than at controller start.
+	AuthenticateOperation featuregate.Feature = "AuthenticateOperation"
+
+	// OperationsRunAsInvoker runs every Operation as its invoker, whatever its template says. Needs AuthenticateOperation.
+	OperationsRunAsInvoker featuregate.Feature = "OperationsRunAsInvoker"
+
 	// ValidateUndeclaredParameters enables validation that rejects parameters not declared in the
 	// CUE definition schema. When enabled, any parameter field not present in the template's
 	// parameter stanza will cause a validation error at admission time.
 	ValidateUndeclaredParameters = "ValidateUndeclaredParameters"
 
+	// Cluster Infrastructure Features
+
+	// EnableClusterInfrastructure enables the cluster-infrastructure surface: the SpokeCluster
+	// controller and admission webhook, the vela-cluster-core deployment that hosts them, its
+	// RBAC, and the CLI's spoke subcommands. Later slices (Cluster, ClusterBlueprint) land
+	// behind this same gate, which is why the name is not tied to a single kind.
+	//
+	// The CRDs themselves are deliberately NOT gated: Helm installs everything under the
+	// chart's crds/ directory unconditionally and never templates it. With the gate off the
+	// SpokeCluster CRD is still present, just inert, because nothing reconciles it.
+	EnableClusterInfrastructure featuregate.Feature = "EnableClusterInfrastructure"
 	// EnableAddonComponent enables installing an addon as an Application component via the
 	// type: addon ComponentDefinition. The ComponentDefinition and its vela/addon CueX
 	// package always ship, because the definition cannot compile without the package; this
@@ -179,6 +209,11 @@ const (
 	// When enabled, an Application still opts in individually unless
 	// RequireCelExpressionOptIn is turned off. See there for why.
 	EnableCelExpressions featuregate.Feature = "EnableCelExpressions"
+
+	// EnableApplicationTriggers runs an Application's spec.triggers: a change to an object in its
+	// namespace, a schedule, its own phase or a new version in a registry runs an action on its
+	// workflow. One watch or poll is shared by every Application that asks for the same thing.
+	EnableApplicationTriggers featuregate.Feature = "EnableApplicationTriggers"
 
 	// RequireCelExpressionOptIn keeps expressions to Applications that ask for
 	// them by annotation, so enabling the feature is not itself a fleet-wide
@@ -206,6 +241,11 @@ const (
 	// message. An addon's inline crates install either way: an admin installs the addon.
 	EnableCrateComponent featuregate.Feature = "EnableCrateComponent"
 
+	// EnableCompositions runs ComponentDefinitions of type composition: their
+	// #apply, #read and #delete are run by the composition engine, calling
+	// out to APIs as the controller. Off, admission refuses such a definition.
+	EnableCompositions featuregate.Feature = "EnableCompositions"
+
 	// AutoMigrateLegacyConfigs runs one adoption sweep when the controller starts:
 	// every legacy config template (config-template-* ConfigMap) and legacy config
 	// (velacore-config Secret) in the cluster is adopted into a ConfigTemplate or
@@ -215,6 +255,11 @@ const (
 	// startup error. Off by default: the CLI command is the on-demand path, this
 	// gate is for operators who want the upgrade itself to do it.
 	AutoMigrateLegacyConfigs featuregate.Feature = "AutoMigrateLegacyConfigs"
+
+	// EnableComponentDispatch runs vela-agent, which applies, tracks and health-checks the
+	// signed Components a hub dispatches, and on the hub keeps its signing keys trusted on
+	// every cluster. With --agent-only, vela-core runs vela-agent and nothing else.
+	EnableComponentDispatch featuregate.Feature = "EnableComponentDispatch"
 )
 
 var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
@@ -248,13 +293,22 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	EnableGlobalPolicies:                          {Default: false, PreRelease: featuregate.Alpha},
 	EnableApplicationScopedPolicies:               {Default: false, PreRelease: featuregate.Alpha},
 	ValidateUndeclaredParameters:                  {Default: false, PreRelease: featuregate.Alpha},
+	EnableClusterInfrastructure:                   {Default: false, PreRelease: featuregate.Alpha},
 	EnableAddonComponent:                          {Default: false, PreRelease: featuregate.Alpha},
 	EnableSourceAutoUpdate:                        {Default: false, PreRelease: featuregate.Alpha},
+	EnableApplicationTemplates:                    {Default: false, PreRelease: featuregate.Alpha},
+	EnableTenants:                                 {Default: false, PreRelease: featuregate.Alpha},
+	EnableOperations:                              {Default: false, PreRelease: featuregate.Alpha},
+	AuthenticateOperation:                         {Default: false, PreRelease: featuregate.Alpha},
+	OperationsRunAsInvoker:                        {Default: false, PreRelease: featuregate.Alpha},
 	EnableCelExpressions:                          {Default: false, PreRelease: featuregate.Alpha},
+	EnableApplicationTriggers:                     {Default: false, PreRelease: featuregate.Alpha},
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
 	EnableDefinitionInheritance:                   {Default: false, PreRelease: featuregate.Alpha},
 	EnableCrateComponent:                          {Default: false, PreRelease: featuregate.Alpha},
+	EnableCompositions:                            {Default: false, PreRelease: featuregate.Alpha},
 	AutoMigrateLegacyConfigs:                      {Default: false, PreRelease: featuregate.Alpha},
+	EnableComponentDispatch:                       {Default: false, PreRelease: featuregate.Alpha},
 }
 
 func init() {

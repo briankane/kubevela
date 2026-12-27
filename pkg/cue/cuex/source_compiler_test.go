@@ -123,6 +123,7 @@ func TestSourceCompilerKeepsFetchingPackages(t *testing.T) {
 		{"vela/base64", "base64.#Decode.#do"},
 		{"vela/registry", "registry.#ReadFile.#do"},
 		{"vela/velaconfig", "velaconfig.#Read.#do"},
+		{"vela/config", "config.#Get.#do"},
 	} {
 		t.Run(tc.pkg, func(t *testing.T) {
 			v, err := SourceCompiler.Get().CompileString(context.Background(),
@@ -138,7 +139,7 @@ func TestSourceCompilerKeepsFetchingPackages(t *testing.T) {
 // the new package is a fetch or an action.
 func TestSourceCompilerPackageSetIsDeliberate(t *testing.T) {
 	require.ElementsMatch(t, []string{
-		"base64", "cue", "http", "kube", "registry", "velaconfig",
+		"base64", "cue", "http", "kube", "registry", "velaconfig", "config", "application", "cluster", "platform",
 	}, sourceCompilerPackageNames(),
 		"the source package set changed; a source may fetch, not act")
 }
@@ -152,6 +153,6 @@ func TestWorkloadCompilerPackageSetIsDeliberate(t *testing.T) {
 		names = append(names, p.GetName())
 	}
 	require.ElementsMatch(t, []string{
-		"helm", "addon", "crate", "base64", "cue", "util", "kube", "velaconfig", "k8s",
+		"helm", "addon", "crate", "base64", "cue", "util", "kube", "velaconfig", "semver", "k8s",
 	}, names, "the workload package set changed: these templates may not write or reach the network")
 }

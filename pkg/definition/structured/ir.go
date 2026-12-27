@@ -16,7 +16,7 @@ limitations under the License.
 
 package structured
 
-import "github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+import "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 
 // The definition as data is the Definition CR's spec: what every authoring
 // language produces and the synthesizer reads.

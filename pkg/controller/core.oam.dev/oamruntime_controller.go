@@ -16,6 +16,8 @@ limitations under the License.
 
 package core_oam_dev
 
+import "time"
+
 // Args args used by controller
 type Args struct {
 
@@ -43,10 +45,43 @@ type Args struct {
 	// IgnoreDefinitionWithoutControllerRequirement indicates that trait/component/workflowstep definition controller will not process the definition without 'definition.oam.dev/controller-version-require' annotation.
 	IgnoreDefinitionWithoutControllerRequirement bool
 
+	// DefaultOperationTTLSeconds is how long a terminal core.oam.dev/v2alpha1
+	// Operation (KEP 2.15) is kept before being deleted, when the Operation
+	// itself sets no spec.ttlSecondsAfterFinished. 0 disables the default
+	// (no automatic deletion).
+	DefaultOperationTTLSeconds int
+
+	// DefaultOperationServiceAccount is the ServiceAccount an Operation's steps run as when its template names none
+	// (--default-operation-service-account).
+	DefaultOperationServiceAccount string
+
+	// OperationMaxDepth is how many Operations may be above another (--operation-max-depth).
+	OperationMaxDepth int
+
+	// OperationRequireDirectGrant has every template need a grant of its own to be dispatched
+	// (--operation-require-direct-grant).
+	OperationRequireDirectGrant bool
+
 	// UseWebhook mirrors --use-webhook: the admission webhooks are registered and the
 	// manager's webhook server will start. Controllers that want to wait for that
 	// server (through mgr.GetWebhookServer) must check this first: in controller-runtime
 	// the first GetWebhookServer call adds the server to the manager, and without the
 	// serving certificates the manager fails to start.
 	UseWebhook bool
+
+	// ComponentKeysNamespace holds the hub's component signing keys. Set when Component
+	// dispatch is on; the Application controller signs what it dispatches with them.
+	ComponentKeysNamespace string
+
+	// ComponentReconcilerTimeout is how long a dispatched Component may wait for vela-agent
+	// to apply its revision before its Application reports that nothing is applying it.
+	ComponentReconcilerTimeout time.Duration
+
+	// ComponentAgentRenderInterval is the least time between renders of an Application that
+	// waits on vela-agent to report a dispatched Component healthy.
+	ComponentAgentRenderInterval time.Duration
+
+	// ComponentAgentHealthInterval is how often such an Application reads its Components
+	// between renders.
+	ComponentAgentHealthInterval time.Duration
 }

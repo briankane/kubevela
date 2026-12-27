@@ -38,13 +38,14 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	pkgcrate "github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/crate/defkitcrate"
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	"github.com/oam-dev/kubevela/pkg/utils/addon"
@@ -139,7 +140,7 @@ func passDefInAppAnnotation(defs []*unstructured.Unstructured, app *v1beta1.Appl
 }
 
 // checkAddonHasBeenUsed lists the Applications using a definition the addon
-// installed: one its Application lists, one it keeps deprecated, or one its
+// installed, planes included: one its Application lists, one it keeps deprecated, or one its
 // crate Applications install. Each type an Application writes is resolved to
 // the installed name it names, as admission does.
 func checkAddonHasBeenUsed(ctx context.Context, k8sClient client.Client, name string, addonApp v1beta1.Application, config *rest.Config) ([]v1beta1.Application, error) {
@@ -147,6 +148,11 @@ func checkAddonHasBeenUsed(ctx context.Context, k8sClient client.Client, name st
 	if err := k8sClient.List(ctx, &apps, client.InNamespace("")); err != nil {
 		return nil, err
 	}
+	planes, err := clusterplane.Deployed(ctx, k8sClient, "")
+	if err != nil {
+		return nil, fmt.Errorf("list the planes of clusters: %w", err)
+	}
+	apps.Items = append(apps.Items, planes...)
 
 	if len(apps.Items) == 0 {
 		return nil, nil

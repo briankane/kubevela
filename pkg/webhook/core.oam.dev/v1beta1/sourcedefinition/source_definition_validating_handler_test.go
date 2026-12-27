@@ -386,3 +386,30 @@ func TestHandleValidatesTheCrateIdentity(t *testing.T) {
 		require.Contains(t, resp.Result.Message, "spec.crate is empty")
 	})
 }
+
+// A write is not among a source's functions. A stored definition that calls one
+// can still have the rest of its spec changed.
+func TestHandleRefusesAFunctionASourceDoesNotHave(t *testing.T) {
+	const imports = "import \"vela/config\"\n"
+	template := imports + validSourceTemplate + "\n_w: config.#CreateConfig\n"
+	resp := handler(t).Handle(context.Background(), sourceDefRequest(t, "probe-source", template, admissionv1.Create))
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "vela/config has no #CreateConfig")
+
+	stored := sourceDefRequest(t, "probe-source", template, admissionv1.Update).Object
+	update := func(template string) admission.Response {
+		req := sourceDefRequest(t, "probe-source", template, admissionv1.Update)
+		def := &v1beta1.SourceDefinition{}
+		require.NoError(t, json.Unmarshal(req.Object.Raw, def))
+		def.Spec.Version = "1.0.0"
+		raw, err := json.Marshal(def)
+		require.NoError(t, err)
+		req.Object.Raw, req.OldObject = raw, stored
+		return handler(t).Handle(context.Background(), req)
+	}
+	resp = update(template)
+	require.True(t, resp.Allowed, "%v", resp.Result)
+	resp = update(template + "\n_x: 1\n")
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "vela/config has no #CreateConfig")
+}

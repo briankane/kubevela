@@ -33,8 +33,10 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
+	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	velamulticluster "github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/sources"
@@ -453,7 +455,8 @@ func normaliseCluster(c string) string {
 }
 
 // componentReads is this reconcile's delivery, reading producers from what the
-// resource tracker records and resolving policies as the deploy step does.
+// resource tracker records, or for dispatched components from what vela-agent
+// observed, and resolving policies as the deploy step does.
 func (h *AppHandler) componentReads() *componentReadDelivery {
 	h.readDeliveryOnce.Do(func() {
 		// A component whose step finished in an earlier reconcile is placed but only
@@ -461,7 +464,7 @@ func (h *AppHandler) componentReads() *componentReadDelivery {
 		// Taken on first use, during the workflow, by which time a restart for a
 		// new revision has already cleared the stored status.
 		stored := append([]common.ApplicationComponentStatus(nil), h.app.Status.Services...)
-		controlPlaneOnly := controlPlaneOnlyTraits(h.currentAppRev)
+		delivery := h.delivery()
 		h.readDelivery = newComponentReadDelivery(sources.ExpressionsEnabledFor(h.app.GetAnnotations()), h.app.Namespace,
 			func() []common.ApplicationComponentStatus {
 				h.mu.Lock()
@@ -470,7 +473,7 @@ func (h *AppHandler) componentReads() *componentReadDelivery {
 				return mergePlacements(h.services, stored)
 			},
 			func(ctx context.Context, component, cluster, ns string, counts placementCounts) ([]*unstructured.Unstructured, []*unstructured.Unstructured, error) {
-				return h.componentObjects(ctx, component, cluster, ns, counts, controlPlaneOnly)
+				return delivery.placementObjects(ctx, component, cluster, ns, counts)
 			})
 		h.readDelivery.clusterRegistered = h.clusterRegistered()
 	})
@@ -576,8 +579,8 @@ func (h *AppHandler) recordRenderFailureSourceReads(wl *appfile.Component, clust
 }
 
 // recordWaiting reports a reader held back on its reads: its status entry says
-// why and is unhealthy, keeping everything else it records, and one is created
-// for a reader not yet applied.
+// why and is unhealthy, keeping everything else it records but a migration it was
+// part way through, and one is created for a reader not yet applied.
 func (h *AppHandler) recordWaiting(comp common.ApplicationComponent, cluster, ns string, reason error) {
 	if ns == "" {
 		ns = h.app.Namespace
@@ -590,6 +593,7 @@ func (h *AppHandler) recordWaiting(comp common.ApplicationComponent, cluster, ns
 			(svc.Namespace == ns || (svc.Namespace == "" && ns == h.app.Namespace)) {
 			svc.Healthy = false
 			svc.Message = reason.Error()
+			svc.Migration = nil
 			h.mu.Unlock()
 			return
 		}
@@ -617,13 +621,56 @@ func withComponentScope(ctxData *velaprocess.ContextData, scope map[string]inter
 	ctxData.Ctx = sources.WithComponentScope(base, scope)
 }
 
+// withTriggerScope hands a render the Application's trigger values, from
+// status.triggers, which the trigger sync filled from the engine at the top of
+// this reconcile. A component that reads them, itself or through one of the
+// Application's sources, is marked so it is applied on every run; the rest keep
+// being skipped while healthy and unchanged.
+func (h *AppHandler) withTriggerScope(ctxData *velaprocess.ContextData, comp common.ApplicationComponent) {
+	if len(h.app.Spec.Triggers) == 0 {
+		return
+	}
+	base := ctxData.Ctx
+	if base == nil {
+		base = context.Background()
+	}
+	base = sources.WithTriggerScope(base, apptrigger.Scope(h.app))
+	if h.readsTriggers(comp) {
+		base = sources.WithTriggerReader(base)
+	}
+	ctxData.Ctx = base
+}
+
+// readsTriggers reports whether comp reads `triggers`, reads a source while any
+// of the Application's sources does, or may be patched by a policy that does.
+func (h *AppHandler) readsTriggers(comp common.ApplicationComponent) bool {
+	if reads, err := sources.TriggerReads(comp); err == nil && len(reads) > 0 {
+		return true
+	}
+	for _, pol := range h.app.Spec.Policies {
+		if reads, err := sources.RootReads(propexpr.TriggersIdent, pol.Properties); err == nil && len(reads) > 0 {
+			return true
+		}
+	}
+	if !sources.ReadsSource(comp) {
+		return false
+	}
+	for _, src := range h.app.Spec.Sources {
+		if reads, err := sources.RootReads(propexpr.TriggersIdent, src.Properties); err == nil && len(reads) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // renderAsRequester puts the requesting user on wl's render context for what
 // follows the render (its dispatch and health checks), keeping the component
 // reads the render was delivered: dispatch reads them to decide whether wl is
 // applied on this run. A context derived from wl.Ctx.GetCtx() keeps them too; one
 // built from anything else does not.
 func (h *AppHandler) renderAsRequester(ctx context.Context, wl *appfile.Component) {
-	wl.Ctx.SetCtx(sources.CarryComponentScope(wl.Ctx.GetCtx(), auth.ContextWithUserInfo(ctx, h.app)))
+	from := wl.Ctx.GetCtx()
+	wl.Ctx.SetCtx(sources.CarryTriggerScope(from, sources.CarryComponentScope(from, auth.ContextWithUserInfo(ctx, h.app))))
 }
 
 // withRenderedTraits is comp with only the traits a render keeps, so that the

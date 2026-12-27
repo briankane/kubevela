@@ -254,6 +254,18 @@ webhooks:
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail
+- name: component.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1alpha1-components
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1alpha1"]
+    resources: ["components"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
 - name: policydefinition.core.oam.dev
   clientConfig:
     url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-policydefinitions
@@ -303,6 +315,87 @@ webhooks:
   - apiGroups: ["core.oam.dev"]
     apiVersions: ["v1beta1"]
     resources: ["applicationrevisions"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: clusterrollouts.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-clusterrollouts
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["clusterrollouts", "clusterrollouts/status"]
+    operations: ["CREATE", "UPDATE"]
+- name: applicationtemplaterevisions.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1alpha1-applicationtemplaterevisions
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1alpha1"]
+    resources: ["applicationtemplaterevisions"]
+    operations: ["DELETE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: planerequests.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-planerequests
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["spokeclusters/status", "sharedinfrastructures/status"]
+    operations: ["UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: sharedinfrastructures.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-sharedinfrastructures
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["sharedinfrastructures"]
+    operations: ["CREATE", "UPDATE", "DELETE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: clusterplanes.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-clusterplanes
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["clusterplanes", "clusterplanerevisions"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: operations.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v2alpha1-operations
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operations", "operations/status"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: operationtemplates.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v2alpha1-operationtemplates
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operationtemplates"]
     operations: ["CREATE", "UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
@@ -391,8 +484,7 @@ EOF
 }
 
 # Function to create mutating webhook configuration
-# Mirrors charts/vela-core/templates/admission-webhooks/mutatingWebhookConfiguration.yaml,
-# which only covers applications and componentdefinitions.
+# Mirrors charts/vela-core/templates/admission-webhooks/mutatingWebhookConfiguration.yaml.
 create_mutating_webhook_config() {
     echo -e "${YELLOW}Creating mutating webhook configuration...${NC}"
 
@@ -432,6 +524,58 @@ webhooks:
     operations: ["CREATE", "UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: NoneOnDryRun
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v1beta1.clusterrollouts
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v1beta1-clusterrollouts
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["clusterrollouts", "clusterrollouts/status"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v1beta1.planerequests
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v1beta1-planerequests
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["spokeclusters/status", "sharedinfrastructures/status"]
+    operations: ["UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v2alpha1.operations
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v2alpha1-operations
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operations"]
+    operations: ["CREATE"]
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operations/status"]
+    operations: ["UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v2alpha1.operationtemplates
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v2alpha1-operationtemplates
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v2alpha1"]
+    resources: ["operationtemplates"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
   failurePolicy: Fail
 EOF
 

@@ -47,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/sources"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
@@ -80,6 +81,10 @@ const (
 	TestPolicyRender Test = "policy-render"
 	// TestApplicationPolicyRender is test.#ApplicationPolicyRender.
 	TestApplicationPolicyRender Test = "application-policy-render"
+	// TestCompositionRun is test.#CompositionRun.
+	TestCompositionRun Test = "composition-run"
+	// TestTrigger is test.#Trigger.
+	TestTrigger Test = "trigger"
 )
 
 var tests = map[Test]struct {
@@ -98,6 +103,8 @@ var tests = map[Test]struct {
 	TestSourceExec:              {"#SourceExec", KindSource, "exec"},
 	TestPolicyRender:            {"#PolicyRender", KindPolicy, "render"},
 	TestApplicationPolicyRender: {"#ApplicationPolicyRender", KindApplicationPolicy, "render"},
+	TestCompositionRun:          {"#CompositionRun", KindComponent, "run"},
+	TestTrigger:                 {"#Trigger", KindTrigger, "fire"},
 }
 
 // labelAttr is the attribute that labels a case, a whole file, or every case
@@ -183,6 +190,10 @@ type Case struct {
 	CRDs      []string
 	// Source is what a #SourceExec case resolves its source with.
 	Source *SourceInput
+	// Composition is what a #CompositionRun case runs.
+	Composition *CompositionInput
+	// Trigger is what a #Trigger case fires.
+	Trigger *TriggerInput
 
 	suite *Suite
 	// root is the whole test file, so a case's checks can run through it.
@@ -408,7 +419,7 @@ func (l *loader) suite(file string) (*Suite, error) {
 	}
 	s := &Suite{File: file}
 	fileAttrs := v.Attributes(cue.DeclAttr)
-	it, err := v.Fields(cue.Hidden(true))
+	it, err := v.Fields(cue.Hidden(true), cue.Optional(true))
 	if err != nil {
 		return nil, err
 	}
@@ -417,6 +428,21 @@ func (l *loader) suite(file string) (*Suite, error) {
 	for it.Next() {
 		// A definition is a schema the cases use, never a case or a hook.
 		if it.Selector().IsDefinition() {
+			continue
+		}
+		// An optional field is never a case or a hook, so a case declared
+		// as one, or nested in one, would never run.
+		if it.IsOptional() {
+			if it.Selector().LabelType() == cue.HiddenLabel {
+				continue
+			}
+			name := it.Selector().Unquoted()
+			if it.Value().LookupPath(cue.MakePath(cue.Str("$test"))).Exists() {
+				return nil, fmt.Errorf("case %q is optional and is never run; remove the \"?\" after its name", name)
+			}
+			if err := nestedCase(name, it.Value()); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if err := nestedHookMark(it.Value()); err != nil {
@@ -439,9 +465,18 @@ func (l *loader) suite(file string) (*Suite, error) {
 		}
 		switch {
 		case h != nil:
+			// A hook runs its provider calls, never a case inside it.
+			if err := nestedCase(name, it.Value()); err != nil {
+				return nil, err
+			}
 			*hooks[h.When] = append(*hooks[h.When], h)
 			continue
 		case !isCase:
+			if !hidden {
+				if err := nestedCase(name, it.Value()); err != nil {
+					return nil, err
+				}
+			}
 			continue
 		}
 		c, err := l.testCase(file, name, it.Value(), fileAttrs)
@@ -461,6 +496,44 @@ func (l *loader) suite(file string) (*Suite, error) {
 	return s, nil
 }
 
+// nestedCase reports a case declared below the top-level field group: only
+// top-level fields are cases, so one nested in a grouping struct would never
+// run, and the suite would still pass. Hidden fields and definitions are left
+// alone, since cases are often built from templates kept in them.
+func nestedCase(group string, v cue.Value) error {
+	var children []cue.Value
+	// A grouping value left open between alternatives may hold a case in any
+	// of them, so each alternative is checked on its own.
+	if op, alts := v.Expr(); op == cue.OrOp {
+		for _, alt := range alts {
+			if err := nestedCase(group, alt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	k := v.IncompleteKind()
+	if k&cue.StructKind != 0 {
+		// Optional fields are included, since a case declared as one would
+		// never run either. Hidden fields and definitions stay excluded.
+		for it, _ := v.Fields(cue.Optional(true)); it.Next(); {
+			children = append(children, it.Value())
+		}
+	}
+	if k&cue.ListKind != 0 {
+		children = append(children, listElems(v)...)
+	}
+	for _, c := range children {
+		if c.LookupPath(cue.MakePath(cue.Str("$test"))).Exists() {
+			return fmt.Errorf("%s: a case nested under %q is never run; declare it as a top-level field", c.Path(), group)
+		}
+		if err := nestedCase(group, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attribute) (*Case, error) {
 	if k, _ := v.LookupPath(cue.MakePath(cue.Str("$test"))).String(); Test(k) == TestAddonRender && v.LookupPath(cue.ParsePath("apis")).Exists() {
 		return nil, fmt.Errorf("apis: a scenario cannot read the cluster's APIs; set the addon's parameter instead")
@@ -476,11 +549,8 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	if !ok {
 		return nil, fmt.Errorf("unknown test %q", kind)
 	}
-	if Test(kind) == TestAddonRender {
-		return l.addonCase(file, name, v, fileAttrs)
-	}
-	if Test(kind) == TestCrateRender {
-		return crateCase(file, name, v, fileAttrs)
+	if own, ok := l.withoutDefinition(Test(kind)); ok {
+		return own(file, name, v, fileAttrs)
 	}
 	ref, err := v.LookupPath(cue.ParsePath("definition")).String()
 	if err != nil {
@@ -565,7 +635,8 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 		}
 	}
 	c.Input.Traits = traits
-	mockSet := map[Test]*providerSet{TestWorkflowStepExec: execProviders, TestSourceExec: sourceProviders}[c.Test]
+	mockSet := map[Test]*providerSet{TestWorkflowStepExec: execProviders, TestSourceExec: sourceProviders,
+		TestCompositionRun: compositionProviders}[c.Test]
 	if mockSet == nil {
 		mockSet = workloadProviders
 	}
@@ -577,10 +648,35 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	if c.Input.Mocks, err = parseMocksFor(v.LookupPath(cue.ParsePath("mocks")), mockSet); err != nil {
 		return nil, err
 	}
+	if c.Test == TestCompositionRun {
+		if c.Composition, err = l.compositionInput(file, v, subject, c.Input.Mocks); err != nil {
+			return nil, err
+		}
+		if !c.Composition.Definitions[subject.Name].Composition {
+			return nil, fmt.Errorf("%q is not a composition, so #CompositionRun cannot test it", subject.Name)
+		}
+	} else if isComposition(subject) {
+		return nil, fmt.Errorf("%q is a composition: test it with #CompositionRun", subject.Name)
+	}
 	return c, nil
 }
 
 // addonCase loads an #AddonRender case.
+// withoutDefinition loads the tests whose subject is not a definition file:
+// an addon, a crate, an Application's trigger.
+func (l *loader) withoutDefinition(t Test) (func(file, name string, v cue.Value, fileAttrs []cue.Attribute) (*Case, error), bool) {
+	switch t {
+	case TestAddonRender:
+		return l.addonCase, true
+	case TestCrateRender:
+		return crateCase, true
+	case TestTrigger:
+		return triggerCase, true
+	default:
+		return nil, false
+	}
+}
+
 func (l *loader) addonCase(file, name string, v cue.Value, fileAttrs []cue.Attribute) (*Case, error) {
 	ref, err := v.LookupPath(cue.ParsePath("addon")).String()
 	if err != nil {
@@ -903,6 +999,9 @@ func (c *Case) Run() []string {
 	// refuse this one's fetch of the same cache entry and report that earlier
 	// failure as this case's result.
 	sources.ForgetRefreshHolds()
+	if c.Test == TestCompositionRun {
+		return c.runComposition()
+	}
 	if tests[c.Test].mode == "exec" {
 		return c.runExec()
 	}
@@ -911,11 +1010,16 @@ func (c *Case) Run() []string {
 
 // check matches what the case produced against its expectations.
 func (c *Case) check(result map[string]any, err error) []string {
+	return c.checkAgainst(c.Expect, result, err)
+}
+
+// checkAgainst matches a result against expect, the case's or a step's.
+func (c *Case) checkAgainst(expect cue.Value, result map[string]any, err error) []string {
 	var failure caseFailure
 	if errors.As(err, &failure) {
 		return []string{string(failure)}
 	}
-	wantErr := c.Expect.LookupPath(cue.ParsePath("error"))
+	wantErr := expect.LookupPath(cue.ParsePath("error"))
 	switch {
 	case wantErr.Exists() && err == nil:
 		return []string{fmt.Sprintf("error: expected an error matching %v, got none", wantErr)}
@@ -928,7 +1032,7 @@ func (c *Case) check(result map[string]any, err error) []string {
 			result["error"] = errorResult(err)
 		}
 	}
-	return match(c.Expect, c.Expect.Context().Encode(result), isCheckCall)
+	return match(expect, expect.Context().Encode(result), isCheckCall)
 }
 
 // caseFailure fails a case with its message as the one failure, for a
@@ -985,6 +1089,17 @@ func checkContext(v cue.Value, kind Kind) error {
 		field := it.Selector().Unquoted()
 		if how, derived := derivedContextFields[kind][field]; derived {
 			return fmt.Errorf("context.%s is derived: %s", field, how)
+		}
+		// Every template sees whose it is, though no expression reads it.
+		if whose := map[string]any{"tenant": &tenancyctx.Tenant{}, "project": &tenancyctx.Project{}}[field]; whose != nil {
+			raw, err := it.Value().MarshalJSON()
+			if err == nil {
+				err = utils.StrictUnmarshal(raw, whose)
+			}
+			if err != nil {
+				return fmt.Errorf("context.%s: %w", field, err)
+			}
+			continue
 		}
 		want, offered := surface.FieldValue(field)
 		if !offered {
@@ -1125,6 +1240,13 @@ func errorResult(err error) map[string]any {
 
 // result is what the case's test produced, in the shape of its `expect`.
 func (c *Case) result() (map[string]any, error) {
+	if c.Test == TestTrigger {
+		out, err := FireTrigger(*c.Trigger)
+		if out == nil {
+			out = map[string]any{}
+		}
+		return out, err
+	}
 	if c.Test == TestApplicationPolicyRender {
 		rendered, err := RenderApplicationPolicy(c.Subject, c.Input)
 		if err != nil {

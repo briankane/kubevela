@@ -346,10 +346,12 @@ func (wd *workloadDef) getTemplateContext(ctx process.Context, cli client.Reader
 	object, err := getResourceFromObj(_ctx, ctx, componentWorkload, cli, accessor.For(componentWorkload), util.MergeMapOverrideWithDst(map[string]string{
 		oam.LabelOAMResourceType: oam.ResourceTypeWorkload,
 	}, commonLabels), "")
-	if err != nil {
+	switch {
+	case err == nil:
+		root[OutputFieldName] = object
+	case !leaveOut(_ctx, componentWorkload, err):
 		return nil, err
 	}
-	root[OutputFieldName] = object
 	outputs := make(map[string]interface{})
 	for _, assist := range assists {
 		if assist.Type != AuxiliaryWorkload {
@@ -367,6 +369,9 @@ func (wd *workloadDef) getTemplateContext(ctx process.Context, cli client.Reader
 		object, err := getResourceFromObj(_ctx, ctx, traitRef, cli, accessor.For(traitRef), util.MergeMapOverrideWithDst(map[string]string{
 			oam.TraitTypeLabel: AuxiliaryWorkload,
 		}, commonLabels), assist.Name)
+		if leaveOut(_ctx, traitRef, err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -445,19 +450,9 @@ func (td *traitDef) Complete(ctx process.Context, abstractTemplate string, param
 
 	abstractTemplate, _ = upgrade.EnsureCueVersionCompatibility(abstractTemplate, td.name, upgrade.TraitKind, upgrade.TemplateAreaMain)
 
-	var paramFile string
-	if params != nil {
-		resolved, err := sources.ResolveSourceExpressions(ctx, params, sources.SurfaceTrait)
-		if err != nil {
-			return errors.WithMessagef(err, "resolve source expressions for trait %s", td.name)
-		}
-		bt, err := renderParams(ctx, params, resolved)
-		if err != nil {
-			return errors.WithMessagef(err, "marshal parameter of trait %s", td.name)
-		}
-		if bt != "null" {
-			paramFile = fmt.Sprintf("%s: %s\n", velaprocess.ParameterFieldName, bt)
-		}
+	paramFile, err := td.paramFile(ctx, params)
+	if err != nil {
+		return err
 	}
 	buff := abstractTemplate + "\n" + paramFile
 
@@ -670,6 +665,36 @@ func GetBaseContextLabels(ctx process.Context) map[string]string {
 
 	return baseLabels
 }
+
+// TraitOutputs is what each of assists rendered in ctx, labelled with ctx's common labels, the
+// trait type and the output's name, as every renderer of traits labels them.
+func TraitOutputs(ctx process.Context, assists []process.Auxiliary) ([]*unstructured.Unstructured, error) {
+	common := GetCommonLabels(GetBaseContextLabels(ctx))
+	objs := make([]*unstructured.Unstructured, 0, len(assists))
+	for _, assist := range assists {
+		obj, err := TraitOutput(common, assist)
+		if err != nil {
+			return nil, fmt.Errorf("output %s: %w", assist.Name, err)
+		}
+		objs = append(objs, obj)
+	}
+	return objs, nil
+}
+
+// TraitOutput is one of a trait's outputs, labelled with common, its trait type and its name.
+func TraitOutput(common map[string]string, assist process.Auxiliary) (*unstructured.Unstructured, error) {
+	obj, err := assist.Ins.Unstructured()
+	if err != nil {
+		return nil, err
+	}
+	labels := util.MergeMapOverrideWithDst(common, map[string]string{oam.TraitTypeLabel: assist.Type})
+	if assist.Name != "" {
+		labels[oam.TraitResource] = assist.Name
+	}
+	util.AddLabels(obj, labels)
+	return obj, nil
+}
+
 func initRoot(contextLabels map[string]string) map[string]interface{} {
 	var root = map[string]interface{}{}
 	for k, v := range contextLabels {
@@ -696,6 +721,9 @@ func (td *traitDef) getTemplateContext(ctx process.Context, cli client.Reader, a
 		object, err := getResourceFromObj(_ctx, ctx, traitRef, cli, accessor.For(traitRef), util.MergeMapOverrideWithDst(map[string]string{
 			oam.TraitTypeLabel: assist.Type,
 		}, commonLabels), assist.Name)
+		if leaveOut(_ctx, traitRef, err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -744,7 +772,7 @@ func getResourceFromObj(ctx context.Context, pctx process.Context, obj *unstruct
 			return v.Object, nil
 		}
 	}
-	return nil, errors.Errorf("no resources found gvk(%v) labels(%v)", obj.GroupVersionKind(), labels)
+	return nil, fmt.Errorf("%w gvk(%v) labels(%v)", errNoResources, obj.GroupVersionKind(), labels)
 }
 
 // FormatCUEError returns err as a *ValidationError, its messages grouped into

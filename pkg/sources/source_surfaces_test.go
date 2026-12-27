@@ -38,6 +38,9 @@ func TestConsumableSurfacesDerivesFromResolvingSurfaces(t *testing.T) {
 			t.Errorf("%q is consumable but does not resolve; a definition could advertise "+
 				"a capability the controller does not have", surface)
 		}
+		if IsOperationStep(surface) {
+			t.Errorf("%q must not be nameable: a definition names workflowstep for it", surface)
+		}
 		if surface == SurfaceSource {
 			t.Error("source chaining is plumbing between sources, not a place an Application " +
 				"consumes a value, so it must not be nameable in consumableFrom")
@@ -45,9 +48,10 @@ func TestConsumableSurfacesDerivesFromResolvingSurfaces(t *testing.T) {
 	}
 
 	// Every resolving surface except chaining must be nameable, or a definition
-	// cannot restrict itself to a surface that genuinely works.
+	// cannot restrict itself to a surface that genuinely works. An Operation's
+	// steps are named as workflow steps.
 	for _, surface := range sourceReadingSurfaces {
-		if surface == SurfaceSource {
+		if surface == SurfaceSource || IsOperationStep(surface) {
 			continue
 		}
 		if !slices.Contains(ConsumableSurfaces, surface) {
@@ -73,16 +77,17 @@ func TestUnknownSurfaceDoesNotResolve(t *testing.T) {
 // Every surface gets its roots from one place, so the webhook, the parser and
 // the render cannot disagree about what an expression there may read.
 func TestRootsFor(t *testing.T) {
-	both := []string{propexpr.ContextIdent, propexpr.SourceIdent}
-	all := []string{propexpr.ContextIdent, propexpr.SourceIdent, propexpr.ComponentIdent}
+	tr := propexpr.TriggersIdent
+	both := []string{propexpr.ContextIdent, propexpr.SourceIdent, tr}
+	all := []string{propexpr.ContextIdent, propexpr.SourceIdent, propexpr.ComponentIdent, tr}
 	for surface, want := range map[string][]string{
 		SurfaceComponent:      all,
 		SurfaceTrait:          all,
 		SurfaceSource:         both,
-		SurfaceWorkflowStep:   {propexpr.ContextIdent, propexpr.SourceIdent, propexpr.StepsIdent, propexpr.EachIdent},
+		SurfaceWorkflowStep:   {propexpr.ContextIdent, propexpr.SourceIdent, propexpr.StepsIdent, propexpr.EachIdent, tr},
 		SurfacePolicyRendered: both,
-		SurfacePolicy:         {propexpr.ContextIdent},
-		SurfacePolicyApp:      {propexpr.ContextIdent},
+		SurfacePolicy:         {propexpr.ContextIdent, tr},
+		SurfacePolicyApp:      {propexpr.ContextIdent, tr},
 	} {
 		require.Equal(t, want, RootsFor(surface), surface)
 	}

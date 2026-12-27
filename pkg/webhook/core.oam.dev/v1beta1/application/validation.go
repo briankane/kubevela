@@ -27,6 +27,8 @@ import (
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
+	"github.com/kubevela/kube-trigger/pkg/engine"
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/kubevela/pkg/util/singleton"
 	authv1 "k8s.io/api/authorization/v1"
@@ -47,9 +49,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/validation"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
@@ -185,6 +189,9 @@ func (h *ValidatingHandler) ValidateComponents(ctx context.Context, app *v1beta1
 		componentErrs = append(componentErrs, field.Invalid(field.NewPath("spec"), app, err.Error()))
 		// cannot generate appfile, no need to validate further
 		return componentErrs
+	}
+	if err := h.planesMissing(ctx, app, af); err != nil {
+		return append(componentErrs, field.Forbidden(field.NewPath("spec"), err.Error()))
 	}
 	af.PolicyContext = h.policyContextView(ctx, rendered, af)
 	// An Application with large parameters is rendered first in the bounded
@@ -481,6 +488,10 @@ func (h *ValidatingHandler) ValidateDefinitionPermissions(ctx context.Context, a
 		return nil
 	}
 
+	if app.Spec.Template != nil {
+		// The template is what the user needs, checked before it is rendered, and what the triggers they add use.
+		return h.validateTriggerPermissions(ctx, app, req)
+	}
 	var errs field.ErrorList
 	// Only the types the Application names are checked, never what they extend.
 	// Granting a team an abstraction and not the expressive definition under it
@@ -521,6 +532,8 @@ func (h *ValidatingHandler) ValidateDefinitionPermissions(ctx context.Context, a
 		func(indices interface{}) []*field.Path {
 			return sourceTypePaths(indices.([]int))
 		})...)
+
+	errs = append(errs, h.validateTriggerPermissions(ctx, app, req)...)
 
 	// What the Application reaches through references is checked as if it were named inline,
 	// and the requester must be able to read each object it reaches it through: the controller
@@ -962,6 +975,7 @@ func traitConflictsWith(def, target *v1beta1.TraitDefinition) bool {
 // Supported rule forms (see TraitDefinitionSpec.ConflictsWith docs):
 //   - "*"                    matches any trait
 //   - "<definition-name>"    matches the trait definition's name
+//   - "<crate>/<v>/<name>"   matches the crate definition that reference names
 //   - "<crd-name>"           matches the trait's referenced CRD name (definitionRef.name)
 //   - "*.<group>"            matches any CRD in the given API group
 //   - "labelSelector:<expr>" matches the trait definition's labels against a label selector
@@ -977,7 +991,7 @@ func traitConflictRuleMatches(rule string, target *v1beta1.TraitDefinition) bool
 			return true
 		}
 		return selector.Matches(labels.Set(target.GetLabels()))
-	case rule == target.Name:
+	case rule == target.Name, naming.DefinitionNameOf(rule) == target.Name:
 		return true
 	case target.Spec.Reference.Name != "" && rule == target.Spec.Reference.Name:
 		return true
@@ -1018,6 +1032,10 @@ func traitConflictRuleMatches(rule string, target *v1beta1.TraitDefinition) bool
 // fixed - the usual compiler trade, fewer and more precise errors per round, and
 // the reason the phases are named in the errors they produce.
 func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.Application, req admission.Request) (field.ErrorList, []string) {
+	app, _, _, errs := h.expandTemplate(ctx, app, nil, req)
+	if len(errs) > 0 {
+		return errs, nil
+	}
 	// First, before anything reads or compiles the Application's CUE.
 	if errs := validateTraitCounts(app, nil); len(errs) > 0 {
 		return errs, nil
@@ -1033,11 +1051,18 @@ func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.App
 	if errs := h.ValidateEarlierTrackers(ctx, app); len(errs) > 0 {
 		return errs, nil
 	}
+	// Refused as its project: only the refusals, as for the requester's.
+	as := h.ValidateAccess(ctx, app)
+	if len(as.Errs) > 0 {
+		return as.Errs, as.Warnings
+	}
+	h = as.As
 	errs, warnings := h.validateSoundness(ctx, app, nil, req)
+	warnings = append(as.Warnings, warnings...)
 	if len(errs) > 0 {
 		return errs, warnings
 	}
-	return h.validateRendering(ctx, app), warnings
+	return as.Refuse(h.validateRendering(ctx, app)), warnings
 }
 
 // validateSoundness runs every check that can be made without rendering: whether
@@ -1130,7 +1155,86 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)
 	warnings = append(warnings, appliesToWarnings...)
+	triggerErrs, triggerWarnings := h.ValidateTriggers(ctx, app)
+	errs = append(errs, triggerErrs...)
+	warnings = append(warnings, triggerWarnings...)
 	return errs, warnings
+}
+
+// ValidateTriggers refuses a trigger the controller would not run, so it does not sit in the spec
+// waiting to fail. With EnableApplicationTriggers off, triggers are admitted with a warning that
+// nothing runs them.
+func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.Application) (field.ErrorList, []string) {
+	if len(app.Spec.Triggers) == 0 {
+		return nil, nil
+	}
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		return nil, []string{"spec.triggers: the EnableApplicationTriggers feature gate is off, so no trigger runs"}
+	}
+	s := apptrigger.DefaultSettings()
+	if h.Client != nil {
+		kinds, err := apptrigger.KindsIn(ctx, h.Client, h.Client.RESTMapper(), app.Namespace)
+		if err != nil {
+			return field.ErrorList{field.InternalError(field.NewPath("spec", "triggers"), fmt.Errorf("reading the kinds a trigger may watch: %w", err))}, nil
+		}
+		s.Kinds = kinds
+		// Building a source reads its declaration; nothing a template calls runs.
+		s.Sources = apptrigger.DefinitionSources{Client: h.Client}
+	}
+	b := apptrigger.Build(ctx, app, s, func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+		return engine.ActionFunc(nil), nil
+	}, unresolvedTriggers(app))
+	errs := b.Errors()
+	if h.Client == nil {
+		return errs, nil
+	}
+	for i, at := range app.Spec.Triggers {
+		if _, refused := b.Refused[i]; refused {
+			continue
+		}
+		if err := apptrigger.CheckDefinition(ctx, h.Client, at.Action, field.NewPath("spec", "triggers").Index(i).Child("action")); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs, nil
+}
+
+// validateTriggerPermissions refuses a trigger whose ActionDefinition the requester cannot get, but for a template's own.
+func (h *ValidatingHandler) validateTriggerPermissions(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {
+	var errs field.ErrorList
+	for i, at := range app.Spec.Triggers {
+		if at.FromTemplate {
+			continue
+		}
+		path := field.NewPath("spec", "triggers").Index(i).Child("action", "type")
+		allowed, err := auth.UserCan(ctx, h.Client, req.UserInfo, authv1.ResourceAttributes{Verb: "get",
+			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "actiondefinitions",
+			Namespace: apptrigger.DefinitionNamespace, Name: at.Action.Type})
+		switch {
+		case err != nil:
+			errs = append(errs, field.InternalError(path, fmt.Errorf("cannot check access to ActionDefinition %s: %w", at.Action.Type, err)))
+		case !allowed:
+			errs = append(errs, field.Forbidden(path, fmt.Sprintf("user %q cannot get ActionDefinition %q in namespace %q",
+				req.UserInfo.Username, at.Action.Type, apptrigger.DefinitionNamespace)))
+		}
+	}
+	return errs
+}
+
+// unresolvedTriggers leaves out the source of each trigger whose properties
+// hold an expression: what they resolve to is known only at reconcile, where
+// the source is checked. Their reads are checked with the other surfaces'.
+func unresolvedTriggers(app *v1beta1.Application) apptrigger.Resolutions {
+	if !sources.ExpressionsEnabledFor(app.GetAnnotations()) {
+		return nil
+	}
+	out := apptrigger.Resolutions{}
+	for _, at := range app.Spec.Triggers {
+		if sources.HoldsExpression(at.Source.Properties) {
+			out[at.Name] = apptrigger.Resolution{For: at.Source.Properties.Raw, Waiting: "resolved at reconcile"}
+		}
+	}
+	return out
 }
 
 // validateRendering renders the Application's components.
@@ -1151,6 +1255,10 @@ func (h *ValidatingHandler) validateRendering(ctx context.Context, app *v1beta1.
 // problem is returned as a warning. The checks on who is asking, and any spec change, are
 // enforced in full.
 func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *v1beta1.Application, req admission.Request) (field.ErrorList, []string) {
+	newApp, oldApp, done, errs := h.expandTemplate(ctx, newApp, oldApp, req)
+	if done || len(errs) > 0 {
+		return errs, nil
+	}
 	// First, with the allowance validateTraitCounts makes for a stored component.
 	if errs := validateTraitCounts(newApp, oldApp); len(errs) > 0 {
 		return errs, nil
@@ -1167,13 +1275,22 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	// A definition removed since is no rule that changed: the Application can no longer render,
 	// so its update is validated in full.
 	specUnchanged := apiequality.Semantic.DeepEqual(newApp.Spec, oldApp.Spec) && !h.usesMissingDefinition(ctx, newApp)
+	// An unchanged spec was checked when it was written: a finalizer or label update must never be held
+	// to a grant the project has lost since.
+	as := Access{As: h}
+	if !apiequality.Semantic.DeepEqual(newApp.Spec, oldApp.Spec) {
+		if as = h.ValidateAccess(ctx, newApp); len(as.Errs) > 0 {
+			return as.Errs, as.Warnings
+		}
+		h = as.As
+	}
 	errs, refusedDefinitions := h.validateRequester(ctx, newApp, oldApp, req)
 	if refusedDefinitions {
 		return errs, nil // only the refusals, as on create
 	}
 	errs = append(errs, h.ValidateImmutableFields(ctx, newApp, oldApp)...)
 	contentErrs, warnings := h.validateContent(ctx, newApp, oldApp)
-	warnings = append(workflowRestartWarnings(newApp, oldApp), warnings...)
+	warnings = append(append(as.Warnings, workflowRestartWarnings(newApp, oldApp)...), warnings...)
 	contentErrs, stored := withoutStoredProblems(contentErrs, specUnchanged, func() field.ErrorList {
 		storedErrs, _ := h.validateContent(ctx, oldApp, oldApp)
 		return storedErrs
@@ -1192,7 +1309,7 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	renderErrs, stored := withoutStoredProblems(h.validateRendering(ctx, newApp), specUnchanged, func() field.ErrorList {
 		return h.validateRendering(ctx, oldApp)
 	})
-	return renderErrs, append(warnings, stored...)
+	return as.Refuse(renderErrs), append(warnings, stored...)
 }
 
 // usesMissingDefinition reports a type in app whose definition does not exist: a component, trait,

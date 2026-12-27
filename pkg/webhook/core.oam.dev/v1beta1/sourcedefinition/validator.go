@@ -282,10 +282,14 @@ func firstUnsupported(fields, declared []string) string {
 }
 
 // SurfaceAllowed reports whether a source declaring the given surfaces may be
-// consumed from surface. Nil surfaces means unrestricted.
+// consumed from surface. Nil surfaces means unrestricted. A step of an Operation
+// is a workflow step.
 func SurfaceAllowed(surfaces []string, surface string) bool {
 	if len(surfaces) == 0 {
 		return true
+	}
+	if sources.IsOperationStep(surface) {
+		surface = sources.SurfaceWorkflowStep
 	}
 	return slices.Contains(surfaces, surface)
 }

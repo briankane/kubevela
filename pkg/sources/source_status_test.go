@@ -48,7 +48,7 @@ func TestServeStaleFlagsTheStatus(t *testing.T) {
 		},
 	}
 
-	got, ok := r.serveStale(f, "refresh failed; serving stale cached value")
+	got, ok := r.serveStale(f, "refresh failed; serving stale cached value", errors.New("timeout"))
 	require.True(t, ok)
 	require.Equal(t, map[string]interface{}{"host": "db"}, got)
 
@@ -56,6 +56,7 @@ func TestServeStaleFlagsTheStatus(t *testing.T) {
 	require.Equal(t, PhaseResolved, st.Phase, "a value is in hand, so the resolver reports resolved")
 	require.True(t, st.Stale, "and says it is past its TTL")
 	require.Contains(t, st.Message, "serving stale")
+	require.EqualError(t, st.Cause, "timeout")
 }
 
 // A fresh hit is not flagged, or every binding would read as stale.

@@ -134,6 +134,7 @@ func DefinitionCommandGroup(c common.Args, order string, ioStreams util.IOStream
 		NewDefinitionGenAPICommand(c),
 		NewDefinitionGenCUECommand(c, ioStreams),
 		NewDefinitionGenTypesCommand(c),
+		NewDefinitionGenOpenAPICommand(c, ioStreams),
 		NewDefinitionGenDocCommand(c, ioStreams),
 		// Module commands for Go definition modules
 		NewDefinitionInitModuleCommand(c, ioStreams),
@@ -932,6 +933,24 @@ func NewDefinitionGetCommand(c common.Args) *cobra.Command {
 				return errors.Wrapf(err, "failed to get k8s client")
 			}
 
+			if may, err := mayReadDefinitions(context.Background(), k8sClient, namespace); err != nil {
+				return err
+			} else if !may {
+				if listRevisions || targetRevision != "" {
+					return fmt.Errorf("reading a definition's revisions needs access to the definitions in %s", namespace)
+				}
+				home := ""
+				if cmd.Flags().Changed(Namespace) {
+					home = namespace
+				}
+				out, err := viewWithoutCode(context.Background(), c, workingNamespace(c), home, definitionType, args[0])
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprint(cmd.OutOrStdout(), out)
+				return err
+			}
+
 			if listRevisions {
 				return printDefRevs(context.Background(), cmd, k8sClient, namespace, definitionType, args[0])
 			}
@@ -1061,9 +1080,52 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 			if err != nil {
 				return errors.Wrapf(err, "failed to get k8s client")
 			}
-			workingIn := currentNamespace(c)
+			all, err := cmd.Flags().GetBool("all")
+			if err != nil {
+				return errors.Wrapf(err, "failed to get `%s`", "all")
+			}
+			workingIn := workingNamespace(c)
 
-			definitions, err := listUsableDefinitions(cmd.Context(), k8sClient, definitionType, namespace, workingIn, addonName, showAbstract)
+			ctx := cmd.Context()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			may, served, err := projectDefinitions(ctx, c, workingIn)
+			if err != nil {
+				return err
+			}
+			var definitions []unstructured.Unstructured
+			usable := map[string]bool{}
+			switch {
+			case all:
+				readable, err := mayReadDefinitions(ctx, k8sClient, types.DefaultKubeVelaNS)
+				if err != nil {
+					return err
+				}
+				if !readable {
+					return fmt.Errorf("--all lists the definitions %s may not use too, which needs access to the definitions in %s", workingIn, types.DefaultKubeVelaNS)
+				}
+				keep := []filters.Filter{filters.ByOwnerAddon(addonName), filters.ByAbstract(showAbstract)}
+				if definitions, err = definitionsInstalled(k8sClient, definitionType, namespace, workingIn, keep...); err != nil {
+					return err
+				}
+				if !served {
+					found, err := usableOf(ctx, k8sClient, append([]unstructured.Unstructured{}, definitions...), workingIn)
+					if err != nil {
+						return err
+					}
+					for _, d := range found {
+						usable[definitionID(d)] = true
+					}
+				}
+				for _, d := range may {
+					usable[definitionID(d.Object)] = true
+				}
+			case served:
+				definitions, err = definitionsOf(may, definitionType, namespace, filters.ByOwnerAddon(addonName), filters.ByAbstract(showAbstract))
+			default:
+				definitions, err = listUsableDefinitions(ctx, k8sClient, definitionType, namespace, workingIn, addonName, showAbstract)
+			}
 			if err != nil {
 				return err
 			}
@@ -1109,6 +1171,9 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 
 			// We only include SOURCE-ADDON if there is at least one definition from an addon
 			header := []interface{}{"NAME", "TYPE", "NAMESPACE"}
+			if all {
+				header = append(header, "USABLE")
+			}
 			if showSourceAddon || showPending {
 				header = append(header, "SOURCE-ADDON")
 			}
@@ -1134,6 +1199,17 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 				pendingOn := strings.TrimPrefix(definition.GetLabels()[oam.LabelAddonPending], "addon-")
 
 				row := []interface{}{definitionDisplayName(&definition), definition.GetKind(), definition.GetNamespace()}
+				if all {
+					mark := "no"
+					switch {
+					case definition.GetKind() == v1beta1.WorkloadDefinitionKind:
+						// An Application names none, so nothing decides whether it may.
+						mark = ""
+					case usable[definitionID(definition)]:
+						mark = "yes"
+					}
+					row = append(row, mark)
+				}
 				if showSourceAddon || showPending {
 					sourceAddon := pendingOn
 					if len(definition.GetOwnerReferences()) > 0 {
@@ -1169,6 +1245,7 @@ func NewDefinitionListCommand(c common.Args) *cobra.Command {
 	}
 	cmd.Flags().StringP(FlagType, "t", "", "Specify which definition type to list. If empty, all types will be searched. Valid types: "+strings.Join(pkgdef.ValidDefinitionTypes(), ", "))
 	cmd.Flags().String("from", "", "Filter definitions by which addon installed them.")
+	cmd.Flags().Bool("all", false, "Include the definitions your current namespace may not use, marked in a USABLE column. Needs access to the definitions themselves.")
 	cmd.Flags().Bool("include-abstract", false, "Include definitions that may only be extended, which are hidden by default.")
 	cmd.Flags().StringP(Namespace, "n", "", "Specify which namespace the definition locates. Defaults to your current namespace and the system namespace.")
 	return cmd
@@ -1323,7 +1400,7 @@ func NewDefinitionEditCommand(c common.Args) *cobra.Command {
 	return cmd
 }
 
-// editBuffer is the file `vela def edit` hands to the editor. It lives in a
+// editBuffer is the file `vela def edit` and the like hand to the editor. It lives in a
 // private directory created with os.MkdirTemp (mode 0700), so other local
 // users cannot pre-create, replace or read it in the shared temp directory.
 type editBuffer struct {
@@ -1332,7 +1409,12 @@ type editBuffer struct {
 }
 
 func newEditBuffer(name, content string) (*editBuffer, error) {
-	dir, err := os.MkdirTemp("", "vela-def-edit-")
+	return newEditFile(name, CUEExtension, content)
+}
+
+// newEditFile is an edit buffer whose file ends in extension.
+func newEditFile(name, extension, content string) (*editBuffer, error) {
+	dir, err := os.MkdirTemp("", "vela-edit-")
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create temporary directory")
 	}
@@ -1340,7 +1422,7 @@ func newEditBuffer(name, content string) (*editBuffer, error) {
 	if base == "/" || base == "." || base == "" {
 		base = "definition"
 	}
-	p := filepath.Join(dir, base+CUEExtension)
+	p := filepath.Join(dir, base+extension)
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) //nolint:gosec // path is inside our private dir
 	if err == nil {
 		_, err = f.WriteString(content)
@@ -2543,6 +2625,16 @@ func lifecycleText(l oam.DefinitionLifecycle) string {
 // workingIn can use, from namespace or, without one, from where a definition
 // is resolved.
 func listUsableDefinitions(ctx context.Context, k8sClient client.Client, definitionType, namespace, workingIn, addonName string, showAbstract bool) ([]unstructured.Unstructured, error) {
+	definitions, err := definitionsInstalled(k8sClient, definitionType, namespace, workingIn, filters.ByOwnerAddon(addonName), filters.ByAbstract(showAbstract))
+	if err != nil {
+		return nil, err
+	}
+	return usableOf(ctx, k8sClient, definitions, workingIn)
+}
+
+// definitionsInstalled are the definitions installed in namespace or, without one, where a definition is resolved
+// from, whether workingIn can use them or not.
+func definitionsInstalled(k8sClient client.Client, definitionType, namespace, workingIn string, keep ...filters.Filter) ([]unstructured.Unstructured, error) {
 	// Without --namespace, look where a definition is actually resolved
 	// from: the current namespace, then the system one.
 	searchIn := []string{namespace}
@@ -2555,20 +2647,19 @@ func listUsableDefinitions(ctx context.Context, k8sClient client.Client, definit
 
 	var definitions []unstructured.Unstructured
 	for _, ns := range searchIn {
-		found, err := pkgdef.SearchDefinition(k8sClient,
-			definitionType,
-			ns,
-			filters.ByOwnerAddon(addonName),
-			filters.ByAbstract(showAbstract))
+		found, err := pkgdef.SearchDefinition(k8sClient, definitionType, ns, keep...)
 		if err != nil {
 			return nil, err
 		}
 		definitions = append(definitions, found...)
 	}
+	return definitions, nil
+}
 
-	// Leave out what this namespace cannot use. The list is what you can
-	// build with, so a definition reserved for somewhere else is not yours
-	// to see here.
+// usableOf leaves out what workingIn cannot use. The list is what you can
+// build with, so a definition reserved for somewhere else is not yours
+// to see here.
+func usableOf(ctx context.Context, k8sClient client.Client, definitions []unstructured.Unstructured, workingIn string) ([]unstructured.Unstructured, error) {
 	objs := make([]client.Object, len(definitions))
 	for i := range definitions {
 		objs[i] = &definitions[i]

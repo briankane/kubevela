@@ -239,15 +239,20 @@ func TestCheckAddonHasBeenUsedBySource(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "default"},
 		Spec:       v1beta1.ApplicationSpec{Sources: []v1beta1.ApplicationSource{{Name: "cfg", Type: "elsewhere"}}},
 	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(user, other).Build()
+	plane := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "eu-net-v1", Namespace: "infra", Annotations: map[string]string{oam.AnnotationPublishVersion: "p1"}}}
+	plane.Spec.Application.Spec = user.Spec
+	cluster := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Name: "eu", Namespace: "infra"}, Status: v1beta1.SpokeClusterStatus{Planes: []v1beta1.SpokeClusterPlane{
+		{Name: "net", Run: &v1beta1.SpokeClusterPlaneRun{Name: "eu-net", Version: "p1", Status: common.AppStatus{LatestRevision: &common.Revision{Name: "eu-net-v1"}}}}}}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(user, other, plane, cluster).Build()
 	addonApp := v1beta1.Application{ObjectMeta: metav1.ObjectMeta{
 		Name: "addon-my-addon", Namespace: velatypes.DefaultKubeVelaNS,
 		Annotations: map[string]string{sourceDefAnnotation: "my-source"},
 	}}
 	used, err := checkAddonHasBeenUsed(context.Background(), cli, "my-addon", addonApp, nil)
 	require.NoError(t, err)
-	require.Len(t, used, 1)
+	require.Len(t, used, 2)
 	assert.Equal(t, "reader", used[0].Name)
+	assert.Equal(t, "eu-net", used[1].Name, "and so does a plane")
 }
 
 func TestPassDefInAppAnnotationRecordsEveryKind(t *testing.T) {

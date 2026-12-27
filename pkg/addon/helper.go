@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/registry/component"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
@@ -260,6 +261,17 @@ func addonStatus(ctx context.Context, cli client.Client, name string) (Status, *
 	addonStatus.AppStatus = &app.Status
 	addonStatus.InstalledVersion = labels[oam.LabelAddonVersion]
 	addonStatus.InstalledRegistry = labels[oam.LabelAddonRegistry]
+	if app.Status.GetCondition(operation.ConditionUpgradeHeld).Status == v1.ConditionTrue {
+		// The Application has the version it is to move to.
+		last, err := lastFinished(ctx, cli, app)
+		if err != nil && !apierrors.IsForbidden(err) {
+			return addonStatus, nil, err
+		}
+		if last != nil {
+			addonStatus.InstalledVersion = last.Spec.Application.Labels[oam.LabelAddonVersion]
+			addonStatus.InstalledRegistry = last.Spec.Application.Labels[oam.LabelAddonRegistry]
+		}
+	}
 
 	var clusters = make(map[string]map[string]interface{})
 	for _, r := range app.Status.AppliedResources {
