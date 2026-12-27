@@ -91,6 +91,12 @@ func ReferenceOf(s Stamp) (ref string, ok bool) {
 	return Reference(s.Crate, s.APIVersion, short), true
 }
 
+// ReferenceOfMetadata is ReferenceOf for an object that carries its crate
+// identity in its metadata only, as an OperationTemplate does.
+func ReferenceOfMetadata(objectName string, labels, annotations map[string]string) (ref string, ok bool) {
+	return ReferenceOf(StampFrom(labels[LabelCrateKey], labels[LabelAPIVersionKey], objectName, labels, annotations))
+}
+
 // StampFrom reads a definition's identity from its spec fields, name, labels
 // and annotations.
 func StampFrom(crate, apiVersion, objectName string, labels, annotations map[string]string) Stamp {

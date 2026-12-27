@@ -97,6 +97,20 @@ func TestPlanAddonExpandsEveryMemberOfALine(t *testing.T) {
 	}, plan.Definitions)
 }
 
+// An operation of a line is conditional as its definitions are.
+func TestPlanAddonSelectsACratesOperation(t *testing.T) {
+	pkg := planPackage(t)
+	pkg.InlineCrates[0] = &crate.Crate{Name: "crossplane", Lines: map[string]crate.Line{
+		"v1": {APIVersion: "v1", Definitions: []map[string]interface{}{def("bucket")}, Operations: []map[string]interface{}{def("backup")}},
+		"v2": {APIVersion: "v2", Definitions: []map[string]interface{}{def("bucket")}},
+	}}
+	pkg.Conditions.Definitions[1].Name = "crossplane/v1/backup"
+	plan, err := PlanAddon(context.Background(), pkg, map[string]any{"installWith": "flux"})
+	require.NoError(t, err)
+	assert.Contains(t, plan.Definitions, "crossplane/v1/backup")
+	assert.Len(t, pkg.InlineCrates[0].Lines["v1"].Definitions, 1, "the crate is left as it was")
+}
+
 func TestPlanAddonRefusesALineTheInlineCrateDoesNotHave(t *testing.T) {
 	pkg := planPackage(t)
 	pkg.Conditions.Definitions[1].Name = "kserve/v9/*"

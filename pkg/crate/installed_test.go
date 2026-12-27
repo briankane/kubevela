@@ -31,6 +31,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/cue/condition"
@@ -80,6 +81,13 @@ func appliedByCrate(crate string, labels map[string]string) map[string]string {
 	return out
 }
 
+// crateOperation is an OperationTemplate as the render service stamps it.
+func crateOperation(crate, apiVersion, name string, labels map[string]string) *v2alpha1.OperationTemplate {
+	d := crateDef(crate, apiVersion, name, velatypes.DefaultKubeVelaNS, labels, nil)
+	return &v2alpha1.OperationTemplate{ObjectMeta: d.ObjectMeta,
+		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent}}}
+}
+
 func hub() client.Client {
 	runtimePolicy := v1beta1.AppPolicy{Name: "crate-runtime", Type: v1alpha1.TopologyPolicyType,
 		Properties: &runtime.RawExtension{Raw: []byte(`{"clusterLabelSelector":{"env":"prod"}}`)}}
@@ -97,6 +105,10 @@ func hub() client.Client {
 		// stamped s3 but applied by someone else, or in a line s3 never recorded
 		crateDef("s3", "v2", "forged", "team-a", nil, nil),
 		crateDef("s3", "v9", "stray", velatypes.DefaultKubeVelaNS, appliedByCrate("s3", nil), nil),
+		crateOperation("s3", "v2", "empty", appliedByCrate("s3", nil)),
+		crateOperation("s3", "v2", "backup", appliedByCrate("s3", nil)),
+		crateOperation("s3", "v2", "forged", nil),
+		crateOperation("gone", "v1", "stray", nil),
 		crateDef("rds", "v1", "db", "team-a", map[string]string{oam.LabelDefinitionRetired: "true"}, nil),
 	}
 	return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objs...).Build()
@@ -138,6 +150,11 @@ func TestListInstalled(t *testing.T) {
 	require.Len(t, v2.Definitions, 2)
 	assert.Equal(t, "s3/v2/bucket", v2.Definitions[0].Name)
 	assert.Equal(t, "s3/v2/policy", v2.Definitions[1].Name)
+
+	assert.Equal(t, []InstalledOperation{
+		{Name: "s3/v2/backup", ObjectName: "s3-v2-backup", Namespace: velatypes.DefaultKubeVelaNS, Scope: "Component"},
+		{Name: "s3/v2/empty", ObjectName: "s3-v2-empty", Namespace: velatypes.DefaultKubeVelaNS, Scope: "Component"},
+	}, v2.Operations)
 
 	v1 := s3.Lines[0].Definitions[0]
 	assert.Equal(t, InstalledDefinition{

@@ -282,7 +282,11 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 			}
 			defs = append(defs, stamped)
 		}
-		comps = append(comps, objectsTier(fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion), defs, dep))
+		defsTier := fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
+		comps = append(comps, objectsTier(defsTier, defs, dep))
+		if len(line.Operations) > 0 {
+			comps = append(comps, operationsTier(parsed.Name, apiVersion, line.Operations, definitionNamespace, defsTier))
+		}
 	}
 
 	return ownedApplication(parsed, records, map[string]interface{}{
@@ -540,12 +544,19 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 			defName = fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
 			comps = append(comps, objectsTier(defName, defs, ""))
 		}
+		opsName := ""
+		if len(line.Definitions) > 0 && len(line.Operations) > 0 {
+			opsName = parsed.Name + "-" + apiVersion + operationsTierSuffix
+			comps = append(comps, operationsTier(parsed.Name, apiVersion, line.Operations, namespace, ""))
+		}
 		lineHubStage := crateStage(apiVersion, "hub", oam.PlacementHub, lineHub, []string{hubStage.Step})
 		lineRuntimeStage := crateStage(apiVersion, "runtime", oam.PlacementRuntime, lineRuntime,
 			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step})
 		defsStage := crateStage(apiVersion, "definitions", oam.PlacementHub, defName,
 			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step, lineRuntimeStage.Step})
-		stages = append(stages, lineHubStage, lineRuntimeStage, defsStage)
+		opsStage := crateStage(apiVersion, "operations", oam.PlacementHub, opsName,
+			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step, lineRuntimeStage.Step, defsStage.Step})
+		stages = append(stages, lineHubStage, lineRuntimeStage, defsStage, opsStage)
 	}
 
 	extraPolicies, steps := placement.Assemble(stages, place, crateTopologies)
@@ -685,6 +696,23 @@ func objectsTier(name string, objects []interface{}, dependsOn string) map[strin
 	return c
 }
 
+// operationsTierSuffix ends the name of a line's operations tier,
+// <crate>-<line>-ops.
+const operationsTierSuffix = "-ops"
+
+// operationsTier is the tier of a line's OperationTemplates. The webhook
+// checks the steps a template names, so it installs after the definitions of
+// its line. A template carries its crate identity in its metadata only.
+func operationsTier(crateName, apiVersion string, operations []map[string]interface{}, namespace, dependsOn string) map[string]interface{} {
+	objects := make([]interface{}, 0, len(operations))
+	for _, o := range operations {
+		out := deepCopyMap(o)
+		stampMetadata(out, crateName, apiVersion, namespace)
+		objects = append(objects, out)
+	}
+	return objectsTier(crateName+"-"+apiVersion+operationsTierSuffix, objects, dependsOn)
+}
+
 // stampIdentity returns a copy of def carrying its crate identity: the
 // {crate}-{apiVersion}-{name} object name, the installing namespace, the
 // definition identity labels, the full-name annotation, and the spec identity
@@ -700,11 +728,31 @@ func objectsTier(name string, objects []interface{}, dependsOn string) map[strin
 // template is re-keyed for the derived name.
 func stampIdentity(def map[string]interface{}, crateName, apiVersion, namespace string) (map[string]interface{}, error) {
 	out := deepCopyMap(def)
+	meta := stampMetadata(out, crateName, apiVersion, namespace)
 
-	meta, _ := out["metadata"].(map[string]interface{})
+	spec, _ := out["spec"].(map[string]interface{})
+	if spec == nil {
+		spec = map[string]interface{}{}
+		out["spec"] = spec
+	}
+	spec["crate"] = crateName
+	spec["apiVersion"] = apiVersion
+
+	if out["kind"] == v1beta1.SourceDefinitionKind {
+		if err := rekeySource(out, meta["name"].(string), meta["annotations"].(map[string]interface{})); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// stampMetadata writes the crate identity of obj, a member of a crate's line
+// named by its short name, to its metadata, and returns that metadata.
+func stampMetadata(obj map[string]interface{}, crateName, apiVersion, namespace string) map[string]interface{} {
+	meta, _ := obj["metadata"].(map[string]interface{})
 	if meta == nil {
 		meta = map[string]interface{}{}
-		out["metadata"] = meta
+		obj["metadata"] = meta
 	}
 	shortName, _ := meta["name"].(string)
 
@@ -728,21 +776,7 @@ func stampIdentity(def map[string]interface{}, crateName, apiVersion, namespace 
 		meta["annotations"] = annos
 	}
 	annos[types.AnnoDefinitionCrateFullName] = fullName
-
-	spec, _ := out["spec"].(map[string]interface{})
-	if spec == nil {
-		spec = map[string]interface{}{}
-		out["spec"] = spec
-	}
-	spec["crate"] = crateName
-	spec["apiVersion"] = apiVersion
-
-	if out["kind"] == v1beta1.SourceDefinitionKind {
-		if err := rekeySource(out, meta["name"].(string), annos); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return meta
 }
 
 // rekeySource stamps a SourceDefinition's cache key for name and records the

@@ -40,12 +40,15 @@ type Installed struct {
 	Used bool
 	// Auxiliary marks Object as an auxiliary object of Line.
 	Auxiliary bool
+	// Operation marks Object as one of Line's OperationTemplates, Member its
+	// name in the line.
+	Operation bool
 	// Placement is where an auxiliary object installed, hub or runtime.
 	Placement string
 }
 
 // InstalledReader reads the definitions of a crate the cluster holds, and the
-// auxiliary objects of its lines.
+// auxiliary objects and operations of its lines.
 type InstalledReader func(ctx context.Context, crateName string) ([]Installed, error)
 
 // KeepInstalled returns a copy of decided that keeps each installed
@@ -53,7 +56,7 @@ type InstalledReader func(ctx context.Context, crateName string) ([]Installed, e
 // longer install it: a line the crate turns off installs again whole, as a
 // line an installer deprecates does, and a line or member the crate no
 // longer has installs as the cluster holds it, a line whole while any of its
-// definitions is used, with the auxiliary objects it was installed with. by is the <crate>@<version> marked where no earlier
+// definitions is used, with the auxiliary objects and operations it was installed with. by is the <crate>@<version> marked where no earlier
 // version deprecated it. What no Application uses is left out, so the crate
 // Application collects it. A definition an enabled line's definition of the
 // same kind replaces is kept the same way, while used, as an addon keeps one
@@ -69,7 +72,12 @@ func KeepInstalled(decided *Crate, installed []Installed, by string) *Crate {
 	replaced := replacedBy(decided)
 	byLine := map[string][]Installed{}
 	auxiliary := map[string][]Installed{}
+	operations := map[string][]Installed{}
 	for _, i := range installed {
+		if i.Operation {
+			operations[i.Line] = append(operations[i.Line], i)
+			continue
+		}
 		if i.Member != "" && !i.Used && replaced.covers(i.Object, naming.Reference(decided.Name, i.Line, i.Member)) {
 			continue
 		}
@@ -90,7 +98,7 @@ func KeepInstalled(decided *Crate, installed []Installed, by string) *Crate {
 			if kept := keptObjects(defs, by); anyUsed(defs) && len(kept) > 0 {
 				place := keptPlacement(auxiliary[v])
 				c.Lines[v] = Line{APIVersion: v, Enabled: true, Definitions: kept,
-					Placement: place, Auxiliary: keptAuxiliary(auxiliary[v], place)}
+					Placement: place, Auxiliary: keptAuxiliary(auxiliary[v], place), Operations: keptOperations(operations[v])}
 			}
 		case !line.Enabled:
 			if anyUsed(defs) {
@@ -148,6 +156,17 @@ func keptAuxiliary(aux []Installed, place string) []map[string]interface{} {
 			}
 		}
 		out = append(out, obj)
+	}
+	return out
+}
+
+// keptOperations are a dropped line's operations as its source wrote them.
+func keptOperations(ops []Installed) []map[string]interface{} {
+	var out []map[string]interface{}
+	for _, o := range ops {
+		if o.Object != nil && o.Member != "" {
+			out = append(out, asSource(o))
+		}
 	}
 	return out
 }
