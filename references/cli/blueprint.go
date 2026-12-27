@@ -178,6 +178,7 @@ func picksOf(flags []string) ([]planePick, error) {
 }
 
 func (c blueprintCommands) create() *cobra.Command {
+	c.writing("create", "clusterblueprints")
 	cmd := c.verb("create [name]", "Create a blueprint.",
 		"Create a blueprint from planes, or from a file. It is not published, so no cluster can follow it yet. A plane without a version is at its "+
 			"newest each time the blueprint is published. --set names the plane first, as in net.domain=shop.example. To put planes in order, or "+

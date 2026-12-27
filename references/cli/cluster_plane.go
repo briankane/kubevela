@@ -227,11 +227,28 @@ func (r *fleetRun) clusterNamed(ctx context.Context, name string, shared bool) (
 	return sc, r.hub.Get(ctx, key, sc)
 }
 
+func (p *onPlane) request(action v1beta1.ClusterPlaneAction, step string) v1beta1.ClusterPlaneRequest {
+	return v1beta1.ClusterPlaneRequest{Action: action, Plane: p.plane.Name, Step: step}
+}
+
+// may has the rest of the command act as whoever may do action to the plane, where that can be done to it.
+func (p *onPlane) may(action v1beta1.ClusterPlaneAction, step string) error {
+	if err := fleet.CheckPlane(p.sc, p.request(action, step)); err != nil {
+		return err
+	}
+	on := "spokeclusters/status"
+	if clusterrequires.IsShared(p.sc) {
+		on = "sharedinfrastructures/status"
+	}
+	return p.fleetRun.may(fleetNeed("patch", on, p.sc.Namespace, p.sc.Name))
+}
+
 func (p *onPlane) ask(ctx context.Context, action v1beta1.ClusterPlaneAction, step string) error {
-	return fleet.ActOnPlane(ctx, p.hub, p.sc, v1beta1.ClusterPlaneRequest{Action: action, Plane: p.plane.Name, Step: step})
+	return fleet.ActOnPlane(ctx, p.hub, p.sc, p.request(action, step))
 }
 
 func (c clusterPlaneCommands) approve() *cobra.Command {
+	c.writing("patch", "spokeclusters/status")
 	cmd := &cobra.Command{
 		Short:   "Approve a step of a plane that waits for it.",
 		Long:    "Let a plane go on past a step that waits for approval. Where several wait, --step says which.",
@@ -257,6 +274,9 @@ func (c clusterPlaneCommands) approve() *cobra.Command {
 				}
 			}
 		}
+		if err := p.may(v1beta1.ClusterPlaneResume, chosen); err != nil {
+			return err
+		}
 		if err := p.ask(ctx, v1beta1.ClusterPlaneResume, chosen); err != nil {
 			return err
 		}
@@ -270,6 +290,7 @@ func (c clusterPlaneCommands) approve() *cobra.Command {
 }
 
 func (c clusterPlaneCommands) restart() *cobra.Command {
+	c.writing("patch", "spokeclusters/status")
 	cmd := &cobra.Command{
 		Short:   "Run the workflow of a plane again.",
 		Long:    "Run the workflow of a plane again from its first step.",
@@ -281,6 +302,7 @@ func (c clusterPlaneCommands) restart() *cobra.Command {
 }
 
 func (c clusterPlaneCommands) terminate() *cobra.Command {
+	c.writing("patch", "spokeclusters/status")
 	cmd := &cobra.Command{
 		Short:   "End the workflow of a plane.",
 		Long:    "End the workflow of a plane where it stands. What it has applied stays, and the steps that remain are skipped.",
@@ -295,6 +317,9 @@ func (c clusterPlaneCommands) terminate() *cobra.Command {
 }
 
 func (p *onPlane) confirmed(ctx context.Context, action v1beta1.ClusterPlaneAction, verb, means, done string) error {
+	if err := p.may(action, ""); err != nil {
+		return err
+	}
 	if err := p.Confirm(ctx, fmt.Sprintf("%s the workflow of %s? %s", verb, p, means), ""); err != nil {
 		return err
 	}

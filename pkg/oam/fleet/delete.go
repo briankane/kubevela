@@ -85,6 +85,15 @@ func Removing(ctx context.Context, cli client.Reader, of Kind, namespace, name s
 	return out, nil
 }
 
+// Revisions are the names of the versions it deletes.
+func (r *Removal) Revisions() []string {
+	out := make([]string, len(r.revs))
+	for i, rev := range r.revs {
+		out[i] = rev.GetName()
+	}
+	return out
+}
+
 // Remove deletes the plane or the blueprint, and then its versions. KubeVela would make the newest again if it went first.
 func (r *Removal) Remove(ctx context.Context, cli client.Client) error {
 	o := r.of.object()

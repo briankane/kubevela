@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -115,7 +116,9 @@ func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	inRole := strings.HasPrefix(token, "token-of-")
-	const items = "/apis/access.oam.dev/v1alpha1/namespaces/payments-api/accesssessions"
+	_, item, sessions := strings.Cut(r.URL.Path, "/accesssessions")
+	item = strings.TrimPrefix(item, "/")
+	_, role, asksRole := strings.Cut(r.URL.Path, "/accessroles/")
 	switch {
 	case r.URL.Path == "/api":
 		reply(http.StatusOK, metav1.APIVersions{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIVersions"}})
@@ -133,8 +136,8 @@ func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		resources("vela.oam.dev/v1alpha1", metav1.APIResource{Name: "roleoptions", Kind: "RoleOptions", Namespaced: true})
 	case r.URL.Path == "/apis/core.oam.dev/v1beta1":
 		resources("core.oam.dev/v1beta1", metav1.APIResource{Name: "applications", Kind: "Application", Namespaced: true})
-	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/namespaces/payments-api/accessroles/developer"):
-		reply(http.StatusOK, accessv1alpha1.AccessRole{TypeMeta: metav1.TypeMeta{APIVersion: "access.oam.dev/v1alpha1", Kind: "AccessRole"}, ObjectMeta: metav1.ObjectMeta{Name: "developer", Namespace: "payments-api"}})
+	case r.Method == http.MethodGet && asksRole && slices.ContainsFunc(append(h.roles, developer), func(o map[string]interface{}) bool { return o["name"] == role }):
+		reply(http.StatusOK, accessv1alpha1.AccessRole{TypeMeta: metav1.TypeMeta{APIVersion: "access.oam.dev/v1alpha1", Kind: "AccessRole"}, ObjectMeta: metav1.ObjectMeta{Name: role, Namespace: "payments-api"}})
 	case strings.HasSuffix(r.URL.Path, "/selfsubjectaccessreviews"):
 		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "authorization.k8s.io/v1", "kind": "SelfSubjectAccessReview", "status": map[string]interface{}{"allowed": inRole}})
 	case strings.HasSuffix(r.URL.Path, "/roleoptions"):
@@ -156,7 +159,7 @@ func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"status": map[string]interface{}{"userInfo": map[string]interface{}{"username": token}}})
 	case h.broken:
 		fail(http.StatusInternalServerError, metav1.StatusReasonInternalError)
-	case r.URL.Path == items && r.Method == http.MethodPost:
+	case sessions && item == "" && r.Method == http.MethodPost:
 		s := &accessv1alpha1.AccessSession{}
 		_ = json.NewDecoder(r.Body).Decode(s)
 		s.Name = fmt.Sprintf("%s-%s-%d", s.Spec.Role, h.name, len(h.sessions)+1)
@@ -166,8 +169,8 @@ func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.sessions[s.Name] = s
 		reply(http.StatusCreated, s)
-	case strings.HasPrefix(r.URL.Path, items+"/"):
-		s := h.sessions[strings.TrimPrefix(r.URL.Path, items+"/")]
+	case sessions && item != "":
+		s := h.sessions[item]
 		if s == nil {
 			fail(http.StatusNotFound, metav1.StatusReasonNotFound)
 			return

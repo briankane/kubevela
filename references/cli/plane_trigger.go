@@ -367,6 +367,7 @@ func setSource(of v1beta1.ClusterPlaneTriggerSourceType, props map[string]any, p
 }
 
 func (c planeCommands) triggerCreate() *cobra.Command {
+	c.writing("update", "clusterplanes")
 	cmd := c.triggerVerb("create", "Add a trigger to a plane.",
 		"Add a trigger to a plane. It is part of the plane's next version, and starts nothing until that is published and rolled out. "+
 			"To give the template its parameters use --set or --values.",
@@ -377,7 +378,7 @@ func (c planeCommands) triggerCreate() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		is, err := fleet.GetSpec(ctx, r.hub, c.kind, r.ns, plane)
+		is, err := r.toChange(ctx, c.kind, plane)
 		if err != nil {
 			return err
 		}
@@ -410,6 +411,7 @@ func (c planeCommands) triggerCreate() *cobra.Command {
 }
 
 func (c planeCommands) triggerEdit() *cobra.Command {
+	c.writing("update", "clusterplanes")
 	cmd := c.triggerVerb("edit", "Change a trigger of a plane.",
 		"Change a trigger of a plane. What the flags do not name stays. The change is part of the plane's next version, and not published.",
 		"vela plane trigger edit net nightly\nvela plane trigger edit net nightly --source-param 'schedule=0 3 * * *' --yes")
@@ -419,7 +421,7 @@ func (c planeCommands) triggerEdit() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		is, err := fleet.GetSpec(ctx, r.hub, c.kind, r.ns, plane)
+		is, err := r.toChange(ctx, c.kind, plane)
 		if err != nil {
 			return err
 		}
@@ -445,6 +447,7 @@ func (c planeCommands) triggerEdit() *cobra.Command {
 }
 
 func (c planeCommands) triggerDelete() *cobra.Command {
+	c.writing("update", "clusterplanes")
 	cmd := c.triggerVerb("delete", "Remove a trigger from a plane.", "Remove a trigger from a plane. Clusters have it until the plane is published and rolled out without it.",
 		"vela plane trigger delete net nightly --yes")
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
@@ -452,7 +455,7 @@ func (c planeCommands) triggerDelete() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		is, err := fleet.GetSpec(ctx, r.hub, c.kind, r.ns, plane)
+		is, err := r.toChange(ctx, c.kind, plane)
 		if err != nil {
 			return err
 		}

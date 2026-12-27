@@ -36,6 +36,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -60,6 +61,10 @@ type rolloutHub struct {
 	reads   int
 	created []*v1beta1.ClusterRollout
 	dryRuns int
+	// role is set once a role is used.
+	role bool
+	// as is the config of the person, for a hub that lends roles.
+	as *rest.Config
 }
 
 func inPlatform(name string) metav1.ObjectMeta {
@@ -187,6 +192,14 @@ func newRolloutHub(objs ...client.Object) *rolloutHub {
 	return h
 }
 
+// config is empty unless the test has a hub that lends roles.
+func (h *rolloutHub) config() *rest.Config {
+	if h.as != nil {
+		return h.as
+	}
+	return &rest.Config{}
+}
+
 func (h *rolloutHub) rollout(t *testing.T, name string) *v1beta1.ClusterRollout {
 	t.Helper()
 	ro := &v1beta1.ClusterRollout{}
@@ -206,6 +219,9 @@ type newCommand func(c velaargs.Args, order string, streams util.IOStreams) *cob
 func runIn(h *rolloutHub, make newCommand, streams util.IOStreams, args ...string) error {
 	c := velaargs.Args{}
 	c.SetClient(h)
+	if err := c.SetConfig(h.config()); err != nil {
+		return err
+	}
 	cmd := make(c, "", streams)
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	cmd.SetArgs(args)

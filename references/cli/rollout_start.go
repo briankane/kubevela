@@ -250,6 +250,7 @@ func changes(does *fleet.Preview) string {
 }
 
 func (c fleetCommands) start() *cobra.Command {
+	c.writing("create", "clusterrollouts")
 	cmd := &cobra.Command{
 		Use:   "start [blueprint[@version]]...",
 		Short: "Roll out a version of a blueprint to the clusters that follow it.",
@@ -286,6 +287,9 @@ func (c fleetCommands) start() *cobra.Command {
 			request.TargetBlueprints = targets
 		}
 		if err := r.showPreview(r.ErrOut, does); err != nil {
+			return err
+		}
+		if err := r.may(fleetNeed("create", "clusterrollouts", r.ns, "")); err != nil {
 			return err
 		}
 		// Nobody is asked to agree to what KubeVela would refuse.

@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pkg/errors"
@@ -31,7 +32,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/duration"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
@@ -47,12 +51,70 @@ type fleetRun struct {
 	// ns is where it looks, "" for every namespace.
 	ns     string
 	output string
+
+	// who is set for a command that writes, which it does as whoever may.
+	who  *acting
+	cmd  *cobra.Command
+	args []string
+	from common.Args
 }
 
 // fleetCommands builds the commands, which share how they reach the hub and how they fail.
 type fleetCommands struct {
 	args    common.Args
 	streams util.IOStreams
+	// writes is what the command being built is for, such as patch on clusterplanes; empty for one that only reads.
+	writes assume.Need
+}
+
+// writing has the command being built act in a role where the person may not do verb on resource.
+func (c *fleetCommands) writing(verb, resource string) { c.writes = fleetNeed(verb, resource, "", "") }
+
+func fleetNeed(verb, resource, namespace, name string) assume.Need {
+	resource, sub, _ := strings.Cut(resource, "/")
+	return assume.Need{Verb: verb, Group: v1beta1.Group, Resource: resource, Subresource: sub, Namespace: namespace, Name: name}
+}
+
+// fleetReads are what these commands read before they write.
+var fleetReads = []string{"spokeclusters", "clusterplanes", "clusterplanerevisions", "clusterblueprints", "clusterblueprintrevisions", "clusterpools",
+	"clusterrollouts", "sharedinfrastructures"}
+
+// readsAs has a command that writes read in a role too, where the person may not read what it is about.
+func (r *fleetRun) readsAs(ctx context.Context, writes assume.Need) error {
+	list := &metav1.PartialObjectMetadataList{TypeMeta: metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: fleetKinds[writes.Resource] + "List"}}
+	if err := r.hub.List(ctx, list, client.InNamespace(r.ns), client.Limit(1)); !apierrors.IsForbidden(err) {
+		return nil // the command says what else is wrong
+	}
+	var needs []assume.Need
+	for _, read := range fleetReads {
+		needs = append(needs, fleetNeed("list", read, r.ns, ""), fleetNeed("get", read, r.ns, ""))
+	}
+	writes.Namespace = r.ns
+	return r.may(append(needs, writes)...)
+}
+
+var fleetKinds = map[string]string{"spokeclusters": "SpokeCluster", "clusterplanes": "ClusterPlane", "clusterblueprints": "ClusterBlueprint", "clusterrollouts": "ClusterRollout"}
+
+// may has the rest of the command act as whoever may do needs, the person or a role they assume. It comes before anything is
+// tried on the hub.
+func (r *fleetRun) may(needs ...assume.Need) error {
+	if r.who.in != "" {
+		return nil // in the role that let them read
+	}
+	f, _, err := r.who.as(r.cmd, r.args, r.UI, velacmd.NewDelegateFactory(func() (client.Client, error) { return r.hub, nil }, r.from.GetConfig), r.from, needs...)
+	if err != nil {
+		return err
+	}
+	r.hub = f.Client()
+	return nil
+}
+
+// Repeat says how to do the same again, in the role it was done in.
+func (r *fleetRun) Repeat(command string, args ...ui.Arg) {
+	if r.who.in != "" {
+		args = append(args, r.who.roleFlags(r.who.in)...)
+	}
+	r.UI.Repeat(command, args...)
 }
 
 // usageArgs has a wrong number of arguments exit as wrong usage.
@@ -79,8 +141,12 @@ func (c fleetCommands) needs(what, usage string) func([]string) error {
 // ready gives cmd its --namespace, and has it do run on the hub once checks find that it was asked for correctly.
 func (c fleetCommands) ready(cmd *cobra.Command, run func(ctx context.Context, r *fleetRun, args []string) error, checks ...func(args []string) error) *cobra.Command {
 	cmd.Flags().StringP(FlagNamespace, "n", types.DefaultKubeVelaNS, "the namespace of the clusters and their blueprints")
+	who := &acting{ends: true}
+	if c.writes.Verb != "" {
+		who.addFlags(cmd)
+	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		r := &fleetRun{UI: NewUI(c.streams)}
+		r := &fleetRun{UI: NewUI(c.streams), who: who, cmd: cmd, args: args, from: c.args}
 		var err error
 		if r.ns, err = cmd.Flags().GetString(FlagNamespace); err != nil {
 			return err
@@ -106,6 +172,11 @@ func (c fleetCommands) ready(cmd *cobra.Command, run func(ctx context.Context, r
 		}
 		if r.hub, err = c.args.GetClient(); err != nil {
 			return errors.Wrap(err, "failed to get k8s client")
+		}
+		if c.writes.Verb != "" {
+			if err := r.readsAs(contextOf(cmd), c.writes); err != nil {
+				return err
+			}
 		}
 		return fleetError(run(cmd.Context(), r, args))
 	}

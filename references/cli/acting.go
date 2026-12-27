@@ -50,6 +50,15 @@ type acting struct {
 	// knows which of its parameters are secret, or that asked for some of them. Without it they are read from the command
 	// line, and a value that may be secret is left out.
 	repeat func() []ui.Arg
+	// ends is set where the command says how to do it again once it is done, with roleFlags.
+	ends bool
+	// in is the role it acts in, "" for the person.
+	in string
+}
+
+// roleClient reaches the hub in a role.
+var roleClient = func(cfg *rest.Config) (client.Client, error) {
+	return client.New(cfg, client.Options{Scheme: common.Scheme})
 }
 
 func (a *acting) addFlags(cmd *cobra.Command) {
@@ -84,8 +93,9 @@ func (a *acting) as(cmd *cobra.Command, args []string, u *ui.UI, f velacmd.Facto
 	if id.Role == nil {
 		return f, c, nil
 	}
+	a.in = id.Role.String()
 	u.Notef("Using %s in %s until %s.", id.Role.Name, id.Role.Namespace, id.Until.Local().Format(time.Kitchen))
-	if chosen {
+	if chosen && !a.ends {
 		u.Repeat(cmd.CommandPath(), a.again(cmd, args, id.Role.String())...)
 	}
 	own, err := c.GetConfig()
@@ -97,7 +107,7 @@ func (a *acting) as(cmd *cobra.Command, args []string, u *ui.UI, f velacmd.Facto
 		return nil, c, err
 	}
 	// base is routed to other clusters already, so the client is made over it as it is.
-	cli, err := client.New(id.Config, client.Options{Scheme: common.Scheme})
+	cli, err := roleClient(id.Config)
 	if err != nil {
 		return nil, c, err
 	}
@@ -297,7 +307,12 @@ func (a *acting) again(cmd *cobra.Command, args []string, role string) []ui.Arg 
 	if a.repeat != nil {
 		out = a.repeat()
 	}
-	out = append(out, ui.Arg{Flag: "--as-role", Value: role})
+	return append(out, a.roleFlags(role)...)
+}
+
+// roleFlags are what has a command act in role.
+func (a *acting) roleFlags(role string) []ui.Arg {
+	out := []ui.Arg{{Flag: "--as-role", Value: role}}
 	if a.reason != "" {
 		out = append(out, ui.Arg{Flag: "--reason", Value: a.reason})
 	}

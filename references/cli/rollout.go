@@ -272,6 +272,7 @@ func clusterStands(c v1beta1.ClusterRolloutCluster) string {
 }
 
 func (c fleetCommands) approve() *cobra.Command {
+	c.writing("patch", "clusterrollouts/status")
 	cmd := &cobra.Command{
 		Use:   "approve [name]",
 		Short: "Approve a step that waits for it.",
@@ -294,6 +295,9 @@ func (c fleetCommands) approve() *cobra.Command {
 		}
 		chosen, err := r.stepToApprove(ctx, ro, *step)
 		if err != nil {
+			return err
+		}
+		if err := r.may(fleetNeed("patch", "clusterrollouts/status", r.ns, name)); err != nil {
 			return err
 		}
 		if err := fleet.ActOnRollout(ctx, r.hub, r.ns, name, fleet.ActResume, chosen); err != nil {
@@ -346,6 +350,7 @@ func overError(ro *fleet.Rollout) error {
 }
 
 func (c fleetCommands) pause() *cobra.Command {
+	c.writing("patch", "clusterrollouts")
 	cmd := &cobra.Command{
 		Use:     "pause [name]",
 		Short:   "Keep a rollout from doing more.",
@@ -362,6 +367,9 @@ func (c fleetCommands) pause() *cobra.Command {
 			return err
 		case ro.Status.Phase == v1beta1.RolloutRollingBack:
 			return fmt.Errorf("rollout %s is being undone, which can't be paused", ro.Metadata.Name)
+		}
+		if err := r.may(fleetNeed("patch", "clusterrollouts", r.ns, ro.Metadata.Name)); err != nil {
+			return err
 		}
 		if err := fleet.ActOnRollout(ctx, r.hub, r.ns, ro.Metadata.Name, fleet.ActPause, ""); err != nil {
 			return err
@@ -388,6 +396,7 @@ func (r *fleetRun) chosen(ctx context.Context, args []string, verb string, fits 
 }
 
 func (c fleetCommands) resume() *cobra.Command {
+	c.writing("patch", "clusterrollouts")
 	cmd := &cobra.Command{
 		Use:     "resume [name]",
 		Short:   "Let a paused rollout go on.",
@@ -412,6 +421,9 @@ func (c fleetCommands) resume() *cobra.Command {
 				return fmt.Errorf("rollout %s is not paused: steps %s wait for approval, see `vela rollout approve %s%s`", name, strings.Join(waiting, ", "), name, r.inNamespace())
 			}
 		}
+		if err := r.may(fleetNeed("patch", "clusterrollouts", r.ns, name)); err != nil {
+			return err
+		}
 		if err := fleet.ActOnRollout(ctx, r.hub, r.ns, name, fleet.ActUnpause, ""); err != nil {
 			return err
 		}
@@ -421,6 +433,7 @@ func (c fleetCommands) resume() *cobra.Command {
 }
 
 func (c fleetCommands) terminate() *cobra.Command {
+	c.writing("patch", "clusterrollouts/status")
 	cmd := &cobra.Command{
 		Use:     "terminate [name]",
 		Short:   "End a rollout, and leave each cluster on the version it is on.",
@@ -435,6 +448,9 @@ func (c fleetCommands) terminate() *cobra.Command {
 			return err
 		}
 		name := ro.Metadata.Name
+		if err := r.may(fleetNeed("patch", "clusterrollouts/status", r.ns, name)); err != nil {
+			return err
+		}
 		if err := r.Confirm(ctx, fmt.Sprintf("Terminate rollout %s? Clusters stay on the version they are on.", name), ""); err != nil {
 			return err
 		}

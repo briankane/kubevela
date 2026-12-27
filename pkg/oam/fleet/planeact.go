@@ -29,13 +29,24 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 )
 
-// ActOnPlane asks for asked of a plane of sc, a cluster or shared infrastructure. What can't be done to sc as it was read is a
-// clusterplane.RequestError. KubeVela writes who asked and when, and may not have done it yet.
-func ActOnPlane(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, asked v1beta1.ClusterPlaneRequest) error {
+// CheckPlane is a clusterplane.RequestError where asked can't be done to a plane of sc as it was read.
+func CheckPlane(sc *v1beta1.SpokeCluster, asked v1beta1.ClusterPlaneRequest) error {
+	_, err := checkPlane(sc, asked)
+	return err
+}
+
+func checkPlane(sc *v1beta1.SpokeCluster, asked v1beta1.ClusterPlaneRequest) (v1beta1.ClusterPlaneRequest, error) {
 	if clusterrequires.IsShared(sc) && asked.Plane == v1beta1.SharedInfrastructurePlane {
 		asked.Plane = ""
 	}
-	if err := clusterplane.CheckRequest(sc, &asked); err != nil {
+	return asked, clusterplane.CheckRequest(sc, &asked)
+}
+
+// ActOnPlane asks for asked of a plane of sc, a cluster or shared infrastructure. What can't be done to sc as it was read is a
+// clusterplane.RequestError. KubeVela writes who asked and when, and may not have done it yet.
+func ActOnPlane(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, asked v1beta1.ClusterPlaneRequest) error {
+	asked, err := checkPlane(sc, asked)
+	if err != nil {
 		return err
 	}
 	// Null takes out what is left of a request that KubeVela has not done yet.

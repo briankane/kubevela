@@ -37,6 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui/params"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
@@ -63,6 +64,7 @@ const (
 )
 
 func (c managedClusterCommands) create() *cobra.Command {
+	c.writing("create", "spokeclusters")
 	cmd := &cobra.Command{
 		Use: "create [name]", Short: "Create a cluster, or connect one that is there already.",
 		Long: "Have a blueprint make a new cluster, with --mode provision, or connect one that is there already, with --mode connect. " +
@@ -450,7 +452,10 @@ func (r *fleetRun) newSignIn(ctx context.Context, f *fleet.Fleet, sc *v1beta1.Sp
 	cred.Kubeconfig = &v1beta1.KubeconfigCredential{SecretRef: v1beta1.SecretKeyRef{Name: s.SecretName}}
 	sc.Spec.Credential = cred
 	if s.KubeconfigPath == "" && !provisions {
-		_, _, err = ensureKubeconfigSecret(ctx, r.hub, io.Discard, *s)
+		// Whoever may make clusters may not be let read Secrets. KubeVela then says on the cluster where there is none.
+		if _, _, err := ensureKubeconfigSecret(ctx, r.hub, io.Discard, *s); err != nil && !apierrors.IsForbidden(err) {
+			return flags, err
+		}
 	}
 	return flags, err
 }
@@ -656,6 +661,13 @@ func (r *fleetRun) createClusterFrom(ctx context.Context, args []string, file st
 // makeCluster creates sc once the hub would take it and that is agreed to. The Secret for a kubeconfig is written just before, and
 // goes again where sc is refused after all.
 func (r *fleetRun) makeCluster(ctx context.Context, sc *v1beta1.SpokeCluster, s spokeClusterCreateOpts, again []ui.Arg) error {
+	var needs []assume.Need
+	if s.KubeconfigPath != "" {
+		needs = append(needs, assume.Need{Verb: "get", Resource: "secrets", Namespace: sc.Namespace, Name: s.SecretName}, assume.Need{Verb: "create", Resource: "secrets", Namespace: sc.Namespace})
+	}
+	if err := r.may(append(needs, fleetNeed("create", "spokeclusters", sc.Namespace, ""))...); err != nil {
+		return err
+	}
 	if err := r.hub.Create(ctx, sc.DeepCopy(), client.DryRunAll); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return r.clusterIsThere(sc.Name)

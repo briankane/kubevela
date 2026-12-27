@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -72,6 +73,7 @@ func runPlane(t *testing.T, hub client.Client, args ...string) (string, error) {
 	var out bytes.Buffer
 	c := velaargs.Args{}
 	c.SetClient(hub)
+	require.NoError(t, c.SetConfig(&rest.Config{}))
 	cmd := NewClusterPlaneCommand(c, util.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &bytes.Buffer{}})
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
 	cmd.SetArgs(args)

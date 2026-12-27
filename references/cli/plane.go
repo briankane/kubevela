@@ -220,6 +220,7 @@ spec:
 `
 
 func (c planeCommands) create() *cobra.Command {
+	c.writing("create", "clusterplanes")
 	cmd := c.verb("create [name]", "Create a plane.", "Create a plane, in $EDITOR or from a file. It is not published, so no blueprint can take it yet.",
 		"vela plane create net\nvela plane create -f net.yaml --yes")
 	file := addFileFlag(cmd, "the whole plane")
@@ -229,6 +230,9 @@ func (c planeCommands) create() *cobra.Command {
 		}
 		name, err := r.newName(ctx, args)
 		if err != nil {
+			return err
+		}
+		if err := r.may(fleetNeed("create", "clusterplanes", r.ns, "")); err != nil {
 			return err
 		}
 		made, err := r.inEditor(ctx, name, fmt.Sprintf(newPlane, name, r.ns), func(raw []byte) error {

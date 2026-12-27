@@ -38,6 +38,7 @@ type clusterEdit struct {
 }
 
 func (c managedClusterCommands) edit() *cobra.Command {
+	c.writing("patch", "spokeclusters")
 	cmd := &cobra.Command{
 		Use: "edit [cluster]", Short: "Change the blueprint that a cluster follows, or the version it is pinned to.",
 		Long: "Have a cluster follow another blueprint, stay at one version of it, or follow rollouts again. A change applies at once, and is not rolled back if it fails. " +
@@ -152,6 +153,9 @@ func (r *fleetRun) editCluster(ctx context.Context, f *fleet.Fleet, sc *v1beta1.
 		r.Notef("Nothing to change.")
 		return nil
 	}
+	if err := r.may(fleetNeed("patch", "spokeclusters", sc.Namespace, sc.Name)); err != nil {
+		return err
+	}
 	// The hub refuses here what would break another cluster or an application, before anybody is asked.
 	if err := fleet.SetBlueprint(ctx, r.hub, sc.DeepCopy(), to, client.DryRunAll); err != nil {
 		return err
@@ -211,6 +215,7 @@ func asksToFollow(sc *v1beta1.SpokeCluster, to *v1beta1.BlueprintReference, revi
 }
 
 func (c managedClusterCommands) remove() *cobra.Command {
+	c.writing("delete", "spokeclusters")
 	cmd := &cobra.Command{
 		Use: "delete [cluster]", Short: "Delete a cluster, or stop managing it.",
 		Long: "Delete a cluster. One that KubeVela made is destroyed with everything on it where its deletion policy is delete, and left running where that is orphan. " +
@@ -231,6 +236,9 @@ func (c managedClusterCommands) remove() *cobra.Command {
 }
 
 func (r *fleetRun) deleteCluster(ctx context.Context, sc *v1beta1.SpokeCluster) error {
+	if err := r.may(fleetNeed("delete", "spokeclusters", sc.Namespace, sc.Name)); err != nil {
+		return err
+	}
 	if err := fleet.DeleteCluster(ctx, r.hub, sc.DeepCopy(), client.DryRunAll); err != nil {
 		return err
 	}

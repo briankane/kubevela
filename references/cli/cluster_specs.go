@@ -31,7 +31,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 )
@@ -60,6 +62,22 @@ func (c specCommands) group(order, short, long, example string, of ...*cobra.Com
 // verb is a command of one plane or blueprint.
 func (c specCommands) verb(use, short, long, example string) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, Long: long, Example: example, Args: usageArgs(cobra.MaximumNArgs(1))}
+}
+
+func specResource(of fleet.Kind) string { return "cluster" + string(of) + "s" }
+
+func (c specCommands) resource() string { return specResource(c.kind) }
+
+// toChange is the plane or the blueprint with every value, which only whoever may change it is given. The rest of the command acts
+// as them.
+func (r *fleetRun) toChange(ctx context.Context, of fleet.Kind, name string) (*fleet.Spec, error) {
+	is := &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: resourceOf[of]}}
+	if err := r.hub.Get(ctx, client.ObjectKey{Namespace: r.ns, Name: name}, is); !apierrors.IsNotFound(err) {
+		if err := r.may(fleetNeed("patch", specResource(of), r.ns, name), fleetNeed("update", specResource(of), r.ns, name)); err != nil {
+			return nil, err
+		}
+	}
+	return fleet.GetSpec(ctx, r.hub, of, r.ns, name)
 }
 
 func (c specCommands) needsName(verb string) func([]string) error {
@@ -233,6 +251,7 @@ func (c specCommands) needsFile(verb string, file *string) func([]string) error 
 }
 
 func (c specCommands) edit() *cobra.Command {
+	c.writing("update", c.resource())
 	cmd := c.verb("edit [name]", fmt.Sprintf("Change what the next version of a %s is to be.", c.kind),
 		"Change what the next version is to be, in $EDITOR or from a file. What is saved is not published, and no cluster changes.",
 		fmt.Sprintf("vela %[1]s edit net\nvela %[1]s edit -f net.yaml --yes", c.kind))
@@ -245,7 +264,7 @@ func (c specCommands) edit() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		was, err := fleet.GetSpec(ctx, r.hub, c.kind, r.ns, name)
+		was, err := r.toChange(ctx, c.kind, name)
 		if err != nil {
 			return err
 		}
@@ -285,7 +304,7 @@ func (r *fleetRun) editFrom(ctx context.Context, of fleet.Kind, args []string, f
 		return err
 	}
 	name := to.Metadata.Name
-	was, err := fleet.GetSpec(ctx, r.hub, of, r.ns, name)
+	was, err := r.toChange(ctx, of, name)
 	if err != nil {
 		return err
 	}
@@ -338,6 +357,9 @@ func (r *fleetRun) toPublish(of fleet.Kind, name, newest string) {
 
 // createSpec makes a plane or a blueprint, once that is agreed to.
 func (r *fleetRun) createSpec(ctx context.Context, of fleet.Kind, at metav1.ObjectMeta, spec any) error {
+	if err := r.may(fleetNeed("create", specResource(of), r.ns, "")); err != nil {
+		return err
+	}
 	if err := r.newSpec(ctx, of, at, spec, client.DryRunAll); err != nil {
 		return err
 	}
@@ -375,6 +397,7 @@ func (r *fleetRun) createFrom(ctx context.Context, of fleet.Kind, args []string,
 }
 
 func (c specCommands) publish() *cobra.Command {
+	c.writing("update", c.resource())
 	cmd := c.verb("publish [name]", fmt.Sprintf("Publish what is written as a version of a %s.", c.kind),
 		"Publish what is written as a version, which can't be changed afterwards. What changes is shown first, and asked about unless --yes. "+
 			"No cluster moves to it until a rollout does that.",
@@ -388,7 +411,7 @@ func (c specCommands) publish() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		is, err := fleet.GetSpec(ctx, r.hub, c.kind, r.ns, name)
+		is, err := r.toChange(ctx, c.kind, name)
 		if err != nil {
 			return err
 		}
@@ -525,6 +548,7 @@ func (r *fleetRun) published(ctx context.Context, of fleet.Kind, name, version s
 }
 
 func (c specCommands) discard() *cobra.Command {
+	c.writing("update", c.resource())
 	cmd := c.verb("discard [name]", "Go back to the newest version.",
 		"Drop what has changed since the newest version. The versions stay as they are.", fmt.Sprintf("vela %s discard net --yes", c.kind))
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
@@ -532,7 +556,7 @@ func (c specCommands) discard() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		is, err := fleet.GetSpec(ctx, r.hub, c.kind, r.ns, name)
+		is, err := r.toChange(ctx, c.kind, name)
 		if err != nil {
 			return err
 		}
@@ -562,6 +586,7 @@ func (c specCommands) discard() *cobra.Command {
 }
 
 func (c specCommands) remove() *cobra.Command {
+	c.writing("delete", c.resource())
 	cmd := c.verb("delete [name]", fmt.Sprintf("Delete a %s and its versions.", c.kind),
 		fmt.Sprintf("Delete a %s and every version of it. It is refused where a cluster, a pool, a rollout under way or a blueprint uses it. ", c.kind)+
 			"Older versions of blueprints that need it can't be given to a cluster afterwards, and --yes does not agree to that: it takes --break-versions.",
@@ -581,6 +606,13 @@ func (c specCommands) remove() *cobra.Command {
 			if !*breaks {
 				return ui.Usagef("to delete it all the same, add --break-versions")
 			}
+		}
+		var needs []assume.Need
+		for _, rev := range gone.Revisions() {
+			needs = append(needs, fleetNeed("delete", "cluster"+string(c.kind)+"revisions", r.ns, rev))
+		}
+		if err := r.may(append(needs, fleetNeed("delete", c.resource(), r.ns, name))...); err != nil {
+			return err
 		}
 		with := ""
 		if len(gone.Versions) > 0 {
