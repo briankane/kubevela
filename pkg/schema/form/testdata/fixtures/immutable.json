@@ -1,0 +1,169 @@
+{
+  "description": "An immutable field locks when editing something deployed (or not known to be undeployed) whose stored value is set.",
+  "schema": [
+    {
+      "jsonKey": "zone",
+      "label": "Zone",
+      "sort": 100,
+      "uiType": "Input",
+      "validate": {
+        "immutable": true
+      }
+    },
+    {
+      "jsonKey": "replicas",
+      "label": "Replicas",
+      "sort": 100,
+      "uiType": "Number"
+    }
+  ],
+  "cases": [
+    {
+      "name": "edit, deployed",
+      "input": {
+        "mode": "edit",
+        "deployed": true,
+        "stored": {
+          "zone": "eu-west-1a"
+        },
+        "values": {
+          "zone": "eu-west-1a"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "zone",
+            "shown": true,
+            "tab": "General",
+            "locked": true
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "zone": "eu-west-1a"
+        }
+      }
+    },
+    {
+      "name": "edit, deployed unknown",
+      "input": {
+        "mode": "edit",
+        "stored": {
+          "zone": "eu-west-1a"
+        },
+        "values": {
+          "zone": "eu-west-1a"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "zone",
+            "shown": true,
+            "tab": "General",
+            "locked": true
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "zone": "eu-west-1a"
+        }
+      }
+    },
+    {
+      "name": "edit, not deployed",
+      "input": {
+        "mode": "edit",
+        "deployed": false,
+        "stored": {
+          "zone": "eu-west-1a"
+        },
+        "values": {
+          "zone": "eu-west-1a"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "zone",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "zone": "eu-west-1a"
+        }
+      }
+    },
+    {
+      "name": "edit, never set",
+      "input": {
+        "mode": "edit",
+        "deployed": true,
+        "stored": {
+          "zone": ""
+        },
+        "values": {}
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "zone",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {}
+      }
+    },
+    {
+      "name": "new",
+      "input": {
+        "mode": "new",
+        "deployed": true,
+        "stored": {
+          "zone": "x"
+        },
+        "values": {
+          "zone": "x"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "zone",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "replicas",
+            "shown": true,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "zone": "x"
+        }
+      }
+    }
+  ]
+}

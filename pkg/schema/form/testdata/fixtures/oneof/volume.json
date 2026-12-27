@@ -1,0 +1,96 @@
+{
+  "description": "A +ui:oneOf volume: which branch a value was written for, the fields that branch shows, and what survives a switch.",
+  "param": {
+    "jsonKey": "volume",
+    "label": "Volume",
+    "uiType": "Group",
+    "subParameterGroupOption": [
+      { "label": "PVC", "keys": ["name", "claimName", "mountPath"] },
+      { "label": "EmptyDir", "keys": ["name", "medium", "mountPath"] },
+      { "label": "HostPath", "keys": ["name", "path", "mountPath"], "advanced": true }
+    ],
+    "subParameters": [
+      { "jsonKey": "name", "label": "Name", "uiType": "Input" },
+      { "jsonKey": "claimName", "label": "Claim Name", "uiType": "Input", "validate": {} },
+      { "jsonKey": "medium", "label": "Medium", "uiType": "Input" },
+      { "jsonKey": "path", "label": "Path", "uiType": "Input" },
+      { "jsonKey": "mountPath", "label": "Mount Path", "uiType": "Input", "validate": { "required": true } }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a new value starts on the first common option",
+      "value": {},
+      "expect": {
+        "chosen": "PVC",
+        "fields": [
+          { "jsonKey": "name" },
+          { "jsonKey": "claimName", "required": true },
+          { "jsonKey": "mountPath", "required": true }
+        ]
+      }
+    },
+    {
+      "name": "the option holding most of the value wins",
+      "value": { "name": "cache", "medium": "Memory" },
+      "expect": {
+        "chosen": "EmptyDir",
+        "fields": [
+          { "jsonKey": "name" },
+          { "jsonKey": "medium", "required": true },
+          { "jsonKey": "mountPath", "required": true }
+        ]
+      }
+    },
+    {
+      "name": "an advanced option is chosen when the value is its",
+      "value": { "path": "/var/log" },
+      "expect": {
+        "chosen": "HostPath",
+        "fields": [
+          { "jsonKey": "name" },
+          { "jsonKey": "path", "required": true },
+          { "jsonKey": "mountPath", "required": true }
+        ]
+      }
+    },
+    {
+      "name": "a tie goes to the first",
+      "value": { "name": "data" },
+      "expect": {
+        "chosen": "PVC",
+        "fields": [
+          { "jsonKey": "name" },
+          { "jsonKey": "claimName", "required": true },
+          { "jsonKey": "mountPath", "required": true }
+        ]
+      }
+    },
+    {
+      "name": "a field set to null still counts",
+      "value": { "medium": null },
+      "expect": {
+        "chosen": "EmptyDir",
+        "fields": [
+          { "jsonKey": "name" },
+          { "jsonKey": "medium", "required": true },
+          { "jsonKey": "mountPath", "required": true }
+        ]
+      }
+    },
+    {
+      "name": "switching keeps only the fields the new option has",
+      "value": { "name": "data", "claimName": "data-pvc", "mountPath": "/data" },
+      "switchTo": "EmptyDir",
+      "expect": {
+        "chosen": "PVC",
+        "fields": [
+          { "jsonKey": "name" },
+          { "jsonKey": "claimName", "required": true },
+          { "jsonKey": "mountPath", "required": true }
+        ],
+        "kept": { "name": "data", "mountPath": "/data" }
+      }
+    }
+  ]
+}
