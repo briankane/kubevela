@@ -272,3 +272,28 @@ func TestTheNameOfARolloutFits(t *testing.T) {
 	name := rolloutName(StartRequest{TargetBlueprint: &v1beta1.ClusterRolloutTarget{Name: strings.Repeat("a", 49) + "-b"}})
 	require.Equal(t, strings.Repeat("a", 49)+"-", name)
 }
+
+func TestARefusalSaysEachOfItsCauses(t *testing.T) {
+	refused := func(why string, causes ...metav1.StatusCause) error {
+		return &apierrors.StatusError{ErrStatus: metav1.Status{Status: metav1.StatusFailure, Code: 403, Reason: metav1.StatusReasonForbidden,
+			Message: `admission webhook "a" denied the request: ` + why, Details: &metav1.StatusDetails{Causes: causes}}}
+	}
+	may := metav1.StatusCause{Type: metav1.CauseTypeForbidden, Field: "spec.a", Message: "Forbidden: bob may not use a"}
+	gone := metav1.StatusCause{Type: metav1.CauseTypeFieldValueNotFound, Field: "spec.b", Message: `Not found: "gone"`}
+	for want, tc := range map[string]struct {
+		err          error
+		notPermitted bool
+	}{
+		"bob may not use a":                            {refused("spec.a: Forbidden: bob may not use a", may), true},
+		`bob may not use a; spec.b: Not found: "gone"`: {refused(`[spec.a: Forbidden: bob may not use a, spec.b: Not found: "gone"]`, may, gone), true},
+		`spec.b: Not found: "gone"`:                    {refused(`spec.b: Not found: "gone"`, gone), false},
+		"too many":                                     {refused("spec.a: Forbidden: too many"), false},
+	} {
+		says, ok := Refusal(tc.err)
+		require.True(t, ok, want)
+		require.Equal(t, want, says)
+		require.Equal(t, tc.notPermitted, NotPermitted(tc.err), want)
+	}
+	_, ok := Refusal(errors.New("no"))
+	require.False(t, ok)
+}

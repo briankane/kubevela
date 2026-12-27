@@ -143,6 +143,9 @@ func fleetError(err error) error {
 		if errors.As(err, &breaks) {
 			says = breaks.Says + ". To go ahead all the same, add --break-requirements"
 		}
+		if fleet.NotPermitted(err) {
+			return ui.Exit(ui.CodeNotPermitted, "%s", says)
+		}
 		return errors.New(says)
 	}
 	switch {

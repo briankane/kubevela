@@ -27,6 +27,7 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -107,7 +108,12 @@ func (v *Validator) Triggers(ctx context.Context, req admission.Request, path *f
 		}
 	}
 	if len(errs) > 0 {
-		return admission.Denied(errs.ToAggregate().Error()).WithWarnings(warnings...)
+		resp := admission.Denied(errs.ToAggregate().Error()).WithWarnings(warnings...)
+		resp.Result.Details = &metav1.StatusDetails{}
+		for _, e := range errs {
+			resp.Result.Details.Causes = append(resp.Result.Details.Causes, metav1.StatusCause{Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody()})
+		}
+		return resp
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
 }

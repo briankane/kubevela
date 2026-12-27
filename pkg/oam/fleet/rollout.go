@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -379,10 +380,35 @@ var refusal = regexp.MustCompile(`(?s)^admission webhook ".*?" denied the reques
 
 // Refusal is what a webhook said in refusing something, and whether err is one.
 func Refusal(err error) (string, bool) {
-	if says := err.Error(); refusal.MatchString(says) {
-		return refusal.ReplaceAllString(says, ""), true
+	whole := err.Error()
+	if !refusal.MatchString(whole) {
+		return "", false
 	}
-	return "", false
+	var says []string
+	for _, c := range causesOf(err) {
+		if c.Type == metav1.CauseTypeForbidden {
+			says = append(says, strings.TrimPrefix(c.Message, "Forbidden: "))
+		} else {
+			says = append(says, c.Field+": "+c.Message)
+		}
+	}
+	if len(says) > 0 {
+		return strings.Join(says, "; "), true
+	}
+	return refusal.ReplaceAllString(whole, ""), true
+}
+
+// NotPermitted is whether a webhook refused something for who asked, which it says in its causes.
+func NotPermitted(err error) bool {
+	return slices.ContainsFunc(causesOf(err), func(c metav1.StatusCause) bool { return c.Type == metav1.CauseTypeForbidden })
+}
+
+func causesOf(err error) []metav1.StatusCause {
+	var status apierrors.APIStatus
+	if !errors.As(err, &status) || status.Status().Details == nil {
+		return nil
+	}
+	return status.Status().Details.Causes
 }
 
 // StartRollout creates a rollout, and gives back its name. With client.DryRunAll it only finds out whether the hub would.

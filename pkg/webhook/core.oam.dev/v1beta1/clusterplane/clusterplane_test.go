@@ -78,6 +78,21 @@ func plane(version, template string) *v1beta1.ClusterPlane {
 	return p
 }
 
+func TestWhatIsRefusedOfATriggerIsToldApart(t *testing.T) {
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: admissionv1.Create, Namespace: "infra", UserInfo: authnv1.UserInfo{Username: "bob"}}}
+	req.Kind.Kind = "ClusterPlane"
+	var err error
+	req.Object.Raw, err = json.Marshal(plane("1.0.0", "gone"))
+	require.NoError(t, err)
+	cli := hub(t, may{})
+	resp := (&Validator{Client: cli, Decider: may{}, Self: &operation.Self{Client: cli}}).Handle(context.Background(), req)
+	require.False(t, resp.Allowed)
+	require.Equal(t, []metav1.StatusCause{
+		{Type: metav1.CauseTypeForbidden, Field: "spec.triggers[0].operation.serviceAccountName", Message: "Forbidden: bob may not use ServiceAccount infra/ops: no role they hold grants use on it"},
+		{Type: metav1.CauseTypeFieldValueNotFound, Field: "spec.triggers[0].operation.template", Message: `Not found: "gone"`},
+	}, resp.Result.Details.Causes)
+}
+
 func TestWhoMayPublishATrigger(t *testing.T) {
 	m := may{"ann use serviceaccounts ops": true, "ann invoke operationtemplates vela-system.backup": true, "ann invoke operationtemplates infra.of-app": true,
 		"bob invoke operationtemplates vela-system.backup": true, "cat use serviceaccounts ops": true}
