@@ -64,6 +64,8 @@ spec:
             description: ApplicationSpec is the spec of Application
             properties:
               components:
+                description: Components are what the Application runs. With a template,
+                  they are the template's.
                 items:
                   description: ApplicationComponent describe the component of application
                   properties:
@@ -136,6 +138,11 @@ spec:
                   - type
                   type: object
                 type: array
+              parameters:
+                description: Parameters are the template's, checked against what it
+                  declares.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               policies:
                 description: |-
                   Policies defines the global policies for all components in the app, e.g. security, metrics, gitops,
@@ -213,6 +220,23 @@ spec:
                   - type
                   type: object
                 type: array
+              template:
+                description: |-
+                  Template makes the Application's components, policies, workflow and sources (KEP-2.9). Topology policies are all that
+                  is written beside it.
+                properties:
+                  name:
+                    description: Name is an ApplicationTemplate in vela-system.
+                    minLength: 1
+                    type: string
+                  version:
+                    description: Version is the published version, such as 1.2.0.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                - version
+                type: object
               triggers:
                 description: |-
                   Triggers run an action when something happens: a change to an object in
@@ -527,8 +551,6 @@ spec:
                       type: object
                     type: array
                 type: object
-            required:
-            - components
             type: object
           status:
             description: AppStatus defines the observed state of Application
@@ -1160,6 +1182,25 @@ spec:
                 description: ApplicationPhase is a label for the condition of an application
                   at the current time
                 type: string
+              template:
+                description: Template is the template the Application was made from.
+                properties:
+                  available:
+                    description: Available is the newest version published, where
+                      it is newer than the one running.
+                    type: string
+                  name:
+                    type: string
+                  revision:
+                    description: Revision is the ApplicationTemplateRevision.
+                    type: string
+                  version:
+                    type: string
+                required:
+                - name
+                - revision
+                - version
+                type: object
               triggers:
                 description: Triggers is what the controller knows about each of spec.triggers.
                 items:

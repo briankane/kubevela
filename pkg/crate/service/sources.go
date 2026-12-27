@@ -30,6 +30,8 @@ import (
 const (
 	kindCrate  = "crate"
 	kindModule = "module"
+	// KindTemplate is an Application template.
+	KindTemplate = "template"
 )
 
 // packageSource reads crates and modules from one kind of registry.
@@ -119,7 +121,7 @@ func (o ociSource) read(ctx context.Context, kind, name, version, _ string) (fs.
 			if kind == kindModule {
 				return nil, fmt.Errorf("module %s@%s is not published to registry %q: %w", name, version, o.reg.Name, crate.ErrCrateNotFound)
 			}
-			return nil, fmt.Errorf("registry %q: crate %q is not published to this registry: %w", o.reg.Name, name, crate.ErrCrateNotFound)
+			return nil, fmt.Errorf("registry %q: %s %q is not published to this registry: %w", o.reg.Name, kind, name, crate.ErrCrateNotFound)
 		}
 		if kind == kindModule {
 			return nil, fmt.Errorf("registry %q: module %s@%s: %w", o.reg.Name, name, version, err)
@@ -277,8 +279,8 @@ func (ossSource) revision(context.Context, string, string, string) (string, erro
 }
 
 func (o ossSource) read(ctx context.Context, kind, name, version, _ string) (fs.FS, error) {
-	if kind == kindModule {
-		return nil, fmt.Errorf("registry %q: module %s@%s: an OSS bucket holds one unversioned copy of a module; publish modules to an OCI registry, a Helm chart repository or a git repository", o.reg.Name, name, version)
+	if kind != kindCrate {
+		return nil, fmt.Errorf("registry %q: %[2]s %[3]s@%[4]s: an OSS bucket holds one unversioned copy of a %[2]s; publish %[2]ss to an OCI registry, a Helm chart repository or a git repository", o.reg.Name, kind, name, version)
 	}
 	fsys, c, err := o.crateTree(ctx, name)
 	if err != nil {

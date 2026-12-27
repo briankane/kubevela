@@ -1,0 +1,189 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: applicationtemplaterevisions.core.oam.dev
+spec:
+  group: core.oam.dev
+  names:
+    categories:
+    - oam
+    kind: ApplicationTemplateRevision
+    listKind: ApplicationTemplateRevisionList
+    plural: applicationtemplaterevisions
+    shortNames:
+    - apptemplaterev
+    singular: applicationtemplaterevision
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.version
+      name: VERSION
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ApplicationTemplateRevision is a published version of an ApplicationTemplate,
+          which never changes.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ApplicationTemplateRevisionSpec is a template as published.
+            properties:
+              definitions:
+                items:
+                  description: PinnedDefinition is what this hub resolved a required
+                    definition to.
+                  properties:
+                    kind:
+                      description: DefinitionKind is a kind of X-Definition, as a
+                        template names it.
+                      enum:
+                      - component
+                      - trait
+                      - policy
+                      - workflowstep
+                      - source
+                      type: string
+                    name:
+                      description: Name is the type as the template writes it.
+                      type: string
+                    type:
+                      description: Type is the type an install uses, at the revision
+                        the definition had when the template was published.
+                      type: string
+                    version:
+                      description: Version is the definition's own, where it has one.
+                      type: string
+                  required:
+                  - kind
+                  - name
+                  - type
+                  type: object
+                type: array
+              hash:
+                description: Hash is of the template as it was written, to tell other
+                  content under the same version.
+                type: string
+              template:
+                description: ApplicationTemplateSpec is a ready-made Application behind
+                  a form.
+                properties:
+                  category:
+                    type: string
+                  description:
+                    type: string
+                  files:
+                    additionalProperties:
+                      type: string
+                    description: 'Files are the template''s own, by name: its CUE
+                      and its readme.'
+                    maxProperties: 64
+                    minProperties: 1
+                    type: object
+                  icon:
+                    description: Icon is a URL.
+                    type: string
+                  requires:
+                    description: TemplateRequires is what has to be on the hub before
+                      a template is published there.
+                    properties:
+                      addons:
+                        items:
+                          description: RequiredAddon is an addon a template needs
+                            enabled.
+                          properties:
+                            name:
+                              minLength: 1
+                              type: string
+                            version:
+                              description: Version is a semver range, such as ">=2.0".
+                                Any version does where it is empty.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        maxItems: 64
+                        type: array
+                      definitions:
+                        description: Definitions are all that the template uses. A
+                          type that is not here is refused when the template is rendered.
+                        items:
+                          description: RequiredDefinition is a definition a template
+                            uses.
+                          properties:
+                            kind:
+                              description: DefinitionKind is a kind of X-Definition,
+                                as a template names it.
+                              enum:
+                              - component
+                              - trait
+                              - policy
+                              - workflowstep
+                              - source
+                              type: string
+                            name:
+                              description: Name is the type as the template writes
+                                it.
+                              minLength: 1
+                              type: string
+                            version:
+                              description: Version is a semver range the definition's
+                                own version is in. Any does where it is empty.
+                              type: string
+                          required:
+                          - kind
+                          - name
+                          type: object
+                        maxItems: 256
+                        type: array
+                      vela:
+                        description: Vela is a semver range of KubeVela.
+                        type: string
+                    type: object
+                  tags:
+                    items:
+                      type: string
+                    type: array
+                  title:
+                    type: string
+                required:
+                - files
+                type: object
+              version:
+                type: string
+            required:
+            - hash
+            - template
+            - version
+            type: object
+            x-kubernetes-validations:
+            - message: 'a published version never changes: publish a new one'
+              rule: self == oldSelf
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}

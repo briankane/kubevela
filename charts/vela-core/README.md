@@ -217,6 +217,13 @@ Access rules need the system definition namespace to be vela-system: only rules 
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------ |
 | `accessRules.installConfigTemplates` | Install the namespace-access, cluster-scoped-access and namespace-sharing ConfigTemplates into the system definition namespace | `true` |
 
+### Application template parameters
+
+| Name                                   | Description                                                                                                                                                                                                                                                                                 | Value   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `applicationTemplates.enabled`         | Publish Application templates to the hub and install them as Applications (KEP-2.9): turns on the EnableApplicationTemplates gate (Alpha)                                                                                                                                                   | `false` |
+| `applicationTemplates.protectVersions` | Add a policy so only vela-core's ServiceAccount creates the published versions of Application templates (ApplicationTemplateRevision). Set false to restore them from a backup, or while the controller runs outside the cluster. The policy needs Kubernetes 1.30+, older clusters skip it | `true`  |
+
 ### Legacy behaviour parameters
 
 Each setting keeps, for a while, a behaviour a security fix removed:

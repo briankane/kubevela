@@ -62,6 +62,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/registry/component"
 	"github.com/oam-dev/kubevela/pkg/schema"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
@@ -225,6 +226,9 @@ func ListAddonUIDataFromReader(r AsyncReader, registryMeta map[string]SourceMeta
 		go func(addonMeta SourceMeta) {
 			defer wg.Done()
 			addonRes, err := GetUIDataFromReader(r, &addonMeta, opt)
+			if errors.Is(err, ErrIsTemplate) {
+				return
+			}
 			if err != nil {
 				errCh <- err
 				return
@@ -292,6 +296,10 @@ func GetUIDataFromReader(r AsyncReader, meta *SourceMeta, opt ListOptions) (*UID
 				return nil, fmt.Errorf("fail to read addon %s file %s: %w", meta.Name, r.RelativePath(it), err)
 			}
 		}
+	}
+
+	if component.IsTemplatePackage(meta.Name, addon.Name) {
+		return nil, fmt.Errorf("%s: %w", meta.Name, ErrIsTemplate)
 	}
 
 	if err := readConditions(addon, r, ptItems); err != nil {

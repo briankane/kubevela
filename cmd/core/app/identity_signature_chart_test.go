@@ -24,7 +24,10 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 )
 
-const admissionPolicyAPI = "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy"
+const (
+	admissionPolicyAPI = "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy"
+	identityKeysPolicy = "kind: ValidatingAdmissionPolicy\nmetadata:\n  name: kubevela-vela-core-identity-keys\n"
+)
 
 var _ = Describe("The chart's identity signature settings", func() {
 	// withPolicies is a cluster that serves ValidatingAdmissionPolicy, without is one that does not.
@@ -69,13 +72,13 @@ var _ = Describe("The chart's identity signature settings", func() {
 		out, err := manifests(authentication(map[string]interface{}{"verifyIdentity": nil, "protectIdentityKeys": nil}), withPolicies)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(out).To(ContainSubstring("--feature-gates=VerifyApplicationIdentity=false"))
-		Expect(out).To(ContainSubstring("kind: ValidatingAdmissionPolicy\n"), "the keys are guarded unless that is declined")
+		Expect(out).To(ContainSubstring(identityKeysPolicy), "the keys are guarded unless that is declined")
 	})
 
 	It("lets only vela-core write the identity signing keys", func() {
 		out, err := manifests(authentication(nil), withPolicies)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(out).To(ContainSubstring("kind: ValidatingAdmissionPolicy\n"))
+		Expect(out).To(ContainSubstring(identityKeysPolicy))
 		Expect(out).To(ContainSubstring("kind: ValidatingAdmissionPolicyBinding\n"))
 		Expect(out).To(ContainSubstring("vela-core-identity-keys"))
 		Expect(out).To(ContainSubstring(`operations: ["CREATE", "UPDATE", "DELETE"]`))
@@ -91,7 +94,7 @@ var _ = Describe("The chart's identity signature settings", func() {
 	It("has no policy for the keys on a cluster that serves none", func() {
 		out, err := manifests(authentication(nil), without)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(out).NotTo(ContainSubstring("kind: ValidatingAdmissionPolicy\n"))
+		Expect(out).NotTo(ContainSubstring(identityKeysPolicy))
 	})
 
 	It("refuses identity verification on a cluster that cannot guard the keys, unless the guard is declined", func() {
@@ -105,13 +108,13 @@ var _ = Describe("The chart's identity signature settings", func() {
 	It("renders none of it while authentication is off, and no policy for the keys when that is declined", func() {
 		out, err := manifests(nil, withPolicies)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(out).NotTo(ContainSubstring("kind: ValidatingAdmissionPolicy\n"))
+		Expect(out).NotTo(ContainSubstring(identityKeysPolicy))
 		Expect(out).NotTo(ContainSubstring("VerifyApplicationIdentity"))
 		Expect(out).NotTo(ContainSubstring("reinvocationPolicy"))
 
 		out, err = manifests(authentication(map[string]interface{}{"protectIdentityKeys": false}), withPolicies)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(out).NotTo(ContainSubstring("kind: ValidatingAdmissionPolicy\n"))
+		Expect(out).NotTo(ContainSubstring(identityKeysPolicy))
 	})
 	It("says in the notes, with authentication on, that an uninstall leaves the keys behind and when to turn verification on", func() {
 		rendered, err := renderFor(authentication(nil), withPolicies)
