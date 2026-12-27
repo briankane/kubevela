@@ -3119,7 +3119,7 @@ spec:
 
 **Who may.** Every cluster is moved only if whoever created the rollout may `update` that `SpokeCluster` or `operate` the cluster (on `virtualclusters` of `cluster.core.oam.dev`, in the rollout's namespace), asked again as each one is moved. So an operator can move clusters to a published version without being let change them. Other steps act as a ServiceAccount of the rollout's namespace.
 
-**One rollout to a cluster.** A rollout takes all its clusters when it starts, or none. While another has one of them it stays `Pending` and says which.
+**One rollout to a cluster.** A rollout takes all its clusters when it starts, or none. While another has one of them it stays `Pending` and says which. Of those that wait for the same clusters, or list the same blueprints, the oldest goes first, even where the clusters of a newer one are free before. One that is paused, or whose version or strategy is missing, holds up no other. What a running rollout starts does not queue behind those from outside, which may be waiting for it. `status.waitsFor` names the rollouts, and a preview does before one is started.
 
 **Steps.** Any workflow step can be used. These work on the fleet:
 
@@ -5152,7 +5152,7 @@ stateDiagram-v2
 
 | Phase | Meaning |
 | --- | --- |
-| `Pending` | Waits for a cluster another rollout has, or for a blueprint, strategy or step type that is not there yet |
+| `Pending` | Waits for a cluster another rollout has or is to have first, or for a blueprint, strategy or step type that is not there yet |
 | `RolledBack` | Everything it moved is back on what it was on |
 | `Failed` | It did not get there, and something it moved is still moved |
 | `RollingBack` | It was over, and the rollout that started it is undoing it |
@@ -6316,6 +6316,7 @@ How a plane is on a cluster, with its components and outputs, is in that `SpokeC
 | `spec.breakRequirements` | bool | Lets it, and those it starts, break what other clusters require |
 | `spec.invoker` | Invoker | Who created it: `user`, `groups` and, where the user is a role somebody assumed, `person`. Written by KubeVela |
 | `status.phase` | string | `Pending`, `Progressing`, `Paused`, `RollingBack`, `Succeeded`, `Failed`, `RolledBack` |
+| `status.waitsFor` | []string | The rollouts to finish before it starts, while nothing else keeps it from starting |
 | `status.message` | string | What it waits for, why it failed, or what it came to |
 | `status.targetRevision` | string | The revision settled when it started |
 | `status.targetBlueprints` | []BlueprintRef | The same for each of `spec.targetBlueprints` |
