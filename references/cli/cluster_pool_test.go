@@ -32,6 +32,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	velaargs "github.com/oam-dev/kubevela/pkg/utils/common"
@@ -262,12 +263,13 @@ spec:
 
 func TestAPoolIsEditedInATerminal(t *testing.T) {
 	h := poolHub(nil)
-	// How they are replaced: leave them, and wait 10 minutes.
-	_, screen, err := asPerson(t, h, newPoolCommand, []string{"2", "2", "10m", "y"}, "edit", "gpus")
+	// How they are replaced: leave them, wait 10 minutes, and applications hold 3.
+	_, screen, err := asPerson(t, h, newPoolCommand, []string{"2", "2", "10m", "3", "y"}, "edit", "gpus")
 	require.NoError(t, err, screen)
 	require.Equal(t, v1beta1.PoolOnDelete, h.pool(t, "gpus").Spec.UpdateStrategy.Type)
 	require.Equal(t, "10m0s", h.pool(t, "gpus").Spec.DrainTimeout.Duration.String())
-	require.Contains(t, screen, "vela cluster pool edit gpus --update-strategy OnDelete --drain-timeout 10m --yes")
+	require.Equal(t, int32(3), *h.pool(t, "gpus").Spec.MaxHeldReplicas)
+	require.Contains(t, screen, "vela cluster pool edit gpus --update-strategy OnDelete --drain-timeout 10m --max-held 3 --yes")
 	editsWith(t, `sed 's/replicas: 2/replicas: 4/' "$1" > "$1.n" && mv "$1.n" "$1"`)
 	_, screen, err = asPerson(t, h, newPoolCommand, []string{"4", "y"}, "edit", "gpus")
 	require.NoError(t, err, screen)
@@ -285,6 +287,42 @@ func TestAPoolIsDeletedWithItsClusters(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Pool gpus is being deleted.\n", out)
 	require.False(t, h.has(&v1beta1.ClusterPool{}, "gpus"))
+}
+
+func TestDeletingAPoolSaysWhichComponentsNeedItsClusters(t *testing.T) {
+	h := poolHub(nil)
+	ctx := context.Background()
+	for _, name := range []string{"gpus-a", "gpus-b"} {
+		sc := &v1beta1.SpokeCluster{}
+		require.NoError(t, h.Get(ctx, client.ObjectKeyFromObject(&v1beta1.SpokeCluster{ObjectMeta: inPlatform(name)}), sc))
+		sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+		require.NoError(t, h.Update(ctx, sc))
+	}
+	app := &v1beta1.Application{}
+	require.NoError(t, h.Get(ctx, client.ObjectKey{Namespace: "shop", Name: "web"}, app))
+	app.Status.Placements = []common.ComponentPlacement{{Component: "ui", Clusters: []string{"gpus-a", "gpus-b"}, MinClusters: 2}}
+	require.NoError(t, h.Status().Update(ctx, app))
+	_, errOut, err := onPool(t, h, "delete", "gpus")
+	exits(t, ui.CodeUsage, err, "--yes")
+	require.Contains(t, errOut, "That leaves too few clusters: component ui of shop/web needs 2 clusters\n")
+}
+
+func TestHowManyClustersApplicationsCanHold(t *testing.T) {
+	setGlobal(t, &assumeYes, true)
+	h := poolHub(nil)
+	_, _, err := onPool(t, h, "edit", "gpus", "--max-held", "3")
+	require.NoError(t, err)
+	require.Equal(t, int32(3), *h.pool(t, "gpus").Spec.MaxHeldReplicas)
+	out, _, err := onPool(t, h, "show", "gpus")
+	require.NoError(t, err)
+	require.Contains(t, squeeze(out), "Held by applications:|at most 3 clusters\n")
+	_, _, err = onPool(t, h, "edit", "gpus", "--max-held", "none")
+	require.NoError(t, err)
+	require.Nil(t, h.pool(t, "gpus").Spec.MaxHeldReplicas)
+	for _, wrong := range []string{"-1", "lots"} {
+		_, _, err = onPool(t, h, "edit", "gpus", "--max-held", wrong)
+		exits(t, ui.CodeUsage, err, "--max-held is a number from 0, or none")
+	}
 }
 
 func TestPoolsAndSharedInfrastructureNameTheRoleTheyNeed(t *testing.T) {

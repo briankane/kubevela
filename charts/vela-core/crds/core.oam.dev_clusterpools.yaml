@@ -130,6 +130,13 @@ spec:
                 description: DrainTimeout is how long a member that goes is waited
                   for while Applications leave it.
                 type: string
+              maxHeldReplicas:
+                description: |-
+                  MaxHeldReplicas is how many members at most stay because Applications need that many clusters (minClusters). Unset, there
+                  is no limit; at 0 none stays for that.
+                format: int32
+                minimum: 0
+                type: integer
               replicas:
                 description: Replicas is how many members there are.
                 format: int32

@@ -59,6 +59,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
 )
 
@@ -243,7 +244,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			members, staying = append(members, m), append(staying, m)
 		}
 	case n < 0:
-		picked, held, err := r.pick(ctx, pool, staying, -n, going)
+		picked, held, err := r.pick(ctx, pool, staying, len(staying), -n, going)
 		if err != nil {
 			failed("", err)
 		}
@@ -608,23 +609,27 @@ func (r *Reconciler) leave(ctx context.Context, m *member) error {
 	return poolmember.Leave(ctx, r.Client, m.spoke)
 }
 
-// pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over, and
-// one that another cluster relies on for as long as it does, unless the whole pool goes. Where too few may go, it says why.
-func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from []*member, n int, all bool) ([]*member, []string, error) {
+// pick is which n of the members in from go: those not ready first, then the newest. One in a rollout stays until that is
+// over, one that another cluster relies on for as long as it does, and one that a component needs up to maxHeldReplicas,
+// unless the whole pool goes. there is how many members the pool has now. Where too few may go, it says why.
+func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from []*member, there, n int, all bool) ([]*member, []string, error) {
 	rank := map[v1beta1.ClusterPoolMemberPhase]int{v1beta1.PoolMemberCreating: 0, v1beta1.PoolMemberJoining: 1, v1beta1.PoolMemberNotReady: 2, v1beta1.PoolMemberReady: 3}
 	from = slices.Clone(from)
 	slices.SortStableFunc(from, func(a, b *member) int {
 		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.spoke.CreationTimestamp.Compare(a.spoke.CreationTimestamp.Time))
 	})
-	fleet := clusterrequires.Fleet{}
+	fleet, counts := clusterrequires.Fleet{}, &minclusters.Fleet{}
 	if !all {
 		var err error
+		if counts, err = minclusters.Load(ctx, r.Client, r.APIReader); err != nil {
+			return nil, nil, err
+		}
 		if fleet, err = clusterrequires.Load(ctx, r.APIReader, pool.Namespace); err != nil {
 			return nil, nil, err
 		}
 	}
 	var out []*member
-	var busy, needed, stay []string
+	var busy, needed, few, stay []string
 	for _, m := range from {
 		if len(out) == n {
 			return out, nil, nil
@@ -643,7 +648,13 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 					needed = append(needed, m.name+", as "+clusterrequires.Says(by))
 					continue
 				}
+				most := pool.Spec.MaxHeldReplicas
+				if by := counts.Keep(m.name); len(by) > 0 && (most == nil || there-len(out) <= int(*most)) {
+					few = append(few, m.name+": "+minclusters.Says(by))
+					continue
+				}
 			}
+			counts.Gone(m.name)
 		}
 		out = append(out, m)
 	}
@@ -655,6 +666,9 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 	}
 	if len(needed) > 0 {
 		stay = append(stay, "can't remove clusters that others require: "+strings.Join(needed, "; "))
+	}
+	if len(few) > 0 {
+		stay = append(stay, "can't remove "+strings.Join(few, "; "))
 	}
 	return out, stay, nil
 }

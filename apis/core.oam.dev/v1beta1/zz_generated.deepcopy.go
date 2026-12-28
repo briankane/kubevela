@@ -1212,6 +1212,11 @@ func (in *ClusterPoolSpec) DeepCopyInto(out *ClusterPoolSpec) {
 		*out = new(v1.Duration)
 		**out = **in
 	}
+	if in.MaxHeldReplicas != nil {
+		in, out := &in.MaxHeldReplicas, &out.MaxHeldReplicas
+		*out = new(int32)
+		**out = **in
+	}
 	if in.UpdateStrategy != nil {
 		in, out := &in.UpdateStrategy, &out.UpdateStrategy
 		*out = new(ClusterPoolUpdateStrategy)

@@ -35,6 +35,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -157,13 +158,17 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 	if p.Spec.DrainTimeout != nil {
 		drain = shortTime(p.Spec.DrainTimeout)
 	}
+	held := ""
+	if n := p.Spec.MaxHeldReplicas; n != nil {
+		held = "at most " + clusters(int(*n))
+	}
 	deleting := ""
 	if p.Metadata.Deleting {
 		deleting = "it is being deleted"
 	}
 	t := p.Spec.Template
 	r.facts([][2]string{{"Name", p.Metadata.Name}, {"Deleting", deleting}, {"Size", size}, {"Ready", fmt.Sprintf("%d of %d", p.Status.ReadyReplicas, p.Status.DesiredReplicas)}, {"Kept in use", by},
-		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
+		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Held by applications", held}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
 		{"Placement labels", labelText(t.PlacementLabels)}, {"Message", p.Status.Message}})
 	members := ui.Table{Columns: []string{"CLUSTER", "STATUS", "VERSION", "TEMPLATE", "MESSAGE"}}
 	for _, m := range p.Status.Members {
@@ -718,6 +723,12 @@ func (c poolCommands) remove() *cobra.Command {
 			if on := r.applicationsOn(ctx, names); len(on) > 0 {
 				r.Notef("Applications are still on them: %s", strings.Join(on, ", "))
 			}
+			switch short, err := r.shortWithout(ctx, names); {
+			case err != nil:
+				r.Notef("Can't tell whether applications need them: %s", err)
+			case short != "":
+				r.Notef("That leaves too few clusters: %s", short)
+			}
 			question = fmt.Sprintf("Delete pool %s, with its %s?", name, clusters(len(members)))
 		}
 		if err := r.Confirm(ctx, question, ""); err != nil {
@@ -746,4 +757,22 @@ func (r *fleetRun) applicationsOn(ctx context.Context, clusters []string) []stri
 		}
 	}
 	return out
+}
+
+// shortWithout says which components need more clusters than are left without these, or that it can't be read.
+func (r *fleetRun) shortWithout(ctx context.Context, clusters []string) (string, error) {
+	f, err := minclusters.Load(ctx, r.hub, r.hub)
+	if err != nil {
+		return "", err
+	}
+	var short []minclusters.Need
+	for _, c := range clusters {
+		for _, n := range f.Keep(c) {
+			if !slices.Contains(short, n) {
+				short = append(short, n)
+			}
+		}
+		f.Gone(c)
+	}
+	return minclusters.Says(short), nil
 }

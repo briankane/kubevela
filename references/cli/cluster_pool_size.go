@@ -40,6 +40,7 @@ type poolFlags struct {
 
 	replicas, least, most, cpu, memory                          int32
 	cpuOf, memoryOf, upAfter, after, drain, updates, surge, few string
+	held                                                        string
 }
 
 var autoscaleFlags = []string{"min", "max", "cpu", "memory", "cpu-capacity", "memory-capacity", "scale-up-after", "scale-down-after"}
@@ -62,6 +63,7 @@ func (p *poolFlags) addAll(fs *pflag.FlagSet) {
 	fs.StringVar(&p.upAfter, "scale-up-after", "", "how long more clusters have to be needed before any is added, such as 30s; 0s to add them at once")
 	fs.StringVar(&p.after, "scale-down-after", "", "how long fewer clusters have to be enough before one goes, such as 10m")
 	fs.StringVar(&p.drain, "drain-timeout", "", "how long a cluster that goes is waited for while applications leave it, such as 5m")
+	fs.StringVar(&p.held, "max-held", "", "how many clusters at most stay because applications need that many (minClusters): a number, or none for no limit")
 	fs.StringVar(&p.updates, "update-strategy", "", "what a changed template does to the clusters there are: RollingUpdate (replace them) or OnDelete (leave them)")
 	fs.StringVar(&p.surge, "max-surge", "", "how many clusters there may be past the pool's size while they are replaced: a number, or a part such as 50%")
 	fs.StringVar(&p.few, "max-unavailable", "", "how many fewer than the pool's size may be available while they are replaced: a number, or a part such as 50%")
@@ -74,7 +76,7 @@ func (p *poolFlags) sized() bool {
 }
 
 func (p *poolFlags) updated() bool {
-	return p.changed("drain-timeout", "update-strategy", "max-surge", "max-unavailable")
+	return p.changed("drain-timeout", "max-held", "update-strategy", "max-surge", "max-unavailable")
 }
 
 // into puts what the flags say on spec.
@@ -99,6 +101,13 @@ func (p *poolFlags) into(spec *v1beta1.ClusterPoolSpec) error {
 			return ui.Usagef("%w", err)
 		}
 		spec.DrainTimeout = d
+	}
+	if p.changed("max-held") {
+		n, err := heldOf(p.held)
+		if err != nil {
+			return ui.Usagef("--max-held %w", err)
+		}
+		spec.MaxHeldReplicas = n
 	}
 	if !p.changed("update-strategy", "max-surge", "max-unavailable") {
 		return nil
@@ -127,6 +136,27 @@ func (p *poolFlags) into(spec *v1beta1.ClusterPoolSpec) error {
 		*of.into = n
 	}
 	return nil
+}
+
+// noLimit is how no maxHeldReplicas is written.
+const noLimit = "none"
+
+func heldOf(s string) (*int32, error) {
+	if s == noLimit {
+		return nil, nil
+	}
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil || n < 0 {
+		return nil, fmt.Errorf("is a number from 0, or %s, not %q", noLimit, s)
+	}
+	return ptr.To(int32(n)), nil
+}
+
+func heldText(n *int32) string {
+	if n == nil {
+		return noLimit
+	}
+	return fmt.Sprint(*n)
 }
 
 func (p *poolFlags) autoscale(spec *v1beta1.ClusterPoolSpec) error {
@@ -419,6 +449,11 @@ func (r *fleetRun) askUpdates(ctx context.Context, spec *v1beta1.ClusterPoolSpec
 		drain = shortTime(spec.DrainTimeout)
 	}
 	fields := []ui.Field{{Name: "drain", Title: "Wait for applications to leave", Description: "How long, before a cluster goes.", Kind: ui.KindString, Required: true, Current: drain, Check: isLength}}
+	held := heldText(spec.MaxHeldReplicas)
+	fields = append(fields, ui.Field{Name: "held", Title: "Clusters applications can hold", Description: "How many stay at most because applications need them, or none for no limit.", Kind: ui.KindString, Required: true, Current: held, Check: func(v any) error {
+		_, err := heldOf(fmt.Sprint(v))
+		return err
+	}})
 	if u.Type == v1beta1.PoolRollingUpdate {
 		fields = append(fields, ui.Field{Name: "surge", Title: "Clusters past the pool's size", Description: "A number, or a part such as 50%.", Kind: ui.KindString, Required: true, Current: surge, Check: part},
 			ui.Field{Name: "few", Title: "Clusters that may be unavailable", Description: "A number, or a part such as 50%.", Kind: ui.KindString, Required: true, Current: few, Check: part})
@@ -434,6 +469,11 @@ func (r *fleetRun) askUpdates(ctx context.Context, spec *v1beta1.ClusterPoolSpec
 	}
 	if to := textOf(said, "few", few); to != few {
 		if u.MaxUnavailable, err = numberOrPart(to); err != nil {
+			return err
+		}
+	}
+	if to := textOf(said, "held", held); to != held {
+		if spec.MaxHeldReplicas, err = heldOf(to); err != nil {
 			return err
 		}
 	}
@@ -484,6 +524,9 @@ func updateArgs(spec *v1beta1.ClusterPoolSpec) []ui.Arg {
 	}
 	if spec.DrainTimeout != nil {
 		out = append(out, ui.Arg{Flag: "--drain-timeout", Value: shortTime(spec.DrainTimeout)})
+	}
+	if n := spec.MaxHeldReplicas; n != nil {
+		out = append(out, ui.Arg{Flag: "--max-held", Value: heldText(n)})
 	}
 	return out
 }

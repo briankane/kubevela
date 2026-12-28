@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
+	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -102,6 +103,7 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(s))
+	require.NoError(t, clusterv1.Install(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
 	pool := &v1beta1.ClusterPool{}
 	require.NoError(t, yaml.UnmarshalStrict([]byte(poolYAML), pool))
@@ -572,6 +574,74 @@ func TestAMemberThatOthersRequireStays(t *testing.T) {
 	uses(v1beta1.RequireOne)
 	w.turn(6)
 	require.Empty(t, there())
+}
+
+func TestAMemberThatAComponentNeedsStays(t *testing.T) {
+	w := newWorld(t, nil)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(4)) })
+	w.turn(8)
+	needs := func(n int) {
+		t.Helper()
+		a := w.app("team", "shop")
+		a.Status.Placements = []common.ComponentPlacement{{Component: "website", Topology: "prod", MinClusters: n}}
+		for _, sc := range w.spokes() {
+			a.Status.Placements[0].Clusters = append(a.Status.Placements[0].Clusters, sc.Name)
+		}
+		require.NoError(t, w.Status().Update(context.Background(), a))
+	}
+	size := func(replicas int32, held *int32) {
+		w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas, p.Spec.MaxHeldReplicas = &replicas, held })
+		w.turn(10)
+	}
+	needs(3)
+	size(1, nil)
+	require.Equal(t, "1 wanted, 3 there, 3 ready", w.counts())
+	require.Regexp(t, `^can't remove web-\S+: component website of team/shop needs 3 clusters; web-`, w.pool().Status.Message)
+	size(1, ptr.To(int32(2)))
+	require.Equal(t, "1 wanted, 2 there, 2 ready", w.counts(), "held no higher than the owner lets it")
+	require.NotEmpty(t, w.pool().Status.Message)
+	size(1, ptr.To(int32(0)))
+	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts())
+	require.Empty(t, w.pool().Status.Message)
+}
+
+func TestAComponentsMinimumWhileMembersAreReplaced(t *testing.T) {
+	for name, tc := range map[string]struct {
+		surge, unavailable string
+		held               bool
+	}{
+		"the new one comes first": {surge: "1", unavailable: "0"},
+		"the old one goes first":  {surge: "0", unavailable: "1", held: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, func(p *v1beta1.ClusterPool) {
+				version("1")(p)
+				strategy(tc.surge, tc.unavailable)(p)
+			})
+			w.turn(8)
+			was := names(w.spokes())
+			deploy := func() {
+				a := w.app("team", "shop")
+				a.Status.Placements = []common.ComponentPlacement{{Component: "website", Topology: "prod", MinClusters: len(was), Clusters: names(w.spokes())}}
+				require.NoError(t, w.Status().Update(context.Background(), a))
+			}
+			deploy()
+			w.edit(version("2"))
+			for range 60 {
+				w.turn(1)
+				deploy()
+			}
+			if tc.held {
+				require.ElementsMatch(t, was, names(w.spokes()))
+				require.Contains(t, w.pool().Status.Message, "updating to the new template: can't remove "+was[0])
+				return
+			}
+			require.Len(t, w.spokes(), len(was))
+			for _, n := range names(w.spokes()) {
+				require.NotContains(t, was, n)
+			}
+		})
+	}
 }
 
 // Where a cluster uses all there are, one of them may go.

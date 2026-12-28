@@ -156,7 +156,7 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 		if from.most <= 0 {
 			continue
 		}
-		picked, held, err := r.pick(ctx, pool, from.members, min(from.most, len(from.members)), false)
+		picked, held, err := r.pick(ctx, pool, from.members, len(stay(members)), min(from.most, len(from.members)), false)
 		if err != nil {
 			return update{says: says}, err
 		}

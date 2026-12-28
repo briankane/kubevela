@@ -44,11 +44,12 @@ type Pool struct {
 
 // PoolSpec is how many clusters a pool has, Replicas or what Autoscaling keeps it within, and what is shown of each.
 type PoolSpec struct {
-	Replicas       *int32                             `json:"replicas,omitempty"`
-	Autoscaling    *v1beta1.ClusterPoolAutoscaling    `json:"autoscaling,omitempty"`
-	DrainTimeout   *metav1.Duration                   `json:"drainTimeout,omitempty"`
-	UpdateStrategy *v1beta1.ClusterPoolUpdateStrategy `json:"updateStrategy,omitempty"`
-	Template       PoolTemplate                       `json:"template"`
+	Replicas        *int32                             `json:"replicas,omitempty"`
+	Autoscaling     *v1beta1.ClusterPoolAutoscaling    `json:"autoscaling,omitempty"`
+	DrainTimeout    *metav1.Duration                   `json:"drainTimeout,omitempty"`
+	MaxHeldReplicas *int32                             `json:"maxHeldReplicas,omitempty"`
+	UpdateStrategy  *v1beta1.ClusterPoolUpdateStrategy `json:"updateStrategy,omitempty"`
+	Template        PoolTemplate                       `json:"template"`
 }
 
 // PoolTemplate is what is shown of the template of a pool's clusters.
@@ -131,7 +132,7 @@ func (f *Fleet) StartsOn(pool *v1beta1.ClusterPool) *v1beta1.ClusterBlueprintRev
 func (f *Fleet) ShowPool(p *v1beta1.ClusterPool) *Pool {
 	st, template := p.Status, p.Spec.Template
 	out := &Pool{Metadata: MetaOf(p),
-		Spec: PoolSpec{Replicas: p.Spec.Replicas, Autoscaling: p.Spec.Autoscaling, DrainTimeout: p.Spec.DrainTimeout, UpdateStrategy: p.Spec.UpdateStrategy,
+		Spec: PoolSpec{Replicas: p.Spec.Replicas, Autoscaling: p.Spec.Autoscaling, DrainTimeout: p.Spec.DrainTimeout, MaxHeldReplicas: p.Spec.MaxHeldReplicas, UpdateStrategy: p.Spec.UpdateStrategy,
 			Template: PoolTemplate{NamePrefix: template.NamePrefix, Labels: template.Labels, PlacementLabels: template.PlacementLabels, Spec: ShowClusterSpec(template.Spec)}},
 		Status: PoolStatus{Replicas: st.Replicas, ReadyReplicas: st.ReadyReplicas, DesiredReplicas: st.DesiredReplicas, OutdatedReplicas: st.OutdatedReplicas,
 			Metrics: st.Metrics, LastScaleTime: st.LastScaleTime, Message: st.Message, Requirements: st.Requirements},
