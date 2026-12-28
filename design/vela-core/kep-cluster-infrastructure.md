@@ -239,7 +239,7 @@ A proof of concept was built on this design. Each section says what was proved, 
 | Pools: scaling, replacement, held by minimums and by data | Built, proved on k3d. Autoscaling was not tried on the present engine |
 | VelaUX pages and the [CLI](#as-built) | Built |
 | [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
-| [Placement by component](#which-clusters-each-component-goes-to) | Being built |
+| [Placement by component](#which-clusters-each-component-goes-to) | Built and tested in code. Clusters outside pools, VelaUX and a run on k3d are left |
 | [Operations a pool waits for](#operations-a-pool-waits-for), [failovers](#failovers), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
 | [Losing a region](#losing-a-region) with a database in it | Proposed. The database's part was tried by hand on k3d |
 | [Several regions at once](#several-regions-at-once) | Later |
@@ -3839,7 +3839,7 @@ spec:
 
 It is a preference: with one region left, the component runs there, and the status says "website: 2 clusters in 1 region". A region that comes back moves nothing by itself.
 
-**Open: a component on clusters that don't answer.** One with `maxClusters` stays where it is while a cluster can't be reached. One without data could start elsewhere after a while, and would be on more than `maxClusters` if the old cluster was up all along.
+A component without data on a cluster that doesn't answer [starts on another](#which-clusters-each-component-goes-to), in whichever region that is.
 
 ##### Losing a Region
 
@@ -4493,7 +4493,7 @@ flowchart LR
 
 ##### Which Clusters Each Component Goes To
 
-> **Status:** agreed and being built. Minimums, and pools held by them, are built. Matching labels, `with`, planes for each component, `maxClusters` and moving are built and tested in code, not yet run on a cluster. Not built: `placements()`, placing again on clusters outside pools and for environments and targets, and VelaUX.
+> **Status:** agreed and being built. Minimums, and pools held by them, are built. Matching labels, `with`, planes for each component, `maxClusters`, moving, `placements()` and starting elsewhere are built and tested in code, not yet run on a cluster. Not built: `placements()`, placing again on clusters outside pools and for environments and targets, and VelaUX.
 A topology policy sends every component to every cluster it matches. It can also say how many clusters each component needs, how many it may have, and which of the matching ones suit it:
 
 ```yaml
@@ -4535,6 +4535,7 @@ flowchart LR
 | --- | --- | --- |
 | `minClusters` | none | How many clusters a component needs. With fewer it runs where it can, and the Application says "website: 1 of 2 clusters" |
 | `maxClusters` | none | How many it may be on. KubeVela chooses which |
+| `startElsewhereAfter` | `5m` | How long its cluster may not answer before it [starts on another](#when-a-cluster-doesnt-answer), or `never`. Goes with `maxClusters` |
 | `components[].name` | | The component that differs. Its own counts take the place of those above |
 | `components[].clusterLabelSelector` | none | Labels a cluster needs for this component, besides what the topology asks. It narrows the choice and never widens it |
 | `components[].with` | none | The component whose clusters it shares. It then has no counts or labels of its own |
@@ -4564,7 +4565,7 @@ flowchart TD
 | --- | --- |
 | **Choosing** | Clusters it is on already come first, then those that are ready, then those with the fewest components, then by name. There is no reckoning of room or zones |
 | **The choice is kept** | It is recorded for each component in the Application's status, and stands for as long as the clusters match. A new cluster moves nothing |
-| **Moving** | A component moves when its cluster is leaving a pool, is detached or deleted, or no longer matches the topology. One that can't be reached for a while is not a reason. What the component had there is removed once it runs in its new place, and nothing else is. Where it leaves data behind it is [held](#6-clusterpool), unless the cluster itself goes |
+| **Moving** | A component moves when its cluster is leaving a pool, is detached or deleted, or no longer matches the topology. One that doesn't answer is not left, but the component may [start elsewhere](#when-a-cluster-doesnt-answer) meanwhile. What the component had there is removed once it runs in its new place, and nothing else is. Where it leaves data behind it is [held](#6-clusterpool), unless the cluster itself goes |
 | **A cluster loses a label the component itself asked for** | The component stays, and the status says so, until somebody allows the move with `app.oam.dev/move-off: "db/prod-5"` on the Application and runs its workflow again. Volumes would not go with it |
 | **No cluster suits it** | The Application is not deployed, and says which component and which labels |
 | **Planes** | What a definition [needs of a cluster](#what-an-application-needs-of-the-cluster) counts for that component alone. A database that needs `persistence` keeps nothing else off the other clusters |
@@ -4575,7 +4576,9 @@ flowchart TD
 ```mermaid
 flowchart TD
     A["Something changed about<br/>a cluster it is on"] --> B{"What?"}
-    B -->|"can't be reached"| S["Stays"]
+    B -->|"doesn't answer"| Q{"For startElsewhereAfter,<br/>no data there when last seen,<br/>and another cluster is up?"}
+    Q -->|no| S["Stays"]
+    Q -->|yes| N
     B -->|"leaves its pool, or is detached"| M["Moves"]
     B -->|"the Application asks for<br/>something else"| M
     B -->|"lost a label the<br/>component asked for"| H["Stays, and says so"]
@@ -4589,6 +4592,27 @@ flowchart TD
 
 Any volume claim in the namespace counts, since KubeVela can't tell whose it is. A component that moves along with the one it reads is not looked at for data of its own.
 
+###### When a Cluster Doesn't Answer
+
+A component with `maxClusters` starts on another cluster once its own has not answered for `startElsewhereAfter`. That is 5 minutes unless the topology says, which is what Kubernetes gives the Pods of a node that is lost.
+
+```yaml
+      startElsewhereAfter: 10m          # for all of them
+      components:
+        - { name: website, maxClusters: 2 }
+        - { name: importer, maxClusters: 1, startElsewhereAfter: never }
+```
+
+| It starts elsewhere only if | Why |
+| --- | --- |
+| It had no data on the cluster when that was last looked at | A copy without the data is no use, and two that each take writes are worse. KubeVela looks for volume claims in the component's namespaces from a minute after each deploy, and again as it checks the Application. A cluster that was never looked at counts as having data. A claim made since the last look, a few minutes at most, is missed |
+| Another suitable cluster is known to be up | If the hub loses its own network, every cluster goes quiet at once, and nothing moves |
+| The cluster gave no answer at all | One that refuses the hub's credential is up, and so is what runs on it |
+
+> **Two copies for a while.** If the old cluster was up all along, and only the hub couldn't reach it, the component is on more clusters than `maxClusters` until it answers again. Its old copy is then removed. For work that must never run twice, use `never`.
+
+`SpokeCluster.status.unansweredSince` says since when. A cluster connected without a `SpokeCluster` has nobody to notice, so components stay on it.
+
 **Reading another component.** `dependsOn`, inputs and a plain `$(component.db.output...)` are about the component in the same cluster and namespace. The reader so goes only where what it reads is, and is refused if it asks for more clusters than that. `$(component.db.cluster("east")...)` reads it in a cluster that is named. Where KubeVela chooses the cluster there is no name to write, and `placements()` gives the places it is in:
 
 ```yaml
@@ -4600,7 +4624,8 @@ hosts: '$(component.cache.placements().map(p, p.output.data.host))'
 
 Each place has `cluster`, `namespace`, `output` and `outputs`, and they are sorted by cluster and namespace. A place is listed once the component has been healthy there, and until the component leaves it. The reader waits for as many as `minClusters`, or for one. `[0]` on a component that may be in several places is let through with a warning.
 
-- The reader is rendered again when the list changes. A value in its Pods' environment then restarts them, so for a component on every cluster of an autoscaled pool one shared address is the better choice.
+- The reader is rendered again in the same deploy step until it has seen every place, and in each run after that. With a deploy step for each region, a reader in an earlier step sees only the places there were by then, until the next run.
+- A value in its Pods' environment then restarts them, so for a component on every cluster of an autoscaled pool one shared address is the better choice.
 - Only the value crosses clusters. The address in it has to be one the reader's cluster can reach.
 - A component can't read its own places.
 
@@ -7053,7 +7078,7 @@ A number of clusters made from one template.
 
 ### Placement of an Application's Components
 
-In a `topology` policy, `minClusters`, `maxClusters` and `components[]`, as [above](#which-clusters-each-component-goes-to). In the Application's `status.placements[]`, for each component and topology:
+In a `topology` policy, `minClusters`, `maxClusters`, `startElsewhereAfter` and `components[]`, as [above](#which-clusters-each-component-goes-to). In the Application's `status.placements[]`, for each component and topology:
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -7061,9 +7086,12 @@ In a `topology` policy, `minClusters`, `maxClusters` and `components[]`, as [abo
 | `clusters` | []string | Where it goes. The hub is `local` |
 | `minClusters` | int | How many it needs |
 | `suitable` | []string | All it could go to, where `maxClusters` has it on fewer |
+| `withoutData` | []string | Those of `clusters` where it had no data when last looked at, so that it may [start elsewhere](#when-a-cluster-doesnt-answer) |
 | `staying` | []string | Those of `clusters` that lost a label it asks for |
 | `leaving` | []string | Those it was on, that still have something of it |
 | `selection` | string | A hash of what the topology asked for, which tells a changed Application from a changed cluster |
+
+`status.readPlaces[]` has the places where a component that others read with `placements()` has been healthy.
 
 ### SharedInfrastructure
 
