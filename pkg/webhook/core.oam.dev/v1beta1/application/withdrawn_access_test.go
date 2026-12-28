@@ -91,6 +91,33 @@ func TestWithdrawnAccess(t *testing.T) {
 	require.Empty(t, lost(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "a"}}, rules), "the Platform's own")
 }
 
+func TestLostPlace(t *testing.T) {
+	modes(t, access.ModeEnforce, tenancy.ProjectModeEnforceWhereDefined)
+	ctx, hub := context.Background(), accessHub(t)
+	app := accessApp("payments-api", []string{"webservice"}, nil)
+	lost := func(cluster, namespace string) string {
+		out, err := LostPlace(ctx, hub, app, cluster, namespace)
+		require.NoError(t, err)
+		return out
+	}
+	require.Empty(t, lost("prod-eu", "payments-api"), "it is the project's")
+	require.Equal(t, "This project no longer has access to this namespace", lost("prod-eu", "elsewhere"), "the cluster is still its own")
+
+	project := &v1alpha1.Project{}
+	require.NoError(t, hub.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, project))
+	project.Status.Destinations = nil
+	require.NoError(t, hub.Update(ctx, project))
+	require.Equal(t, "This project no longer has access to this cluster", lost("prod-eu", "payments-api"))
+	require.Equal(t, "This project no longer has access to this cluster", lost("prod-eu", ""), "no namespace is the Application's own")
+	require.Empty(t, lost("", ""), "its own namespace on the hub is always its own")
+
+	tenancy.Mode = tenancy.ProjectModeOff
+	require.Empty(t, lost("prod-eu", "payments-api"), "projects hold nobody to their places")
+	tenancy.Mode = tenancy.ProjectModeEnforceWhereDefined
+	app = accessApp("elsewhere", []string{"k8s-objects"}, nil)
+	require.Empty(t, lost("prod-eu", "elsewhere"), "a namespace that is no project's")
+}
+
 // BenchmarkWithdrawnAccess is what a reconcile pays to check an Application of 20 components and 100 objects.
 func BenchmarkWithdrawnAccess(b *testing.B) {
 	t := &testing.T{}
