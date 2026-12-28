@@ -278,6 +278,9 @@ type CompositionChild struct {
 	// Outputs name what a plain inner part passes on, each read from its
 	// live objects as an Application component's outputs are.
 	Outputs wfTypesv1alpha1.StepOutputs `json:"outputs,omitempty"`
+	// OutputsHash is the hash of the outputs this part last passed on
+	// through #apply, so a change to them runs #apply again.
+	OutputsHash string `json:"outputsHash,omitempty"`
 }
 
 // ManagedResource define the resource to be managed by ResourceTracker

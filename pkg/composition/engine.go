@@ -478,6 +478,11 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			if err != nil {
 				return nil, err
 			}
+			for i := range kept {
+				if res, ok := r.results[kept[i].Name]; ok {
+					kept[i].OutputsHash = hashOf(res.Outputs)
+				}
+			}
 			entry.Children = kept
 			entry.Outputs = rawOf(outputs)
 			entry.Settled, entry.InputHash = held == "", hash
@@ -498,10 +503,10 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			if err != nil {
 				return nil, err
 			}
-			// A part whose outputs changed, as one made again does, is read
-			// by the parts after it and by this part's outputs: #apply passes
-			// them on, before a sibling runs on the old ones.
-			if res.Settled && !sameJSON(child.Outputs, rawOf(res.Outputs)) {
+			// A part whose outputs differ from what #apply last passed on, as
+			// one made again does, is read by the parts after it and by this
+			// part's outputs: #apply runs before a sibling runs on the old ones.
+			if res.Settled && c.OutputsHash != hashOf(res.Outputs) {
 				moved = true
 				break
 			}

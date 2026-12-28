@@ -103,6 +103,11 @@ spec:
                               - valueFrom
                               type: object
                             type: array
+                          outputsHash:
+                            description: |-
+                              OutputsHash is the hash of the outputs this part last passed on
+                              through #apply, so a change to them runs #apply again.
+                            type: string
                           type:
                             type: string
                         required:

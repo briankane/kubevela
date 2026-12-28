@@ -17,6 +17,7 @@ limitations under the License.
 package composition
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -141,4 +142,39 @@ func TestAPartMadeAgainReachesItsSiblings(t *testing.T) {
 	require.Empty(t, r.Errs)
 	require.True(t, r.Settled)
 	require.Equal(t, "i-2", mapOf(f.store.Get("x/user", "local").Properties)["item"])
+}
+
+// A part made again while its composition never ran #apply after it, as on
+// a controller that stopped between the two or one from before this rule,
+// still reaches its siblings: they are compared with what #apply passed on.
+func TestAPartMadeAgainAloneStillReachesItsSiblings(t *testing.T) {
+	f := newFixture(t, "", "")
+	api := &subsAPI{itemsAPI: newItemsAPI(), subs: map[string]bool{}}
+	api.sync = true
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	props := map[string]any{"base": srv.URL}
+	f.defs["item"] = &Definition{Name: "item", Namespace: "vela-system", Revision: "1", Composition: true,
+		Template: item + itemRead, HealthPolicy: "isHealth: context.observed.exists"}
+	f.defs["sub"] = &Definition{Name: "sub", Namespace: "vela-system", Revision: "1", Composition: true, Template: sub}
+	f.defs["pair"] = &Definition{Name: "pair", Namespace: "vela-system", Revision: "1", Composition: true, Template: itemWithSub}
+	for i := 0; i < 4 && !f.reconcile(t, "x", "pair", props, local).Settled; i++ {
+	}
+
+	// The item is made again by its own reconcile alone: the composition's
+	// entry still holds what it passed on before.
+	api.mu.Lock()
+	api.items, api.subs = map[string]bool{}, map[string]bool{}
+	api.mu.Unlock()
+	for i := 0; i < 2; i++ {
+		f.now = f.now.Add(10 * time.Minute)
+		_, err := f.e.reconcile(context.Background(), "x/db", "item", props, nil, local)
+		require.NoError(t, err)
+	}
+	require.Equal(t, map[string]any{"id": "i-2"}, mapOf(f.store.Get("x/db", "local").Outputs))
+
+	r := f.reconcile(t, "x", "pair", props, local)
+	require.Equal(t, map[string]any{"id": "i-2"}, r.Outputs, "the parent passes the new id on")
+	require.True(t, api.subs["i-2"], "the sub is made under the new item")
+	require.Equal(t, 2, api.posts)
 }
