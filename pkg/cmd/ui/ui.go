@@ -39,6 +39,9 @@ const filterFrom = 8
 // listHeight is how many lines a list takes before it scrolls.
 const listHeight = 12
 
+// optionWidth is what an option with a note may take, so that it stays on one line of a terminal 80 wide.
+const optionWidth = 74
+
 // UI asks and answers for one command.
 type UI struct {
 	util.IOStreams
@@ -148,6 +151,9 @@ func options(of []Option) []huh.Option[string] {
 		label := labels[i]
 		if o.Note != "" {
 			label += strings.Repeat(" ", width-len([]rune(label))+2) + util.SanitizeTerminalLine(o.Note)
+			if r := []rune(label); len(r) > optionWidth && width < optionWidth {
+				label = strings.TrimRight(string(r[:optionWidth-1]), " ") + "…"
+			}
 		}
 		out[i] = huh.NewOption(label, o.Value)
 	}
@@ -164,7 +170,7 @@ func (u *UI) Pick(ctx context.Context, what, usage string, of []Option) (string,
 		return "", fmt.Errorf("there is no %s to pick", what)
 	}
 	var picked string
-	if err := u.runGroups(ctx, list(what, of, &picked)); err != nil {
+	if err := u.runForm(ctx, list(what, of, &picked)); err != nil {
 		return "", err
 	}
 	u.answered(what, picked)
@@ -173,12 +179,20 @@ func (u *UI) Pick(ctx context.Context, what, usage string, of []Option) (string,
 
 // list asks for one of the options. A long one opens ready to type into, and since what is typed takes the place of the
 // list's own title, the title goes on the group.
-func list(title string, of []Option, picked *string) *huh.Group {
+func list(title string, of []Option, picked *string) *huh.Form {
 	l := huh.NewSelect[string]().Options(options(of)...).Height(min(len(of)+1, listHeight)).Value(picked)
 	if len(of) < filterFrom {
-		return huh.NewGroup(l.Title(titled(title)))
+		return huh.NewForm(huh.NewGroup(l.Title(titled(title))))
 	}
-	return huh.NewGroup(l.Filtering(true)).Title(titled(title))
+	keys := huh.NewDefaultKeyMap()
+	// huh leaves the keys of a list that opens ready to type into as they are for any other.
+	keys.Select.Prev.SetEnabled(false)
+	keys.Select.Next.SetEnabled(false)
+	keys.Select.Filter.SetEnabled(false)
+	keys.Select.SetFilter.SetEnabled(true)
+	keys.Select.SetFilter.SetHelp("esc", "stop typing")
+	// It draws what is typed only for a list with a title of its own.
+	return huh.NewForm(huh.NewGroup(l.Title(" ").Filtering(true)).Title(titled(title))).WithKeyMap(keys)
 }
 
 // Menu asks which of the options to go on with, leaving nothing on screen. Without anybody to ask it picks none.
@@ -187,7 +201,7 @@ func (u *UI) Menu(ctx context.Context, title string, of []Option) (string, error
 		return "", nil
 	}
 	picked := of[0].Value
-	err := u.runGroups(ctx, list(title, of, &picked))
+	err := u.runForm(ctx, list(title, of, &picked))
 	return picked, err
 }
 
@@ -239,11 +253,11 @@ func (u *UI) Ask(ctx context.Context, question string) (bool, error) {
 }
 
 func (u *UI) run(ctx context.Context, fields ...huh.Field) error {
-	return u.runGroups(ctx, huh.NewGroup(fields...))
+	return u.runForm(ctx, huh.NewForm(huh.NewGroup(fields...)))
 }
 
-func (u *UI) runGroups(ctx context.Context, groups ...*huh.Group) error {
-	form := huh.NewForm(groups...).WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16))
+func (u *UI) runForm(ctx context.Context, form *huh.Form) error {
+	form = form.WithInput(u.In).WithOutput(u.ErrOut).WithTheme(huh.ThemeFunc(huh.ThemeBase16))
 	var err error
 	if u.accessible {
 		err = runPlain(ctx, form, &typed{Reader: u.In})
