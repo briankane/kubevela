@@ -363,7 +363,8 @@ func TestARefusalByTheHubIsNotAboutWhoAsks(t *testing.T) {
 		return nil
 	}
 	_, _, err := h.edit(t, NewComponentsCommand, "edit shop api --set image=api:2")
-	exits(t, ui.CodeFailed, err, "forbidden")
+	exits(t, ui.CodeNotPermitted, err, "forbidden")
+	require.NotContains(t, err.Error(), "role")
 }
 
 // told has the hub tell of webservice alone, to somebody who may read no definition.
