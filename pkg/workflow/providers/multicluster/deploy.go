@@ -19,6 +19,7 @@ package multicluster
 import (
 	"context"
 	"fmt"
+	stdslices "slices"
 	"strings"
 	"sync"
 
@@ -61,6 +62,8 @@ type DeployParameter struct {
 	IgnoreTerraformComponent bool `json:"ignoreTerraformComponent"`
 	// The policies that embeds in the `deploy` step directly
 	InlinePolicies []v1beta1.AppPolicy `json:"inlinePolicies,omitempty"`
+	// The clusters that components don't go to this time.
+	MoveOff []pkgpolicy.MoveOff `json:"moveOff,omitempty"`
 }
 
 // DeployWorkflowStepExecutor executor to run deploy workflow step
@@ -91,35 +94,39 @@ type deployWorkflowStepExecutor struct {
 	placements  oamprovidertypes.Placements
 }
 
-// Deploy execute deploy workflow step
-func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, string, error) {
+// place decides where the step's components go, and records it. Those are the Application's, or only the ones named, with the
+// step's override policies applied.
+func (executor *deployWorkflowStepExecutor) place(ctx context.Context, only []string) ([]v1beta1.AppPolicy, []common.ApplicationComponent, *pkgpolicy.Placed, error) {
 	policies, err := selectPolicies(executor.af.Policies, executor.parameter.Policies)
 	if err != nil {
-		return false, "", err
+		return nil, nil, nil, err
 	}
 	policies = append(policies, fillInlinePolicyNames(executor.parameter.InlinePolicies)...)
 	components, err := loadComponents(ctx, executor.renderer, executor.cli, executor.af, executor.af.Components, executor.parameter.IgnoreTerraformComponent)
 	if err != nil {
-		return false, "", err
+		return nil, nil, nil, err
 	}
 
 	// Dealing with override, topology and replication policies in order.
 	components, err = overrideConfiguration(policies, components)
 	if err != nil {
-		return false, "", err
+		return nil, nil, nil, err
 	}
-	step := pkgpolicy.Step{Policies: policies, Components: components, Dependencies: executor.af.Dependencies, App: executor.af.Name}
+	if components, err = onlyNamed(components, only); err != nil {
+		return nil, nil, nil, err
+	}
+	step := pkgpolicy.Step{Policies: policies, Components: components, Dependencies: executor.af.Dependencies, App: executor.af.Name, MoveOff: executor.parameter.MoveOff}
 	if executor.placements != nil {
 		step.Before = executor.placements
 	}
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
 		if step.Needs, err = executor.renderer.PlaneNeeds(ctx, components); err != nil {
-			return false, "", err
+			return nil, nil, nil, err
 		}
 	}
 	placed, err := pkgpolicy.PlaceComponents(ctx, executor.cli, executor.af.Namespace, resourcekeeper.AllowCrossNamespaceResource, step)
 	if err != nil {
-		return false, "", err
+		return nil, nil, nil, err
 	}
 	if executor.placements != nil {
 		names := make([]string, len(components))
@@ -128,6 +135,34 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 		}
 		executor.placements.Record(placed.Topologies, names, placed.Recorded)
 		executor.placements.Going(placed.At)
+	}
+	return policies, components, placed, nil
+}
+
+// onlyNamed are those of components that names has, or all of them where it is empty.
+func onlyNamed(components []common.ApplicationComponent, names []string) ([]common.ApplicationComponent, error) {
+	if len(names) == 0 {
+		return components, nil
+	}
+	var out []common.ApplicationComponent
+	for _, c := range components {
+		if stdslices.Contains(names, c.Name) {
+			out = append(out, c)
+		}
+	}
+	for _, name := range names {
+		if !stdslices.ContainsFunc(out, func(c common.ApplicationComponent) bool { return c.Name == name }) {
+			return nil, fmt.Errorf("there is no component %s to place: the Application doesn't have it, or an override policy leaves it out", name)
+		}
+	}
+	return out, nil
+}
+
+// Deploy execute deploy workflow step
+func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, string, error) {
+	policies, components, placed, err := executor.place(ctx, nil)
+	if err != nil {
+		return false, "", err
 	}
 	components, err = pkgpolicy.ReplicateComponents(policies, components)
 	if err != nil {

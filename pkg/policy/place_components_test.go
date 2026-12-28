@@ -18,6 +18,7 @@ package policy
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -146,6 +147,7 @@ func TestChosenClusters(t *testing.T) {
 		cli     client.Client
 		before  *before
 		topo    string
+		off     []MoveOff
 		reads   []apicommon.ComponentDependency
 		cluster func(name string, change func(*corev1.Secret))
 	}
@@ -166,7 +168,7 @@ func TestChosenClusters(t *testing.T) {
 		return w
 	}
 	place := func(w *world) (map[string][]string, error) {
-		got, err := PlaceComponents(ctx, w.cli, "shop", true, Step{App: "bookshop", Before: w.before, Dependencies: w.reads,
+		got, err := PlaceComponents(ctx, w.cli, "shop", true, Step{App: "bookshop", Before: w.before, MoveOff: w.off, Dependencies: w.reads,
 			Policies:   []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(w.topo)}}},
 			Components: []apicommon.ApplicationComponent{{Name: "db"}, {Name: "web"}, {Name: "all"}}})
 		if err != nil {
@@ -200,6 +202,81 @@ func TestChosenClusters(t *testing.T) {
 		busy.Status.Services = append(busy.Status.Services, apicommon.ApplicationComponentStatus{Name: "z", Cluster: "c"}, apicommon.ApplicationComponentStatus{Name: "w", Cluster: "c"})
 		require.NoError(t, w.cli.Update(ctx, busy))
 		require.Equal(t, []string{"c"}, must(t, w)["db"], "a fuller cluster is no reason to move")
+	})
+	t.Run("moved off in a step", func(t *testing.T) {
+		off := func(component, cluster string, withData bool) []MoveOff {
+			return []MoveOff{{component, cluster, withData}}
+		}
+		onA := func(t *testing.T, objects ...client.Object) *world {
+			w := setUp(t, objects...)
+			w.before.was = []apicommon.ComponentPlacement{{Topology: "prod", Component: "db", Clusters: []string{"a"}}}
+			return w
+		}
+		w := onA(t)
+		w.off = off("db", "a", false)
+		require.Equal(t, []string{"b"}, must(t, w)["db"])
+		require.Equal(t, []string{"b"}, must(t, w)["db"], "the step looks again")
+		w.off = nil
+		require.Equal(t, []string{"b"}, must(t, w)["db"], "it keeps to where it went")
+
+		w = onA(t, claim("shop"))
+		w.off = off("db", "a", false)
+		_, err := place(w)
+		require.ErrorContains(t, err, "moving component db off cluster a could lose data: shop/pg-1. Set withData")
+		w.off = off("db", "b", false)
+		require.Equal(t, []string{"a"}, must(t, w)["db"], "it isn't on b, so nothing of it is lost there")
+		w.off = off("db", "a", true)
+		require.Equal(t, []string{"d"}, must(t, w)["db"], "the emptiest of the others, as web is on b and c")
+		w = onA(t, claim("other"))
+		w.off = off("db", "a", false)
+		require.Equal(t, []string{"b"}, must(t, w)["db"])
+
+		// One on every cluster that nothing was recorded of, which is back at the next deploy.
+		w = setUp(t, claim("shop"))
+		w.before.runs = map[string][]string{"all": {"a", "b", "c", "d"}}
+		w.off = off("all", "c", false)
+		_, err = place(w)
+		require.ErrorContains(t, err, "moving component all off cluster c could lose data")
+		w.off = off("all", "c", true)
+		require.Equal(t, []string{"a", "b", "d"}, must(t, w)["all"])
+		i := slices.IndexFunc(w.before.was, func(p apicommon.ComponentPlacement) bool { return p.Component == "all" })
+		require.Equal(t, []string{"c"}, w.before.was[i].Leaving, "so that it is removed there")
+		w.off = nil
+		require.Equal(t, []string{"a", "b", "c", "d"}, must(t, w)["all"])
+
+		// Those that share its clusters go with it, whichever is named.
+		w = onA(t)
+		w.topo = `{"clusterLabelSelector":{"env":"prod"},"components":[{"name":"db","maxClusters":1},{"name":"web","with":"db"}]}`
+		w.off = off("web", "a", false)
+		at := must(t, w)
+		require.Equal(t, []string{"b"}, at["db"])
+		require.Equal(t, []string{"b"}, at["web"])
+
+		// One it would only stay on for having lost its label.
+		w = onA(t, claim("shop"))
+		w.topo = max1
+		must(t, w)
+		w.cluster("a", unlabel("disk"))
+		require.Equal(t, []string{"a"}, must(t, w)["db"])
+		w.off = off("db", "a", false)
+		_, err = place(w)
+		require.ErrorContains(t, err, "could lose data")
+		w.off = off("db", "a", true)
+		require.Equal(t, []string{"d"}, must(t, w)["db"])
+
+		w = onA(t)
+		w.off = off("cache", "a", false)
+		_, err = place(w)
+		require.EqualError(t, err, "moveOff: there is no component cache in this step")
+		w.off = off("db", "", false)
+		_, err = place(w)
+		require.EqualError(t, err, "moveOff: component db has to say which cluster it leaves")
+		w.off = nil
+		for _, c := range []string{"a", "b", "c", "d"} {
+			w.off = append(w.off, MoveOff{Component: "db", Cluster: c})
+		}
+		_, err = place(w)
+		require.EqualError(t, err, "component db has no cluster of topology prod to go to once it is off a, b, c, d")
 	})
 	t.Run("one that isn't ready comes last, and is no reason to move", func(t *testing.T) {
 		sick := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}}

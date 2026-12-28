@@ -65,6 +65,16 @@ type Step struct {
 	Needs map[string][]planeneeds.Need
 	// Before may be nil, for what was never placed.
 	Before Before
+	// MoveOff are the clusters that components don't go to in this step, whatever their topologies say.
+	MoveOff []MoveOff
+}
+
+// MoveOff has Component leave Cluster, or not go there.
+type MoveOff struct {
+	Component string `json:"component"`
+	Cluster   string `json:"cluster"`
+	// WithData has it leave even where there is data beside it, or where nobody can tell.
+	WithData bool `json:"withData,omitempty"`
 }
 
 // Placed is where a step's components go.
@@ -116,6 +126,14 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 	if step.Before != nil {
 		p.was = step.Before.Was()
 	}
+	for _, m := range step.MoveOff {
+		if !p.has(m.Component) {
+			return nil, fmt.Errorf("moveOff: there is no component %s in this step", m.Component)
+		}
+		if m.Cluster == "" {
+			return nil, fmt.Errorf("moveOff: component %s has to say which cluster it leaves", m.Component)
+		}
+	}
 	for _, needs := range step.Needs {
 		p.needsPlanes = p.needsPlanes || len(needs) > 0
 	}
@@ -153,6 +171,7 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 			if len(r.Staying) == 0 {
 				r.Staying = nil
 			}
+			r.Leaving = p.movedFrom(t, c.Name, on)
 			out.Recorded = append(out.Recorded, r)
 		}
 	}
@@ -265,8 +284,38 @@ func (p *placer) recorded(t *topology, component string) *common.ComponentPlacem
 	return &p.was[i]
 }
 
-func (p *placer) mayLeave(component, cluster string) bool {
-	return p.step.Before != nil && p.step.Before.MayLeave(component, cluster)
+// mayLeave says whether component, and with it those that share its clusters by t, may leave cluster with data beside it.
+func (p *placer) mayLeave(t *topology, component, cluster string) bool {
+	return p.step.Before != nil && p.step.Before.MayLeave(component, cluster) ||
+		slices.ContainsFunc(p.step.MoveOff, func(m MoveOff) bool {
+			return m.WithData && m.Cluster == cluster && t.leader(m.Component) == t.leader(component)
+		})
+}
+
+// movesOff are the clusters that component is to leave by t, with those that share its clusters.
+func (p *placer) movesOff(t *topology, component string) []string {
+	var out []string
+	for _, m := range p.step.MoveOff {
+		if t.leader(m.Component) == t.leader(component) && !slices.Contains(out, m.Cluster) {
+			out = append(out, m.Cluster)
+		}
+	}
+	return out
+}
+
+// movedFrom are those that component still has something on, of the clusters it is to leave.
+func (p *placer) movedFrom(t *topology, component string, on []string) []string {
+	if p.step.Before == nil {
+		return nil
+	}
+	runs := p.step.Before.Runs(component)
+	var out []string
+	for _, c := range p.movesOff(t, component) {
+		if slices.Contains(runs, c) && !slices.Contains(on, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // everywhere are the placements of component by all topologies.
@@ -317,6 +366,9 @@ func (p *placer) place(t *topology, component string) (*choice, error) {
 	if err := p.leaves(t, got, lead); err != nil {
 		return nil, err
 	}
+	if err := p.moveOff(t, got, lead, together); err != nil {
+		return nil, err
+	}
 	for _, name := range together {
 		if err := p.withRead(got, name, together); err != nil {
 			return nil, err
@@ -342,7 +394,7 @@ func (p *placer) suits(t *topology, component string) (*choice, error) {
 	}
 	was := p.recorded(t, component)
 	for _, c := range clustersOf(t.at) {
-		if want.AsSelector().Matches(known[c]) || was == nil || was.Selection != t.selection(component) || !slices.Contains(was.Clusters, c) || p.mayLeave(component, c) {
+		if want.AsSelector().Matches(known[c]) || was == nil || was.Selection != t.selection(component) || !slices.Contains(was.Clusters, c) || p.mayLeave(t, component, c) {
 			continue
 		}
 		got.staying = append(got.staying, c)
@@ -386,27 +438,71 @@ func (p *placer) leaves(t *topology, got *choice, component string) error {
 	}
 	on := clustersOf(got.at)
 	for _, c := range was.Clusters {
-		if slices.Contains(on, c) || p.mayLeave(component, c) {
+		if slices.Contains(on, c) || p.mayLeave(t, component, c) {
 			continue
 		}
-		known, err := p.known()
+		data, err := p.data(t, c)
 		if err != nil {
 			return err
 		}
-		if _, there := known[c]; !there {
-			continue
-		}
-		members, err := p.members()
-		if err != nil {
-			return err
-		}
-		if sc := members[c]; sc != nil && clusterpool.Leaving(sc) {
-			continue
-		}
-		if data := clusterdata.On(p.hub, p.cli, c, t.namespaces(p.appNs)...); data != nil {
+		if data != nil {
 			return fmt.Errorf("component %s is on cluster %s, which no longer suits it, and moving it could lose data: %s. Annotate the Application with %s: \"%s/%s\" to move it all the same",
 				component, c, data.What(), oam.AnnotationMoveOff, component, c)
 		}
+	}
+	return nil
+}
+
+// data is what a component may have beside it on cluster by t, or nil for nothing. A cluster that is on its way out, or gone, has
+// nothing that staying would keep.
+func (p *placer) data(t *topology, cluster string) (*clusterdata.Data, error) {
+	known, err := p.known()
+	if err != nil {
+		return nil, err
+	}
+	if _, there := known[cluster]; !there && cluster != multicluster.ClusterLocalName {
+		return nil, nil
+	}
+	members, err := p.members()
+	if err != nil {
+		return nil, err
+	}
+	if sc := members[cluster]; sc != nil && clusterpool.Leaving(sc) {
+		return nil, nil
+	}
+	return clusterdata.On(p.hub, p.cli, cluster, t.namespaces(p.appNs)...), nil
+}
+
+// moveOff leaves got none of the clusters that the step has lead, or any of those together with it, leave. It refuses while there
+// is data beside one that is there.
+func (p *placer) moveOff(t *topology, got *choice, lead string, together []string) error {
+	var left []string
+	for _, c := range p.movesOff(t, lead) {
+		if !slices.Contains(clustersOf(got.at), c) {
+			continue
+		}
+		left = append(left, c)
+		there := slices.ContainsFunc(together, func(name string) bool {
+			was := p.recorded(t, name)
+			return was != nil && slices.Contains(was.Clusters, c) || p.step.Before != nil && slices.Contains(p.step.Before.Runs(name), c)
+		})
+		if !there || p.mayLeave(t, lead, c) {
+			continue
+		}
+		data, err := p.data(t, c)
+		if err != nil {
+			return err
+		}
+		if data != nil {
+			return fmt.Errorf("moving component %s off cluster %s could lose data: %s. Set withData in its moveOff to move it all the same", lead, c, data.What())
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	got.at = keep(got.at, func(d v1alpha1.PlacementDecision) bool { return !slices.Contains(left, d.Cluster) })
+	if len(got.at) == 0 && !t.spec.AllowEmpty {
+		return fmt.Errorf("component %s has no cluster of topology %s to go to once it is off %s", lead, cmp.Or(t.name, "(none)"), strings.Join(left, ", "))
 	}
 	return nil
 }

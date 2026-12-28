@@ -7,6 +7,8 @@
 	labels: [string]: string
 	// Connected, Disconnected or Unknown.
 	connection: string
+	// Since when it has given no answer. Empty while it does.
+	unansweredSince: string
 	// The ClusterBlueprint it follows. revision is empty unless its blueprintRef names one.
 	blueprint: {
 		name:     string
@@ -111,6 +113,32 @@
 		// The rest is empty where this is false.
 		found: bool
 		#Cluster
+	}
+}
+
+// Says whether a cluster has data that would go with it: volume claims that are bound, but for those marked as disposable.
+#ClusterData: {
+	#provider: "fleet"
+	#do:       "cluster-data"
+
+	$params: {
+		// The SpokeCluster, and its namespace: the running workflow's, if left out.
+		name:       string
+		namespace?: string
+		// The namespaces on it to look in. All of them, if left out.
+		namespaces?: [...string]
+	}
+
+	$returns?: {
+		found: bool
+		// False only where the cluster was asked and has none. It is true for one that doesn't answer or isn't there.
+		data: bool
+		claims: [...{
+			name:      string
+			namespace: string
+		}]
+		// The claims, or why nobody can tell.
+		message: string
 	}
 }
 

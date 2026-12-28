@@ -152,6 +152,8 @@ func GetProviders() map[string]cuexruntime.ProviderFn {
 	return map[string]cuexruntime.ProviderFn{
 		"list-clusters":                         oamprovidertypes.GenericProviderFn[any, ClusterReturns](ListClusters),
 		"get-placements-from-topology-policies": oamprovidertypes.GenericProviderFn[PoliciesVars, PoliciesReturns](GetPlacementsFromTopologyPolicies),
+		"place-components":                      oamprovidertypes.GenericProviderFn[PlaceVars, oamprovidertypes.Returns[PlacedComponents]](PlaceComponents),
+		"component-placements":                  oamprovidertypes.GenericProviderFn[ComponentVars, oamprovidertypes.Returns[ComponentsPlaced]](ComponentPlacements),
 		"deploy":                                oamprovidertypes.GenericProviderFn[DeployParameter, any](Deploy),
 	}
 }

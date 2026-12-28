@@ -175,7 +175,7 @@ func (r *recordedPlacements) over(was []common.ComponentPlacement) []common.Comp
 		for _, p := range run.at {
 			for _, b := range before {
 				if b.Topology == p.Topology && b.Component == p.Component {
-					p.Leaving = left(append(slices.Clone(b.Clusters), b.Leaving...), p.Clusters)
+					p.Leaving = left(slices.Concat(b.Clusters, b.Leaving, p.Leaving), p.Clusters)
 					p.WithoutData = both(b.WithoutData, p.Clusters)
 				}
 			}

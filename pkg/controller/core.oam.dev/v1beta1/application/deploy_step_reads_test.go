@@ -72,6 +72,41 @@ var _ = Describe("A component read inside a deploy step", func() {
 		Expect(k8sClient.Create(ctx, deploy)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
 	})
 
+	It("is placed by deploy-components as by deploy", func() {
+		def := &v1beta1.WorkflowStepDefinition{}
+		shippedDefinition("deploy-components.yaml", def)
+		Expect(k8sClient.Create(ctx, def)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		deployed := func(name, topology string) *v1beta1.Application {
+			app := &v1beta1.Application{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec: v1beta1.ApplicationSpec{
+					Components: []common.ApplicationComponent{{Name: "db", Type: "k8s-objects", Properties: &runtime.RawExtension{Raw: []byte(
+						`{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"` + name + `-db"}}]}`)}}},
+					Policies: []v1beta1.AppPolicy{{Name: "here", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(topology)}}},
+					Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{{
+						WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "deploy", Type: "deploy-components",
+							Properties: &runtime.RawExtension{Raw: []byte(`{"components":[{"name":"db","policies":["here"]}]}`)}},
+					}}},
+				},
+			}
+			Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+			return app
+		}
+		app := deployed("one-by-one", `{"clusters":["local"]}`)
+		Eventually(waitAppRunning(ctx, app), 30*time.Second, 300*time.Millisecond).Should(Succeed())
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "one-by-one-db"}, &corev1.ConfigMap{})).Should(Succeed())
+
+		// What its topology says of a component counts, here that it can't be kept to.
+		app = deployed("by-its-topology", `{"clusters":["local"],"components":[{"name":"db","minClusters":1}]}`)
+		Eventually(func() string {
+			_ = waitAppRunning(ctx, app)()
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app); err != nil || app.Status.Workflow == nil || len(app.Status.Workflow.Steps) == 0 {
+				return ""
+			}
+			return app.Status.Workflow.Steps[0].Message
+		}, 30*time.Second, 300*time.Millisecond).Should(ContainSubstring("minClusters, maxClusters and components go with clusterLabelSelector"))
+	})
+
 	AfterEach(func() {
 		Expect(utilfeature.DefaultMutableFeatureGate.Set(fmt.Sprintf("%s=false", features.EnableCelExpressions))).Should(Succeed())
 	})

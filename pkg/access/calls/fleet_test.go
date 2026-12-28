@@ -26,7 +26,7 @@ import (
 // What a function of vela/fleet does is a write unless it is known not to be.
 func TestWhatTheFleetFunctionsDo(t *testing.T) {
 	require.Equal(t, map[string]string{
-		"#GetCluster": cuexruntime.EffectRead, "#ListClusters": cuexruntime.EffectList, "#GetBlueprint": cuexruntime.EffectRead,
+		"#GetCluster": cuexruntime.EffectRead, "#ClusterData": cuexruntime.EffectRead, "#ListClusters": cuexruntime.EffectList, "#GetBlueprint": cuexruntime.EffectRead,
 		"#CurrentRollout": cuexruntime.EffectRead, "#WaitClusters": cuexruntime.EffectRead, "#GetRollout": cuexruntime.EffectRead, "#WaitRollout": cuexruntime.EffectRead,
 		"#GetPool": cuexruntime.EffectRead, "#ListPools": cuexruntime.EffectList, "#WaitPool": cuexruntime.EffectRead,
 	}, BuiltinEffects["vela/fleet"])

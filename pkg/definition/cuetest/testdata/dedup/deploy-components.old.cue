@@ -40,11 +40,14 @@ template: {
 			for name, comp in components.$returns.value {
 				for entry in parameter.components if entry.name == name {
 					"\(name)": {
-						placements: multicluster.#GetPlacementsFromTopologyPolicies & {
-							$params: policies: entry.policies
+						places: multicluster.#PlaceComponents & {
+							$params: {
+								policies: entry.policies
+								components: [name]
+							}
 						}
 						apply: {
-							for p in placements.$returns.placements {
+							for c in places.$returns.components for p in c.placements {
 								"\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
 									$params: {
 										value:     comp
