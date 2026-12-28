@@ -3953,11 +3953,43 @@ components:
 
 ##### Traffic to a Pool's Clusters
 
-> **Status:** open. Nothing is agreed or built.
+> **Status:** proposed. The shape below is agreed, and nothing of it is built.
 
-KubeVela places Applications on a pool's clusters, and doesn't send visitors to them. What is needed is an address in front of the pool that takes in a cluster once the component is healthy there, and stops sending to it before it is drained. KubeVela would say which clusters those are, and would not be in the way of the traffic itself.
+KubeVela places Applications on a pool's clusters, and doesn't send visitors to them. A pool needs an address in front of it that takes in a cluster once the component is healthy there, and stops sending to it before it is drained. KubeVela keeps the list of clusters for that, and stays out of the way of the traffic itself.
 
-To settle: whether a pool has a load balancer of its own or names one that is [shared infrastructure](#shared-infrastructure), and who may use which hostname.
+```mermaid
+flowchart LR
+  subgraph fronts["In front of the pool, one or more"]
+    cloud["Cloud load balancer<br/>public"]
+    hub["A Service on the hub<br/>internal, or to try things out"]
+  end
+  vela["KubeVela<br/>which clusters are healthy"] -. "keeps the same list for each" .-> cloud
+  vela -.-> hub
+  cloud --> a["eu-1"] & b["eu-2"]
+  hub --> a & b
+```
+
+**What stands in front is a choice, and there can be more than one.** Each follows the same list, so adding or swapping one doesn't change the Application or the pool.
+
+| In front | Good for | Know that |
+| --- | --- | --- |
+| **A cloud load balancer** | Anything users depend on. The advice for production | It costs money, and a plane has to set it up |
+| **One per region, with DNS or a global load balancer over them** | Pools over several regions, and [failovers](#failovers) | DNS takes as long as its records live to move visitors |
+| **The hub's own** | Internal routing, demos, small tools in one region | See below |
+
+A pool can have a public cloud load balancer and an internal one, one for each region, or the hub's and a cloud one side by side while it moves from the first to the second.
+
+**The hub's own is a plain Kubernetes Service**, without a selector. KubeVela fills its EndpointSlices with the address of each healthy cluster, and takes a cluster out before draining it. It needs nothing installed, and is kept simple on purpose:
+
+- When the hub is down or being upgraded, nobody reaches the Application through it, though the Application still runs on every cluster.
+- All of its traffic goes through the hub's nodes.
+- It knows a cluster is unwell only when KubeVela does. A cloud load balancer checks for itself, every few seconds.
+- The clusters see the hub's address rather than the visitor's.
+- A cluster has to have an IP address, and AWS gives its load balancers names. Those need a proxy on the hub, such as Envoy, or a cloud load balancer in front.
+
+Use an external load balancer for anything that needs high availability, spans regions, or that people outside the company depend on.
+
+To settle: how a pool names what is in front of it (a load balancer that is [shared infrastructure](#shared-infrastructure) outlives the pool, which is what an address needs), how long to wait after taking a cluster off the list before draining it, and who may use which hostname.
 
 ### Fleet Scale Controls
 
@@ -4628,6 +4660,49 @@ Each place has `cluster`, `namespace`, `output` and `outputs`, and they are sort
 - A value in its Pods' environment then restarts them, so for a component on every cluster of an autoscaled pool one shared address is the better choice.
 - Only the value crosses clusters. The address in it has to be one the reader's cluster can reach.
 - A component can't read its own places.
+
+###### In a Step of Your Own
+
+The `deploy` and `deploy-components` steps go by all of this. A platform team's own step definition can too, with these CueX functions:
+
+| Function | What it does |
+| --- | --- |
+| `vela/multicluster.#PlaceComponents` | Decides where components go, exactly as `deploy` does, and records it. It applies nothing: the step does that, with `vela/oam.#ApplyComponent` |
+| `vela/multicluster.#ComponentPlacements` | Reads which clusters each component is on, which others could take it, and which it is staying on or leaving |
+| `vela/multicluster.#Deploy` | The whole `deploy` step. `moveOff` has components leave a cluster |
+| `vela/fleet.#GetCluster` | Reads a cluster: its planes, health, and since when it hasn't answered |
+| `vela/fleet.#ClusterData` | Says whether a cluster has volume claims that would go with it |
+
+The `vela/multicluster` ones work in the workflow of an Application, and the `vela/fleet` ones in definitions installed in `vela-system`.
+
+```cue
+import (
+	"vela/multicluster"
+	"vela/oam"
+)
+
+app: oam.#LoadComponets
+
+places: multicluster.#PlaceComponents & {
+	$params: {
+		policies: ["eu-clusters"]
+		components: ["frontend"]
+		moveOff: [{component: "frontend", cluster: "eu-1"}]
+	}
+}
+
+apply: {
+	for c in places.$returns.components for p in c.placements {
+		"\(c.name)-\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
+			$params: {value: app.$returns.value[c.name], cluster: p.cluster, namespace: p.namespace}
+		}
+	}
+}
+```
+
+`moveOff` fails the step where the component has data on the cluster, or where the cluster can't say, unless it sets `withData: true`. A component with `maxClusters` gets another cluster in its place, and keeps to it. One that goes to every cluster is back on the one it left at the next deploy without `moveOff`.
+
+`deploy-components` places each component by itself, so it doesn't hold a component to the clusters of another that it reads and that the step names separately. `deploy` does.
 
 ##### Deleting a Cluster that Was Provisioned
 
