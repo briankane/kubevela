@@ -48,6 +48,9 @@ const (
 	// AnnotationDeployed, on a Project, is the last <cluster>/<env> made for it at a first deploy; writing it has the
 	// Tenant controller bind its people there.
 	AnnotationDeployed = "tenant.oam.dev/deployed"
+	// ReasonMoveRefused is the reason of the Ready condition of a Project written as a move that does not fit its new
+	// Tenant. The project stays in the old one.
+	ReasonMoveRefused = "DoesNotFit"
 	// AnnotationMovedFrom, on a Project written into a new Tenant with spec.namespace, names the Tenant it moves
 	// from; the controller completes the move only if that Tenant holds the namespace.
 	AnnotationMovedFrom = "tenant.oam.dev/moved-from"

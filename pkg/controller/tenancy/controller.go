@@ -167,6 +167,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, SharedNamespaces: shared, Config: cfg,
 		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, ClusterScopedRules: clusterScoped, Kinds: kinds, Names: r.names(ctx)}
 	if len(moving) > 0 {
+		moving = st.fitting(state, moving, final)
+	}
+	if len(moving) > 0 {
 		// Make before break: both Tenants' people are bound, then the label moves, then the old Project goes.
 		state.Environments = st.movingEnvironments()
 		if err := r.apply(ctx, tenancy.Compute(state)); err != nil {
@@ -238,6 +241,8 @@ type loaded struct {
 	envs map[string]envHolder
 	// arrived are the Projects a move has given their namespace; leaving are those they replaced, still finalizing.
 	arrived map[*v1alpha1.Project]bool
+	// staying are the Projects of moves that do not fit their new Tenant, and why.
+	staying map[*v1alpha1.Project]string
 	leaving []*v1alpha1.Project
 }
 
@@ -248,7 +253,7 @@ func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
 
 func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
-		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}, arrived: map[*v1alpha1.Project]bool{}}
+		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}, arrived: map[*v1alpha1.Project]bool{}, staying: map[*v1alpha1.Project]string{}}
 	st.accounts = map[client.ObjectKey]bool{}
 	var accounts corev1.ServiceAccountList
 	if err := r.Client.List(ctx, &accounts, client.MatchingLabels{tenancy.LabelManaged: "true"}); err != nil {
@@ -275,9 +280,14 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	if err := r.Client.List(ctx, &pl); err != nil {
 		return nil, err
 	}
-	// The older Project holds a namespace both claim.
+	// The older Project holds a namespace both claim. Times are to the second, so of two as old the one that has it does.
+	has := func(p *v1alpha1.Project) bool { return p.Status.Namespace == tenancy.ProjectNamespace(p) }
 	sort.SliceStable(pl.Items, func(i, j int) bool {
-		return pl.Items[i].CreationTimestamp.Before(&pl.Items[j].CreationTimestamp)
+		a, b := &pl.Items[i], &pl.Items[j]
+		if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
+			return a.CreationTimestamp.Before(&b.CreationTimestamp)
+		}
+		return has(a) && !has(b)
 	})
 	st.envs = recordedEnvironments(pl.Items)
 	for i := range pl.Items {
@@ -506,6 +516,34 @@ func sharedConditions(t *v1alpha1.Tenant, conds *[]metav1.Condition, shared, why
 	meta.SetStatusCondition(conds, metav1.Condition{Type: "SharedWithProject", Status: metav1.ConditionTrue, Reason: "OneNamespace",
 		Message: fmt.Sprintf("%s is project %s's too: its project roles can write the Configs every project of the Tenant reads, and definitions that act as the Tenant",
 			shared, tenancy.ProjectRef(holder)), ObservedGeneration: t.Generation})
+}
+
+// fitting are those of moving whose project loses nothing in its new Tenant. The rest stay where they are, in state and
+// final too: a move is refused rather than cut to what the new Tenant allows.
+func (l *loaded) fitting(state tenancy.State, moving []string, final map[string][]string) []string {
+	before, after := state, state
+	before.Projects, before.Environments = l.projects, l.movingEnvironments()
+	before.Bound = map[string][]string{}
+	for name, p := range l.projects {
+		before.Bound[name] = []string{tenancy.ProjectTenant(p)}
+	}
+	after.Bound, after.Environments = final, before.Environments
+	then, now := tenancy.Compute(before), tenancy.Compute(after)
+	var fit []string
+	for _, name := range moving {
+		held, in := l.projects[name], l.moves[name]
+		why := tenancy.MoveProblems(state, then, now, name, tenancy.ProjectTenant(held))
+		if len(why) == 0 {
+			fit = append(fit, name)
+			continue
+		}
+		l.staying[in] = problems(why)
+		delete(l.moves, name)
+		state.Projects[name] = held
+		final[name] = []string{tenancy.ProjectTenant(held)}
+		state.Bound[name] = final[name]
+	}
+	return fit
 }
 
 // settle takes the move's mark off the Project a move wrote, once its status records the namespace. The old Project
@@ -1076,14 +1114,21 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 	}); err != nil {
 		return err
 	}
+	without := map[*v1alpha1.Project]metav1.Condition{}
 	for p, holder := range st.clashes {
+		without[p] = metav1.Condition{Reason: "NamespaceTaken", Message: fmt.Sprintf("namespace %s is %s's", tenancy.ProjectNamespace(p), holder)}
+	}
+	for p, why := range st.staying {
+		without[p] = metav1.Condition{Reason: tenancy.ReasonMoveRefused, Message: "it does not fit Tenant " + tenancy.ProjectTenant(p) + ", so it has not moved: " + why}
+	}
+	for p, cond := range without {
 		if p.DeletionTimestamp != nil {
 			continue
 		}
 		next := p.Status.DeepCopy()
 		next.ObservedGeneration, next.Phase, next.Destinations, next.Namespace = p.Generation, v1alpha1.NamespaceConflict, nil, ""
-		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "NamespaceTaken",
-			Message: fmt.Sprintf("namespace %s is %s's", tenancy.ProjectNamespace(p), holder), ObservedGeneration: p.Generation})
+		cond.Type, cond.Status, cond.ObservedGeneration = "Ready", metav1.ConditionFalse, p.Generation
+		meta.SetStatusCondition(&next.Conditions, cond)
 		if !equality.Semantic.DeepEqual(&p.Status, next) {
 			p.Status = *next
 			if err := r.Client.Status().Update(ctx, p); client.IgnoreNotFound(err) != nil {
