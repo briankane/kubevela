@@ -67,6 +67,8 @@ clusters: [{name: hub, cluster: {server: "`+hub.URL+`"}}], users: [{name: hub, u
 			t.Cleanup(func() { common.WarningHandler = nil })
 			c, err := of()
 			require.NoError(t, err)
+			require.NoError(t, c.Get(common.WithoutWarnings(context.Background()), client.ObjectKey{Namespace: "default", Name: "shop"}, &corev1.ConfigMap{}))
+			require.Empty(t, said.String())
 			require.NoError(t, c.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "shop"}, &corev1.ConfigMap{}))
 			require.Equal(t, "Warning: shop is old\n", said.String())
 		})
