@@ -12,7 +12,65 @@ Communication between hub and spoke is entirely hub-initiated. The hub reads and
 | Hub → spoke | cluster-gateway (kubectl proxy) |
 | Spoke → hub | Spoke writes to local API; hub reads via cluster-gateway |
 
+Two questions follow from that, and they are separate. **What lets the hub in** is the credential cluster-gateway presents. **What the spoke will do** once the hub is in is decided by RBAC and, for dispatched Components, by vela-core's signature.
+
+```mermaid
+flowchart LR
+    subgraph Hub
+        VC["vela-core<br/>signs Components"]
+        GW["cluster-gateway<br/>presents a credential"]
+        CP["Credential provider"]
+        VC --> GW
+        CP -->|"short-lived credential"| GW
+    end
+    subgraph Spoke
+        API["API server<br/>who is this? RBAC"]
+        VA["vela-agent<br/>did vela-core sign this?"]
+        API --> VA
+    end
+    GW ==> API
+```
+
+## Design documents
+
+| Document | Covers |
+|---|---|
+| [01: Credential providers](design/01-credential-providers.md) | The contract, a request end to end, the life of a credential, errors, writing a provider |
+| [02: Which provider, and how each works](design/02-providers.md) | SPIRE, EKS, GKE, AKS, ACK and vCluster, and what has been proved |
+| [03: Protecting the gateway](design/03-protecting-the-gateway.md) | Who may call it, its image, ServiceAccount and nodes, and what a compromise yields |
+
+## Three Ways to Hold a Credential
+
+| | Stored | Provider | Provider, dispatch only |
+|---|---|---|---|
+| On the hub | Kubeconfig or token, in a Secret | A provider's name and settings | The same |
+| Lives | Until someone changes it | Minutes | Minutes |
+| Stolen from the hub | The cluster, from anywhere | Nothing to use | Nothing to use |
+| Used from inside the gateway | Anything the hub may do | Anything the hub may do, while inside | Deliver what vela-core signed |
+| Status | What `vela cluster join` does today | In review ([cluster-gateway #224](https://github.com/oam-dev/cluster-gateway/pull/224)) | [Proposed](design/03-protecting-the-gateway.md#bringing-it-together-a-narrow-identity-from-a-provider); dispatch only is prototyped with a stored token |
+
+**Use a provider wherever there is one.** The registration and rotation protocol below is for a cluster that has none, and is design only: nothing of it is built. [Whether it is still worth building](#open-questions) is open.
+
+## Delivery
+
+```mermaid
+flowchart LR
+    P224["cluster-gateway #224<br/>provider interface"] --> F401["Follow-on:<br/>replace a refused credential"]
+    P224 --> PRV["Providers released, each<br/>run on its real cloud first"]
+    F401 --> REL["cluster-gateway release"]
+    P242["cluster-gateway #242<br/>commands off by default"] --> REL
+    P244["cluster-gateway #244<br/>signed, no shell"] --> REL
+    REL --> BUMP["KubeVela takes it<br/>chart value for ExecCredentials"]
+    SA["Its own ServiceAccount<br/>from kubevela #7918"] --> BUMP
+    BUMP --> SC["SpokeCluster<br/>kubevela #7918"]
+    SC --> DO["Dispatch only<br/>through a provider"]
+```
+
+[kubevela #8099](https://github.com/kubevela/kubevela/pull/8099) (non-root, read-only) and the [dedicated nodes page](https://github.com/kubevela/kubevela.github.io/pull/1596) wait on nothing else.
+
 ## Bootstrap — Spoke Registration
+
+> For a cluster with a stored credential. A cluster with a [provider](design/01-credential-providers.md) has none to register or rotate.
 
 When a spoke is registered from the hub (using a kubeconfig provided by the operator):
 
@@ -56,6 +114,8 @@ The fresh RSA keypair per rotation cycle provides **forward secrecy on token del
 The rotation request travels to the spoke **through cluster-gateway**, which needs a currently valid credential to reach it. So the channel that repairs an expired credential is the same channel the expired credential gates.
 
 A single failed rotation is harmless, since the old token is still valid and the next attempt succeeds. Sustained failure is not: once the credential expires, there is no in-band way to deliver a new one, and recovery means manual re-registration against every affected spoke. That turns a transient outage on the rotation path into an operational incident proportional to fleet size.
+
+A provider has no such loop: it renews from an identity system that the managed cluster is no part of, so a cluster comes back by itself once that system does.
 
 This needs designing for rather than discovering. Rotation must begin far enough before expiry that the retry budget exceeds any plausible outage, and the alert has to fire on *rotation failing*, not on the credential having expired. By then the channel is gone.
 
@@ -147,7 +207,7 @@ What it costs: the dispatch credential serves dispatched Applications only. In-p
 Still open:
 
 - The dispatch credential can read every Secret on the spoke: the resource keeper reads before it patches, and RBAC cannot narrow a read by label.
-- The dispatch token is a long-lived ServiceAccount token, outside the rotation below.
+- The dispatch token is a long-lived ServiceAccount token, outside the rotation below. [A provider could take its place](design/03-protecting-the-gateway.md#bringing-it-together-a-narrow-identity-from-a-provider).
 - Retirement reads which keys are in use (`spec.signature.keyID`, `status.sealedWith`) through the gateway without checking the status signature, so a forged answer could make the hub hold a key longer or retire it early: availability, not secrecy.
 
 ### Rotation
@@ -173,3 +233,11 @@ A key that may have leaked cannot wait for its Components to move off it. An ope
 3. and, as a key has left the Secret, the application controller reconciles every dispatched Application, which re-signs its Components with the active key.
 
 Until a Component is re-signed, vela-agent refuses its spec (`UntrustedKey`) and leaves its applied resources as they are. Values sealed to the revoked key cannot be opened by the hub until vela-agent observes them again and seals them to the new one. A request naming a key the hub does not hold is spent, and recorded as a `RevokeSigningKeyFailed` warning.
+
+## Open Questions
+
+1. **Is the rotation protocol still wanted?** It makes a stored credential safer to store. Providers remove the need to store one, for EKS, GKE, AKS, ACK, vClusters and any cluster that can trust SPIRE. What is left is a cluster whose API server flags cannot be set and which has no provider. Proposed: do not build it, and give those clusters a provider that mints short-lived ServiceAccount tokens instead.
+2. **Should SPIRE be the default on clusters KubeVela makes?** Those clusters can be created trusting the hub from the start, with no kubeconfig at any point.
+3. **Which providers are KubeVela's to release?** `aws` has a repository in the organisation. The others are prototypes, and each needs someone with the cloud account to test and own it.
+4. **Provider clusters behind `ClusterProxy`.** The tunnel solves reach and the provider solves identity, and neither works with the other yet.
+5. **Rights other than dispatch.** Logs, exec and live reads on a dispatch-only cluster need a second, read-only credential.
