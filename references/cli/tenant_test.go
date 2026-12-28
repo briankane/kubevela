@@ -105,6 +105,25 @@ func TestTenantsAreMadeChangedAndShown(t *testing.T) {
 	require.ErrorContains(t, err, "there is no Tenant none")
 }
 
+// A Tenant whose blueprint is not set up is not shown as ready, since its projects lack what the Platform gives them.
+func TestATenantWithABrokenBlueprintIsNotReady(t *testing.T) {
+	ready := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound"}
+	set := func(name string, status metav1.ConditionStatus, reason, message string) *v1alpha1.Tenant {
+		return &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: v1alpha1.TenantStatus{Blueprint: &v1alpha1.BlueprintStatus{Name: "standard", Revision: "standard-v1.0.0"},
+			Conditions: []metav1.Condition{ready, {Type: "BlueprintReady", Status: status, Reason: reason, Message: message}}}}
+	}
+	_, vela := tenantHub(t, set("broken", metav1.ConditionFalse, "PlaneUnhealthy", "plane quotas is not healthy in local/broken-web"), set("sound", metav1.ConditionTrue, "Healthy", ""))
+	out, _, err := vela("show", "broken")
+	require.NoError(t, err)
+	require.Regexp(t, `Status +PlaneUnhealthy: plane quotas is not healthy in local/broken-web`, out)
+	out, _, err = vela("show", "sound")
+	require.NoError(t, err)
+	require.Regexp(t, `Status +Ready\n`, out)
+	out, _, err = vela("list")
+	require.NoError(t, err)
+	require.Regexp(t, `broken +- +PlaneUnhealthy`, out)
+}
+
 func TestANewTenantIsWaitedFor(t *testing.T) {
 	c, vela := tenantHub(t)
 	_, said, err := vela("create", "slow")

@@ -74,6 +74,10 @@ func viewTenant(t *v1alpha1.Tenant) tenantView {
 	v := tenantView{Name: t.Name, Alias: t.Annotations[tenancy.AnnotationAlias], Parent: t.Spec.Parent, Projects: t.Status.Projects,
 		Tenants: t.Status.Tenants, StandingRoles: ptr.To(t.StandingGrantsEnabled()), DeletionPolicy: string(t.DeletionPolicyOrDefault())}
 	v.Status, v.Message = tenancy.Readiness(t, t.Status.Conditions)
+	// Ready is of the Tenant's people and access. What the Platform sets up for it is told apart.
+	if c := meta.FindStatusCondition(t.Status.Conditions, "BlueprintReady"); v.Status == "Ready" && c != nil && c.Status != metav1.ConditionTrue {
+		v.Status, v.Message = c.Reason, c.Message
+	}
 	v.Attributes = t.Spec.Attributes
 	for _, k := range t.Spec.LocalDefinitions {
 		v.LocalDefinitions = append(v.LocalDefinitions, string(k))
