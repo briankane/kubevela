@@ -209,3 +209,16 @@ func TestAForcedRestartIsConfirmedWithKubeVelasReason(t *testing.T) {
 		})
 	}
 }
+
+func TestAnOperationsStatusNamesWhoWasInARole(t *testing.T) {
+	const role = "system:serviceaccount:vela-system:vela-role-clusters-full"
+	op := &v2alpha1.Operation{Spec: v2alpha1.OperationSpec{Invoker: &v2alpha1.OperationInvoker{User: role, Person: "sam"}}}
+	op.Status.Attempts = []v2alpha1.OperationAttempt{{Action: v2alpha1.OperationActionRestart, By: role, Person: "kit"}, {Action: v2alpha1.OperationActionSuspend, By: role}, {Action: v2alpha1.OperationActionResume, By: "ann"}}
+	out, cmd := &bytes.Buffer{}, &cobra.Command{}
+	cmd.SetOut(out)
+	printOperationStatus(cmd, op)
+	require.Contains(t, out.String(), "Started by: sam in role clusters-full\n")
+	require.Regexp(t, `restart\s+kit in role clusters-full\s`, out.String())
+	require.Regexp(t, `suspend\s+role clusters-full\s`, out.String())
+	require.Regexp(t, `resume\s+ann\s`, out.String())
+}

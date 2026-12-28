@@ -35,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
@@ -496,6 +497,18 @@ func NewOperationStatusCommand(c common.Args, _ cmdutil.IOStreams) *cobra.Comman
 	return cmd
 }
 
+// operationAsker is who asked for something as people know them: where user is a role's account, the role and whoever was in it.
+func operationAsker(user, person string) string {
+	_, role, ok := sessions.RoleOf(user)
+	switch {
+	case !ok:
+		return user
+	case person == "":
+		return "role " + role
+	}
+	return person + " in role " + role
+}
+
 // printOperationStatus is shared by `run`/`restart`/`resume`'s polling
 // output and `status`'s one-shot fetch, so "watch it finish" and "check on
 // it later" render identically.
@@ -506,6 +519,9 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 			in += "/"
 		}
 		cmd.Printf("Target: %s %s%s\n", t.Kind, in, t.Name)
+	}
+	if i := op.Spec.Invoker; i != nil {
+		cmd.Printf("Started by: %s\n", operationAsker(i.User, i.Person))
 	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {
@@ -533,7 +549,7 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 			if a.StartTime != nil {
 				at = a.StartTime.Format(time.RFC3339)
 			}
-			asked.AddRow(a.Action, a.By, a.Cluster, a.Step, at, a.Refused)
+			asked.AddRow(a.Action, operationAsker(a.By, a.Person), a.Cluster, a.Step, at, a.Refused)
 		}
 		cmd.Println(asked)
 	}
