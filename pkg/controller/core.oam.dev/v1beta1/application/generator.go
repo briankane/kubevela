@@ -398,21 +398,34 @@ func (h *AppHandler) renderComponentFunc(appParser *appfile.Parser, af *appfile.
 	}
 }
 
-// deployHealthCheck is the check a deploy step runs before it applies: a
-// component it finds healthy is not applied. A component the dispatcher applies
-// on every run (redispatchOnRun) is sent to apply, which leaves an unchanged
-// render as it is.
+// deployHealthCheck is the check a deploy step runs before it applies: a component it finds healthy is not applied. One that the
+// dispatcher applies on every run (redispatchOnRun) is so applied by the check itself, which leaves an unchanged render as it
+// is, and those that depend on it go on.
 func (h *AppHandler) deployHealthCheck(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, true)
+	apply := h.applyComponentFunc(appParser, af)
+	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+		again := false
+		check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, func(wl *appfile.Component) {
+			again = redispatchOnRun(wl, util.IsAutoUpdate(af.AppAnnotations))
+		})
+		healthy, status, output, outputs, err := check(ctx, comp, patcher, clusterName, overrideNamespace)
+		if err != nil || !healthy || !again {
+			return healthy, status, output, outputs, err
+		}
+		if _, _, applied, _, err := apply(ctx, comp, patcher, clusterName, overrideNamespace); err != nil || !applied {
+			return false, nil, nil, nil, err
+		}
+		return check(ctx, comp, patcher, clusterName, overrideNamespace)
+	}
 }
 
 func (h *AppHandler) checkComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, false)
+	return h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.ContainsResources, nil)
 }
 
-// checkHealthOf checks the health of a component whose resources dispatched accepts; any other has none yet. forDeploy has
-// one that is applied on every run count as not healthy.
-func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool, forDeploy bool) oamprovidertypes.ComponentHealthCheck {
+// checkHealthOf checks the health of a component whose resources dispatched accepts; any other has none yet. rendered, if
+// any, is given the component as it rendered.
+func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfile, dispatched func(resourcekeeper.ResourceKeeper, []*unstructured.Unstructured) bool, rendered func(*appfile.Component)) oamprovidertypes.ComponentHealthCheck {
 	return func(baseCtx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName string, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		ctx := multicluster.ContextWithClusterName(h.withRenderScope(baseCtx, af), clusterName)
 		ctx = contextWithComponentNamespace(ctx, overrideNamespace)
@@ -436,8 +449,8 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 			return false, nil, nil, nil, err
 		}
 		checkSkipApplyWorkload(wl)
-		if forDeploy && redispatchOnRun(wl, util.IsAutoUpdate(af.AppAnnotations)) {
-			return false, nil, nil, nil, nil
+		if rendered != nil {
+			rendered(wl)
 		}
 
 		dispatchResources := readyTraits
@@ -461,7 +474,7 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 // revision applied is read too, since the current revision may not have come to it yet. A component with an object gone is
 // not healthy, and the rest of it is read, since a step may have taken that object away.
 func (h *AppHandler) CheckComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
-	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources, false)
+	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources, nil)
 	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
 		var gone definition.Gone
 		healthy, status, output, outputs, err := check(definition.ContextWithGone(ctx, &gone), comp, patcher, clusterName, overrideNamespace)

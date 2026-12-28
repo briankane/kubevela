@@ -134,4 +134,29 @@ var _ = Describe("A component read inside a deploy step", func() {
 			return readerHost()
 		}, 30*time.Second, 300*time.Millisecond).Should(Equal("db-2"))
 	})
+
+	It("lets a component that reads a reader go on", func() {
+		object := func(name, from string) *runtime.RawExtension {
+			return &runtime.RawExtension{Raw: []byte(fmt.Sprintf(
+				`{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"chain-%s"},"data":{"v":"%s"}}]}`, name, from))}
+		}
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "chain", Namespace: ns, Annotations: map[string]string{oam.AnnotationCelExpressions: "true"}},
+			Spec: v1beta1.ApplicationSpec{
+				Components: []common.ApplicationComponent{
+					{Name: "first", Type: "k8s-objects", Properties: object("first", "one")},
+					{Name: "second", Type: "k8s-objects", Properties: object("second", "$(component.first.output.data.v)-two")},
+					{Name: "third", Type: "k8s-objects", Properties: object("third", "$(component.second.output.data.v)-three")},
+				},
+				Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{{
+					WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "deploy", Type: "deploy", Properties: &runtime.RawExtension{Raw: []byte(`{"policies":[]}`)}},
+				}}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+		Eventually(waitAppRunning(ctx, app), 20*time.Second, 300*time.Millisecond).Should(BeNil())
+		cm := &corev1.ConfigMap{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "chain-third"}, cm)).Should(Succeed())
+		Expect(cm.Data["v"]).Should(Equal("one-two-three"))
+	})
 })
