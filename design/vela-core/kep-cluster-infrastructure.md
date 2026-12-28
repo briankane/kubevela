@@ -12,6 +12,8 @@
   - [The Orchestration Gap](#the-orchestration-gap)
   - [The Approach](#the-approach)
   - [CRDs Introduced](#crds-introduced)
+  - [How They Fit Together](#how-they-fit-together)
+  - [What Is Built](#what-is-built)
 - [Prerequisites and Architecture Overview](#prerequisites-and-architecture-overview)
   - [Prerequisites](#prerequisites)
   - [Architecture Overview](#architecture-overview)
@@ -44,10 +46,14 @@
     - [ClusterRollout](#4-clusterrollout)
     - [ClusterRolloutStrategy](#5-clusterrolloutstrategy)
     - [ClusterPool](#6-clusterpool)
+      - [Operations a Pool Waits For](#operations-a-pool-waits-for)
       - [Pools of Pools](#pools-of-pools)
+      - [Losing a Region](#losing-a-region)
+      - [Traffic to a Pool's Clusters](#traffic-to-a-pools-clusters)
     - [Maintenance Window Enforcement](#maintenance-window-enforcement)
   - [Cluster Lifecycle Management](#cluster-lifecycle-management)
     - [Mode 1: Provision](#mode-1-provision---create-new-cluster)
+      - [Which Clusters Each Component Goes To](#which-clusters-each-component-goes-to)
     - [Mode 2: Adopt](#mode-2-adopt---connect-to-existing-cluster)
     - [Mode 3: Connect](#mode-3-connect---manage-existing-cluster)
     - [Cluster Lifecycle Phases: clusterInit, planeProvisioning, healthValidation](#cluster-lifecycle-phases-clusterinit-planeprovisioning-healthvalidation)
@@ -61,6 +67,8 @@
     - [Infrastructure WorkflowStepDefinition](#infrastructure-workflowstepdefinition)
   - [Workflow and Rollout](#workflow-and-rollout)
   - [Multi-Tenancy and Team Ownership](#multi-tenancy-and-team-ownership)
+    - [Who May Do What](#who-may-do-what)
+    - [Platform People's Access on Clusters](#platform-peoples-access-on-clusters)
   - [Health Checking and Observability](#health-checking-and-observability)
     - [Health Hierarchy](#health-hierarchy)
     - [ObservabilityProviderDefinition](#observabilityproviderdefinition)
@@ -180,6 +188,59 @@ Existing KubeVela definition CRDs are reused with a scope annotation (see [Defin
 | **`ObservabilityProvider`** | Instance of an observability provider with connection details     |
 | **`ClusterDriftReport`**    | Report of detected drift between desired and actual cluster state |
 | **`ClusterDriftException`** | Allowlist for expected drift that should not trigger alerts       |
+
+---
+
+### How They Fit Together
+
+```mermaid
+flowchart LR
+    subgraph write["Written by platform teams"]
+        PL["ClusterPlane<br/>one layer, one team"]
+        BP["ClusterBlueprint<br/>planes, in order"]
+        ST["ClusterRolloutStrategy<br/>steps to go by"]
+    end
+    subgraph hub["Kept by the hub"]
+        SI["SharedInfrastructure<br/>a VPC, a DNS zone"]
+        PO["ClusterPool<br/>how many clusters"]
+        SC["SpokeCluster<br/>one for each cluster"]
+        RO["ClusterRollout<br/>one move to a version"]
+    end
+    CL[("The real cluster")]
+    AP["Application"]
+
+    PL -->|published version| BP
+    BP -->|followed by| SC
+    ST -->|taken by| RO
+    RO -->|assigns a version to| SC
+    PO -->|makes and removes| SC
+    SI -->|its outputs are read by| SC
+    SC -->|provisions, connects, sets up| CL
+    AP -->|placed by labels and planes| CL
+```
+
+| To change | You change | What moves it |
+| --- | --- | --- |
+| What runs on clusters | A plane, then the blueprint that has it | A `ClusterRollout` |
+| How many clusters there are | A pool's `replicas` or its autoscaling | The pool |
+| One cluster | Its `SpokeCluster` | At once |
+| What several clusters share | The `SharedInfrastructure` | At once, and the clusters that read it follow |
+
+### What Is Built
+
+A proof of concept was built on this design. Each section says what was proved, and on what.
+
+| Part | State |
+| --- | --- |
+| `SpokeCluster`, planes, blueprints, shared infrastructure, provisioning | Built, proved on k3d with vClusters. Nothing has run against a real cloud |
+| Rollouts, strategies, rollouts of rollouts | Built, proved on k3d |
+| Pools: scaling, replacement, held by minimums and by data | Built, proved on k3d. Autoscaling was not tried on the present engine |
+| VelaUX pages and the [CLI](#as-built) | Built |
+| [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
+| [Placement by component](#which-clusters-each-component-goes-to) | Being built |
+| [Pools of pools](#pools-of-pools) | Agreed, not built |
+| [Operations a pool waits for](#operations-a-pool-waits-for), [losing a region](#losing-a-region) | Proposed |
+| The spoke-side `Cluster`, adopting, drift reports, maintenance windows, observability providers | Deferred |
 
 ---
 
@@ -844,6 +905,10 @@ status:
 `credential.type` says how the hub authenticates to the spoke. With `credentialProvider`, cluster-gateway asks the named provider (`aws`, `spire`, `vcluster` and so on) for a short-lived token when it needs one, and the hub stores only the provider's settings. A new cloud is a new provider, with no change to this API. With `kubeconfig`, the hub reads a kubeconfig from a Secret, which suits k3s, kind and any cluster that has no provider. The cluster's flavour (eks, gke, aks, kind, k3s) is discovered and reported in status; it is not a credential type.
 
 Use a provider wherever there is one: a kubeconfig usually means a long-lived credential on the hub for each cluster. For a cluster that KubeVela makes, see [how the hub gets the credential](#how-the-hub-gets-the-credential).
+
+![The Clusters page in VelaUX, listing clusters with status, blueprint and planes](../resources/cluster-infrastructure/clusters.png)
+
+*The fleet in VelaUX, with sample data. Outdated clusters follow an older version, and pinned ones are passed over by rollouts.*
 
 #### 1. Cluster
 
@@ -2041,6 +2106,18 @@ What isn't a cluster, such as the region's VPC, is [shared infrastructure](#shar
 
 **What a cluster waits for.** A cluster is sent a revision once what it requires is there: following that blueprint at a version in the range, connected, healthy, and in no running rollout. Until then it stays on the revision it has, and says why. This holds however the revision was assigned: by a rollout, by a pool making a new member, or by a cluster joining. With `use: one`, several matches hold the cluster too: picking one of them would be a guess.
 
+```mermaid
+flowchart TD
+    A["A revision is assigned"] --> B{"Clusters on the blueprint it requires,<br/>in the version range,<br/>with the same labels?"}
+    B -->|none| W["Stays on the revision it has,<br/>and says what it waits for"]
+    B -->|"several, and use: one"| W
+    B -->|"one, or use: all"| C{"Connected, healthy,<br/>and in no running rollout?"}
+    C -->|no| W
+    C -->|yes| D["Matched, and its outputs are read"]
+    D --> E["The revision is sent"]
+    W -->|looked at again| B
+```
+
 **What it reads.** `$(context.requires.<name>.planes.<plane>.<output>)` is an output of a plane there. With `use: all`, `$(context.requires.<name>)` is a list of `{cluster, planes}`, read whole. When an output changes, the clusters that read it are brought up to date. Outputs are kept in status, so they are never credentials: an output gives an address and the name of a Secret or identity, and each cluster gets the credential itself from its secret store.
 
 **Once it is running.** A cluster keeps what it was given:
@@ -2074,6 +2151,10 @@ status:
 ```
 
 A cluster that waits for its next revision has the entries of both, told apart by `revision`.
+
+![The Cluster Graph in VelaUX, with shared infrastructure on the left and the clusters that read it](../resources/cluster-infrastructure/cluster-graph.png)
+
+*What clusters need of each other, and of shared infrastructure. Sample data.*
 
 **Not covered.** A requirement is on a blueprint's version, not on that of one plane in it. The order in which several blueprints are rolled out is a `ClusterRollout`'s; `requires` keeps it safe whatever that order is.
 
@@ -2295,6 +2376,10 @@ Some shared things run out, and another is needed. Accounts were the case for it
 - **The hub's failure.** Shared infrastructure is reconciled by the hub alone. While the hub is down nothing corrects drift in it, and a hub that is rebuilt has to take over what is there.
 - **To be proven in the cloud.** The POC uses a stand-in for the VPC on k3d. That shows the ordering and the refusals, not how a cloud behaves when a real one changes.
 
+![A shared VPC in VelaUX, with its outputs, components and the clusters and pool that use it](../resources/cluster-infrastructure/shared-infrastructure.png)
+
+*One VPC, what it gives, and what uses it. Sample data.*
+
 ###### What It Replaces
 
 | Earlier drafts | Now |
@@ -2309,6 +2394,24 @@ Some shared things run out, and another is needed. Accounts were the case for it
 
 > **Status:** built in the POC and proved on k3d clusters: a workflow with an approval, restart, terminate, sources, triggers, rollouts, shared infrastructure, another blueprint, and detaching a cluster and adding it again. Planes that had an Application from an earlier build were taken over with nothing deployed again. Not tried on this engine: replacing or scaling a pool, pausing, and sharding.
 >
+**How a plane stands on a cluster:**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Progressing: what it depends on is healthy
+    Progressing --> Healthy: its components are healthy
+    Progressing --> Failed: it can't be worked out or applied
+    Failed --> Progressing: restarted, or sent something new
+    Healthy --> Progressing: another version or value
+    Healthy --> Degraded: a component stops being healthy
+    Degraded --> Healthy: it is healthy again
+    Healthy --> Held: the blueprint drops it while it is in use
+    Healthy --> Removing: the blueprint drops it
+    Held --> Removing: nothing uses it any more
+    Removing --> [*]
+```
+
 **Acting on a plane.** Approving a step, restarting a workflow or terminating it is asked for in `status.planeRequest`, of a `SpokeCluster` or a `SharedInfrastructure`: `action` (`Resume`, `Restart` or `Terminate`), `plane`, and the `step` to resume. KubeVela does it, clears it, and keeps the last ten in `status.planeRequests`. Who may is RBAC on `spokeclusters/status` and `sharedinfrastructures/status`. A webhook records who asked and when, refuses a request that can't be done, and refuses any other write to the status that KubeVela did not make, so that right gives nobody the rest of the status. One request waits at a time; only a `Terminate` replaces another, of the same plane. From the CLI it is `vela cluster plane approve`, `restart` and `terminate`.
 
 ```
@@ -2330,6 +2433,10 @@ ClusterBlueprint production ─► SpokeCluster prod-us-east-1
 | **What it may write** | What any Application may. From outside `vela-system`, a cluster-scoped object needs `app.oam.dev/allowed-cluster-scoped-types` on the plane's Namespace, and a definition from outside `vela-system` can write to another Namespace only if that one allows it with `definition.oam.dev/writable-from` |
 | **Who changes it** | Whoever may change the plane or the blueprint's `properties`. There is no copy for each cluster to edit |
 | **What is recorded** | ResourceTrackers for what the plane made, ApplicationRevisions for what it was rendered from, and the workflow's context. The cluster's object owns them all |
+
+![The workflow of an ingress plane on one cluster, with a step that waits for approval](../resources/cluster-infrastructure/plane-workflow.png)
+
+*The workflow of one plane on one cluster. Sample data.*
 
 **With no workflow**, each component has one `apply-component` step, which waits for the components in its `dependsOn` to be healthy. Those that wait for nothing are set up side by side. Given A, then B on A, then C and D on B, the order is A, B, then C and D together. If the plane has an `override` policy there is one `deploy` step for all of them instead, since only `deploy` heeds overrides, and it keeps to `dependsOn` as well.
 
@@ -2492,6 +2599,27 @@ A `ClusterBlueprint` composes multiple `ClusterPlanes` into a complete cluster s
 | **Immutable versioning**          | Once a blueprint version is created, it never changes. Modifications create new versions.                                                                |
 | **Blueprint dispatch**            | Each hub `SpokeCluster` declares the blueprint it follows via `spec.blueprintRef`; the hub dispatches that revision to the spoke, which reconciles it locally. |
 | **Never modified by controllers** | No controller (including `ClusterRolloutController`) ever modifies a `ClusterBlueprint`. Only users or GitOps automation create/update blueprints.       |
+
+**From an edit to the clusters:**
+
+```mermaid
+flowchart LR
+    E["Edit a plane"] --> U["Unpublished changes,<br/>on no cluster"]
+    U -->|discard| E
+    U -->|publish| V["A version of the plane"]
+    V --> BE["Update the blueprint<br/>to that version"]
+    BE -->|publish| BV["A version of the blueprint"]
+    BV --> N["New clusters<br/>start on it"]
+    BV --> R["ClusterRollout"]
+    R --> C["Clusters that follow it move"]
+    BV -.->|passed over| P["Pinned clusters stay"]
+```
+
+Publishing moves nothing that is running. It is a permission apart from editing, so somebody can prepare a version that another person publishes.
+
+![A blueprint in VelaUX, with its Provision planes above its Deploy planes](../resources/cluster-infrastructure/blueprint.png)
+
+*A blueprint, with the planes that make the cluster and those that go on it. Sample data.*
 
 **Important**: The `spec.blueprintRef` on a `SpokeCluster` is the **desired state** owned by users/GitOps. The applied `status.blueprint` on the spoke `Cluster` is the **actual state**, reconciled by `vela-cluster-core`. This separation prevents circular references; see [Controller Ownership Model](#controller-ownership-model-circular-reference-prevention).
 
@@ -3161,6 +3289,10 @@ status:
       status: Waiting
 ```
 
+![A rollout in VelaUX that waits for approval after staging and Europe](../resources/cluster-infrastructure/rollout-approval.png)
+
+*A rollout that waits for somebody to approve the rest. Sample data.*
+
 ##### Rollouts of Rollouts
 
 Some releases take several blueprints: persistence clusters first, then the LLM and workload clusters that need them. A rollout whose steps start other rollouts does that. It is the same kind, going by the same kind of strategy:
@@ -3195,6 +3327,21 @@ spec:
     - { name: workload, revision: workload-v3.0.0 }
 ```
 
+```mermaid
+flowchart LR
+    subgraph P["platform-january"]
+        direction LR
+        A["persistence v2.1.0<br/>one at a time"] --> B{{"approve"}}
+        B --> C
+        subgraph C["llm v1.5.0"]
+            direction LR
+            C1["canary"] --> C2["check"] --> C3["the rest"]
+        end
+        C --> D["workload v3.0.0<br/>canary, then the rest"]
+    end
+    C -->|fails| X["llm puts its own clusters back,<br/>workload does not start"]
+```
+
 A rollout is nested because it records which rollout and step started it, in `status.parent`, and the one that started it lists it in `status.children`. No step type is special: a definition of the platform team's that starts rollouts nests them in the same way, and one step may start several.
 
 | `targetBlueprints` | |
@@ -3209,6 +3356,10 @@ A rollout is nested because it records which rollout and step started it, in `st
 | The parent is running | The clusters of the rollouts it started stay its own until it is over, so that they can be undone |
 | Two parents each wait for clusters the other has | One of them fails, naming both, and the other goes on |
 | How deep | One level. A rollout that was started by another cannot start more |
+
+![A rollout of three blueprints in VelaUX, with the steps of the one inside it](../resources/cluster-infrastructure/rollout-of-rollouts.png)
+
+*A rollout of three blueprints. The one that is running is opened up in its step. Sample data.*
 
 The order is a matter of convenience, not of safety: whatever it is, no cluster is sent a revision before what that [requires](#cross-cluster-dependency-handling) is ready.
 
@@ -3313,11 +3464,47 @@ spec:
           config: { clusterName: $(context.planes.cluster.clusterName), region: eu-west-1 }
 ```
 
+![A pool in VelaUX that adds a cluster because CPU is over its target](../resources/cluster-infrastructure/pool.png)
+
+*A pool that adds a cluster. Sample data.*
+
+**The life of a member:**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Creating: the pool is short of one
+    Creating --> Joining: the real cluster is there
+    Joining --> Ready: connected and healthy, opened to Applications
+    Ready --> NotReady: unhealthy or out of reach
+    NotReady --> Ready: healthy again
+    Creating --> Leaving: too many
+    Joining --> Leaving: too many
+    Ready --> Leaving: too many, or replaced
+    NotReady --> Leaving: too many, or replaced
+    Leaving --> [*]: drained, taken down, deleted
+
+    note right of Leaving
+        Not entered while a minimum
+        or data holds the member
+    end note
+```
+
 **The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. `$(context.shared...)`, for [what they share](#what-a-pools-clusters-share), and `$(context.planes...)` are left as they are for the member to read. A changed output so reaches a member without the template changing.
 
 A member that can't be provisioned stays, and its status says why. The pool counts it as not available, so a replacement goes no further.
 
 **Autoscaling.** The pool is sized as a `HorizontalPodAutoscaler` sizes a Deployment: for as many members as bring what is used to the target. Clusters take minutes to make, so a short spike makes none.
+
+```mermaid
+flowchart TD
+    M["Average use of the ready members"] --> Q{"Against the target"}
+    Q -->|"over it for scaleUpAfter"| U["Add members,<br/>at most doubling the pool"]
+    Q -->|"fewer would do for scaleDownAfter"| D["Take one away"]
+    Q -->|on target| S["Stay, and start both waits again"]
+    U --> L["Kept within minReplicas and maxReplicas"]
+    D --> L
+    D --> H["Only one that nothing holds"]
+```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -3329,6 +3516,25 @@ A reading back on target starts either wait again.
 **Names and numbers.** A member is called `<namePrefix>-<random characters>`. The prefix is the pool's name unless it is set, and may be a CEL expression. No name is used again, so a new cluster cannot pick up the DNS, metrics or identity of an old one. `context.cluster.index` is the lowest number no other member has, given again once nothing is left of its member, for what has to be small and not overlap, such as networks and zones. A replacement is made before the old member goes, so numbers pass the pool's size.
 
 **Opening and closing a member.** A member gets its `placementLabels` once it is connected and its blueprint is healthy, and the Applications whose topology selects them run again to be placed there. A member that is to go loses the labels first, is left by its Applications, and only then is detached and deleted. `drainTimeout` bounds the wait.
+
+**May a member go?** Two things hold it: a component that would be left on too few clusters, and data.
+
+```mermaid
+flowchart TD
+    A["The pool has one too many,<br/>or replaces a member"] --> B{"Does another cluster<br/>rely on it?"}
+    B -->|yes| K["It stays, and<br/>status.message says why"]
+    B -->|no| C{"Would a component fall<br/>below its minClusters?"}
+    C -->|"yes, and the pool is not<br/>over maxHeldReplicas"| K
+    C -->|"no, or the pool is<br/>over maxHeldReplicas"| D{"Is there a bound<br/>volume claim on it?"}
+    D -->|"yes, or it doesn't answer"| E{"Is the claim disposable,<br/>or deletion allowed?"}
+    E -->|no| K
+    D -->|no| F
+    E -->|yes| F["Closed to Applications"]
+    F --> G["Applications leave,<br/>up to drainTimeout"]
+    G --> I{"Data looked for again"}
+    I -->|found| K
+    I -->|none| J["Planes, then the cluster, are taken down"]
+```
 
 **Minimums hold it.** A member isn't removed while a component would be left on fewer clusters than its [`minClusters`](#which-clusters-each-component-goes-to). `status.message` says why: "can't remove web-x: component website of shop/bookshop needs 2 clusters". Every ready cluster that suits the component counts, not only those it is on, so one with `maxClusters` moves first. A minimum never makes a pool grow.
 
@@ -3352,6 +3558,23 @@ The check covers every way a cluster goes: a pool that shrinks, replaces a membe
 2. Wait until it is available: provisioned, connected, its blueprint healthy, and every Application whose topology selects it healthy on it.
 3. Drain and delete one old member. Repeat.
 
+```mermaid
+sequenceDiagram
+    participant P as Pool
+    participant N as New member
+    participant A as Applications
+    participant O as Old member
+    P->>N: make it from the new template
+    N-->>P: provisioned, connected, blueprint healthy
+    P->>N: open it with placementLabels
+    A->>N: placed there
+    A-->>P: healthy on it
+    P->>O: close it
+    A->>O: leave
+    P->>O: delete it, unless data holds it
+    Note over P,O: repeated until none is outdated
+```
+
 ```yaml
 spec:
   updateStrategy:
@@ -3370,7 +3593,22 @@ If both come to 0, one member may be unavailable, or nothing could move.
 
 Any change to the template replaces members, with two exceptions. `namePrefix` is for new members only. A change to `properties` that is for Deploy planes only, or that Provision planes [can take in place](#in-place-or-a-new-cluster), is made on the members, one at a time, with none replaced. A new version of a blueprint is not a change to the template: a `ClusterRollout` brings it in, and has the pool replace members where a changed Provision plane needs that. `status.outdatedReplicas` counts the members still on another template, and `status.members[].outdated` names them.
 
+![A pool in VelaUX that replaces two outdated clusters and waits for the new one to connect](../resources/cluster-infrastructure/pool-replacing.png)
+
+*A replacement that waits: no old member goes until the new one is available. Sample data.*
+
 **A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
+
+**A cluster with a database is upgraded in place.** That is the way to a new Kubernetes version or a new blueprint version for it, wherever its Provision planes [can take the change](#in-place-or-a-new-cluster). It was tried with cloudnative-pg on k3d, with three instances and one synchronous replica. A client wrote every 20ms, and every acknowledged write was counted afterwards:
+
+| Upgrade | Longest wait for a write | Writes lost |
+| --- | --- | --- |
+| Kubernetes, nodes drained one by one | 8 to 16s | None |
+| The operator, a patch version, in place | 0.2s | None |
+| The operator, a minor version | 14s | None |
+| A move to a new cluster on a later Kubernetes | 9s, then 15s | None |
+
+The database was upgraded by hand, not through a rollout or a pool. A short wait is left at each switch of the primary, so clients have to retry.
 
 **Moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. [An Operation could do that](#operations-a-pool-waits-for).
 
@@ -3390,6 +3628,24 @@ spec:
     - { when: beforeRemove, template: export-audit-log, serviceAccountName: pool-operations }
 ```
 
+```mermaid
+flowchart LR
+    subgraph rem["A member goes"]
+        direction LR
+        C1["Picked"] --> C2[["beforeRemove"]] --> C4[["move, of each<br/>component with one"]] --> C5{"Does data or<br/>a minimum hold it?"}
+        C5 -->|no| C6["Drained and deleted"]
+        C5 -->|yes| C7["Stays"]
+    end
+    subgraph chg["A member is changed in place"]
+        direction LR
+        B1["Its turn"] --> B2[["beforeUpdate"]] --> B3["Changed, and<br/>healthy again"] --> B4[["afterUpdate"]] --> B5["The next one"]
+    end
+    subgraph add["A member comes"]
+        direction LR
+        A1["Connected<br/>and healthy"] --> A2[["join"]] --> A3["Opened to<br/>Applications"]
+    end
+```
+
 | `when` | The point | Until it is over |
 | --- | --- | --- |
 | `join` | A new member is connected and its blueprint is healthy | It is not opened to Applications, and no old member goes for it |
@@ -3405,6 +3661,27 @@ Each creates one Operation beside the `SpokeCluster`, with `spec.clusters` set t
 2. Hold writes, and let the copy take over.
 3. Send readers to it, and let writes go on.
 4. Remove the old one.
+
+```mermaid
+sequenceDiagram
+    participant K as KubeVela
+    participant O as Operation
+    participant A as Old primary
+    participant B as New copy
+    participant C as Clients
+    K->>O: move db from web-1 to web-4
+    O->>B: start a copy that follows the old one
+    A-->>B: catches up
+    C->>A: read and write
+    O->>C: hold writes
+    A-->>B: the last writes arrive
+    O->>B: take over
+    O->>C: point at the new one, let writes go on
+    C->>B: read and write
+    O->>A: remove
+    O-->>K: succeeded
+    K->>K: is anything left that holds web-1?
+```
 
 Any other component moves as it does today: started on the new cluster, then taken off the old.
 
@@ -3425,6 +3702,10 @@ A move was tried by hand with cloudnative-pg, from one cluster to a new one on a
 - Whether a `SpokeCluster` in no pool has `operations` too.
 - Whether a deletion of the whole pool runs `beforeRemove`, or only says what is lost, as now.
 - Whether the time an Operation takes to move data counts towards the pool's size, since both clusters are paid for meanwhile.
+
+![The Operations tab of a pool in VelaUX, with a result for each cluster](../resources/cluster-infrastructure/pool-operations.png)
+
+*Operations can be run by hand on a pool's clusters today. Having the pool wait for one is what is proposed. Sample data.*
 
 ##### What a Pool's Clusters Share
 
@@ -3473,6 +3754,15 @@ spec:
     - { name: web-gke, weight: 50 }
 ```
 
+```mermaid
+flowchart TD
+    W["ClusterPool web<br/>5 clusters"] -->|"weight 50: 3"| E["ClusterPool web-eks"]
+    W -->|"weight 50: 2"| G["ClusterPool web-gke"]
+    E --> E1["web-eks-1"] & E2["web-eks-2"] & E3["web-eks-3"]
+    G --> G1["web-gke-1"] & G2["web-gke-2"]
+    T["Topology: pool = web"] -.->|the same placementLabels| W
+```
+
 | The pool of pools decides | Each pool in it does for itself |
 | --- | --- |
 | How many clusters there are, from its `replicas` or from the load of them all | Makes, opens, drains and deletes its clusters |
@@ -3488,9 +3778,76 @@ spec:
 
 **Open:**
 
-- **A pool that can't make clusters.** As proposed, the split is kept and `status.message` says what is missing. Having the others make up the number gives failover between clouds, at a cost nobody may expect, so it would be a choice.
-- **Spreading a component.** One with `maxClusters: 2` may get both in one cloud. Placement would need to spread by a cluster label.
+- **A pool that can't make clusters.** As proposed, the split is kept and `status.message` says what is missing. Having the others make up the number gives failover between clouds, at a cost nobody may expect, so it would be a choice. [Losing a region](#losing-a-region) needs it.
+- **Spreading a component.** One with `maxClusters: 2` may get both in one cloud. Placement would need to spread by a cluster label. [Losing a region](#losing-a-region) needs this too.
 - **Replacing in several pools at once.** Each pool keeps to its own bounds, so together more clusters may be on the move than in one pool. There is no order between them.
+
+##### Losing a Region
+
+> **Status:** proposed, not agreed in detail and not built. It builds on pools of pools and [placement by component](#which-clusters-each-component-goes-to).
+
+A pool for each region, under one pool of pools, is a base for disaster recovery:
+
+```mermaid
+flowchart TD
+    U(["Visitors"]) --> LB["One address"]
+    LB -->|now| E1
+    LB -.->|after a failover| U1
+    subgraph EU["Region eu: pool web-eu"]
+        E1["Clusters"] --> ED[("Database, primary")]
+    end
+    subgraph US["Region us: pool web-us"]
+        U1["Clusters, at least one"] --> UD[("Database, copy")]
+    end
+    ED -->|always copying| UD
+```
+
+| Way to run it | The split | When `eu` is lost | Costs |
+| --- | --- | --- | --- |
+| **Both in use** | 50/50 | `us` has half of what is needed, and grows | Two regions in use, and room to spare in each |
+| **A small standby** | All in `eu`, at least one in `us` | `us` grows from that one | One more cluster. Slower, since clusters take minutes to make |
+| **Made when needed** | All in `eu`, none in `us` | `us` starts from nothing | Nothing until then. The slowest, and no copy of the data is there |
+
+Pools of pools bring the clusters. The rest is missing:
+
+| # | Missing | What it is for |
+| --- | --- | --- |
+| 1 | A minimum for each pool in a pool of pools | A standby that is always there, whatever the split |
+| 2 | The others making up the number | When a region can't make clusters, up to a size that is set. A choice, for its cost |
+| 3 | Spreading a component by a cluster label | Two copies in two regions, and never both in one |
+| 4 | Saying that a region is lost | A cluster that doesn't answer [counts as having data](#6-clusterpool) and is kept. Somebody has to say it is gone, and what was there must not come back as a second primary |
+| 5 | A component's own failover | A copy that runs all the time, and a step that has it take over with the old one gone. [A move](#operations-a-pool-waits-for) needs both clusters, so it doesn't cover this |
+| 6 | Traffic | One address that stops sending to the lost region |
+| 7 | A hub that outlives the region | Clusters go on without the hub, but nothing above can be done without it. It has to be in neither region, or be restored elsewhere |
+
+What has no data needs 1, 2, 3, 6 and 7. A database needs 4 and 5 too. How much may be lost is the database's to say: with a copy that is not synchronous, the last writes are.
+
+What a failover would be:
+
+```mermaid
+flowchart TD
+    A["Clusters of eu stop answering"] --> B["Kept as they are:<br/>a lost connection is not a lost region"]
+    B --> C{"Somebody says<br/>that eu is lost"}
+    C -->|no, it comes back| Z["Nothing has moved"]
+    C -->|yes| D["The old side is shut out"]
+    D --> E["The copy in us takes over"]
+    D --> F["web-us grows"]
+    E --> G["Traffic goes to us"]
+    F --> G
+    G --> I["eu returns: its data is made again from us,<br/>and going back is a planned move"]
+```
+
+*Why a person says so.* From the hub, a region that is lost and one that can't be reached look the same. Failing over in the second case leaves two primaries.
+
+A failover that was never tried can't be relied on, so it should be possible to do one on purpose, as an Operation, with both regions there.
+
+##### Traffic to a Pool's Clusters
+
+> **Status:** open. Nothing is agreed or built.
+
+KubeVela places Applications on a pool's clusters, and doesn't send visitors to them. What is needed is an address in front of the pool that takes in a cluster once the component is healthy there, and stops sending to it before it is drained. KubeVela would say which clusters those are, and would not be in the way of the traffic itself.
+
+To settle: whether a pool has a load balancer of its own or names one that is [shared infrastructure](#shared-infrastructure), and who may use which hostname.
 
 ### Fleet Scale Controls
 
@@ -3762,11 +4119,20 @@ spec:
 
 **The order:**
 
-```
-             ┌─────────────────── blueprint ───────────────────┐
-shared ────► Provision ──────────────► connect ──► Deploy
-network      iam ─► cluster ─► nodes   credential  networking ─► security
-hub, once    hub, once per cluster                 on the cluster
+```mermaid
+flowchart LR
+    S[("shared<br/>network")] --> P1
+    subgraph P["Provision: on the hub, once per cluster"]
+        direction LR
+        P1["iam"] --> P2["cluster"] --> P3["node-pools"]
+    end
+    P3 --> C["Connect:<br/>the credential"]
+    C --> D1
+    subgraph D["Deploy: on the cluster"]
+        direction LR
+        D1["networking"] --> D2["security"]
+    end
+    D2 --> R(["Healthy, open to Applications"])
 ```
 
 | | How it works |
@@ -3778,6 +4144,10 @@ hub, once    hub, once per cluster                 on the cluster
 | **When it connects** | Once all the Provision planes are healthy and each output that `spec.credential` reads is there and not empty. Until then the status says what it waits for |
 | **When it fails** | The plane is `Failed` with the step and why, as any plane is. Nothing is sent to the cluster, and what was made so far stays for the next try |
 | **Which blueprints fit** | In `provision` mode, one with at least one Provision plane. In `connect` mode, one with none, or KubeVela would try to make a cluster that is there. Another is refused, and a rollout of a version that no longer fits leaves the cluster and says why |
+
+![A cluster that is being made in VelaUX: one Provision plane is healthy, one progresses and the Deploy planes wait](../resources/cluster-infrastructure/cluster-provisioning.png)
+
+*A cluster that is being made. Its Deploy planes wait for it to be connected. Sample data.*
 
 *Why it is on the cluster and not on the pool.* A pool is for many clusters that are alike. One production cluster that is never replaced has to be made too, and needs the same planes, history, health and Operations. With provisioning on the cluster, both are made the same way, and [a pool only scales](#6-clusterpool).
 
@@ -3827,13 +4197,20 @@ Names and addresses pass through KubeVela. The secret itself never does.
 
 **With a kubeconfig.** The tool that makes the cluster writes the kubeconfig to a Secret on the hub. The plane's output is only that Secret's name:
 
-```
-Cluster API makes the cluster ──► writes Secret prod-us-east-1-kubeconfig
-        │                                      │
-        ▼                                      │ read by the SpokeCluster controller
-plane output: kubeconfigSecret                 │ and by nothing else
-        │  (the name only)                     ▼
-        └──► spec.credential.secretRef ──► checked, stored for cluster-gateway ──► connected
+```mermaid
+sequenceDiagram
+    participant P as Provision plane
+    participant T as Cluster API
+    participant S as Secret on the hub
+    participant C as SpokeCluster controller
+    participant G as cluster-gateway
+    P->>T: make the cluster
+    T->>S: write the kubeconfig
+    P-->>C: output kubeconfigSecret, the name only
+    C->>S: read it, and nothing else does
+    C->>C: check it
+    C->>G: store the credential
+    G-->>C: connected
 ```
 
 ```yaml
@@ -3917,12 +4294,18 @@ The plane's team decides, since only they know what the tool underneath does wit
 
 **A new version moves by `ClusterRollout`.** Publishing one moves nothing, a new cluster starts on the newest, and a `blueprintRef` with a `revision` is pinned. The rollout compares the Provision planes of the two versions, and what each is given:
 
-```
-ClusterRollout llm 1.2 -> 1.3, for each cluster its steps get to
-   ├─ no Provision plane changed, or safe in place
-   │                       ──► the cluster is changed, and waited for until healthy
-   ├─ not safe, in a pool  ──► the pool makes one on 1.3, and drains and deletes the old one
-   └─ not safe, no pool    ──► left on 1.2, and named in the rollout's status with the reason
+```mermaid
+flowchart TD
+    A["ClusterRollout llm 1.2 to 1.3<br/>gets to a cluster"] --> B{"Did a Provision plane change?"}
+    B -->|no| I["Changed in place,<br/>waited for until healthy"]
+    B -->|yes| C{"Does inPlace cover<br/>every change?"}
+    C -->|yes| I
+    C -->|no| D{"Is it in a pool?"}
+    D -->|yes| R["The pool makes one on 1.3"]
+    D -->|no| L["Left on 1.2, and named in<br/>the rollout's status with the reason"]
+    R --> H{"Does data hold the old one?"}
+    H -->|no| G["The old one is drained and deleted"]
+    H -->|yes| K["The old one stays until<br/>the data is moved"]
 ```
 
 - **The rollout says which clusters go and when, the pool how.** Waves, approvals and checks are the rollout's. The pool's `updateStrategy` still bounds how many of its members are replaced at once. With `OnDelete` a member that has to be replaced is left, and named in the same way.
@@ -3976,11 +4359,11 @@ spec:
 
 Whoever writes the Application doesn't have to know:
 
-```
-Application with an llm-service, placed by region: eu
-   ├─ eu-llm-7f3ka   has model-serving, healthy   ──► deployed
-   ├─ eu-web-q92md   has no such plane            ──► skipped
-   └─ no cluster left ──► not deployed: "llm-service needs the plane model-serving, which no cluster in region eu has"
+```mermaid
+flowchart LR
+    A["Application with an llm-service,<br/>placed by region: eu"] --> B["eu-llm-7f3ka<br/>has model-serving, healthy"] --> Y["Deployed"]
+    A --> C["eu-web-q92md<br/>has no such plane"] --> N["Skipped"]
+    A -.->|no cluster left| E["Not deployed: llm-service needs the plane<br/>model-serving, which no cluster in region eu has"]
 ```
 
 | | How it works |
@@ -4000,8 +4383,7 @@ Application with an llm-service, placed by region: eu
 
 ##### Which Clusters Each Component Goes To
 
-> **Status:** agreed, not built yet.
-
+> **Status:** agreed and being built. Minimums, and pools held by them, are built. Matching labels, `with`, planes for each component, `maxClusters` and moving are built and tested in code, not yet run on a cluster. Not built: `placements()`, placing again on clusters outside pools and for environments and targets, and VelaUX.
 A topology policy sends every component to every cluster it matches. It can also say how many clusters each component needs, how many it may have, and which of the matching ones suit it:
 
 ```yaml
@@ -4019,6 +4401,26 @@ policies:
 
 With five `env: prod` clusters, one of them also `storage: persistent`, `website` and `cache` are on all five, `worker` on two and `db` on the one.
 
+```mermaid
+flowchart LR
+    subgraph app["Application"]
+        W["website"]
+        CA["cache<br/>with website"]
+        WO["worker<br/>max 2"]
+        DB[("db<br/>storage: persistent, max 1")]
+    end
+    subgraph prod["env: prod"]
+        C1["prod-1"]
+        C2["prod-2"]
+        C3["prod-3"]
+        C4["prod-4"]
+        C5["prod-5<br/>storage: persistent"]
+    end
+    W & CA --> C1 & C2 & C3 & C4 & C5
+    WO --> C1 & C2
+    DB --> C5
+```
+
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `minClusters` | none | How many clusters a component needs. With fewer it runs where it can, and the Application says "website: 1 of 2 clusters" |
@@ -4029,15 +4431,53 @@ With five `env: prod` clusters, one of them also `storage: persistent`, `website
 
 They go with `clusterLabelSelector`, an `environment` or `targets`, and are refused with `clusters`, which names the clusters already. Clusters are counted, not namespaces, and each topology counts by itself.
 
+**How clusters are chosen for a component:**
+
+```mermaid
+flowchart TD
+    A["Clusters the topology matches"] --> B["Those with the component's own labels"]
+    B --> C["Those with the planes its definition needs"]
+    C --> D["Those where what it reads,<br/>or goes with, is"]
+    D --> E{"Any left?"}
+    E -->|no| F["Not deployed: names the<br/>component and what is missing"]
+    E -->|yes| G{"More than maxClusters?"}
+    G -->|no| H["All of them"]
+    G -->|yes| I["Those it is on already, then ready ones,<br/>then those with the fewest components, then by name"]
+    H --> J["Recorded in status.placements"]
+    I --> J
+    J --> K{"Fewer than minClusters?"}
+    K -->|yes| L["Runs where it can, and says<br/>1 of 2 clusters"]
+    K -->|no| M["Done"]
+```
+
 | | How it works |
 | --- | --- |
-| **Choosing** | Clusters with the fewest components come first, then by name. There is no reckoning of room or zones |
+| **Choosing** | Clusters it is on already come first, then those that are ready, then those with the fewest components, then by name. There is no reckoning of room or zones |
 | **The choice is kept** | It is recorded for each component in the Application's status, and stands for as long as the clusters match. A new cluster moves nothing |
-| **Moving** | A component moves when its cluster is leaving a pool, is detached or deleted, or no longer matches the topology. One that can't be reached for a while is not a reason. What the component had there is removed, and nothing else is |
-| **A cluster loses a label the component itself asked for** | The component stays, and the status says so, until somebody allows the move. Volumes would not go with it |
+| **Moving** | A component moves when its cluster is leaving a pool, is detached or deleted, or no longer matches the topology. One that can't be reached for a while is not a reason. What the component had there is removed once it runs in its new place, and nothing else is. Where it leaves data behind it is [held](#6-clusterpool), unless the cluster itself goes |
+| **A cluster loses a label the component itself asked for** | The component stays, and the status says so, until somebody allows the move with `app.oam.dev/move-off: "db/prod-5"` on the Application and runs its workflow again. Volumes would not go with it |
 | **No cluster suits it** | The Application is not deployed, and says which component and which labels |
 | **Planes** | What a definition [needs of a cluster](#what-an-application-needs-of-the-cluster) counts for that component alone. A database that needs `persistence` keeps nothing else off the other clusters |
 | **Access** | Whoever deploys needs access to every cluster that matches, so a later move can't be refused |
+
+**When a cluster changes under a component:**
+
+```mermaid
+flowchart TD
+    A["Something changed about<br/>a cluster it is on"] --> B{"What?"}
+    B -->|"can't be reached"| S["Stays"]
+    B -->|"leaves its pool, or is detached"| M["Moves"]
+    B -->|"the Application asks for<br/>something else"| M
+    B -->|"lost a label the<br/>component asked for"| H["Stays, and says so"]
+    B -->|"no longer matches the topology,<br/>or lost a plane it needs"| D{"Is there data in the<br/>component's namespaces?"}
+    D -->|no| M
+    D -->|"yes, or it can't be told"| E["The deploy stops,<br/>and names the volume claims"]
+    H -->|"app.oam.dev/move-off"| M
+    E -->|"app.oam.dev/move-off"| M
+    M --> N["Runs in the new place,<br/>then is taken off the old one"]
+```
+
+Any volume claim in the namespace counts, since KubeVela can't tell whose it is. A component that moves along with the one it reads is not looked at for data of its own.
 
 **Reading another component.** `dependsOn`, inputs and a plain `$(component.db.output...)` are about the component in the same cluster and namespace. The reader so goes only where what it reads is, and is refused if it asks for more clusters than that. `$(component.db.cluster("east")...)` reads it in a cluster that is named. Where KubeVela chooses the cluster there is no name to write, and `placements()` gives the places it is in:
 
@@ -4057,6 +4497,16 @@ Each place has `cluster`, `namespace`, `output` and `outputs`, and they are sort
 ##### Deleting a Cluster that Was Provisioned
 
 A `SpokeCluster` takes itself down in the reverse order: its Applications are drained, then its Deploy planes go, then its Provision planes, and the real cluster with them. Shared infrastructure stays.
+
+```mermaid
+flowchart LR
+    A["Deletion asked for"] --> B{"Required by another cluster,<br/>needed for a minimum,<br/>or data on it?"}
+    B -->|yes| W["Waits, and says for what"]
+    B -->|no| C["Applications leave"] --> D["Deploy planes go"]
+    D --> E{"provision.deletionPolicy"}
+    E -->|delete| F["Provision planes go,<br/>and the real cluster"]
+    E -->|orphan| G["The real cluster is<br/>left running"]
+```
 
 `provision.deletionPolicy` says what becomes of the real cluster:
 
@@ -5394,6 +5844,48 @@ rules:
 
 ---
 
+#### Who May Do What
+
+Everything is RBAC on the kinds above. KEP-2.37 has three roles for it, to be bound or assumed for a while:
+
+| Role | May |
+| --- | --- |
+| `vela-clusters-viewer` | Read clusters, planes, blueprints, pools, rollouts, strategies and shared infrastructure |
+| `vela-clusters-operator` | That, start and answer rollouts, and run Operations on clusters |
+| `vela-clusters-admin` | Change all of them. As strong as KubeVela itself, since what a plane has is applied with KubeVela's access |
+
+| Action | What is asked |
+| --- | --- |
+| Move a cluster in a rollout | `update` on the `SpokeCluster`, or `operate` on the cluster, asked for each cluster as its turn comes |
+| Approve, pause or end a rollout | `clusterrollouts/status`, held by a webhook to the request alone |
+| Approve, restart or end a plane's workflow | `spokeclusters/status` or `sharedinfrastructures/status`, held in the same way |
+| Publish a version | In VelaUX `cluster:publish`, apart from `cluster:update` |
+| Shrink a pool, or apply a changed template | In VelaUX `cluster:delete`, since clusters go |
+| Let data go | Leave to delete clusters |
+
+#### Platform People's Access on Clusters
+
+> **Status:** built and proved on k3d. It is part of KEP-2.37.
+
+Somebody on the platform team has access on the hub. What they have on each cluster is a list of rules on the hub, a Config in `vela-system` that only hub admins write:
+
+```mermaid
+flowchart LR
+    R["Config of rules,<br/>on the hub"] --> C["Controller"]
+    C -->|"always: view"| S1["Cluster eu-prod-1"]
+    C -->|"always: view"| S2["Cluster us-prod-1"]
+    P(["Platform engineer"]) -->|"assumes clusters-full,<br/>with a reason and an approval"| T["Session, 1h at most"]
+    T --> C
+    C -->|"for the session:<br/>cluster-admin"| S1
+```
+
+- **By default** platform admins read on every cluster, and have full access only in a role they assume.
+- **A cluster that joins** gets its rules at once, by whatever way it joined. `PlatformAccessReady` on the `SpokeCluster` says when.
+- **A cluster that is detached** has them taken off first, before the credential goes. One that can't be reached doesn't hold that up.
+- **An Operation run as its invoker** has what that person has, so one that changes a cluster is started from a session.
+
+---
+
 ### Health Checking and Observability
 
 > **Health works as it does for an Application.** A plane's components use ordinary definitions, and a component is healthy when its definition's `healthPolicy` says so. A plane is healthy when its components are, and a cluster when its planes are. There is no second health engine.
@@ -6428,6 +6920,41 @@ The spoke-side, self-reconciling representation. `vela-cluster-core` reconciles 
 | `status.resources` | ResourceUsage | CPU, memory, pod usage |
 | `status.history` | []HistoryEntry | Blueprint application history |
 
+### ClusterPool
+
+A number of clusters made from one template.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `spec.replicas` | int | How many clusters. Not together with `autoscaling` |
+| `spec.autoscaling` | object | `minReplicas`, `maxReplicas`, `metrics[]` (`type`, `resource`, `target`, `memberCapacity`), `scaleUpAfter` and `scaleDownAfter` |
+| `spec.drainTimeout` | Duration | How long Applications have to leave a member |
+| `spec.maxHeldReplicas` | int | The size up to which components' minimums may hold the pool. No bound if unset |
+| `spec.deleteData` | bool | Lets clusters go with the data on them |
+| `spec.updateStrategy` | object | `type` (`RollingUpdate` or `OnDelete`), `maxSurge`, `maxUnavailable` |
+| `spec.template` | object | `namePrefix`, `labels`, `placementLabels`, and the `spec` of each `SpokeCluster` |
+| `status.replicas`, `readyReplicas`, `outdatedReplicas`, `desiredReplicas` | int | Members that are not leaving, those that are ready, those on another template, and how many there are to be |
+| `status.members[]` | []Member | `name`, `index`, `phase` (`Creating`, `Joining`, `Ready`, `NotReady`, `Leaving`), `outdated`, `message` |
+| `status.metrics[]` | []Metric | `resource`, `average` and `target`, as last measured |
+| `status.moreSince`, `fewerSince`, `lastScaleTime` | Time | Since when it needs more or fewer, and when it last scaled |
+| `status.replacing[]` | []Replacement | Members a rollout has it replace, and the revision the new one starts on |
+| `status.requirements[]` | []Requirement | As on a `SpokeCluster` |
+| `status.message` | string | What it is doing, or why it can't |
+
+### Placement of an Application's Components
+
+In a `topology` policy, `minClusters`, `maxClusters` and `components[]`, as [above](#which-clusters-each-component-goes-to). In the Application's `status.placements[]`, for each component and topology:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `component`, `topology` | string | The component, and the name of the policy |
+| `clusters` | []string | Where it goes. The hub is `local` |
+| `minClusters` | int | How many it needs |
+| `suitable` | []string | All it could go to, where `maxClusters` has it on fewer |
+| `staying` | []string | Those of `clusters` that lost a label it asks for |
+| `leaving` | []string | Those it was on, that still have something of it |
+| `selection` | string | A hash of what the topology asked for, which tells a changed Application from a changed cluster |
+
 ### SharedInfrastructure
 
 Infrastructure that several clusters use, set up once on the hub.
@@ -6767,6 +7294,40 @@ Health roll-up comes with planes in Phase 1, from the components' own definition
 ---
 
 ## Appendix: CLI Commands
+
+### As Built
+
+These work in the POC. The sections after this one are from earlier drafts, and `adopt`, `decommission`, `drift` and `remediate` in them are not built.
+
+| Command | Does |
+| --- | --- |
+| `vela cluster` `create`, `show`, `edit`, `delete` | One cluster: made or connected, its health and planes, the blueprint it follows |
+| `vela cluster plane` `show`, `approve`, `restart`, `terminate` | A plane on one cluster, and its workflow |
+| `vela cluster pool` `list`, `show`, `create`, `edit`, `scale`, `delete` | Pools |
+| `vela cluster shared` `list`, `show`, `create`, `edit`, `delete`, `trigger` | Shared infrastructure |
+| `vela plane` and `vela blueprint` `list`, `show`, `versions`, `create`, `edit`, `diff`, `discard`, `publish`, `delete` | Versions of planes and blueprints. `vela plane trigger` has a plane's triggers |
+| `vela rollout` `preview`, `start`, `watch`, `show`, `list`, `approve`, `pause`, `resume`, `terminate` | Rollouts. `vela rollout strategy` lists and shows strategies |
+| `vela op` `run`, `status`, `logs`, `history`, `approve`, `restart`, `skip` and others | Operations, on clusters and pools too |
+
+A release from start to end:
+
+```bash
+vela plane edit ingress                       # saved, on no cluster yet
+vela plane diff ingress                       # what publishing would change
+vela plane publish ingress
+vela blueprint edit production                # take the new version of the plane
+vela blueprint publish production
+vela rollout preview production               # updated in place, replaced, or left
+vela rollout start production
+```
+
+| | In a terminal | In a script |
+| --- | --- | --- |
+| Something is missing | Asked for, in a form | An error that names it |
+| It changes or deletes clusters | Shows what, then asks | Needs `--yes`, which never agrees to break a requirement or to lose data |
+| You may not | Offers a role you may assume | Exits 3 |
+
+It exits 0 when done, 1 when it failed, 2 for wrong usage, 3 when not permitted, 4 when it waits for approval, and 5 when a workflow is suspended.
 
 ### Cluster Management (kubectl compatible)
 
