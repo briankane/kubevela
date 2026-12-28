@@ -63,7 +63,7 @@ func (h *resourceKeeper) StateKeep(ctx context.Context) error {
 		}
 		if mr.Deleted {
 			if entry.exists && entry.obj != nil && entry.obj.GetDeletionTimestamp() == nil {
-				deleteCtx := pkgmulticluster.WithCluster(ctx, mr.Cluster)
+				deleteCtx := pkgmulticluster.WithCluster(CollectContext(ctx, entry.obj, h.owner), mr.Cluster)
 				if err := h.Client.Delete(deleteCtx, entry.obj); err != nil {
 					return errors.Wrapf(err, "failed to delete outdated resource %s in resourcetracker %s", mr.ResourceKey(), rt.Name)
 				}
