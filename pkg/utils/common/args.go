@@ -31,6 +31,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
+// WarningHandler says what the API server warns of, for the configs the CLI makes. Without it controller-runtime logs each
+// warning, and the CLI shows no logs.
+var WarningHandler rest.WarningHandler
+
 // Args is args for controller-runtime client
 type Args struct {
 	config        *rest.Config
@@ -52,6 +56,7 @@ func (a *Args) SetConfig(c *rest.Config) error {
 		return err
 	}
 	restConf.RateLimiter = flowcontrol.NewTokenBucketRateLimiter(100, 200)
+	restConf.WarningHandler = WarningHandler
 	a.config = restConf
 	return nil
 }
