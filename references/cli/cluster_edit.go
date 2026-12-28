@@ -27,7 +27,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 )
 
@@ -219,9 +221,10 @@ func (c managedClusterCommands) remove() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "delete [cluster]", Short: "Delete a cluster, or stop managing it.",
 		Long: "Delete a cluster. One that KubeVela made is destroyed with everything on it where its deletion policy is delete, and left running where that is orphan. " +
-			"One that was connected is always left running. Which it is is said first.",
-		Example: "vela cluster delete data-eu\nvela cluster delete data-eu --yes",
+			"One that was connected is always left running. Which it is is said first. A cluster with data on it is not destroyed: --yes does not agree to that, and takes --delete-data.",
+		Example: "vela cluster delete data-eu\nvela cluster delete data-eu --yes\nvela cluster delete data-eu --delete-data --yes",
 	}
+	withData := cmd.Flags().Bool("delete-data", false, "destroy the cluster though there is data on it")
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		f, err := fleet.Load(ctx, r.hub, r.ns)
 		if err != nil {
@@ -231,21 +234,52 @@ func (c managedClusterCommands) remove() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return r.deleteCluster(ctx, sc)
+		return r.deleteCluster(ctx, sc, *withData)
 	}, c.needs("cluster", usageOf(fleet.KindCluster, "delete")))
 }
 
-func (r *fleetRun) deleteCluster(ctx context.Context, sc *v1beta1.SpokeCluster) error {
-	if err := r.may(fleetNeed("delete", "spokeclusters", sc.Namespace, sc.Name)); err != nil {
+// loses says what data would be lost with what. It is an error unless withData agrees to that, or somebody is there to be asked.
+func (r *fleetRun) loses(data string, withData bool, what string) error {
+	if data == "" {
+		return nil
+	}
+	if !withData && (assumeYes || !r.Interactive()) {
+		return ui.Usagef("data would be lost with %s: %s. To go ahead all the same, add --delete-data", what, data)
+	}
+	r.Notef("Data will be lost: %s", data)
+	return nil
+}
+
+func (r *fleetRun) deleteCluster(ctx context.Context, sc *v1beta1.SpokeCluster, withData bool) error {
+	needs := []assume.Need{fleetNeed("delete", "spokeclusters", sc.Namespace, sc.Name)}
+	if withData {
+		needs = append(needs, fleetNeed("patch", "spokeclusters", sc.Namespace, sc.Name))
+	}
+	if err := r.may(needs...); err != nil {
 		return err
 	}
-	if err := fleet.DeleteCluster(ctx, r.hub, sc.DeepCopy(), client.DryRunAll); err != nil {
+	err := fleet.DeleteCluster(ctx, r.hub, sc.DeepCopy(), client.DryRunAll)
+	var holds *fleet.DataError
+	if errors.As(err, &holds) {
+		if err := r.loses(holds.Data.What(), withData, "cluster "+sc.Name); err != nil {
+			return err
+		}
+		withData = true
+		agreed := sc.DeepCopy()
+		metav1.SetMetaDataAnnotation(&agreed.ObjectMeta, v1beta1.AnnotationDeleteData, "true")
+		err = fleet.DeleteCluster(ctx, r.hub, agreed, client.DryRunAll)
+	}
+	if err != nil {
 		return err
 	}
+	withData = withData && sc.TakesDown()
 	question, says := "Delete cluster "+sc.Name+"?", "Cluster %s is being deleted.\n"
 	if sc.TakesDown() {
 		r.Notef("The cluster and everything on it will be destroyed.")
 		question = "Destroy cluster " + sc.Name + "?"
+		if holds != nil {
+			question = "Destroy cluster " + sc.Name + ", with its data?"
+		}
 		says = "Cluster %s is being destroyed.\n"
 	} else {
 		r.Notef("%s", staysBehind(sc))
@@ -266,11 +300,18 @@ func (r *fleetRun) deleteCluster(ctx context.Context, sc *v1beta1.SpokeCluster) 
 	if err := r.Confirm(ctx, question, ""); err != nil {
 		return err
 	}
+	again := []ui.Arg{{Value: sc.Name}}
+	if withData {
+		if err := clusterpool.Annotate(ctx, r.hub, sc, v1beta1.AnnotationDeleteData, "true"); err != nil {
+			return err
+		}
+		again = append(again, ui.Arg{Flag: "--delete-data"})
+	}
 	if err := fleet.DeleteCluster(ctx, r.hub, sc); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(r.Out, says, sc.Name)
-	r.repeat(fleet.KindCluster, "delete", ui.Arg{Value: sc.Name})
+	r.repeat(fleet.KindCluster, "delete", again...)
 	return nil
 }
 

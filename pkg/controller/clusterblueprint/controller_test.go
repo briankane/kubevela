@@ -152,6 +152,9 @@ type env struct {
 	hub *Reconciler
 	// making are the planes that make the cluster, on the hub.
 	making map[string]bool
+	// claims are the volume claims on the cluster, which can't be read where away says why.
+	claims []corev1.PersistentVolumeClaim
+	away   error
 }
 
 // deployer looks at every plane each time, as if its time had come, until it is patient.
@@ -197,6 +200,13 @@ func start(t *testing.T) *env {
 		}
 	}
 	e.Client = interceptor.NewClient(admin, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			if claims, ok := l.(*corev1.PersistentVolumeClaimList); ok {
+				claims.Items = e.claims
+				return e.away
+			}
+			return c.List(ctx, l, opts...)
+		},
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			check(ctx, o)
 			return c.Create(ctx, o, opts...)

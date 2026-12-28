@@ -125,6 +125,11 @@ spec:
                 x-kubernetes-validations:
                 - message: minReplicas is more than maxReplicas
                   rule: self.minReplicas <= self.maxReplicas
+              deleteData:
+                description: |-
+                  DeleteData lets members be deleted with the data on them. Without it a member with a bound volume claim stays, unless it
+                  is annotated with cluster.oam.dev/delete-data: "true".
+                type: boolean
               drainTimeout:
                 default: 5m
                 description: DrainTimeout is how long a member that goes is waited

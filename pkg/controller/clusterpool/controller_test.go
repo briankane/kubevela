@@ -97,6 +97,8 @@ type world struct {
 	refuse func() error
 	// given has the blueprint of a member that is looked at brought to what the member asks for, or say why not.
 	given func(sc *v1beta1.SpokeCluster)
+	// data are the members with a bound volume claim, and away those that do not answer.
+	data, away map[string]bool
 }
 
 func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
@@ -138,6 +140,16 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 			return c.Delete(ctx, o, opts...)
 		},
 		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			if claims, ok := l.(*corev1.PersistentVolumeClaimList); ok {
+				cluster, _ := pkgmulticluster.ClusterFrom(ctx)
+				if w.away[cluster] {
+					return errors.New("no answer")
+				}
+				if w.data[cluster] {
+					claims.Items = []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}}
+				}
+				return nil
+			}
 			u, ok := l.(*unstructured.UnstructuredList)
 			if !ok {
 				return c.List(ctx, l, opts...)

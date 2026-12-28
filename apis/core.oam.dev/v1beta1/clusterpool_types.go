@@ -69,6 +69,10 @@ type ClusterPoolSpec struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	MaxHeldReplicas *int32 `json:"maxHeldReplicas,omitempty"`
+	// DeleteData lets members be deleted with the data on them. Without it a member with a bound volume claim stays, unless it
+	// is annotated with cluster.oam.dev/delete-data: "true".
+	// +optional
+	DeleteData bool `json:"deleteData,omitempty"`
 	// UpdateStrategy is how a changed template reaches the members there are.
 	// +optional
 	UpdateStrategy *ClusterPoolUpdateStrategy `json:"updateStrategy,omitempty"`

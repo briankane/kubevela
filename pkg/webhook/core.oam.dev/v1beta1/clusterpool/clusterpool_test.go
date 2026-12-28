@@ -28,6 +28,7 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
@@ -64,6 +65,7 @@ func TestWhoDeletesClustersThroughAPoolMayDeleteThem(t *testing.T) {
 		"more":                     {op: admissionv1.Update, change: scale(3)},
 		"fewer":                    {op: admissionv1.Update, change: scale(1), deletes: true},
 		"another blueprint":        {op: admissionv1.Update, change: func(p *v1beta1.ClusterPool) { p.Spec.Template.Spec.BlueprintRef.Name = "gpu" }, deletes: true},
+		"with their data":          {op: admissionv1.Update, change: func(p *v1beta1.ClusterPool) { p.Spec.DeleteData = true }, deletes: true},
 		"a finalizer":              {op: admissionv1.Update, change: func(p *v1beta1.ClusterPool) { p.Finalizers = []string{"a/b"} }},
 		"delete":                   {op: admissionv1.Delete, deletes: true},
 		"delete with none of them": {op: admissionv1.Delete, empty: true},
@@ -103,6 +105,24 @@ func TestAPoolScaledDownThroughItsScaleIsAskedToo(t *testing.T) {
 	answer := askScale(t, "bea", 1, pool, sc)
 	require.False(t, answer.Allowed)
 	require.Contains(t, answer.Result.Message, "bea may not delete spokeclusters in infra")
+}
+
+func TestAPoolWithDataIsNotDeleted(t *testing.T) {
+	pool, sc := web()
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	require.True(t, ask(t, admissionv1.Delete, "ann", pool, nil, nil, sc, claim).Allowed, "it was never open to Applications")
+	sc.Annotations = map[string]string{v1beta1.AnnotationPoolMemberPlaced: "2026-12-28T00:00:00Z"}
+	require.True(t, ask(t, admissionv1.Delete, "ann", pool, nil, nil, sc).Allowed)
+	answer := ask(t, admissionv1.Delete, "ann", pool, nil, nil, sc, claim)
+	require.False(t, answer.Allowed)
+	require.Contains(t, answer.Result.Message, "deleting pool web would lose data: web-a (team/pg-1). Set spec.deleteData to override")
+	going := sc.DeepCopy()
+	going.DeletionTimestamp, going.Finalizers = ptr.To(metav1.Now()), []string{"a/b"}
+	require.False(t, ask(t, admissionv1.Delete, "ann", pool, nil, nil, going, claim).Allowed, "its pool has not looked at it yet")
+	going.Annotations[v1beta1.AnnotationPoolMemberDrained] = "2026-12-28T00:00:00Z"
+	require.True(t, ask(t, admissionv1.Delete, "ann", pool, nil, nil, going, claim).Allowed, "it is being taken down")
+	pool.Spec.DeleteData = true
+	require.True(t, ask(t, admissionv1.Delete, "ann", pool, nil, nil, sc, claim).Allowed)
 }
 
 func TestWhatCannotBeAskedIsRefused(t *testing.T) {
