@@ -542,6 +542,9 @@ type ComponentPlacement struct {
 	// Leaving are the clusters it was on and that still have something of it.
 	// +optional
 	Leaving []string `json:"leaving,omitempty"`
+	// WithoutData are those of Clusters that had no data beside the component when they were last looked at.
+	// +optional
+	WithoutData []string `json:"withoutData,omitempty"`
 	// Selection is a hash of what the topology asked of clusters, which tells a changed topology from a changed cluster.
 	// +optional
 	Selection string `json:"selection,omitempty"`

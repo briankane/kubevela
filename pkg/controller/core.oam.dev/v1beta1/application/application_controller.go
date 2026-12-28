@@ -529,6 +529,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	}
 
 	handler.reportReadPlaces(appFile, &app.Status, true)
+	handler.lookForData(logCtx, appFile, &app.Status)
 	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
 	if err != nil {
 		logCtx.Error(err, "Failed to remove components from clusters they left")

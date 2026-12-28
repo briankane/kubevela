@@ -1185,6 +1185,13 @@ spec:
                                   topology:
                                     description: Topology is the name of the policy.
                                     type: string
+                                  withoutData:
+                                    description: WithoutData are those of Clusters
+                                      that had no data beside the component when they
+                                      were last looked at.
+                                    items:
+                                      type: string
+                                    type: array
                                 required:
                                 - component
                                 - topology
@@ -2099,6 +2106,11 @@ spec:
                 - plane
                 - name
                 x-kubernetes-list-type: map
+              unansweredSince:
+                description: UnansweredSince is since when the spoke has not answered
+                  at all. One that refuses the hub has answered.
+                format: date-time
+                type: string
             type: object
         type: object
         x-kubernetes-validations:

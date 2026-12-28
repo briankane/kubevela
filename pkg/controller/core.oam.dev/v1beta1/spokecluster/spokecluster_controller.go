@@ -157,6 +157,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 // failure keep the last known good clusterInfo instead of blanking it.
 func (r *Reconciler) reconcileConnect(ctx context.Context, sc *v1beta1.SpokeCluster) (ctrl.Result, error) {
 	status := sc.Status.DeepCopy()
+	status.UnansweredSince = nil
 	forgetClusterIDOnSpecChange(sc, status)
 	r.forgetCloudOnSpecChange(sc, status)
 	status.ObservedGeneration = sc.Generation
@@ -309,6 +310,7 @@ func (r *Reconciler) reconcileConnect(ctx context.Context, sc *v1beta1.SpokeClus
 	probedAt := metav1.Now()
 	status.LastProbeTime = &probedAt
 	if probeErr != nil {
+		status.UnansweredSince = unansweredSince(sc, probedAt, probeErr)
 		// The raw error names the hub's own cluster-gateway proxy URL, never the spoke, so
 		// reporting it verbatim sends operators to the wrong address. describeProbeFailure
 		// puts the unreachable endpoint and the timeout that applied into the message.
@@ -394,6 +396,7 @@ func (r *Reconciler) reconcileWaiting(ctx context.Context, sc *v1beta1.SpokeClus
 	probedAt := metav1.Now()
 	status.LastProbeTime = &probedAt
 	if err != nil {
+		status.UnansweredSince = unansweredSince(sc, probedAt, err)
 		setCondition(status, v1beta1.SpokeClusterConditionConnected, metav1.ConditionFalse, reasonProbeFailed,
 			describeProbeFailure(sc, "the endpoint it was last registered with", err))
 		status.Connection = v1beta1.ConnectionStateDisconnected
@@ -447,6 +450,7 @@ func (r *Reconciler) reconcileProviderConnect(ctx context.Context, sc *v1beta1.S
 	probedAt := metav1.Now()
 	status.LastProbeTime = &probedAt
 	if probeErr != nil {
+		status.UnansweredSince = unansweredSince(sc, probedAt, probeErr)
 		status.Connection = v1beta1.ConnectionStateDisconnected
 		reason, message, ok := providerFailureCause(probeErr)
 		if ok && reason != reasonCAMismatch {

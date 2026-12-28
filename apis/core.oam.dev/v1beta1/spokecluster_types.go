@@ -358,6 +358,10 @@ type SpokeClusterStatus struct {
 	// +optional
 	LastProbeTime *metav1.Time `json:"lastProbeTime,omitempty"`
 
+	// UnansweredSince is since when the spoke has not answered at all. One that refuses the hub has answered.
+	// +optional
+	UnansweredSince *metav1.Time `json:"unansweredSince,omitempty"`
+
 	// Cloud is the spoke's control plane as the cloud sees it, for a provider
 	// spoke. cluster-gateway shows the last DescribeCluster answer on the
 	// ClusterGateway object, and the controller copies it here at each

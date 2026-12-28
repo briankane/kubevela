@@ -3228,6 +3228,10 @@ func (in *SpokeClusterStatus) DeepCopyInto(out *SpokeClusterStatus) {
 		in, out := &in.LastProbeTime, &out.LastProbeTime
 		*out = (*in).DeepCopy()
 	}
+	if in.UnansweredSince != nil {
+		in, out := &in.UnansweredSince, &out.UnansweredSince
+		*out = (*in).DeepCopy()
+	}
 	if in.Cloud != nil {
 		in, out := &in.Cloud, &out.Cloud
 		*out = new(SpokeClusterCloudStatus)

@@ -776,6 +776,12 @@ spec:
                     topology:
                       description: Topology is the name of the policy.
                       type: string
+                    withoutData:
+                      description: WithoutData are those of Clusters that had no data
+                        beside the component when they were last looked at.
+                      items:
+                        type: string
+                      type: array
                   required:
                   - component
                   - topology

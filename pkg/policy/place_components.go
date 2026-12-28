@@ -25,6 +25,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/labels"
@@ -38,7 +39,6 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
-	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/utils"
 )
@@ -435,7 +435,7 @@ func (p *placer) withRead(got *choice, component string, together []string) erro
 }
 
 // choose leaves got no more clusters than component may be on: those it is on, then those that are ready, then those with the
-// fewest components, then by name.
+// fewest components, then by name. One that it is on and that has not answered for too long comes after any that is known to be up.
 func (p *placer) choose(t *topology, got *choice, component string, together []string) error {
 	got.suitable = clustersOf(got.at)
 	most := maxClusters(&t.spec, component)
@@ -461,17 +461,29 @@ func (p *placer) choose(t *topology, got *choice, component string, together []s
 	if err != nil {
 		return err
 	}
-	last := func(no bool) int {
-		if no {
-			return 1
+	givenUp := map[string]bool{}
+	if was != nil {
+		for _, c := range on {
+			if at, may := givenUpAt(&t.spec, was, c, members); may && !time.Now().Before(at) {
+				givenUp[c] = true
+			}
 		}
-		return 0
+	}
+	rank := func(c string) int {
+		switch {
+		case slices.Contains(on, c) && !givenUp[c]:
+			return 0
+		case takes(c, members) || len(givenUp) == 0 && members[c] == nil:
+			return 1
+		case givenUp[c]:
+			return 2
+		}
+		return 3
 	}
 	order := slices.Clone(got.suitable)
 	slices.SortStableFunc(order, func(a, b string) int {
 		return cmp.Or(
-			last(!slices.Contains(on, a))-last(!slices.Contains(on, b)),
-			last(members[a] != nil && !minclusters.Ready(members[a]))-last(members[b] != nil && !minclusters.Ready(members[b])),
+			rank(a)-rank(b),
 			load[a]-load[b])
 	})
 	chosen := order[:most]

@@ -28,8 +28,10 @@ import (
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -39,6 +41,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
 )
 
@@ -172,6 +176,7 @@ func (r *recordedPlacements) over(was []common.ComponentPlacement) []common.Comp
 			for _, b := range before {
 				if b.Topology == p.Topology && b.Component == p.Component {
 					p.Leaving = left(append(slices.Clone(b.Clusters), b.Leaving...), p.Clusters)
+					p.WithoutData = both(b.WithoutData, p.Clusters)
 				}
 			}
 			all = append(all, p)
@@ -192,9 +197,76 @@ func left(was, now []string) []string {
 	return out
 }
 
+// settled is how long after the workflow a component's volume claims are taken to be there.
+const settled = time.Minute
+
+// lookForData brings up to date on which clusters a component that may start elsewhere has no data beside it. One that can't be
+// asked is left as it was.
+func (h *AppHandler) lookForData(ctx context.Context, af *appfile.Appfile, status *common.AppStatus) {
+	if status.Workflow == nil || !status.Workflow.Finished || time.Since(status.Workflow.EndTime.Time) < settled {
+		return
+	}
+	ctx = request.WithUser(ctx, nil)
+	var members planeneeds.Clusters
+	for i := range status.Placements {
+		p := &status.Placements[i]
+		at := slices.IndexFunc(af.Policies, func(t v1beta1.AppPolicy) bool { return t.Name == p.Topology })
+		if at < 0 || !pkgpolicy.MayStartElsewhere(af.Policies[at], p.Component) {
+			p.WithoutData = nil
+			continue
+		}
+		if members == nil {
+			var err error
+			if members, err = planeneeds.Load(ctx, h.Client); err != nil {
+				return
+			}
+		}
+		var without []string
+		for _, c := range p.Clusters {
+			if members[c] == nil {
+				continue
+			}
+			namespaces := []string{h.app.Namespace}
+			for _, s := range status.Services {
+				if s.Name == p.Component && normaliseCluster(s.Cluster) == c && s.Namespace != "" {
+					namespaces = append(namespaces, s.Namespace)
+				}
+			}
+			none := slices.Contains(p.WithoutData, c)
+			if members[c].Status.UnansweredSince == nil {
+				if data := clusterdata.On(ctx, h.Client, c, namespaces...); data == nil || data.Err == nil {
+					none = data == nil
+				}
+			}
+			if none {
+				without = append(without, c)
+			}
+		}
+		p.WithoutData = without
+	}
+}
+
+// both are those of a that b has too.
+func both(a, b []string) []string {
+	var out []string
+	for _, c := range a {
+		if slices.Contains(b, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // leaveClusters removes what components still have on clusters they left, now that they are up where they went, and says
 // whether any of it is still there.
 func (h *AppHandler) leaveClusters(ctx context.Context, af *appfile.Appfile, status *common.AppStatus) (still bool, err error) {
+	if !slices.ContainsFunc(status.Placements, func(p common.ComponentPlacement) bool { return len(p.Leaving) > 0 }) {
+		return false, nil
+	}
+	members, err := planeneeds.Load(ctx, h.Client)
+	if err != nil && !meta.IsNoMatchError(err) {
+		return true, err
+	}
 	for i := range status.Placements {
 		p := &status.Placements[i]
 		if len(p.Leaving) == 0 {
@@ -207,6 +279,11 @@ func (h *AppHandler) leaveClusters(ctx context.Context, af *appfile.Appfile, sta
 		var leaving []string
 		for _, c := range p.Leaving {
 			if stays[c] {
+				continue
+			}
+			// What is on a cluster that doesn't answer goes once it does.
+			if sc := members[c]; sc != nil && sc.Status.UnansweredSince != nil {
+				leaving = append(leaving, c)
 				continue
 			}
 			// A step that names clusters itself may have put it there in this run.

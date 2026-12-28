@@ -20,6 +20,8 @@ template: {
 		minClusters?: int & >=0
 		// +usage=How many clusters each component may be on. KubeVela chooses which, and keeps to them
 		maxClusters?: int & >=1
+		// +usage=How long a cluster may not answer before a component with a number above and no data there starts on another, such as 10m, or never. 5m by default
+		startElsewhereAfter?: string
 		// +usage=Components whose clusters differ from the others'
 		components?: [...{
 			// +usage=The component
@@ -28,6 +30,8 @@ template: {
 			minClusters?: int & >=0
 			// +usage=How many clusters it may be on, in place of the number above
 			maxClusters?: int & >=1
+			// +usage=How long its cluster may not answer, in place of the time above
+			startElsewhereAfter?: string
 			// +usage=Labels a cluster needs for it, besides the ones above
 			clusterLabelSelector?: [string]: string
 			// +usage=Go to the same clusters as this component. Use on its own

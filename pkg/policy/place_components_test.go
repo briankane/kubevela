@@ -19,11 +19,13 @@ package policy
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -205,6 +207,49 @@ func TestChosenClusters(t *testing.T) {
 		require.Equal(t, []string{"b"}, must(t, w)["db"])
 		w.before.was = []apicommon.ComponentPlacement{{Topology: "prod", Component: "db", Clusters: []string{"a"}}}
 		require.Equal(t, []string{"a"}, must(t, w)["db"])
+	})
+	t.Run("its cluster doesn't answer", func(t *testing.T) {
+		member := func(name string, ready bool, quiet time.Duration) *v1beta1.SpokeCluster {
+			sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: name}}
+			if quiet > 0 {
+				sc.Status.UnansweredSince = ptr.To(metav1.NewTime(time.Now().Add(-quiet)))
+			}
+			if ready {
+				sc.Status.Connection, sc.Status.Health = v1beta1.ConnectionStateConnected, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+			}
+			return sc
+		}
+		for name, tc := range map[string]struct {
+			quiet        time.Duration
+			data, nobody bool
+			after, want  string
+		}{
+			"for long":                         {quiet: 6 * time.Minute, want: "c"},
+			"not for long yet":                 {quiet: 4 * time.Minute, want: "a"},
+			"for long, but it may have data":   {quiet: time.Hour, data: true, want: "a"},
+			"for long, and nor does any other": {quiet: time.Hour, nobody: true, want: "a"},
+			"it waits longer":                  {quiet: 6 * time.Minute, after: "10m", want: "a"},
+			"it waits less":                    {quiet: 4 * time.Minute, after: "2m", want: "c"},
+			"it waits for good":                {quiet: time.Hour, after: "never", want: "a"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				// b isn't ready, and nothing is known of d.
+				w := setUp(t, member("a", false, tc.quiet), member("b", false, 0), member("c", !tc.nobody, 0))
+				w.topo = `{"clusterLabelSelector":{"env":"prod"},"components":[{"name":"db","maxClusters":1,"startElsewhereAfter":"` + tc.after + `"}]}`
+				w.before.was = []apicommon.ComponentPlacement{{Topology: "prod", Component: "db", Clusters: []string{"a"}, WithoutData: []string{"a"}, Suitable: []string{"a", "b", "c", "d"}}}
+				if tc.data {
+					w.before.was[0].WithoutData = nil
+				}
+				app := &v1beta1.Application{Status: apicommon.AppStatus{Placements: w.before.was}, Spec: v1beta1.ApplicationSpec{
+					Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(w.topo)}}}}}
+				members, err := planeneeds.Load(ctx, w.cli)
+				require.NoError(t, err)
+				at, is := StartsElsewhere(app, "a", members)
+				require.Equal(t, tc.want == "c", is && !at.After(time.Now()), "placed again just when that moves it")
+
+				require.Equal(t, []string{tc.want}, must(t, w)["db"])
+			})
+		}
 	})
 	t.Run("the record is lost", func(t *testing.T) {
 		w := setUp(t)

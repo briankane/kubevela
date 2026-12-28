@@ -899,6 +899,9 @@ func Setup(mgr ctrl.Manager, args core.Args, operations, webhooks bool, admit Ad
 	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
+	if err := (&Elsewhere{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		return err
+	}
 	recorder := velaevent.NewAPIRecorder(mgr.GetEventRecorderFor("clusterblueprint"))
 	planes := &Deployer{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Recorder: recorder, Admit: admit,
 		Engine: application.NewReconciler(mgr.GetClient(), mgr.GetAPIReader(), mgr.GetScheme(), recorder, args)}

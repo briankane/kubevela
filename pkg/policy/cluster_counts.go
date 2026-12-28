@@ -32,6 +32,9 @@ import (
 
 // CheckClusterCounts refuses the counts and choices of a topology that can't be met or don't go with the rest of it.
 func CheckClusterCounts(spec *v1alpha1.TopologyPolicySpec) error {
+	if err := checkElsewhere(spec); err != nil {
+		return err
+	}
 	if !choosesByComponent(spec) {
 		return nil
 	}
@@ -65,8 +68,8 @@ func CheckClusterCounts(spec *v1alpha1.TopologyPolicySpec) error {
 			return fmt.Errorf("component %s needs %d clusters and may be on %d", c.Name, minClusters(spec, c.Name), maxClusters(spec, c.Name))
 		case c.With == c.Name:
 			return fmt.Errorf("component %s can't be with itself", c.Name)
-		case c.With != "" && (c.MinClusters != nil || c.MaxClusters != nil || len(c.ClusterLabelSelector) > 0):
-			return fmt.Errorf("component %s goes where %s does, so it can't have minClusters, maxClusters or clusterLabelSelector", c.Name, c.With)
+		case c.With != "" && (c.MinClusters != nil || c.MaxClusters != nil || c.StartElsewhereAfter != "" || len(c.ClusterLabelSelector) > 0):
+			return fmt.Errorf("component %s goes where %s does, so it can't have minClusters, maxClusters, startElsewhereAfter or clusterLabelSelector", c.Name, c.With)
 		case c.With != "" && entryOf(spec, c.With).With != "":
 			return fmt.Errorf("component %s is with %s, which is itself with %s: name that one", c.Name, c.With, entryOf(spec, c.With).With)
 		}

@@ -19,6 +19,7 @@ package application
 import (
 	"context"
 	"testing"
+	"time"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	"github.com/stretchr/testify/require"
@@ -167,4 +168,56 @@ func TestMayLeave(t *testing.T) {
 	require.False(t, a.MayLeave("db", "b"))
 	a.h.app.Annotations = nil
 	require.False(t, a.MayLeave("db", "a"))
+}
+
+func TestWhereAComponentHasNoData(t *testing.T) {
+	ctx := context.Background()
+	quiet := metav1.Now()
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	for name, tc := range map[string]struct {
+		topology    string
+		ended       time.Duration
+		was, want   []string
+		quiet, data bool
+	}{
+		"none is there":                 {ended: time.Hour, want: []string{"a"}},
+		"some is":                       {ended: time.Hour, was: []string{"a"}, data: true},
+		"it is too soon to tell":        {ended: time.Second},
+		"a cluster that doesn't answer": {ended: time.Hour, quiet: true},
+		"the same, seen to have none":   {ended: time.Hour, quiet: true, was: []string{"a"}, want: []string{"a"}},
+		"one that stays anyway":         {ended: time.Hour, was: []string{"a"}, topology: `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1,"startElsewhereAfter":"never"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}}
+			if tc.quiet {
+				sc.Status.UnansweredSince = &quiet
+			}
+			objects := []client.Object{sc}
+			if tc.data {
+				objects = append(objects, claim.DeepCopy())
+			}
+			if tc.topology == "" {
+				tc.topology = `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1}`
+			}
+			h := &AppHandler{Client: fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(objects...).Build(), app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop"}}}
+			af := &appfile.Appfile{Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(tc.topology)}}}}
+			// b has no SpokeCluster, so nobody would know if it stopped answering.
+			status := &common.AppStatus{Workflow: &common.WorkflowStatus{Finished: true, EndTime: metav1.NewTime(time.Now().Add(-tc.ended))},
+				Placements: []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a", "b"}, WithoutData: tc.was}}}
+			h.lookForData(ctx, af, status)
+			require.Equal(t, tc.want, status.Placements[0].WithoutData)
+		})
+	}
+}
+
+func TestLeavingAClusterThatDoesntAnswerWaits(t *testing.T) {
+	quiet := metav1.Now()
+	h := &AppHandler{Client: fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(
+		&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}, Status: v1beta1.SpokeClusterStatus{UnansweredSince: &quiet}}).Build(),
+		app: &v1beta1.Application{}}
+	status := &common.AppStatus{Placements: []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"b"}, Leaving: []string{"a"}}}}
+	still, err := h.leaveClusters(context.Background(), &appfile.Appfile{}, status)
+	require.NoError(t, err)
+	require.False(t, still, "nothing to look at again soon for")
+	require.Equal(t, []string{"a"}, status.Placements[0].Leaving)
 }
