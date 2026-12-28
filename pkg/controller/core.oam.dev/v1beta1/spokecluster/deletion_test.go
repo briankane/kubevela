@@ -338,6 +338,17 @@ var _ = Describe("Access on a spoke that is being detached", func() {
 		Expect(secret.Annotations).NotTo(HaveKey(multicluster.AnnotationDetaching))
 	})
 
+	for policy, waited := range map[v1beta1.ProvisionDeletionPolicy]bool{v1beta1.ProvisionDeletionPolicyDelete: false, v1beta1.ProvisionDeletionPolicyOrphan: true} {
+		It("is waited for only where the cluster is still there: "+string(policy), func() {
+			r, sc := setUp("", gatewaySecret(name))
+			sc.Spec.Mode, sc.Spec.Provision = v1beta1.SpokeClusterModeProvision, &v1beta1.SpokeClusterProvision{DeletionPolicy: policy}
+			Expect(r.Update(context.Background(), sc)).To(Succeed())
+			waits, there, _ := pass(r, sc)
+			Expect(waits).To(Equal(waited))
+			Expect(there).To(Equal(waited))
+		})
+	}
+
 	It("is not waited for where nothing reaches the spoke", func() {
 		r, sc := setUp(v1beta1.SpokeDeletionPolicyDetach)
 		_, there, _ := pass(r, sc)

@@ -153,9 +153,10 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, sc *v1beta1.SpokeClust
 }
 
 // waitForAccess has the access that KubeVela keeps on the spoke be taken off, which goes through the registration, and is
-// whether to wait for that. This controller may only read from a spoke.
+// whether to wait for that. This controller may only read from a spoke. One that goes with its SpokeCluster is gone by now, and
+// the access with it.
 func (r *Reconciler) waitForAccess(ctx context.Context, sc *v1beta1.SpokeCluster) (bool, error) {
-	if !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterAccessFinalizer) {
+	if sc.TakesDown() || !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterAccessFinalizer) {
 		return false, nil
 	}
 	secret := &corev1.Secret{}
