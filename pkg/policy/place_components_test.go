@@ -24,6 +24,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
@@ -76,17 +77,17 @@ func TestPlaceComponents(t *testing.T) {
 			want: at{"web": {"a", "b", "c"}, "db": nil, "cache": {"a", "b", "c"}}, recorded: at{"db": nil}},
 		"in one topology only": {topologies: []string{`{` + prod + `,"components":[{"name":"db","clusterLabelSelector":{"fast":"yes"}}]}`, `{"clusterLabelSelector":{"dev":"yes"}}`},
 			want: at{"web": {"a", "b", "c", "d"}, "db": {"c", "d"}, "cache": {"a", "b", "c", "d"}}, recorded: at{"db": {"c"}}},
-		"a plane keeps only its own component away": {topologies: []string{`{` + prod + `}`}, needs: storage, want: at{"web": {"a", "b", "c"}, "db": {"c"}, "cache": {"a", "b", "c"}}, recorded: at{}},
+		"a plane keeps only its own component away": {topologies: []string{`{` + prod + `}`}, needs: storage, want: at{"web": {"a", "b", "c"}, "db": {"c"}, "cache": {"a", "b", "c"}}, recorded: at{"db": {"c"}}},
 		"a plane, and a label no cluster has with it": {topologies: []string{`{"clusterLabelSelector":{"disk":"yes"},"components":[{"name":"db","clusterLabelSelector":{"dev":"yes"}}]}`}, needs: storage,
 			err: "postgres needs the plane persistence, which no cluster the topology picks for component db has"},
 		"with":                          {topologies: []string{`{` + prod + `,"components":[{"name":"cache","with":"db"},{"name":"db","clusterLabelSelector":{"disk":"yes"}}]}`}, want: at{"web": {"a", "b", "c"}, "db": {"b", "c"}, "cache": {"b", "c"}}, recorded: at{"db": {"b", "c"}, "cache": {"b", "c"}}},
-		"with, what the follower needs": {topologies: []string{`{` + prod + `,"components":[{"name":"db","with":"cache"}]}`}, needs: storage, want: at{"web": {"a", "b", "c"}, "db": {"c"}, "cache": {"c"}}, recorded: at{"db": {"c"}}},
+		"with, what the follower needs": {topologies: []string{`{` + prod + `,"components":[{"name":"db","with":"cache"}]}`}, needs: storage, want: at{"web": {"a", "b", "c"}, "db": {"c"}, "cache": {"c"}}, recorded: at{"db": {"c"}, "cache": {"c"}}},
 		"a reader goes where what it reads is": {topologies: []string{`{` + prod + `,"components":[{"name":"db","clusterLabelSelector":{"disk":"yes"}}]}`}, reads: []apicommon.ComponentDependency{reads("web", "db"), reads("cache", "web")},
-			want: at{"web": {"b", "c"}, "db": {"b", "c"}, "cache": {"b", "c"}}, recorded: at{"db": {"b", "c"}}},
-		"dependsOn too": {topologies: []string{`{` + prod + `}`}, needs: storage, dependsOn: "db", want: at{"web": {"c"}, "db": {"c"}, "cache": {"a", "b", "c"}}, recorded: at{}},
+			want: at{"web": {"b", "c"}, "db": {"b", "c"}, "cache": {"b", "c"}}, recorded: at{"web": {"b", "c"}, "db": {"b", "c"}, "cache": {"b", "c"}}},
+		"dependsOn too": {topologies: []string{`{` + prod + `}`}, needs: storage, dependsOn: "db", want: at{"web": {"c"}, "db": {"c"}, "cache": {"a", "b", "c"}}, recorded: at{"web": {"c"}, "db": {"c"}}},
 		"reading a named cluster holds nobody": {topologies: []string{`{` + prod + `}`}, needs: storage,
 			reads: []apicommon.ComponentDependency{{Component: "web", DependsOn: "db", Cluster: "c", Source: apicommon.DependencySourceExpression}},
-			want:  at{"web": {"a", "b", "c"}, "db": {"c"}, "cache": {"a", "b", "c"}}, recorded: at{}},
+			want:  at{"web": {"a", "b", "c"}, "db": {"c"}, "cache": {"a", "b", "c"}}, recorded: at{"db": {"c"}}},
 		"what it reads is in another step": {topologies: []string{`{` + prod + `}`}, dependsOn: "elsewhere", want: at{"web": {"a", "b", "c"}, "db": {"a", "b", "c"}, "cache": {"a", "b", "c"}}, recorded: at{}},
 		"a reader whose own label keeps it elsewhere": {topologies: []string{`{"clusterLabelSelector":{"disk":"yes"},"components":[{"name":"web","clusterLabelSelector":{"dev":"yes"}}]}`}, needs: storage, dependsOn: "db",
 			err: "component web goes only where db is, and none of those clusters suits it"},
@@ -123,4 +124,155 @@ func TestPlaceComponents(t *testing.T) {
 			require.Len(t, got.Topologies, len(tc.topologies))
 		})
 	}
+}
+
+type before struct {
+	was   []apicommon.ComponentPlacement
+	runs  map[string][]string
+	leave string
+}
+
+func (b *before) Was() []apicommon.ComponentPlacement     { return b.was }
+func (b *before) Runs(component string) []string          { return b.runs[component] }
+func (b *before) MayLeave(component, cluster string) bool { return b.leave == component+"/"+cluster }
+
+func TestChosenClusters(t *testing.T) {
+	multicluster.ClusterGatewaySecretNamespace = types.DefaultKubeVelaNS
+	ctx := context.Background()
+	const max1 = `{"clusterLabelSelector":{"env":"prod"},"components":[{"name":"db","maxClusters":1,"clusterLabelSelector":{"disk":"yes"}},{"name":"web","maxClusters":2}]}`
+	type world struct {
+		cli     client.Client
+		before  *before
+		topo    string
+		reads   []apicommon.ComponentDependency
+		cluster func(name string, change func(*corev1.Secret))
+	}
+	setUp := func(t *testing.T, objects ...client.Object) *world {
+		w := &world{before: &before{}, topo: max1}
+		for _, name := range []string{"a", "b", "c", "d"} {
+			objects = append(objects, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: types.DefaultKubeVelaNS,
+				Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate", "env": "prod", "disk": "yes"}},
+				Data: map[string][]byte{"endpoint": []byte("https://" + name)}})
+		}
+		w.cli = fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(objects...).Build()
+		w.cluster = func(name string, change func(*corev1.Secret)) {
+			s := &corev1.Secret{}
+			require.NoError(t, w.cli.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: name}, s))
+			change(s)
+			require.NoError(t, w.cli.Update(ctx, s))
+		}
+		return w
+	}
+	place := func(w *world) (map[string][]string, error) {
+		got, err := PlaceComponents(ctx, w.cli, "shop", true, Step{App: "bookshop", Before: w.before, Dependencies: w.reads,
+			Policies:   []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(w.topo)}}},
+			Components: []apicommon.ApplicationComponent{{Name: "db"}, {Name: "web"}, {Name: "all"}}})
+		if err != nil {
+			return nil, err
+		}
+		w.before.was = got.Recorded
+		at := map[string][]string{}
+		for name, d := range got.At {
+			at[name] = clustersOf(d)
+		}
+		return at, nil
+	}
+	must := func(t *testing.T, w *world) map[string][]string {
+		at, err := place(w)
+		require.NoError(t, err)
+		return at
+	}
+	claim := func(ns string) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	}
+	unlabel := func(label string) func(*corev1.Secret) {
+		return func(s *corev1.Secret) { delete(s.Labels, label) }
+	}
+
+	t.Run("the emptiest first, then by name, and kept to", func(t *testing.T) {
+		busy := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "other", Name: "busy"}, Status: apicommon.AppStatus{
+			Services: []apicommon.ApplicationComponentStatus{{Name: "x", Cluster: "a"}, {Name: "y", Cluster: "a"}, {Name: "x", Cluster: "b"}}}}
+		w := setUp(t, busy)
+		require.Equal(t, map[string][]string{"db": {"c"}, "web": {"b", "d"}, "all": {"a", "b", "c", "d"}}, must(t, w))
+		require.Equal(t, []string{"a", "b", "c", "d"}, w.before.was[0].Suitable)
+		busy.Status.Services = append(busy.Status.Services, apicommon.ApplicationComponentStatus{Name: "z", Cluster: "c"}, apicommon.ApplicationComponentStatus{Name: "w", Cluster: "c"})
+		require.NoError(t, w.cli.Update(ctx, busy))
+		require.Equal(t, []string{"c"}, must(t, w)["db"], "a fuller cluster is no reason to move")
+	})
+	t.Run("one that isn't ready comes last, and is no reason to move", func(t *testing.T) {
+		sick := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}}
+		w := setUp(t, sick)
+		require.Equal(t, []string{"b"}, must(t, w)["db"])
+		w.before.was = []apicommon.ComponentPlacement{{Topology: "prod", Component: "db", Clusters: []string{"a"}}}
+		require.Equal(t, []string{"a"}, must(t, w)["db"])
+	})
+	t.Run("the record is lost", func(t *testing.T) {
+		w := setUp(t)
+		w.before.runs = map[string][]string{"db": {"d"}}
+		require.Equal(t, []string{"d"}, must(t, w)["db"])
+	})
+	t.Run("its cluster is gone", func(t *testing.T) {
+		w := setUp(t)
+		require.Equal(t, []string{"a"}, must(t, w)["db"])
+		require.NoError(t, w.cli.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: "a"}}))
+		require.Equal(t, []string{"d"}, must(t, w)["db"], "b and c have web")
+	})
+	t.Run("its cluster no longer matches the topology", func(t *testing.T) {
+		w := setUp(t)
+		must(t, w)
+		w.cluster("a", unlabel("env"))
+		require.Equal(t, []string{"d"}, must(t, w)["db"])
+	})
+	t.Run("the same, with data on it", func(t *testing.T) {
+		w := setUp(t, claim("shop"))
+		must(t, w)
+		w.cluster("a", unlabel("env"))
+		_, err := place(w)
+		require.ErrorContains(t, err, `component db is on cluster a, which no longer suits it, and moving it could lose data: shop/pg-1. Annotate the Application with app.oam.dev/move-off: "db/a"`)
+		w.before.leave = "db/a"
+		require.Equal(t, []string{"d"}, must(t, w)["db"])
+	})
+	t.Run("data of another namespace holds nobody", func(t *testing.T) {
+		w := setUp(t, claim("elsewhere"))
+		must(t, w)
+		w.cluster("a", unlabel("env"))
+		require.Equal(t, []string{"d"}, must(t, w)["db"])
+	})
+	t.Run("a pool that takes the cluster out has seen to its data", func(t *testing.T) {
+		w := setUp(t, claim("shop"), &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a",
+			Annotations: map[string]string{v1beta1.AnnotationPoolMemberLeaving: "2026-12-28T00:00:00Z"}}})
+		must(t, w)
+		require.Equal(t, "db", w.before.was[0].Component)
+		w.before.was[0].Clusters = []string{"a"}
+		w.cluster("a", unlabel("env"))
+		require.NotEqual(t, []string{"a"}, must(t, w)["db"])
+	})
+	t.Run("its cluster lost the label it asked for itself", func(t *testing.T) {
+		w := setUp(t)
+		must(t, w)
+		w.cluster("a", unlabel("disk"))
+		for range 2 {
+			require.Equal(t, []string{"a"}, must(t, w)["db"], "it stays")
+			require.Equal(t, "db stays on a, without the labels it asks for", Staying(w.before.was))
+		}
+		w.before.leave = "db/a"
+		require.Equal(t, []string{"d"}, must(t, w)["db"])
+		require.Empty(t, Staying(w.before.was))
+	})
+	t.Run("the Application asks for something else", func(t *testing.T) {
+		w := setUp(t, claim("shop"))
+		must(t, w)
+		w.cluster("c", func(s *corev1.Secret) { s.Labels["fast"] = "yes" })
+		w.topo = `{"clusterLabelSelector":{"env":"prod"},"components":[{"name":"db","maxClusters":1,"clusterLabelSelector":{"fast":"yes"}}]}`
+		require.Equal(t, []string{"c"}, must(t, w)["db"])
+	})
+	t.Run("a reader moves along", func(t *testing.T) {
+		w := setUp(t)
+		w.reads = []apicommon.ComponentDependency{{Component: "web", DependsOn: "db"}}
+		require.Equal(t, []string{"a"}, must(t, w)["web"], "it may be on two, and db is on one")
+		w.cluster("a", unlabel("env"))
+		at := must(t, w)
+		require.Equal(t, []string{"b"}, at["db"])
+		require.Equal(t, []string{"b"}, at["web"])
+	})
 }

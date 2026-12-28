@@ -17,12 +17,16 @@ limitations under the License.
 package policy
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -31,18 +35,36 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
+// Before is where components went until now.
+type Before interface {
+	// Was are where topologies last had components go.
+	Was() []common.ComponentPlacement
+	// Runs are the clusters that component has something on.
+	Runs(component string) []string
+	// MayLeave says whether somebody allowed component to leave cluster, whatever holds it there.
+	MayLeave(component, cluster string) bool
+}
+
 // Step is what a deploy step has to place.
 type Step struct {
+	// App is the Application's name.
+	App        string
 	Policies   []v1beta1.AppPolicy
 	Components []common.ApplicationComponent
 	// Dependencies are the Application's. One that names no cluster holds its component to the clusters of the other.
 	Dependencies []common.ComponentDependency
 	// Needs are the planes that each component needs of a cluster.
 	Needs map[string][]planeneeds.Need
+	// Before may be nil, for what was never placed.
+	Before Before
 }
 
 // Placed is where a step's components go.
@@ -51,7 +73,7 @@ type Placed struct {
 	At map[string][]v1alpha1.PlacementDecision
 	// Topologies are the names of the step's topologies.
 	Topologies []string
-	// Recorded is where components go that a topology says something about.
+	// Recorded is where components go that a topology says something about, or that don't go everywhere.
 	Recorded []common.ComponentPlacement
 }
 
@@ -66,7 +88,8 @@ func (p *Placed) All() []v1alpha1.PlacementDecision {
 
 // PlaceComponents decides which of the placements that a step's topologies come to each of its components has.
 func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allowCrossNamespace bool, step Step) (*Placed, error) {
-	p := &placer{ctx: ctx, cli: cli, step: step, done: map[placing][]v1alpha1.PlacementDecision{}, busy: map[placing]bool{}}
+	p := &placer{ctx: ctx, hub: multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName),
+		cli: cli, appNs: appNs, step: step, done: map[placing]*choice{}, busy: map[placing]bool{}}
 	for _, policy := range step.Policies {
 		if policy.Type != v1alpha1.TopologyPolicyType {
 			continue
@@ -82,16 +105,19 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 		if err := CheckClusterCounts(&t.spec); err != nil {
 			return nil, fmt.Errorf("topology policy %s: %w", policy.Name, err)
 		}
-		if strings.HasPrefix(policy.Name, "inline-") && (t.spec.MinClusters != nil || len(t.spec.Components) > 0) {
-			return nil, fmt.Errorf("a topology written into a step can't have minClusters or components: put it in the Application's policies, and name it in the step")
+		if strings.HasPrefix(policy.Name, "inline-") && choosesByComponent(&t.spec) {
+			return nil, fmt.Errorf("a topology written into a step can't have minClusters, maxClusters or components: put it in the Application's policies, and name it in the step")
 		}
 		p.topologies = append(p.topologies, t)
 	}
 	if len(p.topologies) == 0 {
 		p.topologies = []*topology{{at: []v1alpha1.PlacementDecision{{Cluster: multicluster.ClusterLocalName}}}}
 	}
-	if err := p.readClusters(); err != nil {
-		return nil, err
+	if step.Before != nil {
+		p.was = step.Before.Was()
+	}
+	for _, needs := range step.Needs {
+		p.needsPlanes = p.needsPlanes || len(needs) > 0
 	}
 
 	out := &Placed{At: map[string][]v1alpha1.PlacementDecision{}}
@@ -109,16 +135,25 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 	}
 	for _, t := range p.topologies {
 		for _, c := range step.Components {
-			entry := entryOf(&t.spec, c.Name)
-			least := minClusters(&t.spec, t.leader(c.Name))
-			if least == 0 && len(entry.ClusterLabelSelector) == 0 && entry.With == "" {
-				continue
-			}
-			at, err := p.place(t, c.Name)
+			got, err := p.place(t, c.Name)
 			if err != nil {
 				return nil, err
 			}
-			out.Recorded = append(out.Recorded, common.ComponentPlacement{Component: c.Name, Topology: t.name, Clusters: clustersOf(at), MinClusters: least})
+			lead := t.leader(c.Name)
+			least := minClusters(&t.spec, lead)
+			if t.name == "" || least == 0 && maxClusters(&t.spec, lead) == 0 && lead == c.Name && len(entryOf(&t.spec, lead).ClusterLabelSelector) == 0 && len(got.at) == len(t.at) {
+				continue
+			}
+			on := clustersOf(got.at)
+			r := common.ComponentPlacement{Component: c.Name, Topology: t.name, Clusters: on, MinClusters: least, Selection: t.selection(lead),
+				Staying: slices.DeleteFunc(slices.Clone(got.staying), func(c string) bool { return !slices.Contains(on, c) })}
+			if len(got.suitable) > len(on) {
+				r.Suitable = got.suitable
+			}
+			if len(r.Staying) == 0 {
+				r.Staying = nil
+			}
+			out.Recorded = append(out.Recorded, r)
 		}
 	}
 	return out, nil
@@ -132,29 +167,50 @@ type topology struct {
 
 // leader is whose clusters component shares, which is itself where it goes with no other.
 func (t *topology) leader(component string) string {
-	if with := entryOf(&t.spec, component).With; with != "" {
-		return with
-	}
-	return component
+	return cmp.Or(entryOf(&t.spec, component).With, component)
 }
 
 // named says whether the topology leaves no choice of clusters, so that component not suiting one is an error.
 func (t *topology) named(component string) bool {
-	if len(entryOf(&t.spec, component).ClusterLabelSelector) > 0 {
+	if len(entryOf(&t.spec, component).ClusterLabelSelector) > 0 || maxClusters(&t.spec, component) > 0 {
 		return false
 	}
 	return t.spec.Clusters != nil || t.spec.Targets != nil || (t.spec.Environment == "" && GetClusterLabelSelectorInTopology(&t.spec) == nil)
 }
 
+// selection is a hash of what t asks of the clusters for component.
+func (t *topology) selection(component string) string {
+	raw, _ := json.Marshal([]any{t.spec.Environment, t.spec.Targets, GetClusterLabelSelectorInTopology(&t.spec), entryOf(&t.spec, component).ClusterLabelSelector})
+	h := fnv.New64a()
+	_, _ = h.Write(raw)
+	return fmt.Sprintf("%x", h.Sum64())
+}
+
+// namespaces are those a component can be in by t.
+func (t *topology) namespaces(appNs string) []string {
+	var out []string
+	for _, all := range PlacementNamespaces(t.at, appNs) {
+		out = append(out, all...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 type placer struct {
-	ctx        context.Context //nolint:containedctx // for one call
-	cli        client.Client
-	step       Step
-	topologies []*topology
-	labels     map[string]labels.Set
-	planes     planeneeds.Clusters
-	done       map[placing][]v1alpha1.PlacementDecision
-	busy       map[placing]bool
+	ctx         context.Context //nolint:containedctx // for one call
+	hub         context.Context //nolint:containedctx // ctx as KubeVela itself
+	cli         client.Client
+	appNs       string
+	step        Step
+	topologies  []*topology
+	was         []common.ComponentPlacement
+	needsPlanes bool
+	done        map[placing]*choice
+	busy        map[placing]bool
+
+	labels map[string]labels.Set
+	spokes planeneeds.Clusters
+	load   map[string]map[string]bool
 }
 
 type placing struct {
@@ -162,48 +218,66 @@ type placing struct {
 	leader   string
 }
 
-// readClusters reads the labels and planes of clusters where a component asks for any, as KubeVela, which whoever deploys may
-// not be allowed to.
-func (p *placer) readClusters() error {
-	for _, needs := range p.step.Needs {
-		if len(needs) > 0 && p.planes == nil {
-			var err error
-			if p.planes, err = planeneeds.Load(p.ctx, p.cli); err != nil {
-				return err
-			}
-		}
+// choice is where a component goes by one topology, with the clusters that suit it and those it stays on although they don't.
+type choice struct {
+	at                []v1alpha1.PlacementDecision
+	suitable, staying []string
+}
+
+// known reads the clusters there are, with their labels, as KubeVela, which whoever deploys may not be allowed to.
+func (p *placer) known() (map[string]labels.Set, error) {
+	if p.labels != nil {
+		return p.labels, nil
 	}
-	for _, t := range p.topologies {
-		if !slices.ContainsFunc(t.spec.Components, func(c v1alpha1.ComponentClusters) bool { return len(c.ClusterLabelSelector) > 0 }) {
-			continue
-		}
-		hub := multicluster.ContextWithClusterName(request.WithUser(p.ctx, nil), multicluster.ClusterLocalName)
-		list, err := multicluster.NewClusterClient(p.cli).List(hub)
-		if err != nil {
-			return fmt.Errorf("failed to read the labels of clusters: %w", err)
-		}
-		p.labels = map[string]labels.Set{}
-		for _, c := range list.Items {
-			p.labels[c.Name] = c.Labels
-		}
-		return nil
+	list, err := multicluster.NewClusterClient(p.cli).List(p.hub)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the labels of clusters: %w", err)
 	}
-	return nil
+	p.labels = map[string]labels.Set{}
+	for _, c := range list.Items {
+		p.labels[c.Name] = c.Labels
+	}
+	return p.labels, nil
+}
+
+// members reads the SpokeClusters, by the cluster's name.
+func (p *placer) members() (planeneeds.Clusters, error) {
+	if p.spokes != nil {
+		return p.spokes, nil
+	}
+	var err error
+	if p.spokes, err = planeneeds.Load(p.ctx, p.cli); meta.IsNoMatchError(err) && !p.needsPlanes {
+		p.spokes, err = planeneeds.Clusters{}, nil
+	}
+	return p.spokes, err
 }
 
 func (p *placer) has(component string) bool {
 	return slices.ContainsFunc(p.step.Components, func(c common.ApplicationComponent) bool { return c.Name == component })
 }
 
+// recorded is where t last had component go, if it did.
+func (p *placer) recorded(t *topology, component string) *common.ComponentPlacement {
+	i := slices.IndexFunc(p.was, func(w common.ComponentPlacement) bool { return w.Topology == t.name && w.Component == component })
+	if i < 0 {
+		return nil
+	}
+	return &p.was[i]
+}
+
+func (p *placer) mayLeave(component, cluster string) bool {
+	return p.step.Before != nil && p.step.Before.MayLeave(component, cluster)
+}
+
 // everywhere are the placements of component by all topologies.
 func (p *placer) everywhere(component string) ([]v1alpha1.PlacementDecision, error) {
 	var out []v1alpha1.PlacementDecision
 	for _, t := range p.topologies {
-		at, err := p.place(t, component)
+		got, err := p.place(t, component)
 		if err != nil {
 			return nil, err
 		}
-		out = union(out, at)
+		out = union(out, got.at)
 	}
 	needs := p.step.Needs[component]
 	if len(out) == 0 && len(needs) > 0 && !slices.ContainsFunc(p.topologies, func(t *topology) bool { return t.spec.AllowEmpty }) {
@@ -212,12 +286,12 @@ func (p *placer) everywhere(component string) ([]v1alpha1.PlacementDecision, err
 	return out, nil
 }
 
-// place are the placements of component by t.
-func (p *placer) place(t *topology, component string) ([]v1alpha1.PlacementDecision, error) {
+// place is where component goes by t, with those that share its clusters.
+func (p *placer) place(t *topology, component string) (*choice, error) {
 	lead := t.leader(component)
 	key := placing{t, lead}
-	if at, ok := p.done[key]; ok {
-		return at, nil
+	if got := p.done[key]; got != nil {
+		return got, nil
 	}
 	if p.busy[key] {
 		return nil, fmt.Errorf("component %s goes only where it goes itself, by what it reads, depends on and is with", lead)
@@ -225,14 +299,10 @@ func (p *placer) place(t *topology, component string) ([]v1alpha1.PlacementDecis
 	p.busy[key] = true
 	defer delete(p.busy, key)
 
-	at := t.at
-	if want := labels.Set(entryOf(&t.spec, lead).ClusterLabelSelector); len(want) > 0 {
-		at = keep(at, func(d v1alpha1.PlacementDecision) bool { return want.AsSelector().Matches(p.labels[d.Cluster]) })
-		if len(at) == 0 && !t.spec.AllowEmpty {
-			return nil, fmt.Errorf("component %s: no cluster of topology %s has the labels %s", lead, t.name, want)
-		}
+	got, err := p.suits(t, lead)
+	if err != nil {
+		return nil, err
 	}
-
 	var together []string
 	for _, c := range p.step.Components {
 		if t.leader(c.Name) == lead {
@@ -240,37 +310,233 @@ func (p *placer) place(t *topology, component string) ([]v1alpha1.PlacementDecis
 		}
 	}
 	for _, name := range together {
-		needs := p.step.Needs[name]
-		for _, d := range at {
-			if missing := p.planes.Missing(d.Cluster, needs); len(missing) > 0 && t.named(lead) {
-				return nil, fmt.Errorf("%s, which cluster %s doesn't have", planeneeds.Says(missing), d.Cluster)
-			}
+		if err := p.withPlanes(t, got, lead, name); err != nil {
+			return nil, err
 		}
-		at = keep(at, func(d v1alpha1.PlacementDecision) bool { return len(p.planes.Missing(d.Cluster, needs)) == 0 })
+	}
+	if err := p.leaves(t, got, lead); err != nil {
+		return nil, err
 	}
 	for _, name := range together {
-		for _, d := range p.beside(name) {
-			of := d.DependsOn
-			if slices.Contains(together, of) || !p.has(of) {
-				continue
-			}
-			there, err := p.everywhere(of)
-			if err != nil {
-				return nil, err
-			}
-			some := len(at) > 0 && len(there) > 0
-			at = keep(at, func(a v1alpha1.PlacementDecision) bool {
-				return slices.ContainsFunc(there, func(b v1alpha1.PlacementDecision) bool {
-					return a.Cluster == b.Cluster && (d.Namespace != "" || a.Namespace == b.Namespace)
-				})
-			})
-			if some && len(at) == 0 && len(p.topologies) == 1 {
-				return nil, fmt.Errorf("component %s goes only where %s is, and none of those clusters suits it", name, of)
+		if err := p.withRead(got, name, together); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.choose(t, got, lead, together); err != nil {
+		return nil, err
+	}
+	p.done[key] = got
+	return got, nil
+}
+
+// suits are the placements of t whose cluster has the labels that component asks for, or had them when it went there.
+func (p *placer) suits(t *topology, component string) (*choice, error) {
+	got := &choice{at: t.at}
+	want := labels.Set(entryOf(&t.spec, component).ClusterLabelSelector)
+	if len(want) == 0 {
+		return got, nil
+	}
+	known, err := p.known()
+	if err != nil {
+		return nil, err
+	}
+	was := p.recorded(t, component)
+	for _, c := range clustersOf(t.at) {
+		if want.AsSelector().Matches(known[c]) || was == nil || was.Selection != t.selection(component) || !slices.Contains(was.Clusters, c) || p.mayLeave(component, c) {
+			continue
+		}
+		got.staying = append(got.staying, c)
+	}
+	got.at = keep(t.at, func(d v1alpha1.PlacementDecision) bool {
+		return want.AsSelector().Matches(known[d.Cluster]) || slices.Contains(got.staying, d.Cluster)
+	})
+	if len(got.at) == 0 && !t.spec.AllowEmpty {
+		return nil, fmt.Errorf("component %s: no cluster of topology %s has the labels %s", component, t.name, want)
+	}
+	return got, nil
+}
+
+// withPlanes leaves got the clusters that have what component needs, which goes where lead does.
+func (p *placer) withPlanes(t *topology, got *choice, lead, component string) error {
+	needs := p.step.Needs[component]
+	if len(needs) == 0 {
+		return nil
+	}
+	clusters, err := p.members()
+	if err != nil {
+		return err
+	}
+	if t.named(lead) {
+		for _, d := range got.at {
+			if missing := clusters.Missing(d.Cluster, needs); len(missing) > 0 {
+				return fmt.Errorf("%s, which cluster %s doesn't have", planeneeds.Says(missing), d.Cluster)
 			}
 		}
 	}
-	p.done[key] = at
-	return at, nil
+	got.at = keep(got.at, func(d v1alpha1.PlacementDecision) bool { return len(clusters.Missing(d.Cluster, needs)) == 0 })
+	return nil
+}
+
+// leaves refuses to have component leave a cluster that no longer suits it while there is data beside it. What the data
+// belongs to can't be told, so any in the namespace counts. A changed topology, and a cluster that is on its way out, are meant.
+func (p *placer) leaves(t *topology, got *choice, component string) error {
+	was := p.recorded(t, component)
+	if was == nil || was.Selection != t.selection(component) {
+		return nil
+	}
+	on := clustersOf(got.at)
+	for _, c := range was.Clusters {
+		if slices.Contains(on, c) || p.mayLeave(component, c) {
+			continue
+		}
+		known, err := p.known()
+		if err != nil {
+			return err
+		}
+		if _, there := known[c]; !there {
+			continue
+		}
+		members, err := p.members()
+		if err != nil {
+			return err
+		}
+		if sc := members[c]; sc != nil && clusterpool.Leaving(sc) {
+			continue
+		}
+		if data := clusterdata.On(p.hub, p.cli, c, t.namespaces(p.appNs)...); data != nil {
+			return fmt.Errorf("component %s is on cluster %s, which no longer suits it, and moving it could lose data: %s. Annotate the Application with %s: \"%s/%s\" to move it all the same",
+				component, c, data.What(), oam.AnnotationMoveOff, component, c)
+		}
+	}
+	return nil
+}
+
+// withRead leaves got the placements that have what component reads or depends on in its own cluster.
+func (p *placer) withRead(got *choice, component string, together []string) error {
+	for _, d := range p.beside(component) {
+		if slices.Contains(together, d.DependsOn) || !p.has(d.DependsOn) {
+			continue
+		}
+		there, err := p.everywhere(d.DependsOn)
+		if err != nil {
+			return err
+		}
+		some := len(got.at) > 0 && len(there) > 0
+		got.at = keep(got.at, func(a v1alpha1.PlacementDecision) bool {
+			return slices.ContainsFunc(there, func(b v1alpha1.PlacementDecision) bool {
+				return a.Cluster == b.Cluster && (d.Namespace != "" || a.Namespace == b.Namespace)
+			})
+		})
+		if some && len(got.at) == 0 && len(p.topologies) == 1 {
+			return fmt.Errorf("component %s goes only where %s is, and none of those clusters suits it", component, d.DependsOn)
+		}
+	}
+	return nil
+}
+
+// choose leaves got no more clusters than component may be on: those it is on, then those that are ready, then those with the
+// fewest components, then by name.
+func (p *placer) choose(t *topology, got *choice, component string, together []string) error {
+	got.suitable = clustersOf(got.at)
+	most := maxClusters(&t.spec, component)
+	if most == 0 || len(got.suitable) <= most {
+		return nil
+	}
+	was := p.recorded(t, component)
+	if was == nil && !p.has(component) {
+		return fmt.Errorf("component %s goes where %s does, which has no cluster yet: deploy %s first, or in the same step", together[0], component, component)
+	}
+	var on []string
+	switch {
+	case was != nil:
+		on = was.Clusters
+	case p.step.Before != nil:
+		on = p.step.Before.Runs(component)
+	}
+	members, err := p.members()
+	if err != nil {
+		return err
+	}
+	load, err := p.components(together)
+	if err != nil {
+		return err
+	}
+	last := func(no bool) int {
+		if no {
+			return 1
+		}
+		return 0
+	}
+	order := slices.Clone(got.suitable)
+	slices.SortStableFunc(order, func(a, b string) int {
+		return cmp.Or(
+			last(!slices.Contains(on, a))-last(!slices.Contains(on, b)),
+			last(members[a] != nil && !minclusters.Ready(members[a]))-last(members[b] != nil && !minclusters.Ready(members[b])),
+			load[a]-load[b])
+	})
+	chosen := order[:most]
+	got.at = keep(got.at, func(d v1alpha1.PlacementDecision) bool { return slices.Contains(chosen, d.Cluster) })
+	return nil
+}
+
+// components is how many components each cluster has, of all Applications, but for those of this one in except.
+func (p *placer) components(except []string) (map[string]int, error) {
+	if p.load == nil {
+		var apps v1beta1.ApplicationList
+		if err := p.cli.List(p.hub, &apps); err != nil {
+			return nil, fmt.Errorf("failed to count the components of clusters: %w", err)
+		}
+		p.load = map[string]map[string]bool{}
+		for i := range apps.Items {
+			app := &apps.Items[i]
+			own := app.Namespace == p.appNs && app.Name == p.step.App
+			for _, s := range app.Status.Services {
+				if !own || !p.has(s.Name) {
+					p.counts(cmp.Or(s.Cluster, multicluster.ClusterLocalName), app.Namespace+"/"+app.Name+"/"+s.Name)
+				}
+			}
+			for _, w := range app.Status.Placements {
+				for _, c := range w.Clusters {
+					if !own {
+						p.counts(c, app.Namespace+"/"+app.Name+"/"+w.Component)
+					}
+				}
+			}
+		}
+	}
+	out := map[string]int{}
+	for c, all := range p.load {
+		out[c] = len(all)
+	}
+	// This Application's own by what is decided of them, and by what was where nothing is yet.
+	for _, c := range p.step.Components {
+		if slices.Contains(except, c.Name) {
+			continue
+		}
+		on := map[string]bool{}
+		for _, t := range p.topologies {
+			if got := p.done[placing{t, t.leader(c.Name)}]; got != nil {
+				for _, d := range got.at {
+					on[d.Cluster] = true
+				}
+			} else if was := p.recorded(t, c.Name); was != nil {
+				for _, d := range was.Clusters {
+					on[d] = true
+				}
+			}
+		}
+		for cluster := range on {
+			out[cluster]++
+		}
+	}
+	return out, nil
+}
+
+func (p *placer) counts(cluster, component string) {
+	if p.load[cluster] == nil {
+		p.load[cluster] = map[string]bool{}
+	}
+	p.load[cluster][component] = true
 }
 
 // beside are what component reads or depends on in its own cluster.

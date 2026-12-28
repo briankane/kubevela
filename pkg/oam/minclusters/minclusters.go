@@ -53,7 +53,7 @@ func Says(needs []Need) string {
 	return strings.Join(out, ", ")
 }
 
-// Fleet is where components are that need a number of clusters, and the clusters that don't count towards it.
+// Fleet is where components can be that need a number of clusters, and the clusters that don't count towards it.
 type Fleet struct {
 	placements []placement
 	out        map[string]bool
@@ -79,6 +79,9 @@ func Load(ctx context.Context, apps, clusters client.Reader) (*Fleet, error) {
 		}
 		for _, p := range app.Status.Placements {
 			if p.MinClusters > 0 {
+				if len(p.Suitable) > 0 {
+					p.Clusters = p.Suitable
+				}
 				f.placements = append(f.placements, placement{client.ObjectKeyFromObject(app), p})
 			}
 		}
@@ -94,7 +97,7 @@ func Load(ctx context.Context, apps, clusters client.Reader) (*Fleet, error) {
 	for i := range spokes.Items {
 		sc := &spokes.Items[i]
 		known[sc.Name] = true
-		if !ready(sc) {
+		if !Ready(sc) {
 			f.out[sc.Name] = true
 		}
 	}
@@ -116,7 +119,8 @@ func Load(ctx context.Context, apps, clusters client.Reader) (*Fleet, error) {
 	return f, nil
 }
 
-func ready(sc *v1beta1.SpokeCluster) bool {
+// Ready is whether sc counts as a cluster to run on.
+func Ready(sc *v1beta1.SpokeCluster) bool {
 	h := sc.Status.Health
 	return !clusterpool.Leaving(sc) && sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.Status == v1beta1.SpokeHealthy
 }

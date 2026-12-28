@@ -96,8 +96,8 @@ func AtStake(members []*v1beta1.SpokeCluster) []*v1beta1.SpokeCluster {
 	})
 }
 
-// On is what is on cluster, or nil where that is nothing. cli has to reach it.
-func On(ctx context.Context, cli client.Reader, cluster string) *Data {
+// On is what is on cluster, in namespaces where any are given, or nil where that is nothing. cli has to reach it.
+func On(ctx context.Context, cli client.Reader, cluster string, namespaces ...string) *Data {
 	ctx, cancel := context.WithTimeout(pkgmulticluster.WithCluster(ctx, cluster), timeout)
 	defer cancel()
 	var claims corev1.PersistentVolumeClaimList
@@ -105,16 +105,16 @@ func On(ctx context.Context, cli client.Reader, cluster string) *Data {
 		return &Data{Cluster: cluster, Err: err}
 	}
 	bound := slices.DeleteFunc(claims.Items, func(c corev1.PersistentVolumeClaim) bool {
-		return c.Status.Phase != corev1.ClaimBound || c.Annotations[v1beta1.AnnotationDisposableData] == "true"
+		return len(namespaces) > 0 && !slices.Contains(namespaces, c.Namespace) || c.Status.Phase != corev1.ClaimBound || c.Annotations[v1beta1.AnnotationDisposableData] == "true"
 	})
 	if len(bound) == 0 {
 		return nil
 	}
 	// Where namespaces can't be read, none of them is known to be disposable.
 	disposable := map[string]bool{}
-	var namespaces corev1.NamespaceList
-	if err := cli.List(ctx, &namespaces); err == nil {
-		for _, ns := range namespaces.Items {
+	var all corev1.NamespaceList
+	if err := cli.List(ctx, &all); err == nil {
+		for _, ns := range all.Items {
 			disposable[ns.Name] = ns.Annotations[v1beta1.AnnotationDisposableData] == "true"
 		}
 	}

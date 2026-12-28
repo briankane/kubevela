@@ -54,6 +54,10 @@ func TestPlacementsAreCounted(t *testing.T) {
 		topology("dev", `{"clusterLabelSelector":{"env":"dev"}}`))
 	require.NoError(t, err)
 	require.Equal(t, []string{"prod", "dev"}, got.Topologies)
+	for i := range got.Recorded {
+		require.NotEmpty(t, got.Recorded[i].Selection)
+		got.Recorded[i].Selection = ""
+	}
 	require.Equal(t, []apicommon.ComponentPlacement{
 		{Component: "website", Topology: "prod", Clusters: []string{"a", "b"}, MinClusters: 3},
 		{Component: "db", Topology: "prod", Clusters: []string{"a", "b"}, MinClusters: 1},
@@ -63,5 +67,5 @@ func TestPlacementsAreCounted(t *testing.T) {
 	_, err = run(topology("inline-topology-policy-0", `{"clusterLabelSelector":{"env":"prod"},"minClusters":2}`))
 	require.ErrorContains(t, err, "put it in the Application's policies")
 	_, err = run(topology("prod", `{"clusters":["a"],"minClusters":2}`))
-	require.ErrorContains(t, err, "topology policy prod: minClusters and components go with")
+	require.ErrorContains(t, err, "topology policy prod: minClusters, maxClusters and components go with")
 }

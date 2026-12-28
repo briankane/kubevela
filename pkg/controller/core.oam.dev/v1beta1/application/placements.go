@@ -18,23 +18,39 @@ package application
 
 import (
 	"cmp"
+	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
 )
 
 // enoughClustersCondition is False while a component goes to fewer clusters than its topology's minClusters. It holds nothing
 // up, and the Application's health doesn't count it.
 const enoughClustersCondition = "EnoughClusters"
+
+// clustersSuitCondition is False while a component stays on a cluster that lost a label it asks for.
+const clustersSuitCondition = "ClustersSuit"
+
+// leavingRequeue is how soon a component's leaving a cluster is looked at again.
+const leavingRequeue = 15 * time.Second
 
 // recordedPlacements are what the deploy steps of a reconcile recorded. Steps run in parallel.
 type recordedPlacements struct {
@@ -45,6 +61,42 @@ type recordedPlacements struct {
 type recordedPlacement struct {
 	topologies, components []string
 	at                     []common.ComponentPlacement
+}
+
+// applicationPlacements are where the topologies of h's Application have its components go.
+type applicationPlacements struct{ h *AppHandler }
+
+// Was implements policy.Before, with what this reconcile has recorded so far.
+func (a applicationPlacements) Was() []common.ComponentPlacement {
+	a.h.placements.mu.Lock()
+	defer a.h.placements.mu.Unlock()
+	return a.h.placements.over(a.h.app.Status.Placements)
+}
+
+// Runs implements policy.Before.
+func (a applicationPlacements) Runs(component string) []string {
+	var out []string
+	for _, mr := range a.h.resourceKeeper.RecordedComponentResources(component) {
+		if c := cmp.Or(mr.Cluster, multicluster.ClusterLocalName); !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// MayLeave implements policy.Before.
+func (a applicationPlacements) MayLeave(component, cluster string) bool {
+	for _, m := range strings.Split(a.h.app.GetAnnotations()[oam.AnnotationMoveOff], ",") {
+		if strings.TrimSpace(m) == component+"/"+cluster {
+			return true
+		}
+	}
+	return false
+}
+
+// Record implements types.Placements.
+func (a applicationPlacements) Record(topologies, components []string, at []common.ComponentPlacement) {
+	a.h.placements.record(topologies, components, at)
 }
 
 func (r *recordedPlacements) record(topologies, components []string, at []common.ComponentPlacement) {
@@ -58,13 +110,7 @@ func (r *recordedPlacements) record(topologies, components []string, at []common
 func (h *AppHandler) reportPlacements(af *appfile.Appfile, status *common.AppStatus) {
 	h.placements.mu.Lock()
 	defer h.placements.mu.Unlock()
-	all := status.Placements
-	for _, r := range h.placements.runs {
-		all = slices.DeleteFunc(all, func(p common.ComponentPlacement) bool {
-			return slices.Contains(r.topologies, p.Topology) && slices.Contains(r.components, p.Component)
-		})
-		all = append(all, r.at...)
-	}
+	all := h.placements.over(status.Placements)
 	all = slices.DeleteFunc(all, func(p common.ComponentPlacement) bool {
 		return !slices.ContainsFunc(af.Components, func(c common.ApplicationComponent) bool { return c.Name == p.Component }) ||
 			!slices.ContainsFunc(af.Policies, func(a v1beta1.AppPolicy) bool { return a.Name == p.Topology })
@@ -77,12 +123,149 @@ func (h *AppHandler) reportPlacements(af *appfile.Appfile, status *common.AppSta
 	}
 	status.Placements = all
 
-	was := status.GetCondition(enoughClustersCondition)
-	now := condition.Condition{Type: enoughClustersCondition, Status: corev1.ConditionTrue, Reason: "Enough", LastTransitionTime: metav1.NewTime(time.Now())}
-	if few := pkgpolicy.BelowMinimum(all); few != "" {
-		now.Status, now.Reason, now.Message = corev1.ConditionFalse, "BelowMinimum", few
-	} else if was.Status != corev1.ConditionFalse {
+	setUnless(status, enoughClustersCondition, "Enough", "BelowMinimum", pkgpolicy.BelowMinimum(all))
+	setUnless(status, clustersSuitCondition, "Suit", "LabelsGone", pkgpolicy.Staying(all))
+}
+
+// setUnless has the condition typ False while wrong says something. Until it first does, there is no such condition.
+func setUnless(status *common.AppStatus, typ condition.ConditionType, right, reason, wrong string) {
+	now := condition.Condition{Type: typ, Status: corev1.ConditionTrue, Reason: condition.ConditionReason(right), LastTransitionTime: metav1.NewTime(time.Now())}
+	if wrong != "" {
+		now.Status, now.Reason, now.Message = corev1.ConditionFalse, condition.ConditionReason(reason), wrong
+	} else if status.GetCondition(typ).Status != corev1.ConditionFalse {
 		return
 	}
 	status.SetConditions(now)
+}
+
+// over is was with the runs of this reconcile in place of what they are about. What a component left is kept as Leaving. The
+// caller holds the lock.
+func (r *recordedPlacements) over(was []common.ComponentPlacement) []common.ComponentPlacement {
+	all := slices.Clone(was)
+	for _, run := range r.runs {
+		var before []common.ComponentPlacement
+		all = slices.DeleteFunc(all, func(p common.ComponentPlacement) bool {
+			about := slices.Contains(run.topologies, p.Topology) && slices.Contains(run.components, p.Component)
+			if about {
+				before = append(before, p)
+			}
+			return about
+		})
+		for _, p := range run.at {
+			for _, b := range before {
+				if b.Topology == p.Topology && b.Component == p.Component {
+					p.Leaving = left(append(slices.Clone(b.Clusters), b.Leaving...), p.Clusters)
+				}
+			}
+			all = append(all, p)
+		}
+	}
+	return all
+}
+
+// left are those of was that are not among now, each once, or nil.
+func left(was, now []string) []string {
+	var out []string
+	for _, c := range was {
+		if !slices.Contains(now, c) && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// leaveClusters removes what components still have on clusters they left, now that they are up where they went, and says
+// whether any of it is still there.
+func (h *AppHandler) leaveClusters(ctx context.Context, af *appfile.Appfile, status *common.AppStatus) (still bool, err error) {
+	for i := range status.Placements {
+		p := &status.Placements[i]
+		if len(p.Leaving) == 0 {
+			continue
+		}
+		stays, err := h.placedOtherwise(ctx, af, status, p)
+		if err != nil {
+			return true, err
+		}
+		var leaving []string
+		for _, c := range p.Leaving {
+			if stays[c] {
+				continue
+			}
+			// A step that names clusters itself may have put it there in this run.
+			if slices.ContainsFunc(h.services, func(s common.ApplicationComponentStatus) bool {
+				return s.Name == p.Component && cmp.Or(s.Cluster, multicluster.ClusterLocalName) == c
+			}) {
+				leaving = append(leaving, c)
+				continue
+			}
+			gone, err := h.leave(ctx, p.Component, c)
+			if err != nil {
+				return true, fmt.Errorf("removing component %s from cluster %s: %w", p.Component, c, err)
+			}
+			if !gone {
+				leaving, still = append(leaving, c), true
+			}
+		}
+		p.Leaving = leaving
+	}
+	return still, nil
+}
+
+// placedOtherwise are the clusters that a topology other than p's has p's component go to. One that recorded nothing of it has
+// it go wherever it comes to.
+func (h *AppHandler) placedOtherwise(ctx context.Context, af *appfile.Appfile, status *common.AppStatus, p *common.ComponentPlacement) (map[string]bool, error) {
+	on := map[string]bool{}
+	for _, t := range af.Policies {
+		if t.Type != v1alpha1.TopologyPolicyType || t.Name == p.Topology {
+			continue
+		}
+		i := slices.IndexFunc(status.Placements, func(o common.ComponentPlacement) bool { return o.Component == p.Component && o.Topology == t.Name })
+		if i >= 0 {
+			for _, c := range status.Placements[i].Clusters {
+				on[c] = true
+			}
+			continue
+		}
+		at, err := pkgpolicy.GetPlacementsFromTopologyPolicies(ctx, h.Client, h.app.Namespace, []v1beta1.AppPolicy{t}, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range at {
+			on[d.Cluster] = true
+		}
+	}
+	return on, nil
+}
+
+// leave removes what component has on cluster, and says when that is gone, or can't be reached any more as the cluster is.
+func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool, error) {
+	if _, err := multicluster.GetVirtualCluster(ctx, h.Client, cluster); err != nil {
+		if multicluster.IsClusterNotExists(err) {
+			return true, nil
+		}
+		return false, err
+	}
+	gone, remove := true, []*unstructured.Unstructured{}
+	for _, mr := range h.resourceKeeper.RecordedComponentResources(component) {
+		if cmp.Or(mr.Cluster, multicluster.ClusterLocalName) != cluster || mr.SkipGC {
+			continue
+		}
+		live := mr.ToUnstructured()
+		err := h.Client.Get(pkgmulticluster.WithCluster(ctx, mr.Cluster), client.ObjectKeyFromObject(live), live)
+		if kerrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		gone = false
+		if live.GetDeletionTimestamp() == nil {
+			remove = append(remove, mr.ToUnstructured())
+		}
+	}
+	if len(remove) == 0 {
+		return gone, nil
+	}
+	return false, h.resourceKeeper.Delete(ctx, remove)
 }

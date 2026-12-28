@@ -112,7 +112,7 @@ func (h *AppHandler) GenerateApplicationSteps(ctx monitorContext.Context,
 		WorkloadRender: func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error) {
 			return appParser.ParseComponentFromRevisionAndClient(ctx, comp, appRev)
 		},
-		RecordPlacements: h.placements.record,
+		Placements: applicationPlacements{h},
 
 		App:       app,
 		AppLabels: appLabels,

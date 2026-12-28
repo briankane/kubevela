@@ -43,6 +43,10 @@ func TestKeep(t *testing.T) {
 		a.Status.Placements = []apicommon.ComponentPlacement{{Component: "website", Topology: "prod", MinClusters: least, Clusters: clusters}}
 		return a
 	}
+	mayMove := app("a", 1, "x")
+	mayMove.Status.Placements[0].Suitable = []string{"x", "y"}
+	stuck := app("a", 1, "x")
+	stuck.Status.Placements[0].Suitable = []string{"x", "sick"}
 	plain := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "plain", Namespace: types.DefaultKubeVelaNS,
 		Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate"}},
 		Data: map[string][]byte{"endpoint": []byte("https://plain")}}
@@ -64,6 +68,8 @@ func TestKeep(t *testing.T) {
 		"one that is gone doesn't count":       {app: app("a", 1, "x", "gone"), cluster: "x", want: "component website of shop/a needs 1 cluster"},
 		"the hub counts":                       {app: app("a", 1, "x", "local"), cluster: "x"},
 		"one that is sick may go":              {app: app("a", 2, "x", "sick"), cluster: "sick"},
+		"it can go to another":                 {app: mayMove, cluster: "x"},
+		"it can't, as that one is sick":        {app: stuck, cluster: "x", want: "component website of shop/a needs 1 cluster"},
 		"one picked before it doesn't count":   {app: app("a", 1, "x", "y"), cluster: "x", gone: "y", want: "component website of shop/a needs 1 cluster"},
 	} {
 		t.Run(name, func(t *testing.T) {

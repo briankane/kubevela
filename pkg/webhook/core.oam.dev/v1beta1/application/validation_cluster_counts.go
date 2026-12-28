@@ -25,6 +25,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
+	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
@@ -45,6 +46,7 @@ func validateClusterCounts(app *v1beta1.Application) field.ErrorList {
 			names = append(names, c.Name)
 		}
 	}
+	dependencies := sources.Dependencies(app.Spec.Components, app.Annotations)
 	for i, p := range app.Spec.Policies {
 		spec := &v1alpha1.TopologyPolicySpec{}
 		if p.Type != v1alpha1.TopologyPolicyType || p.Properties == nil || utils.StrictUnmarshal(p.Properties.Raw, spec) != nil {
@@ -54,6 +56,9 @@ func validateClusterCounts(app *v1beta1.Application) field.ErrorList {
 		if err := pkgpolicy.CheckClusterCounts(spec); err != nil {
 			errs = append(errs, field.Invalid(path, p.Name, err.Error()))
 			continue
+		}
+		if err := pkgpolicy.CheckReaders(spec, dependencies); err != nil {
+			errs = append(errs, field.Invalid(path, p.Name, err.Error()))
 		}
 		for j, c := range spec.Components {
 			if !slices.Contains(names, c.Name) {

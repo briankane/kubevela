@@ -513,6 +513,18 @@ type ComponentPlacement struct {
 	// MinClusters is how many clusters the component needs.
 	// +optional
 	MinClusters int `json:"minClusters,omitempty"`
+	// Suitable are all the clusters it could go to, where maxClusters has it on fewer.
+	// +optional
+	Suitable []string `json:"suitable,omitempty"`
+	// Staying are those of Clusters that lost a label the component asks for. It stays until it is allowed to move.
+	// +optional
+	Staying []string `json:"staying,omitempty"`
+	// Leaving are the clusters it was on and that still have something of it.
+	// +optional
+	Leaving []string `json:"leaving,omitempty"`
+	// Selection is a hash of what the topology asked of clusters, which tells a changed topology from a changed cluster.
+	// +optional
+	Selection string `json:"selection,omitempty"`
 }
 
 // ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.

@@ -17,14 +17,25 @@ limitations under the License.
 package application
 
 import (
+	"context"
 	"testing"
 
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 func TestPlacementsAreReported(t *testing.T) {
@@ -70,4 +81,90 @@ func TestPlacementsAreReported(t *testing.T) {
 	af.Policies = nil
 	report()
 	require.Nil(t, status.Placements)
+}
+
+// leavingKeeper has what it is given, and deletes it from cli.
+type leavingKeeper struct {
+	resourcekeeper.ResourceKeeper
+	cli     client.Client
+	managed map[string][]v1beta1.ManagedResource
+	deleted []string
+}
+
+func (k *leavingKeeper) RecordedComponentResources(component string) []v1beta1.ManagedResource {
+	return k.managed[component]
+}
+
+func (k *leavingKeeper) Delete(ctx context.Context, all []*unstructured.Unstructured, _ ...resourcekeeper.DeleteOption) error {
+	for _, o := range all {
+		k.deleted = append(k.deleted, oam.GetCluster(o)+"/"+o.GetName())
+		if err := k.cli.Delete(ctx, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestAComponentLeavesItsClusters(t *testing.T) {
+	multicluster.ClusterGatewaySecretNamespace = "vela-system"
+	ctx := context.Background()
+	objects := []client.Object{}
+	for _, name := range []string{"a", "b"} {
+		objects = append(objects, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system",
+			Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate"}}, Data: map[string][]byte{"endpoint": []byte("https://" + name)}})
+	}
+	on := func(name, cluster string, skip bool) v1beta1.ManagedResource {
+		objects = append(objects, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name}})
+		return v1beta1.ManagedResource{SkipGC: skip, ClusterObjectReference: common.ClusterObjectReference{Cluster: cluster,
+			ObjectReference: corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Namespace: "shop", Name: name}}}
+	}
+	keeper := &leavingKeeper{managed: map[string][]v1beta1.ManagedResource{
+		"db":  {on("db-a", "a", false), on("db-a-kept", "a", true), on("db-b", "b", false)},
+		"web": {on("web-a", "a", false)},
+	}}
+	keeper.cli = fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(objects...).Build()
+	h := &AppHandler{Client: keeper.cli, resourceKeeper: keeper, app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop"}}}
+	h.app.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a"}, Leaving: []string{"gone"}}}
+	af := &appfile.Appfile{Components: []common.ApplicationComponent{{Name: "db"}}, Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology"}}}
+
+	applicationPlacements{h}.Record([]string{"prod"}, []string{"db"}, []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"b"}}})
+	require.Equal(t, []string{"a", "gone"}, applicationPlacements{h}.Was()[0].Leaving)
+	h.reportPlacements(af, &h.app.Status)
+	require.Equal(t, []string{"a", "gone"}, h.app.Status.Placements[0].Leaving)
+
+	h.services = []common.ApplicationComponentStatus{{Name: "db", Cluster: "a"}}
+	still, err := h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.False(t, still)
+	require.Empty(t, keeper.deleted, "this run had something else put it there")
+	require.Equal(t, []string{"a"}, h.app.Status.Placements[0].Leaving, "there is nothing to wait for of a cluster that is gone")
+
+	h.services = nil
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.True(t, still)
+	require.Equal(t, []string{"a/db-a"}, keeper.deleted, "web, what is never removed, and what is on b stay")
+
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.False(t, still)
+	require.Empty(t, h.app.Status.Placements[0].Leaving)
+
+	// Another topology has it on a all the same.
+	h.app.Status.Placements[0].Leaving = []string{"a"}
+	af.Policies = append(af.Policies, v1beta1.AppPolicy{Name: "more", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(`{"clusters":["a"]}`)}})
+	keeper.managed["db"] = keeper.managed["web"]
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.False(t, still)
+	require.Equal(t, []string{"a/db-a"}, keeper.deleted)
+}
+
+func TestMayLeave(t *testing.T) {
+	a := applicationPlacements{&AppHandler{app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{oam.AnnotationMoveOff: "db/a, web/b"}}}}}
+	require.True(t, a.MayLeave("db", "a"))
+	require.True(t, a.MayLeave("web", "b"))
+	require.False(t, a.MayLeave("db", "b"))
+	a.h.app.Annotations = nil
+	require.False(t, a.MayLeave("db", "a"))
 }

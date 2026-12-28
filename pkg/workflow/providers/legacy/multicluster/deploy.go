@@ -69,7 +69,7 @@ type DeployWorkflowStepExecutor interface {
 }
 
 // NewDeployWorkflowStepExecutor .
-func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, renderer oamprovidertypes.WorkloadRender, record oamprovidertypes.RecordPlacements, parameter DeployParameter) DeployWorkflowStepExecutor {
+func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, renderer oamprovidertypes.WorkloadRender, placements oamprovidertypes.Placements, parameter DeployParameter) DeployWorkflowStepExecutor {
 	return &deployWorkflowStepExecutor{
 		cli:         cli,
 		af:          af,
@@ -77,7 +77,7 @@ func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply
 		healthCheck: healthCheck,
 		renderer:    renderer,
 		parameter:   parameter,
-		record:      record,
+		placements:  placements,
 	}
 }
 
@@ -88,7 +88,7 @@ type deployWorkflowStepExecutor struct {
 	healthCheck oamprovidertypes.ComponentHealthCheck
 	renderer    oamprovidertypes.WorkloadRender
 	parameter   DeployParameter
-	record      oamprovidertypes.RecordPlacements
+	placements  oamprovidertypes.Placements
 }
 
 // Deploy execute deploy workflow step
@@ -108,7 +108,10 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 	if err != nil {
 		return false, "", err
 	}
-	step := pkgpolicy.Step{Policies: policies, Components: components, Dependencies: executor.af.Dependencies}
+	step := pkgpolicy.Step{Policies: policies, Components: components, Dependencies: executor.af.Dependencies, App: executor.af.Name}
+	if executor.placements != nil {
+		step.Before = executor.placements
+	}
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
 		if step.Needs, err = executor.renderer.PlaneNeeds(ctx, components); err != nil {
 			return false, "", err
@@ -118,12 +121,12 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 	if err != nil {
 		return false, "", err
 	}
-	if executor.record != nil {
+	if executor.placements != nil {
 		names := make([]string, len(components))
 		for i, c := range components {
 			names[i] = c.Name
 		}
-		executor.record(placed.Topologies, names, placed.Recorded)
+		executor.placements.Record(placed.Topologies, names, placed.Recorded)
 	}
 	components, err = pkgpolicy.ReplicateComponents(policies, components)
 	if err != nil {

@@ -742,10 +742,33 @@ spec:
                       type: array
                     component:
                       type: string
+                    leaving:
+                      description: Leaving are the clusters it was on and that still
+                        have something of it.
+                      items:
+                        type: string
+                      type: array
                     minClusters:
                       description: MinClusters is how many clusters the component
                         needs.
                       type: integer
+                    selection:
+                      description: Selection is a hash of what the topology asked
+                        of clusters, which tells a changed topology from a changed
+                        cluster.
+                      type: string
+                    staying:
+                      description: Staying are those of Clusters that lost a label
+                        the component asks for. It stays until it is allowed to move.
+                      items:
+                        type: string
+                      type: array
+                    suitable:
+                      description: Suitable are all the clusters it could go to, where
+                        maxClusters has it on fewer.
+                      items:
+                        type: string
+                      type: array
                     topology:
                       description: Topology is the name of the policy.
                       type: string

@@ -45,6 +45,9 @@ type TopologyPolicySpec struct {
 	// Application's status says so. Exclusive to Clusters.
 	// +optional
 	MinClusters *int `json:"minClusters,omitempty"`
+	// MaxClusters is how many clusters each component may be on, which KubeVela then chooses. Exclusive to Clusters.
+	// +optional
+	MaxClusters *int `json:"maxClusters,omitempty"`
 	// Components are those whose clusters differ from the others'. Exclusive to Clusters.
 	// +optional
 	Components []ComponentClusters `json:"components,omitempty"`
@@ -57,6 +60,9 @@ type ComponentClusters struct {
 	// MinClusters takes the place of the topology's.
 	// +optional
 	MinClusters *int `json:"minClusters,omitempty"`
+	// MaxClusters takes the place of the topology's.
+	// +optional
+	MaxClusters *int `json:"maxClusters,omitempty"`
 	// ClusterLabelSelector are labels a cluster needs for this component, besides what the topology asks.
 	// +optional
 	ClusterLabelSelector map[string]string `json:"clusterLabelSelector,omitempty"`
