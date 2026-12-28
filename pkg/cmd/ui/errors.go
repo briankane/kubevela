@@ -19,6 +19,8 @@ package ui
 import (
 	"errors"
 	"fmt"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // The codes a vela command exits with.
@@ -66,6 +68,9 @@ func ExitCode(err error) int {
 	var e *ExitError
 	if errors.As(err, &e) {
 		return e.Code
+	}
+	if apierrors.IsForbidden(err) {
+		return CodeNotPermitted // the hub's own refusal, by a role or an admission policy
 	}
 	return CodeFailed
 }
