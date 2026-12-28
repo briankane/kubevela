@@ -511,6 +511,15 @@ func TestTenantController(t *testing.T) {
 		refused(t, "risk's admin takes the project", "admin of both Tenants", func() error {
 			return e.as("rae", "risk-leads").Create(ctx, moved())
 		})
+		// The project deploys to payments-api-dev, so risk has to allow it.
+		risk := &v1alpha1.Tenant{}
+		if err := e.admin.Get(ctx, client.ObjectKey{Name: "risk"}, risk); err != nil {
+			t.Fatal(err)
+		}
+		risk.Spec.AllowedDestinations = []v1alpha1.DestinationSelector{{Clusters: []string{"local"}, Envs: []string{"payments-*"}}}
+		if err := e.admin.Update(ctx, risk); err != nil {
+			t.Fatal(err)
+		}
 		eventually(t, "acme's admin moves it", func() error {
 			return e.as("ada", "acme-platform").Create(ctx, moved())
 		})

@@ -453,6 +453,19 @@ func TestAssumedRoles(t *testing.T) {
 		}
 	})
 
+	t.Run("only a hub admin says who holds what on joined clusters", func(t *testing.T) {
+		refused(t, "somebody who writes in vela-system", "only a hub admin", func() error {
+			return e.as("pat").Create(ctx, clusterAccess(samReads), client.DryRunAll)
+		})
+		eventually(t, "a hub admin", func() error { return e.admin.Create(ctx, clusterAccess(samReads)) })
+		refused(t, "removing it", "only a hub admin", func() error {
+			return e.as("pat").Delete(ctx, clusterAccess(samReads), client.DryRunAll)
+		})
+		if err := e.admin.Delete(ctx, clusterAccess(samReads)); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("admission holds the requester and the minter", func(t *testing.T) {
 		pub, _, _ := sessions.NewKey()
 		forged := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "forged",

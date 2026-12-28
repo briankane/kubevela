@@ -80,7 +80,7 @@ AUDIT LOGS: configs.vela.oam.dev takes the values of sensitive Configs in its re
          - group: vela.oam.dev
            resources: ["configs"]
 {{- end }}
-{{- if and (not .Values.authorization.definitionValidationEnabled) (not .Values.authentication.enabled) }}
+{{- if and (not .Values.tenancy.enabled) (not .Values.authorization.definitionValidationEnabled) (not .Values.authentication.enabled) }}
 
 SECURITY RECOMMENDATION: Both authentication and definition validation are disabled.
    If KubeVela is running with cluster-admin or other high-level permissions,

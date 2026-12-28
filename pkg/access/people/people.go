@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	authnv1 "k8s.io/api/authentication/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -70,6 +71,28 @@ func Username(ctx context.Context, c client.Reader, user, credential string) (st
 		}
 	}
 	return "", ErrUnnamed
+}
+
+// SessionOpen reports whether whoever made a request as user, with credential, may still act so: a role is held only while
+// the session the credential belongs to is open, and any other user is not in one.
+func SessionOpen(ctx context.Context, c client.Reader, user, credential string, now time.Time) (bool, error) {
+	ns, role, ok := sessions.RoleOf(user)
+	if !ok {
+		return true, nil
+	}
+	if credential == "" {
+		return false, nil
+	}
+	var list accessv1alpha1.AccessSessionList
+	if err := c.List(ctx, &list, client.InNamespace(ns)); err != nil {
+		return false, err
+	}
+	for _, s := range list.Items {
+		if s.Status.CredentialID == credential && s.Spec.Role == role {
+			return s.Status.Phase == accessv1alpha1.SessionOpen && s.Status.ExpiresAt != nil && now.Before(s.Status.ExpiresAt.Time), nil
+		}
+	}
+	return false, nil
 }
 
 // Behind is the username to record beside a request made in a role, which outlives the role's session: whoever opened

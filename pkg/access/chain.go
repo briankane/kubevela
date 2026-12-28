@@ -44,8 +44,8 @@ const LabelPrivate = "access.oam.dev/private"
 // The Configs in vela-system that are KubeVela's own settings: those it reads by name, and those of the templates its
 // access rules are written with.
 var (
-	settingsConfigs   = []string{"access-roles", "identity-links", "tenancy"}
-	settingsTemplates = []string{"access-roles", "identity-links", "tenancy", "namespace-access", "namespace-sharing", "cluster-scoped-access", "platform-namespace-access"}
+	settingsConfigs   = []string{"access-roles", "identity-links", "tenancy", "cluster-access"}
+	settingsTemplates = []string{"access-roles", "identity-links", "tenancy", "cluster-access", "namespace-access", "namespace-sharing", "cluster-scoped-access", "platform-namespace-access"}
 )
 
 // IsSettings reports whether the Config name in namespace, of template, is one of KubeVela's own settings. They name

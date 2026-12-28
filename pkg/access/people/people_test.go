@@ -19,6 +19,7 @@ package people
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
@@ -108,5 +109,29 @@ func TestWhoIsRecordedBesideARequest(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, tc.behind, behind)
 		require.Equal(t, tc.recorded, Recorded(tc.user, behind))
+	}
+}
+
+func TestSessionOpen(t *testing.T) {
+	ctx, now := context.Background(), time.Now()
+	const role = "system:serviceaccount:vela-system:vela-role-clusters-full"
+	held := func(name, credential string, phase accessv1alpha1.SessionPhase, expires time.Time) *accessv1alpha1.AccessSession {
+		return &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name}, Spec: accessv1alpha1.AccessSessionSpec{Role: "clusters-full"},
+			Status: accessv1alpha1.AccessSessionStatus{Phase: phase, CredentialID: credential, ExpiresAt: &metav1.Time{Time: expires}}}
+	}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		held("open", "JTI=open", accessv1alpha1.SessionOpen, now.Add(time.Hour)), held("ended", "JTI=ended", accessv1alpha1.SessionEnded, now.Add(time.Hour)),
+		held("late", "JTI=late", accessv1alpha1.SessionOpen, now.Add(-time.Second))).Build()
+	for _, tc := range []struct {
+		user, credential string
+		want             bool
+	}{
+		{user: "sam", want: true}, {user: "system:serviceaccount:ci:deployer", credential: "JTI=x", want: true},
+		{user: role, credential: "JTI=open", want: true}, {user: role, credential: "JTI=ended"}, {user: role, credential: "JTI=late"},
+		{user: role, credential: "JTI=forgotten"}, {user: role},
+	} {
+		got, err := SessionOpen(ctx, c, tc.user, tc.credential, now)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got, "%s %s", tc.user, tc.credential)
 	}
 }

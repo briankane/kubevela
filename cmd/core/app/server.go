@@ -1064,6 +1064,12 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
 			return err
 		}
+		if coreOptions.MultiCluster.EnableClusterGateway {
+			if err := (&tenancyctrl.ClusterAccess{Client: manager.GetClient(), Clusters: tenants}).SetupWithManager(manager); err != nil {
+				klog.ErrorS(err, "Unable to setup the controller of access to joined clusters")
+				return err
+			}
+		}
 		if err := (&tenancyctrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the controller publishing Tenant planes and blueprints")
 			return err
