@@ -18,9 +18,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	"github.com/spf13/cobra"
@@ -37,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -115,8 +118,11 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			c := f.Client()
+			c, u := f.Client(), NewUI(streams)
 			st, err := loadTenancyState(ctx, c)
+			if apierrors.IsForbidden(err) {
+				return moveAsTenantAdmin(ctx, u, c, args[0], to, as, dryRun)
+			}
 			if err != nil {
 				return err
 			}
@@ -147,7 +153,7 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			}
 			for _, t := range []string{from, to} {
 				if !mayUpdateTenant(ctx, c, t) {
-					problems = append(problems, "you may not update tenant "+t+": a move is decided by an admin of both, or a hub admin")
+					problems = append(problems, "you may not update Tenant "+t+": a move is decided by an admin of both, or a hub admin")
 				}
 			}
 			lost := minus(before.Projects[ns].Destinations, after.Projects[ns].Destinations)
@@ -177,12 +183,7 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if len(problems) > 0 {
 				return fmt.Errorf("not moved: %d problems", len(problems))
 			}
-			// The controller binds both Tenants' people, moves the namespace's label, then removes the old Project.
-			if err := c.Create(ctx, moved); err != nil {
-				return err
-			}
-			streams.Info("Moving: the Tenant controller completes it.")
-			return nil
+			return moveMade(ctx, u, c, moved)
 		},
 	}
 	cmd.Flags().StringVar(&to, "to", "", "The Tenant to move it to.")
@@ -190,6 +191,66 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Only report.")
 	_ = cmd.MarkFlagRequired("to")
 	return cmd
+}
+
+// moveAsTenantAdmin moves a project for an admin of both Tenants, who may not read all that says whether it fits. The hub
+// says so instead, and leaves the project where it is if it does not.
+func moveAsTenantAdmin(ctx context.Context, u *ui.UI, c client.Client, ref, to, as string, dryRun bool) error {
+	tenant, name, err := splitProject(ctx, c, ref)
+	if err != nil {
+		return err
+	}
+	for _, t := range []string{tenant, to} {
+		if !mayUpdateTenant(ctx, c, t) {
+			return fmt.Errorf("you may not move %s/%s to Tenant %s: that takes an admin of both Tenants, or a hub admin, and you are not an admin of %s", tenant, name, to, t)
+		}
+	}
+	if dryRun {
+		return fmt.Errorf("only a hub admin can check a move first. Without --dry-run the hub checks it, and %s/%s stays where it is if it does not fit", tenant, name)
+	}
+	var p v1alpha1.Project
+	if err := c.Get(ctx, client.ObjectKey{Namespace: tenancy.TenantNamespace(tenant), Name: name}, &p); err != nil {
+		return err
+	}
+	if err := u.Confirm(ctx, fmt.Sprintf("Move project %s/%s to Tenant %s?", tenant, name, to),
+		fmt.Sprintf("It keeps its namespace, %s, and loses what it has from Tenant %s. It stays where it is if it does not fit.", tenancy.ProjectNamespace(&p), tenant)); err != nil {
+		return err
+	}
+	return moveMade(ctx, u, c, movedProject(&p, to, as))
+}
+
+// moveMade writes a moved project and says how it came out. The controller binds both Tenants' people, moves the
+// namespace's label, then removes the old Project. One it refuses is taken back.
+func moveMade(ctx context.Context, u *ui.UI, c client.Client, moved *v1alpha1.Project) error {
+	ref := tenancy.ProjectRef(moved)
+	if err := c.Create(ctx, moved); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("there is a project %s already: pass --as <name>", ref)
+		}
+		return err
+	}
+	for until := time.Now().Add(madeWait); time.Now().Before(until); {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(moved), moved); err != nil {
+			return err
+		}
+		if moved.Status.Phase == v1alpha1.NamespaceReady {
+			u.Notef("Project %s has moved. It is still in namespace %s.", ref, moved.Status.Namespace)
+			return nil
+		}
+		if state, message := tenancy.Readiness(moved, moved.Status.Conditions); state == tenancy.ReasonMoveRefused {
+			if err := c.Delete(ctx, moved); client.IgnoreNotFound(err) != nil {
+				return fmt.Errorf("%s. Delete project %s, which is what is left of the move: %w", message, ref, err)
+			}
+			return errors.New(message)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	u.Notef("Project %s is still moving: vela project show %s says how it stands.", ref, ref)
+	return nil
 }
 
 // movedProject is p written into Tenant to, holding its namespace.
