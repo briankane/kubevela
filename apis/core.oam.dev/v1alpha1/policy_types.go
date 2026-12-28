@@ -50,13 +50,19 @@ type TopologyPolicySpec struct {
 	Components []ComponentClusters `json:"components,omitempty"`
 }
 
-// ComponentClusters is how many clusters one component of a topology goes to.
+// ComponentClusters is which clusters of a topology one component goes to, and how many.
 type ComponentClusters struct {
 	// Name is the component's.
 	Name string `json:"name"`
 	// MinClusters takes the place of the topology's.
 	// +optional
 	MinClusters *int `json:"minClusters,omitempty"`
+	// ClusterLabelSelector are labels a cluster needs for this component, besides what the topology asks.
+	// +optional
+	ClusterLabelSelector map[string]string `json:"clusterLabelSelector,omitempty"`
+	// With is the component whose clusters it shares. Exclusive to every other choice.
+	// +optional
+	With string `json:"with,omitempty"`
 }
 
 // Placement describes which clusters to be selected in this topology

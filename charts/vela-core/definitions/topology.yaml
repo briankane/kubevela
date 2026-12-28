@@ -29,6 +29,10 @@ spec:
         		name: string
         		// +usage=How many clusters it needs, in place of the number above
         		minClusters?: int & >=0
+        		// +usage=Labels a cluster needs for it, besides the ones above
+        		clusterLabelSelector?: [string]: string
+        		// +usage=Go to the same clusters as this component. Use on its own
+        		with?: string
         	}]
         	// +usage=Ignore empty cluster error
         	allowEmpty?: bool

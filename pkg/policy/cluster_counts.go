@@ -17,20 +17,17 @@ limitations under the License.
 package policy
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/utils/ptr"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
-	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
-// CheckClusterCounts refuses the counts of a topology that can't be met or don't go with the rest of it.
+// CheckClusterCounts refuses the counts and choices of a topology that can't be met or don't go with the rest of it.
 func CheckClusterCounts(spec *v1alpha1.TopologyPolicySpec) error {
 	if spec.MinClusters == nil && len(spec.Components) == 0 {
 		return nil
@@ -53,60 +50,33 @@ func CheckClusterCounts(spec *v1alpha1.TopologyPolicySpec) error {
 			return fmt.Errorf("component %s is there twice", c.Name)
 		case c.MinClusters != nil && *c.MinClusters < 0:
 			return fmt.Errorf("minClusters of component %s can't be less than 0", c.Name)
+		case c.With == c.Name:
+			return fmt.Errorf("component %s can't be with itself", c.Name)
+		case c.With != "" && (c.MinClusters != nil || len(c.ClusterLabelSelector) > 0):
+			return fmt.Errorf("component %s goes where %s does, so it can't have minClusters or clusterLabelSelector", c.Name, c.With)
+		case c.With != "" && entryOf(spec, c.With).With != "":
+			return fmt.Errorf("component %s is with %s, which is itself with %s: name that one", c.Name, c.With, entryOf(spec, c.With).With)
 		}
 		names = append(names, c.Name)
 	}
 	return nil
 }
 
-func minClusters(spec *v1alpha1.TopologyPolicySpec, component string) int {
-	least := spec.MinClusters
+// entryOf is what spec says of component by its name, if anything.
+func entryOf(spec *v1alpha1.TopologyPolicySpec, component string) v1alpha1.ComponentClusters {
 	for _, c := range spec.Components {
-		if c.Name == component && c.MinClusters != nil {
-			least = c.MinClusters
+		if c.Name == component {
+			return c
 		}
 	}
-	if least == nil {
-		return 0
-	}
-	return *least
+	return v1alpha1.ComponentClusters{}
 }
 
-// CountedPlacements are where components go of the clusters in placements, by each topology in policies that says how many
-// clusters they need. topologies are the names of all in policies.
-func CountedPlacements(ctx context.Context, cli client.Client, appNs string, policies []v1beta1.AppPolicy, components []common.ApplicationComponent, placements []v1alpha1.PlacementDecision) (topologies []string, at []common.ComponentPlacement, err error) {
-	for _, p := range policies {
-		if p.Type != v1alpha1.TopologyPolicyType || p.Properties == nil {
-			continue
-		}
-		topologies = append(topologies, p.Name)
-		spec := &v1alpha1.TopologyPolicySpec{}
-		if err := utils.StrictUnmarshal(p.Properties.Raw, spec); err != nil {
-			return nil, nil, fmt.Errorf("failed to parse topology policy %s: %w", p.Name, err)
-		}
-		if spec.MinClusters == nil && len(spec.Components) == 0 {
-			continue
-		}
-		if err := CheckClusterCounts(spec); err != nil {
-			return nil, nil, fmt.Errorf("topology policy %s: %w", p.Name, err)
-		}
-		if strings.HasPrefix(p.Name, "inline-") {
-			return nil, nil, fmt.Errorf("a topology written into a step can't have minClusters or components: put it in the Application's policies, and name it in the step")
-		}
-		own, err := GetPlacementsFromTopologyPolicies(ctx, cli, appNs, []v1beta1.AppPolicy{p}, true)
-		if err != nil {
-			return nil, nil, err
-		}
-		clusters := clustersOf(own)
-		in := clustersOf(placements)
-		clusters = slices.DeleteFunc(clusters, func(c string) bool { return !slices.Contains(in, c) })
-		for _, c := range components {
-			if least := minClusters(spec, c.Name); least > 0 {
-				at = append(at, common.ComponentPlacement{Component: c.Name, Topology: p.Name, Clusters: slices.Clone(clusters), MinClusters: least})
-			}
-		}
+func minClusters(spec *v1alpha1.TopologyPolicySpec, component string) int {
+	if least := entryOf(spec, component).MinClusters; least != nil {
+		return *least
 	}
-	return topologies, at, nil
+	return ptr.Deref(spec.MinClusters, 0)
 }
 
 // clustersOf are the clusters of placements, each once, by name.

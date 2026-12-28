@@ -28,7 +28,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
-// validateClusterCounts checks how many clusters the topologies of app say its components go to. Properties that don't
+// validateClusterCounts checks what the topologies of app say of the clusters its components go to. Properties that don't
 // decode are the deploy step's to report.
 func validateClusterCounts(app *v1beta1.Application) field.ErrorList {
 	var errs field.ErrorList
@@ -58,6 +58,9 @@ func validateClusterCounts(app *v1beta1.Application) field.ErrorList {
 		for j, c := range spec.Components {
 			if !slices.Contains(names, c.Name) {
 				errs = append(errs, field.Invalid(path.Child("components").Index(j).Child("name"), c.Name, fmt.Sprintf("the application has no component %q", c.Name)))
+			}
+			if c.With != "" && !slices.Contains(names, c.With) {
+				errs = append(errs, field.Invalid(path.Child("components").Index(j).Child("with"), c.With, fmt.Sprintf("the application has no component %q", c.With)))
 			}
 		}
 	}

@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"time"
 
 	"cuelang.org/go/cue"
@@ -162,21 +161,17 @@ type RecordPlacements func(topologies, components []string, at []common.Componen
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
 
-// PlaneNeeds are the planes a cluster has to have for all of components.
-func (render WorkloadRender) PlaneNeeds(ctx context.Context, components []common.ApplicationComponent) ([]planeneeds.Need, error) {
-	var all []planeneeds.Need
+// PlaneNeeds are the planes a cluster has to have for each of components.
+func (render WorkloadRender) PlaneNeeds(ctx context.Context, components []common.ApplicationComponent) (map[string][]planeneeds.Need, error) {
+	needs := map[string][]planeneeds.Need{}
 	for _, c := range components {
 		wl, err := render(ctx, c)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read which planes component %s needs: %w", c.Name, err)
 		}
-		for _, n := range wl.PlaneNeeds() {
-			if !slices.Contains(all, n) {
-				all = append(all, n)
-			}
-		}
+		needs[c.Name] = wl.PlaneNeeds()
 	}
-	return all, nil
+	return needs, nil
 }
 
 const (

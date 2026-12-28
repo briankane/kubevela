@@ -38,11 +38,18 @@ func TestClusterCountsAreCheckedOnSave(t *testing.T) {
 		"a component negative": {topology: `{"environment":"prod","components":[{"name":"db","minClusters":-1}]}`, want: "component db can't be less than 0"},
 		"twice":                {topology: `{"environment":"prod","components":[{"name":"db"},{"name":"db"}]}`, want: "component db is there twice"},
 		"unknown":              {topology: `{"environment":"prod","components":[{"name":"bd"}]}`, want: `no component "bd"`},
+		"its own labels":       {topology: `{"environment":"prod","components":[{"name":"db","clusterLabelSelector":{"disk":"yes"}}]}`},
+		"own labels, clusters": {topology: `{"clusters":["a"],"components":[{"name":"db","clusterLabelSelector":{"disk":"yes"}}]}`, want: "not with clusters"},
+		"with":                 {topology: `{"environment":"prod","components":[{"name":"db","with":"web"}]}`},
+		"with itself":          {topology: `{"environment":"prod","components":[{"name":"db","with":"db"}]}`, want: "can't be with itself"},
+		"with nobody":          {topology: `{"environment":"prod","components":[{"name":"db","with":"wbe"}]}`, want: `no component "wbe"`},
+		"with, and a count":    {topology: `{"environment":"prod","components":[{"name":"db","with":"web","minClusters":1}]}`, want: "goes where web does, so it can't have minClusters or clusterLabelSelector"},
+		"with, in a row":       {topology: `{"environment":"prod","components":[{"name":"db","with":"web"},{"name":"web","with":"db"}]}`, want: "name that one"},
 		"from an override":     {topology: `{"environment":"prod","components":[{"name":"extra"}]}`, override: `{"components":[{"name":"extra","type":"webservice"}]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{
-				Components: []common.ApplicationComponent{{Name: "db"}},
+				Components: []common.ApplicationComponent{{Name: "db"}, {Name: "web"}},
 				Policies:   []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(c.topology)}}},
 			}}
 			if c.override != "" {
