@@ -23,6 +23,7 @@ import (
 	"errors"
 
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	wferrors "github.com/kubevela/workflow/pkg/errors"
 
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
@@ -66,12 +67,13 @@ func asks(kind string) cuexruntime.ProviderFn {
 	})
 }
 
-// refuse fails the step for good. The error it returns keeps the calls after this one from being made.
+// refuse fails the step for good, for why. The error it returns keeps the calls after this one from being made.
 func refuse(params *Params, why string) error {
-	if params.Action != nil {
-		params.Action.Fail(why)
+	if params.Action == nil {
+		return errors.New(why)
 	}
-	return errors.New(why)
+	params.Action.Fail(why)
+	return wferrors.GenericActionError(wferrors.ActionTerminate)
 }
 
 //go:embed access.cue

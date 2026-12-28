@@ -27,6 +27,7 @@ import (
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 	"github.com/kubevela/pkg/util/runtime"
+	"github.com/kubevela/workflow/pkg/tasks/custom"
 	"github.com/kubevela/workflow/pkg/types"
 
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -88,8 +89,8 @@ func TestAStepAsksWhatItsRunnerMayDo(t *testing.T) {
 			require.Equal(t, 1, marks)
 
 			_, s, marks, err = compile(t, answer(no), "may: "+c.call+"}}\nthen: mark.#Now")
-			require.ErrorContains(t, err, no)
-			require.Equal(t, []string{no}, s.failed, "for good: an error alone has the step run again")
+			require.Equal(t, []string{no}, s.failed)
+			require.NoError(t, custom.ResolveActionBreak(err), "the engine takes it as the step's own ending, not an error to try again")
 			require.Zero(t, marks, "nothing after it runs")
 
 			v, s, marks, err = compile(t, answer(no), "may: "+c.call+", optional: true}}\nif may.$returns.allowed {then: mark.#Now}\nif !may.$returns.allowed {why: may.$returns.reason}")
@@ -116,8 +117,8 @@ func TestNotBeingAbleToAskHasTheStepRunAgain(t *testing.T) {
 
 func TestAskingTakesAnOperation(t *testing.T) {
 	_, s, marks, err := compile(t, nil, `may: access.#Cluster & {$params: {name: "west", optional: true}}`+"\nthen: mark.#Now")
-	require.ErrorContains(t, err, "vela/access works in a step of an Operation only")
-	require.Len(t, s.failed, 1)
+	require.Equal(t, []string{"vela/access works in a step of an Operation only"}, s.failed)
+	require.NoError(t, custom.ResolveActionBreak(err))
 	require.Zero(t, marks)
 }
 

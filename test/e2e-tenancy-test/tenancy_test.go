@@ -1182,7 +1182,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		ask.Template, asOption.Template = "e2e-ask", "e2e-ask"
 		asOption.Parameters = &runtime.RawExtension{Raw: []byte(`{"optional":true}`)}
 		op = run("ask-refused", *ask.DeepCopy())
-		Expect(over(op, v2alpha1.OperationPhaseFailed)).Should(And(ContainSubstring(no), ContainSubstring(`"reason":"Action"`)))
+		Expect(over(op, v2alpha1.OperationPhaseFailed)).Should(ContainSubstring(`"message":"` + no + `","reason":"Action"`))
 		Expect(answer("ask-refused")).Should(Equal(map[string]string{"error": "NotFound"}))
 		over(run("ask-optional", asOption), v2alpha1.OperationPhaseSucceeded)
 		Expect(answer("ask-optional")).Should(Equal(map[string]string{"allowed": "false", "reason": no}))
