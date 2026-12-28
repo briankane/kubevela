@@ -16,6 +16,7 @@ limitations under the License.
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -304,8 +306,7 @@ func newTenantCreateCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 				}
 				return err
 			}
-			NewUI(streams).Notef("Tenant %s is made. vela project create %s/<project> adds a project.", t.Name, t.Name)
-			return nil
+			return tenantMade(cmd.Context(), NewUI(streams), f.Client(), t)
 		},
 	}
 	who.addFlags(cmd)
@@ -313,6 +314,31 @@ func newTenantCreateCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 	cmd.Flags().StringVar(&alias, "alias", "", "What people call it, shown beside its name.")
 	addAdminFlags(cmd, &admins, &assumers)
 	return cmd
+}
+
+// tenantMade says how a new Tenant came out, once the controller has bound its admins: until then they may do nothing in it.
+func tenantMade(ctx context.Context, u *ui.UI, c client.Client, t *v1alpha1.Tenant) error {
+	for until := time.Now().Add(madeWait); time.Now().Before(until); {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(t), t); err != nil {
+			u.Notef("Tenant %s is made.", t.Name)
+			return nil //nolint:nilerr // whoever may make one need not be able to read it back
+		}
+		switch state, message := tenancy.Readiness(t, t.Status.Conditions); state {
+		case "Ready":
+			u.Notef("Tenant %s is ready. vela project create %s/<project> adds a project.", t.Name, t.Name)
+			return nil
+		case "Pending":
+		default:
+			return fmt.Errorf("made Tenant %s, which is not ready: %s", t.Name, cmp.Or(message, state))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	u.Notef("Tenant %s is made. It is not ready yet: vela tenant show %s says how it stands.", t.Name, t.Name)
+	return nil
 }
 
 func addAdminFlags(cmd *cobra.Command, admins, assumers *[]string) {

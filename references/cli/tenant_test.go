@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -42,7 +43,9 @@ import (
 )
 
 func tenantHub(t *testing.T, objs ...client.Object) (client.Client, func(args ...string) (string, string, error)) {
-	t.Cleanup(func() { assumeYes = false })
+	was := madeWait
+	madeWait = time.Millisecond
+	t.Cleanup(func() { madeWait, assumeYes = was, false })
 	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(append(objs,
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "1"}, Status: v1alpha1.TenantStatus{Tenants: []string{"payments"}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments", UID: "2"}, Spec: v1alpha1.TenantSpec{Parent: "acme"}, Status: v1alpha1.TenantStatus{Projects: []string{"api", "web"}}})...).Build()
@@ -100,6 +103,38 @@ func TestTenantsAreMadeChangedAndShown(t *testing.T) {
 	}
 	_, _, err = vela("show", "none")
 	require.ErrorContains(t, err, "there is no Tenant none")
+}
+
+func TestANewTenantIsWaitedFor(t *testing.T) {
+	c, vela := tenantHub(t)
+	_, said, err := vela("create", "slow")
+	require.NoError(t, err)
+	require.Contains(t, said, "Tenant slow is made. It is not ready yet: vela tenant show slow says how it stands.")
+
+	madeWait = 10 * time.Second
+	settle := func(name string, cond metav1.Condition) {
+		go func() {
+			for t.Context().Err() == nil {
+				x := &v1alpha1.Tenant{}
+				if c.Get(context.Background(), client.ObjectKey{Name: name}, x) == nil {
+					x.Status.Conditions = []metav1.Condition{cond}
+					if c.Update(context.Background(), x) == nil {
+						return
+					}
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}()
+	}
+	settle("cards", metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Bound"})
+	_, said, err = vela("create", "cards")
+	require.NoError(t, err)
+	require.Contains(t, said, "Tenant cards is ready.")
+	require.Equal(t, "Ready", viewTenant(tenant(t, c, "cards")).Status)
+
+	settle("loans", metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "CeilingViolated", Message: "outside its limit"})
+	_, _, err = vela("create", "loans")
+	require.ErrorContains(t, err, "made Tenant loans, which is not ready: outside its limit")
 }
 
 func TestATenantIsDeletedAfterThoseBelowIt(t *testing.T) {

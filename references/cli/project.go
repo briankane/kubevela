@@ -301,7 +301,7 @@ func newProjectRef(ctx context.Context, u *ui.UI, c client.Client, args []string
 	return tenant + "/" + fmt.Sprint(got["name"]), nil
 }
 
-// madeWait is how long a new project is waited for; the controller goes on with one that takes longer.
+// madeWait is how long a new Tenant or project is waited for; the controller goes on with one that takes longer.
 var madeWait = 30 * time.Second
 
 // projectMade says how a new project came out, once the controller has given it its namespace.
