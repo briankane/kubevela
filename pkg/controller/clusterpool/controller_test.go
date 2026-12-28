@@ -27,9 +27,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
@@ -78,6 +80,8 @@ type world struct {
 	runs map[string]int
 	// time is a second on after every look.
 	time time.Time
+	// next is how soon the pool asked to be looked at again.
+	next time.Duration
 	// sick are the clusters no Application is healthy on, and down those that are not healthy themselves.
 	sick, down func(sc *v1beta1.SpokeCluster) bool
 	// prompt is how many runs start in the second they were asked for, and bare has the shop report nothing of its clusters.
@@ -88,6 +92,8 @@ type world struct {
 	// millicores are what the Pods of every member use, and unmeasured has no metrics for them.
 	millicores int
 	unmeasured bool
+	// refuse is an error for a write of an Application's status, or nil.
+	refuse func() error
 	// given has the blueprint of a member that is looked at brought to what the member asks for, or say why not.
 	given func(sc *v1beta1.SpokeCluster)
 }
@@ -116,6 +122,14 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 			}
 			o.SetCreationTimestamp(metav1.Now())
 			return c.Create(ctx, o, opts...)
+		},
+		SubResourcePatch: func(ctx context.Context, c client.Client, sub string, o client.Object, p client.Patch, opts ...client.SubResourcePatchOption) error {
+			if _, ok := o.(*v1beta1.Application); ok && w.refuse != nil {
+				if err := w.refuse(); err != nil {
+					return err
+				}
+			}
+			return c.SubResource(sub).Patch(ctx, o, p, opts...)
 		},
 		Delete: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.DeleteOption) error {
 			w.note("delete", o)
@@ -194,8 +208,9 @@ func (w *world) turn(n int) {
 	w.Helper()
 	ctx := context.Background()
 	for range n {
-		_, err := w.r.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "infra", Name: "web"}})
+		res, err := w.r.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "infra", Name: "web"}})
 		require.NoError(w, err)
+		w.next = res.RequeueAfter
 		w.time = w.time.Add(time.Second)
 		var secrets corev1.SecretList
 		require.NoError(w, w.Client.List(ctx, &secrets))
@@ -770,4 +785,53 @@ func TestAMemberThatIsDeletedIsDrained(t *testing.T) {
 		w.turn(1)
 	}
 	require.Fail(t, "it is never drained")
+}
+
+// Somebody else wrote it first, which the next look settles.
+func TestAConflictIsNotSaid(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		said string
+	}{
+		"a conflict":    {err: apierrors.NewConflict(schema.GroupResource{Resource: "applications"}, "shop", errors.New("it has been modified"))},
+		"anything else": {err: errors.New("no room"), said: "having Application team/shop place again: no room"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, refused, said := newWorld(t, nil), 0, []string{}
+			w.refuse = func() error {
+				if refused++; refused > 1 {
+					return nil
+				}
+				return c.err
+			}
+			soon := false
+			for range 12 {
+				w.turn(1)
+				soon = soon || w.next == time.Second
+				said = append(said, w.pool().Status.Message)
+			}
+			require.Greater(t, refused, 1, "it is tried again")
+			require.Equal(t, int32(2), w.pool().Status.ReadyReplicas)
+			require.Equal(t, c.said == "", soon)
+			if c.said == "" {
+				require.Empty(t, strings.Join(said, ""))
+			} else {
+				require.Contains(t, strings.Join(said, "\n"), c.said)
+			}
+		})
+	}
+}
+
+func TestACredentialThatIsNotThereYetIsWaitedFor(t *testing.T) {
+	now := time.Now()
+	raw := `spoke "web-1" was not probed: secrets "vc-web-1" not found`
+	spoke := func(valid metav1.ConditionStatus, since time.Duration) *v1beta1.SpokeCluster {
+		return &v1beta1.SpokeCluster{Status: v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateDisconnected, Conditions: []metav1.Condition{
+			{Type: v1beta1.SpokeClusterConditionConnected, Status: metav1.ConditionFalse, Message: raw},
+			{Type: v1beta1.SpokeClusterConditionCredentialValid, Status: valid, LastTransitionTime: metav1.NewTime(now.Add(-since))},
+		}}}
+	}
+	require.Equal(t, "waiting for its credential", joining(spoke(metav1.ConditionFalse, time.Minute), raw, now))
+	require.Equal(t, raw, joining(spoke(metav1.ConditionFalse, credentialGrace+time.Second), raw, now), "it may be a mistake")
+	require.Equal(t, raw, joining(spoke(metav1.ConditionTrue, time.Second), raw, now), "that is not why")
 }

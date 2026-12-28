@@ -159,6 +159,16 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		}
 	}
 	var errs []string
+	next := again
+	// failed says what went wrong. Somebody else having written an object first is not that: it is looked at again.
+	failed := func(what string, err error) bool {
+		if apierrors.IsConflict(err) {
+			next = time.Second
+			return false
+		}
+		errs = append(errs, what+err.Error())
+		return true
+	}
 	template, err := templateOf(pool)
 	if err != nil {
 		return reconcile.Result{}, err
@@ -181,8 +191,9 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			m.outdated, m.inPlace = true, nil
 		}
 		if err := r.advance(ctx, pool, has, m); err != nil {
-			m.message = err.Error()
-			errs = append(errs, m.name+": "+err.Error())
+			if failed(m.name+": ", err) {
+				m.message = err.Error()
+			}
 		}
 	}
 	staying := stay(members)
@@ -212,7 +223,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	} else if !going && slices.ContainsFunc(members, (*member).goes) {
 		u, err := r.replace(ctx, pool, members, int(desired))
 		if err != nil {
-			errs = append(errs, err.Error())
+			failed("", err)
 		}
 		errs, staying, n = append(errs, u.says...), stay(members), u.add
 	}
@@ -221,7 +232,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		for range n {
 			m, err := r.create(ctx, pool, has, members)
 			if err != nil {
-				errs = append(errs, "creating a cluster: "+err.Error())
+				failed("creating a cluster: ", err)
 				break
 			}
 			members, staying = append(members, m), append(staying, m)
@@ -229,12 +240,12 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	case n < 0:
 		picked, held, err := r.pick(ctx, pool, staying, -n, going)
 		if err != nil {
-			errs = append(errs, err.Error())
+			failed("", err)
 		}
 		errs = append(errs, held...)
 		for _, m := range picked {
 			if err := r.leave(ctx, m); err != nil {
-				errs = append(errs, m.name+": "+err.Error())
+				failed(m.name+": ", err)
 				continue
 			}
 			staying = slices.DeleteFunc(staying, func(o *member) bool { return o == m })
@@ -251,7 +262,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	if going && len(members) == 0 {
 		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, pool, controllerutil.RemoveFinalizer))
 	}
-	return reconcile.Result{RequeueAfter: again}, nil
+	return reconcile.Result{RequeueAfter: next}, nil
 }
 
 // finalizer changes pool's finalizers and nothing else of it, and keeps the status worked out so far.
@@ -325,6 +336,19 @@ func ready(sc *v1beta1.SpokeCluster) (bool, string) {
 	return true, ""
 }
 
+// credentialGrace is how long a cluster that joins may have no credential before what is wrong with it is said: what makes the
+// cluster writes it only once the cluster is up.
+const credentialGrace = 2 * time.Minute
+
+// joining is why sc, which was never open to Applications, is not ready.
+func joining(sc *v1beta1.SpokeCluster, why string, now time.Time) string {
+	c := meta.FindStatusCondition(sc.Status.Conditions, v1beta1.SpokeClusterConditionCredentialValid)
+	if sc.Status.Connection != v1beta1.ConnectionStateConnected && c != nil && c.Status == metav1.ConditionFalse && now.Sub(c.LastTransitionTime.Time) <= credentialGrace {
+		return "waiting for its credential"
+	}
+	return why
+}
+
 // advance takes m a step further.
 func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has given, m *member) error {
 	if m.leaving() {
@@ -344,7 +368,7 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 	}
 	ok, why := ready(m.spoke)
 	if !opened {
-		m.phase, m.message = v1beta1.PoolMemberJoining, why
+		m.phase, m.message = v1beta1.PoolMemberJoining, joining(m.spoke, why, r.clock())
 		if unmade := clustercredential.Unmade(m.spoke); unmade != "" {
 			m.phase, m.message = v1beta1.PoolMemberCreating, unmade
 			if h := m.spoke.Status.Health; h != nil && h.Status == v1beta1.SpokeDegraded && h.Message != "" {
