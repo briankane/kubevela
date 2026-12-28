@@ -182,13 +182,13 @@ func TestARefusalSaysWhoTheStepActsAs(t *testing.T) {
 		body  string
 		wants string
 	}{
-		"a project's account": {joined, ann, project, 403, string(said), theirs + `: the Operation acts as system:serviceaccount:vela-system:vela-project in cluster edge, which has no such access there: ` +
-			`give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it`},
-		"a role": {joined, role, role, 403, string(said), theirs + `: the Operation acts as system:serviceaccount:vela-system:vela-role-clusters-view in cluster edge, which has no such access there: ` +
-			`start it again from a role that has it`},
-		"a person":                     {joined, ann, ann, 403, string(said), theirs + `: the Operation acts as ann in cluster edge, which has no such access there: start it again from a role that has it`},
+		"a project's account": {joined, ann, project, 403, string(said), `the Operation acts as system:serviceaccount:vela-system:vela-project in cluster edge, without the access this step needs there: ` +
+			`give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it (` + theirs + `)`},
+		"a role": {joined, role, role, 403, string(said), `the Operation acts as system:serviceaccount:vela-system:vela-role-clusters-view in cluster edge, without the access this step needs there: ` +
+			`start it again from a role that has it (` + theirs + `)`},
+		"a person":                     {joined, ann, ann, 403, string(said), `the Operation acts as ann in cluster edge, without the access this step needs there: start it again from a role that has it (` + theirs + `)`},
 		"KubeVela":                     {joined, ann, nil, 403, string(said), theirs},
-		"the hub":                      {hub, ann, project, 403, string(said), theirs + `: the Operation acts as ann on the hub, which has no such access there: start it again from a role that has it`},
+		"the hub":                      {hub, ann, project, 403, string(said), `the Operation acts as ann on the hub, without the access this step needs there: start it again from a role that has it (` + theirs + `)`},
 		"another error, not a refusal": {joined, ann, project, 404, strings.ReplaceAll(strings.ReplaceAll(string(said), "403", "404"), "Forbidden", "NotFound"), theirs},
 	} {
 		t.Run(name, func(t *testing.T) {

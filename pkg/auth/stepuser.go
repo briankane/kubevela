@@ -144,5 +144,5 @@ func stepRefusal(ctx context.Context, p string) string {
 	if _, _, role := sessions.RoleOf(name); !role && strings.HasPrefix(name, serviceaccount.ServiceAccountUsernamePrefix) {
 		advice = "give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it"
 	}
-	return fmt.Sprintf("the Operation acts as %s %s, which has no such access there: %s", name, where, advice)
+	return fmt.Sprintf("the Operation acts as %s %s, without the access this step needs there: %s", name, where, advice)
 }

@@ -88,7 +88,7 @@ func (rt *impersonatingRoundTripper) RoundTrip(req *http.Request) (*http.Respons
 // maxRefusal is the longest refusal that is read to be explained: the API server's are a few lines.
 const maxRefusal = 1 << 20
 
-// explain adds why to the message of the refusal that resp is. One that is not a Status in JSON stays as it is.
+// explain has the message of the refusal that resp is start with why. One that is not a Status in JSON stays as it is.
 func explain(resp *http.Response, why string) (*http.Response, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRefusal))
 	if err != nil {
@@ -104,7 +104,7 @@ func explain(resp *http.Response, why string) (*http.Response, error) {
 		return resp, nil
 	}
 	_ = rest.Close()
-	status.Message += ": " + why
+	status.Message = why + " (" + status.Message + ")"
 	if body, err = json.Marshal(status); err != nil {
 		return nil, err
 	}
