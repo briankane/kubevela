@@ -440,7 +440,7 @@ func (h *gcHandler) deleteManagedResource(ctx context.Context, mr v1beta1.Manage
 		return nil
 	}
 	// a copy: a retry overwrites it
-	if err := deleteManagedResourceWithRetry(ctx, h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true); err != nil {
+	if err := deleteManagedResourceWithRetry(CollectContext(ctx, entry.obj, h.owner), h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true); err != nil {
 		return err
 	}
 	// Keep this pass's dependency snapshot stable. The next Sweep must read
@@ -514,8 +514,8 @@ func deleteManagedResource(ctx context.Context, cli client.Client, mr v1beta1.Ma
 		owner.Release(obj)
 		return errors.Wrapf(cli.Update(ctx, obj), "skipping deletion for resource")
 	}
-	if deletesAsSelf != nil && obj.GetNamespace() == "" && IsResourceManaged(obj, owner) && deletesAsSelf(ctx) {
-		ctx = asSelf(ctx)
+	if obj.GetNamespace() == "" {
+		ctx = CollectContext(ctx, obj, owner)
 	}
 
 	// guard against a replaced object, and a sharer joining the last one

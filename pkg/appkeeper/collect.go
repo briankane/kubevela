@@ -102,12 +102,12 @@ func (c *appCollector) gcComponentRevisionTracker(ctx context.Context, s resourc
 		_ctx = c.asRequester(_ctx)
 		if !inUse[cr.ComponentKey()] {
 			_cr := &appsv1.ControllerRevision{}
-			err := c.cli.Get(_ctx, cr.NamespacedName(), _cr)
+			err := c.cli.Get(resourcekeeper.LookUpContext(_ctx), cr.NamespacedName(), _cr)
 			if err != nil && !kubeutil.IsNotFoundOrClusterNotExists(err) {
 				return errors.Wrapf(err, "failed to get component revision %s", cr.ResourceKey())
 			}
 			if err == nil {
-				if err = c.cli.Delete(_ctx, _cr); err != nil && !kerrors.IsNotFound(err) {
+				if err = c.cli.Delete(resourcekeeper.CollectContext(_ctx, _cr, c.tracked), _cr); err != nil && !kerrors.IsNotFound(err) {
 					return errors.Wrapf(err, "failed to delete component revision %s", cr.ResourceKey())
 				}
 			}
@@ -193,7 +193,7 @@ func (c *appCollector) cleanUpComponentRevision(ctx context.Context, s resourcek
 		r := &unstructured.Unstructured{}
 		r.GetObjectKind().SetGroupVersionKind(resource.GroupVersionKind())
 		_ctx := pkgmulticluster.WithCluster(ctx, resource.Cluster)
-		err := c.cli.Get(_ctx, ktypes.NamespacedName{Name: compName, Namespace: ns}, r)
+		err := c.cli.Get(resourcekeeper.LookUpContext(_ctx), ktypes.NamespacedName{Name: compName, Namespace: ns}, r)
 		// A kind no longer served (its CRD deleted) has no objects left either.
 		notFound := kerrors.IsNotFound(err) || apimeta.IsNoMatchError(err)
 		if err != nil && !notFound {
@@ -217,7 +217,7 @@ func (c *appCollector) cleanUpComponentRevision(ctx context.Context, s resourcek
 			oam.LabelControllerRevisionComponent: kubeutil.EscapeResourceNameToLabelValue(curComp.Name),
 		}, client.InNamespace(c.getComponentRevisionNamespace(ctx))}
 		_ctx := pkgmulticluster.WithCluster(ctx, curComp.Cluster)
-		if err := c.cli.List(_ctx, crList, listOpts...); err != nil {
+		if err := c.cli.List(resourcekeeper.LookUpContext(_ctx), crList, listOpts...); err != nil {
 			return err
 		}
 		needKill := len(crList.Items) - s.RevisionLimit - len(compRevisionInUse[curComp.Name])
@@ -258,7 +258,8 @@ func (c *appCollector) deleteComponentRevision(ctx context.Context, cr *appsv1.C
 	obj.SetName(cr.Name)
 	obj.SetNamespace(cr.Namespace)
 	obj.SetLabels(cr.Labels)
-	if err := c.cli.Delete(c.asRequester(pkgmulticluster.WithCluster(ctx, oam.GetCluster(cr))), cr); err != nil && !kerrors.IsNotFound(err) {
+	deleteCtx := c.asRequester(pkgmulticluster.WithCluster(ctx, oam.GetCluster(cr)))
+	if err := c.cli.Delete(resourcekeeper.CollectContext(deleteCtx, cr, c.tracked), cr); err != nil && !kerrors.IsNotFound(err) {
 		return errors.Wrapf(err, "failed to delete componentrevision %s/%s/%s", oam.GetCluster(cr), cr.Namespace, cr.Name)
 	}
 	if err := resourcetracker.DeletedManifestInResourceTracker(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), c.cli, c.crRT, obj, true); err != nil {
