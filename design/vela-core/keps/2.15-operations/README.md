@@ -40,6 +40,45 @@ The OAM context is not a thing anyone declares. It falls out of the Application 
 
 The consequence for consumers is the one that matters. A team adopting a `postgres` component today gets deployment and health assessment from its author, and is left to write their own failover. Under this KEP they get the failover too, and when the component author learns something (a new pause-writes step, a corrected ordering), that improvement reaches every consumer through the same upgrade path as any other change to the definition.
 
+## The Feature at a Glance
+
+```mermaid
+flowchart TB
+    subgraph START["What starts one"]
+        P(["A person<br/>CLI, VelaUX, kubectl"])
+        J(["A pipeline<br/>or CronJob"])
+        PO(["Another Operation, for<br/>a component under it"])
+        H(["KubeVela, for a change<br/>that has a hook"])
+    end
+    CHK["Admission: who, what and where<br/>are all answered before anything runs"]
+    subgraph RUN["The operation-controller, on the hub"]
+        SNAP["keeps its own copy of the<br/>template and definitions"] --> LEASE["takes the target's lease"]
+        LEASE --> GATE["waits where the template says to:<br/>a delay, a person, an approval"]
+        GATE --> W1["workflow for<br/>one cluster"]
+        GATE --> W2["workflow for<br/>the next"]
+    end
+    REC["The record: steps,<br/>attempts, who did what"]
+    EFF["The work itself,<br/>which nothing undoes"]
+    P --> CHK
+    J --> CHK
+    PO --> CHK
+    H --> CHK
+    CHK --> SNAP
+    W1 --> REC
+    W1 --> EFF
+    W2 --> REC
+    W2 --> EFF
+```
+
+| To find out | Read |
+|---|---|
+| what an author writes | [OperationTemplate](#operationtemplate), [Where Inputs Come From](#where-inputs-come-from) |
+| what an operator does | [CLI](#cli), [Re-execution](#re-execution), [Addendum: The Screens](#addendum-the-screens) |
+| what states a run goes through | [The life of an Operation](#the-life-of-an-operation) |
+| who may do what | [Permissions](#permissions) |
+| what KubeVela runs by itself | [Hooks](#hooks), [Component Migrations](#component-migrations) |
+| what is built, and what isn't | [What Is Built](#what-is-built) |
+
 ## Who Does What
 
 ```mermaid
@@ -128,6 +167,53 @@ The separation matters: an `OperationTemplate` is a high-trust artifact publishe
 
 Two further forms are reserved for the Cluster KEP and refused as not yet supported until it lands: a Component whose parent is a cluster, `{kind: Component, cluster: eu-west-1, name: ingress}`, and the cluster itself as the target, `{kind: Cluster, name: eu-west-1}`, the way an Application is. Adding them later widens validation rather than changing a field. A target that names its cluster fixes where it runs, so `spec.clusters` must then be absent.
 
+How the objects refer to one another:
+
+```mermaid
+classDiagram
+    class OperationTemplate {
+        attach
+        parameters.cue
+        sources
+        workflow
+        runAs
+        approval
+        onClusterFailure
+        concurrency
+    }
+    class Operation {
+        spec.template
+        spec.target
+        spec.clusters
+        spec.parameters
+        spec.invoker
+        spec.retention
+        status.request
+    }
+    class ClusterWorkflow["status.workflows[]"] {
+        cluster
+        status
+        steps
+        sources
+        children
+    }
+    class Child["Operation, a child"] {
+        spec.target, a component
+    }
+    class Lease {
+        one per target per cluster
+    }
+    class Application {
+        components
+        status.operationStatus
+    }
+    Operation --> OperationTemplate : names, then keeps a copy
+    Operation --> Application : targets, and may write its status
+    Operation *-- ClusterWorkflow : one per cluster
+    Operation --> Lease : holds until it is over
+    ClusterWorkflow *-- Child : dispatches
+```
+
 ## Injecting the OAM Context: Three Options
 
 All three deliver the same capability and differ in how a workflow step obtains the target's data. Options 1 and 3 are adopted together and Option 2 is dropped ([Open Questions](#open-questions)); all three stay described here because the comparison is the reason for the choice. The first examples use **Option 1** because it requires nothing that does not already exist.
@@ -212,7 +298,7 @@ It also stops being a new kind of object. In this form the artifact is an X-Defi
 
 ### Option 3: Expressions carry context into generic steps
 
-The `OperationTemplate` stays static YAML, but step properties may contain the bounded expressions [KEP-2.16](../2.16-source-definition/README.md) introduces, so context and platform data can be passed into steps that know nothing about the component.
+The `OperationTemplate` stays static YAML, but step properties may contain the [CEL](https://github.com/google/cel-spec) expressions [KEP-2.16](../2.16-source-definition/README.md) introduces, so context and platform data can be passed into steps that know nothing about the component.
 
 ```yaml
 - name: backup
@@ -225,7 +311,7 @@ The `OperationTemplate` stays static YAML, but step properties may contain the b
       DEST_BUCKET: acme-archive
 ```
 
-**Coupling stays visible in the template and is checked at admission.** The expression grammar is deliberately bounded: no conditionals, comparisons or function calls, so result types are a function of operand types and paths can be type-checked before an `Operation` is ever created. That restriction is also why it cannot generate steps, only fill them.
+**Coupling stays visible in the template and is checked at admission.** CEL's checker gives every expression a type without running it, so paths and types are checked before an `Operation` is ever created. An expression gives a value, so it can fill a step and not generate one.
 
 All three examples above run the same container with the same environment. What differs is where the line `SRC_BUCKET = context.output.status.atProvider.bucketName` is written:
 
@@ -234,6 +320,29 @@ All three examples above run the same container with the same environment. What 
 | 1 | inside `s3-backup-job.cue` | written once, reused by every operation on that component type, invisible to anyone reading the operation |
 | 2 | in the template's CUE | visible, and the surrounding workflow can be computed from it |
 | 3 | in the template's YAML | visible and admission-checked, but restated by every operation that needs it |
+
+```mermaid
+flowchart LR
+    B[("The bucket's status")]
+    subgraph O1["Option 1"]
+        direction LR
+        T1["template<br/>names a step"] --> S1["s3-backup-job<br/>reads the name itself"]
+    end
+    subgraph O2["Option 2"]
+        direction LR
+        T2["CUE template<br/>reads the name"] --> R2["generated workflow"] --> S2["generic step"]
+    end
+    subgraph O3["Option 3"]
+        direction LR
+        T3["YAML template<br/>an expression reads the name"] --> S3["generic step"]
+    end
+    B --> S1
+    B --> T2
+    B --> T3
+    S1 --> C["the same container,<br/>the same environment"]
+    S2 --> C
+    S3 --> C
+```
 
 It is not three architectures; it is one line of knowledge and three places to keep it.
 
@@ -338,7 +447,7 @@ The fields beyond `attach`, `parameters`, `sources` and `workflow`:
 | `startDelay` | none | How long a run waits before its first step, such as `30s`, so that one started by mistake can be terminated first. See [Starting later](#starting-later-suspended-or-after-a-delay). |
 | `runAs` | the platform's account | The identity the steps run under. See [Choosing the identity](#choosing-the-identity-per-template). |
 | `requireDirectGrant` | `false` | Refuses to be dispatched on a parent's grant alone. See [Requiring a direct grant](#requiring-a-direct-grant-instead). |
-| `suspendTargetReconciliation` | `false` | Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
+| `suspendTargetReconciliation` | `false` | **[Not built yet](#what-is-built).** Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
 
 The step definitions read the target Component's live state directly, the same way that component's own `healthPolicy` would. That is not a figure of speech: it is the same context map, built by the same call.
 
@@ -398,9 +507,9 @@ parameters:
     }
 ```
 
-The controller resolves it when the `Operation` is admitted. The supplied values are unified with the block, defaults are filled in, and anything that does not fit is refused with CUE's own error text, before the operation runs. A key the block does not declare is refused too, by name, so a typo never passes as a default. The result is written once to `status.resolved.parameters` and never re-read from the spec. Steps read it as `context.operationParams`, and template properties as `$(context.operationParams.x)`, where `x` is a field of the `parameter` block.
+Admission checks what is supplied, and the controller resolves it when it first looks at the `Operation`. The supplied values are unified with the block, defaults are filled in, and anything that does not fit is refused with CUE's own error text, before the operation runs. A key the block does not declare is refused too, by name, so a typo never passes as a default. The result is written once to `status.resolved.parameters` and never re-read from the spec. Steps read it as `context.operationParams`, and template properties as `$(context.operationParams.x)`, where `x` is a field of the `parameter` block.
 
-**OpenAPI is derived, as it is for every definition.** On reconcile, the definition controllers call `StoreOpenAPISchema` (`pkg/controller/utils/capability.go`), which compiles the CUE `parameter{}` block and writes an OpenAPI v3 schema into a companion ConfigMap. Templates take the same path, so `vela op list` shows parameters, and VelaUX draws the parameter form, from a derived schema, exactly as they do for a `ComponentDefinition`. The derived schema is a lossy view of the CUE, as it already is for every definition: constraints CUE can state and OpenAPI cannot are checked at admission and simply absent from the form.
+**OpenAPI is derived, as it is for every definition.** For a `ComponentDefinition` the controller compiles the CUE `parameter{}` block and writes an OpenAPI v3 schema into a companion ConfigMap. A template has no ConfigMap: the [`operationtemplates` view](#cli) works the schema out as it is asked for, and that is what `vela op list` shows parameters from and VelaUX draws its form from. The derived schema is a lossy view of the CUE, as it already is for every definition: constraints CUE can state and OpenAPI cannot are checked at admission and simply absent from the form.
 
 **A declared `openAPIV3` form is deferred, not rejected.** v1 refuses it at admission. The case for it is real: the template is a YAML manifest, OpenAPI is what a Kubernetes user already reads, and a schema in the object could be validated structurally by the API server, which it cannot do for a CUE string. Against that, no other KubeVela artifact declares its inputs that way, and two declared forms are two paths to keep behaving alike, for a gain the derived schema already delivers to discovery and forms.
 
@@ -417,6 +526,17 @@ The broader question, whether KubeVela should declare OpenAPI generally rather t
 Three more scopes, `Tenant`, `Project` and `Addon`, are for [hooks](#hooks) only. Nobody can run a template of one of them, so what follows is about the other three.
 
 That asymmetry follows from what exists. A `ComponentDefinition` is the contract a component-scoped template is written against, and reading its status shape is the whole point. There is no equivalent contract for an Application: two Applications carrying the same label may contain entirely different components. So an application-scoped template can assert what must be present (`requiredComponentTypes`) but cannot be written against a declared shape the way a component-scoped one is, and its steps [dispatch to components](#composition-and-fan-out) rather than reading the Application directly.
+
+```mermaid
+flowchart TD
+    A{"What is the procedure about?"}
+    A -->|"one component, whose<br/>status it reads"| C["scope: Component<br/>picked by component type"]
+    A -->|"an Application as a whole"| B{"Does it act on the<br/>Application only once?"}
+    A -->|"neither: a report,<br/>a bare workflow"| N["scope: None<br/>no target"]
+    A -->|"a change KubeVela<br/>is about to make"| H["a hook<br/>nobody can run it"]
+    B -->|no| AP["scope: Application<br/>picked by labels, usually<br/>dispatches to components"]
+    B -->|"yes, its workflow<br/>for instance"| RO["scope: Application<br/>runOnce: true"]
+```
 
 **Component scope** restricts by component type:
 
@@ -457,6 +577,21 @@ attach:
 It is evaluated by listing clusters and matching their labels, which works today: a `VirtualCluster` carries `Labels`, and `FindVirtualClustersByLabels` (`pkg/multicluster/virtual_cluster.go`) is the existing lookup. Nothing about it requires cluster metadata in the CUE context, which is a separate question owned by [KEP-2.20 Design 04](../2.20-module-versioning/design/04-cluster-context.md) and still open. `clusterSelector` is meaningful under `None` too, in the narrower sense of restricting which clusters the operator may pass in `spec.clusters`; see [below](#scope-none-the-unattached-case).
 
 **A cluster excluded by `clusterSelector` is refused, not skipped.** That is a deliberate difference from the [operator's own selector](#running-across-clusters), where a cluster matching `--clusters region=eu` but not running the component is skipped and reported. The operator's net was wide and being in an EU cluster without the component is not an error. `clusterSelector` is the author saying the procedure does not work there, so naming such a cluster explicitly fails at admission rather than quietly dropping it. Skip when the operator's net was wide; fail when the author's constraint was crossed. Leaving `spec.clusters` out asserts nothing about any one cluster, so there the run takes the clusters the selector allows and the reply carries a warning naming the ones it left out. A `clusterSelector` that excludes every cluster the target is on is refused, naming the selector, since there would be nothing to run.
+
+```mermaid
+flowchart TD
+    S["The clusters the target is in"] --> Q{"How were clusters asked for?"}
+    Q -->|"left out"| L["take those clusterSelector allows,<br/>warn about the rest"]
+    Q -->|"by label, --clusters region=eu"| M["take the matches it runs in,<br/>report the rest as skipped"]
+    Q -->|"by name"| N{"Is the target there, and does<br/>clusterSelector allow it?"}
+    N -->|no| R["refused"]
+    N -->|yes| K["take it"]
+    L --> E{"any left?"}
+    M --> E
+    E -->|no| R
+    E -->|yes| W["written into spec.clusters"]
+    K --> W
+```
 
 **The hub has no labels to match.** `local` isn't a joined cluster, so a selector asking for a label never picks it, and one that only rules labels out (`region!=eu`) does.
 
@@ -506,6 +641,26 @@ Each has one step, `application-workflow`, which takes an `action`, the `step` t
 Whoever may use `workflow-rollback` on an Application may take it to any revision it still has, not only the last good one. There is no separate grant for choosing.
 
 **A person who may not write an Application's status uses these without having to know it.** `vela workflow` and VelaUX make the change as the person where they may, and start the matching Operation as them where they may not, so no project role writes an Application's status to pass a manual approval. VelaUX's webhook triggers do the same as themselves, in their Application's project. An approval made this way is on record as an Operation, with who made it. Rollback in VelaUX is not one of these: VelaUX deploys the earlier revision again.
+
+```mermaid
+sequenceDiagram
+    participant P as A developer
+    participant V as vela CLI or VelaUX
+    participant K as API server
+    participant O as Operation (workflow-resume)
+    participant A as Application shop
+    P->>V: resume shop's workflow
+    V->>K: may they write shop's status?
+    alt they may
+        V->>A: resume it, as them
+    else they may not
+        V->>O: start workflow-resume, as them
+        O->>O: may they use the template on shop?
+        O->>A: resume it, as vela-workflow-controls
+        O-->>V: Succeeded, with who asked on record
+    end
+    V-->>P: resumed
+```
 
 With Tenants on (KEP-2.36 and KEP-2.37), the account is bound in each project and nowhere else. Without them it is bound across the hub.
 
@@ -559,6 +714,8 @@ spec:
   invoker:
     user: aoife@acme.example
     groups: [payments-sre]
+    # person and credential too, where they asked from a role: who is behind it,
+    # and the session they used
 
   # Flags only. Nothing here describes the bucket: the steps read that from
   # the target's own context. Values are literals, never expressions.
@@ -596,43 +753,44 @@ So attachment is something an `Operation` usually has rather than what defines i
 
 ### The shape of a reconcile
 
-Admission is covered by the two decision trees under [Permissions](#permissions) and is not repeated here. This is what happens once an `Operation` is admitted:
+Admission is covered by the two decision trees under [Permissions](#permissions) and is not repeated here. This is what the controller does each time it looks at an `Operation` that was admitted. It looks when something it watches changes, every 5 seconds while the run is going, and every 30 while it is suspended:
 
 ```mermaid
 flowchart TB
-    START([Operation admitted]) --> SNAP["Snapshot Template (.status.template)"]
-    SNAP --> PARAMS["Record Parameters (.status.resolved)"]
-    PARAMS --> CL["Resolve target clusters"]
-    CL --> LEASE["Take each target's lease,<br/>Pending while another holds it"]
-    LEASE --> FAN{"how many?"}
+    START(["Look at the Operation"]) --> DEL{"being deleted?"}
+    DEL -->|yes| TEAR["end it, its children, its lease;<br/>let the record go"]
+    DEL -->|no| REQ["answer status.request, if there is one"]
+    REQ --> END{"should it end now?<br/>hook timeout, approval lapsed,<br/>starter's session over"}
+    END -->|yes| CAN["Cancelled"]
+    END -->|no| CUT{"stopped half way through<br/>an unsafe step?"}
+    CUT -->|yes| HOLD["Suspended, naming the step"]
+    CUT -->|no| SNAP["the first time only: copy the template,<br/>its children and their definitions;<br/>fix parameters and identity"]
+    SNAP --> TGT{"is the target there?"}
+    TGT -->|no| FAIL["Failed: TargetDeleted"]
+    TGT -->|yes| LEASE{"lease on it<br/>in every cluster?"}
+    LEASE -->|no| PEND["Pending, naming the holder"]
+    LEASE -->|yes| ID["work out the identity again,<br/>and which approval rules apply"]
+    ID --> WAIT{"startDelay or<br/>startSuspended?"}
+    WAIT -->|"still waiting"| SUSP["Suspended"]
+    WAIT -->|no| PER
 
-    FAN -->|one| W1["workflow"]
-    FAN -->|many| WN["one workflow per cluster,<br/>isolated from each other"]
-
-    W1 --> CTX
-    WN --> CTX
-
-    subgraph PER["Per workflow, embedded engine"]
+    subgraph PER["For each cluster's workflow, isolated from the others"]
         direction TB
-        CTX["Build CUE context for the target"] --> RUN["Execute workflow steps"]
-        RUN --> STEP{"step type"}
-        STEP -->|ordinary| DONE["step completes"]
-        STEP -->|"step the template<br/>wants approved"| GATE["hold for approval"]
-        GATE --> DONE
-        STEP -->|suspend| WAIT["hold until resumed"]
-        STEP -->|dispatch-operations| KIDS["create child Operations,<br/>wait on their status"]
-        WAIT --> DONE
-        KIDS --> DONE
+        CTX["build context from the target"] --> RUN["run the steps that are due"]
+        RUN --> STEP{"what is the step?"}
+        STEP -->|"one to be approved"| GATE["hold"]
+        STEP -->|suspend| GATE
+        STEP -->|dispatch-operations| KIDS["create children, wait for them"]
+        STEP -->|"any other"| DO["read its sources, run it"]
     end
 
-    PER --> ST["write status.workflows[] for this cluster"]
-    ST --> TERM{"terminal?"}
-    TERM -->|no| RUN
-    TERM -->|failed| RETRY["restart (no parameter re-resolution)"]
-    RETRY --> CTX
-    TERM -->|yes| GC["retention.ttlSecondsAfterFinished, then collected"]
-    GC --> FIN([finalizer clears once children are gone])
+    PER --> REC["record this cluster"]
+    REC --> PH["work out the phase"]
+    PH -->|"not over"| AGAIN(["look again later,<br/>from the top"])
+    PH -->|over| FIN["release the lease,<br/>keep the record for its TTL"]
 ```
+
+**A run is never restarted by itself.** What is over stays over until somebody asks.
 
 Three things in that flow are the ones worth arguing with, and each is stated elsewhere in this KEP rather than only in the picture.
 
@@ -641,6 +799,63 @@ Three things in that flow are the ones worth arguing with, and each is stated el
 **Clusters fan out, children do not.** One `Operation` becomes N workflows because it is one procedure applied in several places. Dispatched children are separate `Operation` objects because they are *different* procedures against different targets. Those two multiplicities are easy to conflate and behave differently under failure.
 
 **A child is an ordinary `Operation`.** It is created by the controller, admitted like any other, and finalized like any other, which is why the parent cannot go until its children have. What child admission does *not* do is re-litigate the invoker's grants: those were settled when the parent was applied, [`requireDirectGrant`](#requiring-a-direct-grant-instead) included, so a permission refusal does not surface mid-run. The clusters its steps name are asked about then too, `operate` on each. What can still fail at dispatch is anything that depends on the state at that moment, a target that no longer matches `attach`. A [lease](#concurrency) held by someone else is not a failure: the child waits, `Pending`, up to the dispatch step's `timeout`.
+
+### The life of an Operation
+
+```mermaid
+stateDiagram-v2
+    state "Not over" as Going {
+        state "Pending" as P
+        state "Running" as R
+        state "Suspended" as S
+        [*] --> P: lease held by another
+        [*] --> R: lease taken
+        P --> R: its turn comes
+        R --> S: has to wait
+        S --> R: goes on
+    }
+    state "Over" as Over {
+        state "Succeeded" as OK
+        state "Failed" as F
+        state "Cancelled" as C
+    }
+    R --> OK: every cluster succeeded
+    R --> F: over, not all succeeded
+    S --> F: the target has gone
+    Going --> C: ended by a person or by KubeVela
+    Over --> R: restart
+```
+
+`Succeeded`, `Failed` and `Cancelled` are where a run is over. A restart is the only way back from any of them (with force, from `Succeeded`), a suspended run can be restarted too, and [somebody always asks for it](#re-execution).
+
+What puts a run in each:
+
+| Phase | Because |
+|---|---|
+| `Pending` | another Operation holds its [lease](#concurrency), named in `waitsFor` |
+| `Running` | at least one cluster has work under way |
+| `Suspended` | its [`startDelay` or `startSuspended`](#starting-later-suspended-or-after-a-delay); an [approval](#approval-by-somebody-else); a `suspend` step; somebody suspended it; or KubeVela [stopped half way through an unsafe step](#executing-the-workflow) |
+| `Succeeded` | every cluster succeeded |
+| `Failed` | a cluster failed; the target has gone; its template, parameters or identity couldn't be settled at the start; or [who it runs as](#choosing-the-identity-per-template) would have changed half way |
+| `Cancelled` | somebody terminated or [skipped](#a-hook-that-doesnt-succeed) it; its approval lapsed; its hook's `timeout` passed; the [role session](#permissions) it started from ended before its first step; the change it was for was taken back; or it was deleted |
+
+**An error that may pass changes nothing.** A network failure, a timeout, throttling or a 5xx is tried again, with its message shown meanwhile. Any other ends that cluster's workflow, or the whole run if it hasn't started.
+
+#### From the clusters to the phase
+
+Each cluster's workflow has a status of its own, in the engine's words. The Operation's phase is worked out from them, first match first:
+
+```mermaid
+flowchart TD
+    A{"every cluster<br/>succeeded?"} -->|yes| OK["Succeeded"]
+    A -->|no| B{"every cluster over:<br/>succeeded, failed<br/>or terminated?"}
+    B -->|yes| F["Failed<br/>failed in eu-west; succeeded in us-east"]
+    B -->|no| C{"any of the rest<br/>at work?"}
+    C -->|yes| R["Running"]
+    C -->|"no, all of them wait"| S["Suspended"]
+```
+
+So a run with one cluster waiting for a person and another still working is `Running`, and can be resumed all the same. Under `failFast`, the clusters that never started end `terminated`, saying which one failed.
 
 ### Type reuse
 
@@ -651,11 +866,13 @@ Neither CRD introduces a type that already exists. The novel surface is small an
 | `spec.workflow` | `WorkflowSpec` | `github.com/kubevela/pkg`, `apis/oam/v1alpha1/workflow_types.go` |
 | `spec.workflow.steps[]` | `WorkflowStep` | same |
 | `spec.sources[]` | source binding | `name`, `type` and `properties`, as in [KEP-2.16](../2.16-source-definition/README.md)'s `Application.spec.sources[]` |
-| `spec.parameters.cue` | CUE `parameter: {}` block | the block every X-Definition declares; `StoreOpenAPISchema` derives its OpenAPI as for every Definition |
+| `spec.parameters.cue` | CUE `parameter: {}` block | the block every X-Definition declares; its OpenAPI is derived when it is [asked for](#cli) |
 | `status.workflows[].` (status, steps, contextBackend) | `WorkflowRunStatus` | `github.com/kubevela/workflow`, the same status an Application stores, with its own spellings: the phase is under `status`, and step phases are lowercase |
 | **`spec.attach`** | new | the only genuinely new concept |
 | **`spec.onClusterFailure`, `spec.concurrency`, `spec.approval`, `spec.startSuspended`, `spec.startDelay`** | new | how a run behaves across clusters and beside others, who else must agree, and when it starts |
+| **`spec.runAs`, `spec.requireDirectGrant`** | new | who the steps act as, and whether a parent's grant is enough |
 | **`spec.invoker`** | new | who asked, stamped by the webhook |
+| **`spec.migration`, `spec.removal`, `spec.upgrade`** | new | what change a [hook](#hooks) is for. Only KubeVela writes them |
 | **`spec.retention`, `attempts[]`, `children[]`** | new | run-to-completion lifecycle and composition |
 
 An `Operation` is close to *`Application` minus `components`, `policies` and `traits`, plus `attach`*. Where the two overlap they are the same types, so a change to `WorkflowStep` reaches both without a porting step.
@@ -741,7 +958,7 @@ Five points where an Operation differs:
 
 **The process context is built from the target, not the app.** `generateContextDataFromOperation` is the analogue of `generateContextDataFromApp`, and it is the single place the OAM context the KEP is built on gets assembled: target output and outputs from the health-assessment routine, the operation's parameters, cluster metadata. Sources are not in it. They only exist at all under [Option 3](#option-3-in-detail-expression-based-inputs), and there they resolve per step as their expressions are evaluated rather than being assembled into the context up front.
 
-**Status round-trips through `WorkflowRunStatus`.** `copyWorkflowStatusToInstance` restores phase, suspend state, step statuses, and the context backend reference across reconciles, exactly as the Application does, which is what makes suspend/resume and re-execution work without bespoke state. Each entry in `Operation.status.workflows[]` stores one verbatim; the cluster, children and attempt history sit alongside rather than replacing it.
+**Status round-trips through `WorkflowRunStatus`.** `copyWorkflowStatusToInstance` restores phase, suspend state, step statuses, and the context backend reference across reconciles, exactly as the Application does, which is what makes suspend/resume and re-execution work without bespoke state. Each entry in `Operation.status.workflows[]` holds the same fields, with the cluster, children and sources beside them, and each step's earlier attempts on the step.
 
 **The execution identity is explicit.** The application-controller wraps its context with `auth.ContextWithUserInfo` before applying (`generator.go`), sourced from annotations on the Application. An Operation resolves the same annotations, but the value comes from [`runAs`](#choosing-the-identity-per-template) on the template rather than from the target: a named service account, the invoker, or the invoker regardless if the cluster gate demands it.
 
@@ -814,7 +1031,7 @@ The failure polarity of this choice is the reason for it. If an author forgets t
 
 ## Option 3 in Detail: Expression-Based Inputs
 
-Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's bounded expressions, and the `OperationTemplate` gains `spec.sources[]` bindings. It is adopted alongside Option 1. Expressions use the grammar and context registry KEP-2.16 shipped (`pkg/definition/propexpr`).
+Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) means step properties may carry KEP-2.16's expressions, and the `OperationTemplate` gains `spec.sources[]` bindings. It is adopted alongside Option 1. Expressions use the grammar and context registry KEP-2.16 shipped (`pkg/definition/propexpr`).
 
 **What it solves.** Under Option 1 alone, a step needing target or platform data must read it itself, which means a purpose-built `WorkflowStepDefinition` per data shape. That is right when the step ships alongside the component it understands, and wrong when the step is generic. There is no way to hand `apply-object` a bucket name without writing an `s3-apply-object`.
 
@@ -823,7 +1040,7 @@ Adopting [Option 3](#option-3-expressions-carry-context-into-generic-steps) mean
 ```yaml
 spec:
   sources:
-    - name: backup-archive
+    - name: backupArchive
       type: backup-archive-reader
       properties: {scope: platform}
 
@@ -833,7 +1050,7 @@ spec:
         type: notification              # generic step, no bespoke definition
         properties:
           slack:
-            url: '$(source["backup-archive"].slackWebhook)'
+            url: '$(source.backupArchive.slackWebhook)'
             message:
               text: 'Backing up $(context.componentName)'
 ```
@@ -855,6 +1072,28 @@ Laziness is not incidental and should not be optimised away. A step guarded by `
 **Once read, a source stays as it was read for the rest of the run**, in that cluster. Two steps of one failover must not be given two answers, and an Application's workflow already works this way. What KEP-2.16 pins until the Application's next revision, an Operation pins until it is over: its target may well be updated half way through, and that must not change what the run sees. Restarting the whole workflow reads its sources anew; restarting from one step keeps what was read, unless it is asked to [refresh them](#parameters-are-reused-not-re-resolved).
 
 **KubeVela reads a source with its own access, confined to the Operation's namespace**, as it does for an Application, and never as the account the steps run as. What a source reads goes to a cache that every Application shares, so a read made with a privileged account would leak through it. The template's author must be allowed to use each `SourceDefinition` it names. With the access model on, a definition calls packages with the grants of the namespace it is installed in, not those of the project the Operation runs in (KEP-2.37), so a source from `vela-system` works in every project that may use it.
+
+```mermaid
+sequenceDiagram
+    participant S1 as Step 1
+    participant R as The run, in one cluster
+    participant C as Shared cache
+    participant D as SourceDefinition
+    participant S2 as Step 4
+    S1->>R: $(source.archive.bucket)
+    R->>C: a value still in date?
+    alt there is
+        C-->>R: value
+    else there isn't
+        C->>D: run it, as KubeVela, in the Operation's namespace
+        D-->>C: value
+        C-->>R: value
+    end
+    R->>R: keep it for the rest of the run
+    R-->>S1: value
+    S2->>R: $(source.archive.bucket)
+    R-->>S2: the same value, whatever the cache holds by now
+```
 
 What was read is recorded per cluster in `status.workflows[].sources[]`: whether it resolved, when, and which steps read it. It never holds a value. Fields a `SourceDefinition` marks as sensitive are kept for the run in a `Secret` the Operation owns.
 
@@ -878,7 +1117,7 @@ This follows the established rule rather than inventing one: KEP-2.9 specifies t
 
 The template's `name`, `namespace` and `generation` are recorded alongside its spec. The namespace says which tier it [resolved from](#templates-resolve-two-tier-identity-does-not), and the generation says which version of it ran.
 
-**The snapshot covers what the template can dispatch.** Every child template the workflow can name is resolved at admission and copied with it, and a child runs from the copy its parent hands it. Without that, the coordinating template would be frozen while the `promote-replica` underneath it moved. Step definitions are pinned by revision at the same moment, and so are the `SourceDefinition`s the template names.
+**The snapshot covers what the template can dispatch.** Every child template the workflow can name is checked at admission, and copied with it when the controller first looks at the `Operation`, a moment later. A child runs from the copy its parent hands it. Without that, the coordinating template would be frozen while the `promote-replica` underneath it moved. Step definitions are pinned by revision at the same moment, and so are the `SourceDefinition`s the template names.
 
 #### The definitions are kept too
 
@@ -901,10 +1140,28 @@ A pin on its own isn't enough. Uninstalling a crate or an addon takes its `Defin
 | `source.*` | the first step to read it: KEP-2.16 resolution, a cache hit within `storageTTL` or the `SourceDefinition` executing. Every later step: [what that one read](#source-resolution) |
 | other `context.*` | a live read of the target |
 
+```mermaid
+sequenceDiagram
+    participant W as Webhook
+    participant C as Controller
+    participant S as Steps
+    participant T as The target
+    W->>W: check every expression's path and type
+    Note over W: a mistake is refused here
+    C->>C: fix parameters, copy the template and definitions
+    Note over C: fixed for the life of the Operation
+    S->>T: step 1 reads context
+    T-->>S: as it is now
+    S->>T: step 3 promotes a replica
+    S->>T: step 5 reads context
+    T-->>S: the new primary
+    Note over S,T: context is read afresh for every step
+```
+
 So an expression mixing roots poses no question at all:
 
 ```yaml
-target: '$(source["backup-archive"].bucket + "/" + context.componentName)'
+target: '$(source.backupArchive.bucket + "/" + context.componentName)'
 ```
 
 One evaluation, when the step runs. This is the main reason not to resolve roots at different times: a two-pass scheme would make this expression ill-defined *and* would mean rewriting the template snapshot mid-run, destroying the property that makes it worth keeping.
@@ -925,7 +1182,7 @@ The early-failure property this KEP cares about is preserved by admission, not b
 
 An `Operation` has neither sources nor expressions. Whoever runs one writes the values, and nothing yet needs a parameter worked out from somewhere else. Adding them later would not change what a template means.
 
-As in KEP-2.16, an expression naming a binding that is not declared is rejected at admission. A template that consumes `$(source["platform-endpoints"].slackWebhook)` must declare `platform-endpoints` in its own `spec.sources[]`.
+As in KEP-2.16, an expression naming a binding that is not declared is rejected at admission. A template that consumes `$(source.platformEndpoints.slackWebhook)` must declare `platformEndpoints` in its own `spec.sources[]`. A binding's name has to be a CEL identifier, so it can't have a hyphen: `source.platform-endpoints` would read as a subtraction.
 
 ### Expressions
 
@@ -939,11 +1196,11 @@ It buys admission-time detection of the errors that would otherwise surface mid-
 |---|---|
 | `days: '$(context.operationParams.retentionDayz)'` | *not declared in the template's parameter schema* |
 | `replicas: '$(context.operationParams.secondaryRegion)'` | *is string but step "scale" parameter expects int* |
-| `region: '$(context.operationParams.optionalRegion)'` | *may be absent and feeds required … supply a default with `*… \| <fallback>`* |
+| `region: '$(context.operationParams.optionalRegion)'` | *may be absent and feeds required … guard it with `has(…) ? … : <fallback>`* |
 
 **A dispatch step's `cluster` is worked out at admission** when it reads nothing but `context.operationParams`, as the [failover's](#worked-example-dr-failover-with-a-human-gate) does. The invoker is asked for `operate` on that cluster before anything runs, rather than being refused half way. One that reads anything else is checked when the child is created.
 
-**What expressions deliberately cannot do.** KEP-2.16's grammar admits "no conditionals, no comparisons, no function calls, and exactly one disjunction", the restriction that makes the result type a function of operand types, and therefore makes admission-time checking sound. So an expression can substitute a value into a step; it cannot decide whether a step exists, or emit one step per item in a list.
+**What expressions cannot do.** An expression may compare, choose and call CEL's functions, and its type is still known at admission. What it gives is always a value: it can fill a step, and it cannot add one, or emit one step per item in a list. Whether a step runs is its `if`.
 
 Generating steps from a list, which was [Option 2](#option-2-cue-template-rendered-at-invocation)'s unique case, is the workflow engine's `forEach` with the `each` root: the expression names the list and the engine runs the step once per item.
 
@@ -1054,7 +1311,7 @@ The solid path is the only part that does any work: the target is rendered and i
 | `context.name` | the `Operation`'s name, the thing this execution is about | all three | existing (`CompName`) |
 | `context.operationName` | `Operation` CR name | all three | **new** |
 | `context.operationParams` | the `Operation`'s resolved parameters, validated against the template's schema | all three | **new** |
-| `context.operationScope` | `Component`, `Application` or `None`, from `attach.scope` | all three | **new** |
+| `context.operationScope` | the template's `attach.scope`: `Component`, `Application` or `None`, and `Tenant`, `Project` or `Addon` in a [hook](#hooks) | all three | **new** |
 | `context.startTime` | ISO8601 timestamp when the Operation was triggered | all three | **new** |
 | `context.stepName` | the name of the step currently executing | all three | existing |
 | `context.appName` | owning Application name | Component, Application | existing |
@@ -1062,7 +1319,7 @@ The solid path is the only part that does any work: the target is rendered and i
 | `context.appNamespace` | the `Operation`'s own namespace, which is its Application's. Secrets that an HTTP request sends, and what the shipped steps read or write on the hub, are there | all three | existing |
 | `context.appLabels` / `context.appAnnotations` | owning Application labels / annotations | Component, Application | existing |
 | `context.appRevision` / `context.appRevisionNum` | the Application revision the target was rendered from | Component, Application | existing |
-| `context.components` | the Application's components | Component, Application | existing |
+| `context.components` | the Application's components. A step definition can read it, and an expression can't | Component, Application | existing |
 | `context.cluster` | the name of the cluster this execution is targeting, as a string | all three | existing |
 | `context.clusterVersion` | the target cluster's Kubernetes version | all three | existing |
 | `context.componentName` | the target Component's name | Component | KEP-2.16 (`#ComponentIdentity`) |
@@ -1089,10 +1346,10 @@ surfaces: {
     operationCluster:     {#OperationIdentity, #TenancyIdentity, #ClusterIdentity}      // attach.scope: None
     operationApplication: {surfaces.operationCluster, #AppIdentity}
     operationComponent:   {surfaces.operationApplication, #OperationTarget}
-    operationRemoval:     {surfaces.operationCluster, removal: #Removed}                // attach.scope: Tenant, Project or Addon
-    operationUpgrade:     {surfaces.operationCluster, upgrade: #Upgraded}               // attach.scope: Addon, for an upgrade
 }
 ```
+
+**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` ([what is going](#removing-a-tenant-or-a-project)) or `context.upgrade` ([the versions](#upgrading-an-addon)).
 
 `operationParams` is an open struct in the registry and takes its type from each template's own parameter schema. An expression is offered a little less than a step definition: `context.name`, `stepName` and `clusterVersion` are not on these surfaces, so a template naming one is refused. A test runs a real step that reads every field a surface offers, so none can be declared and then missing. `context.outputs` is there, and empty, for a component with no other objects.
 
@@ -1196,6 +1453,19 @@ status:
 
 **KubeVela writes the list in when it is left out.** The mutating webhook resolves it from what the Application has dispatched and puts the names in `spec.clusters`, so the clusters the invoker is [checked for](#may-the-invoker-act-on-the-target-there) are exactly the ones it runs in, and the record says where it ran without anybody working it out later. A component dispatched somewhere new after that is not picked up by a run already created.
 
+```mermaid
+flowchart LR
+    OP["Operation<br/>clusters: eu-west, eu-central"]
+    subgraph HUB["The hub: every workflow runs here"]
+        W1["workflow eu-west"]
+        W2["workflow eu-central"]
+    end
+    OP --> W1
+    OP --> W2
+    W1 -->|cluster-gateway| C1[("eu-west<br/>its own context.output")]
+    W2 -->|cluster-gateway| C2[("eu-central<br/>its own context.output")]
+```
+
 **A component in two namespaces of one cluster is refused**, with a message naming both. An Operation has one workflow a cluster, and choosing a namespace silently could back up the wrong database.
 
 **A cluster KubeVela can't reach holds up only itself.** Its workflow waits, says why in its `message`, and carries on when the cluster is back; the others don't wait for it.
@@ -1234,6 +1504,22 @@ Which clusters an operator gets is a CLI concern rather than a template one, and
 |---|---|
 | `continue` (default) | Run every cluster side by side and report the failures. Right for a backup, where two of three succeeding is worth having. |
 | `failFast` | Run one cluster at a time, in the order `spec.clusters` gives, and start no more once one fails. Right where clusters are not independent and a half-applied change is worse than none. |
+
+Three clusters, where the second fails:
+
+```mermaid
+gantt
+    dateFormat  mm
+    axisFormat  %M min
+    section continue
+    eu-west succeeds          :done, a1, 00, 4m
+    eu-central fails          :crit, a2, 00, 2m
+    us-east succeeds          :done, a3, 00, 4m
+    section failFast
+    eu-west succeeds          :done, b1, 00, 4m
+    eu-central fails          :crit, b2, after b1, 2m
+    us-east never starts      :milestone, b3, after b2, 0m
+```
 
 `failFast` goes one at a time because stopping at the first failure saves nothing when every cluster has already started. The price is a longer run. It also means a cluster KubeVela can't reach holds up those after it.
 
@@ -1341,6 +1627,10 @@ spec:
 
 Ordering is step ordering, branching is `if:`, and compensation is `if: always`. There is no phase state machine, because the workflow language already has all three.
 
+VelaUX shows which child failed, in which cluster, and why:
+
+![A backup that succeeded in one cluster and failed in the other, with the child that failed and its message](./images/child-failed.png)
+
 ### Dispatch is explicit, and that has a cost
 
 Each `dispatch-operations` step names a component type and the template to run against it. That needs nothing from component authors and is obvious to read, but the application-level template has to enumerate the types it expects. Add a component type to the application tomorrow and this failover runs, reports success, and silently does not touch it, because no selector matched.
@@ -1362,12 +1652,31 @@ Children carry both an owner reference to the parent and a label identifying it.
 
 This is the pattern `ResourceTracker` already uses: owner-referenced by its Application for lifecycle, found by `client.MatchingLabels{oam.LabelAppName, oam.LabelAppNamespace}` (`pkg/resourcetracker/app.go`), with a field index over those labels when list optimisation is on (`cache.AppIndex`, `pkg/cache/optimize.go`).
 
-The loop, with no polling anywhere:
+The loop, where a child's change of phase wakes its parent:
 
 1. A child reaches a terminal phase.
 2. The `Owns()` watch reconciles the parent.
 3. The controller lists children by label and rebuilds `status.workflows[].children[]`.
 4. The workflow re-executes; the `dispatch-operations` step lists the same children and either calls `Action.Wait` again or completes.
+
+```mermaid
+sequenceDiagram
+    participant P as Parent's workflow
+    participant K as API server
+    participant A as Child, payments-db
+    participant B as Child, orders-db
+    P->>P: which components match the selector?
+    P->>K: create both, by fixed names
+    K-->>P: created, or already there
+    par
+        A->>A: takes its lease, runs
+    and
+        B->>B: takes its lease, runs
+    end
+    A-->>P: Succeeded: phase and message copied to the parent
+    B-->>P: Failed: phase and message copied to the parent
+    P->>P: onChildFailure decides the step
+```
 
 **Child creation must be idempotent.** The step re-executes on every reconcile while waiting, so a child is named `<parent>-<step>-<component>-<cluster>`, cut to 63 characters with a short hash when it is longer, and a create on the second pass is a no-op rather than a duplicate. The parent's name is what makes it unique to the run: tomorrow's backup never meets a child today's one kept. The step's name is there because two steps may each act on one component, as pausing and resuming writes do. Where a step names a cluster other than its workflow's own, the name ends in `-from-<workflow's cluster>`, so that two workflows acting on one cluster don't meet. A name somebody else already has gets the hash as well.
 
@@ -1404,6 +1713,21 @@ So the step carries an explicit policy:
 | `continue` | Run all children; the step succeeds if any did; failures are reported. |
 | `failFast` | Cancel outstanding children on first failure; the step fails. |
 | `threshold: <n>` | Run all children; the step succeeds if at least *n* did. It fails before starting any when fewer than *n* components are selected. `0` succeeds whatever they do, for work that is worth trying but must not hold up what comes next. |
+
+```mermaid
+flowchart TD
+    F["A child fails"] --> Q{"onChildFailure"}
+    Q -->|continue| C["let the others finish"]
+    Q -->|"threshold: n"| C2["let the others finish"]
+    Q -->|failFast| X["terminate the others"]
+    C --> C1{"did any succeed?"}
+    C1 -->|yes| OK["the step succeeds,<br/>naming those that failed"]
+    C1 -->|no| BAD["the step fails"]
+    C2 --> C3{"did at least n?"}
+    C3 -->|yes| OK
+    C3 -->|no| BAD
+    X --> BAD
+```
 
 **A child that isn't over at the step's `timeout` has failed.** It is terminated, and once every child is over the policy above decides the step, as it would have without the timeout. So a backup that reached eleven databases of twelve in its hour succeeds, and says which one it missed.
 
@@ -1451,7 +1775,7 @@ spec:
         type: notification
         properties:
           slack:
-            url: '$(source["platform"].slackWebhook)'
+            url: '$(source.platform.slackWebhook)'
             message:
               text: 'Backing up $(context.appName) in $(context.cluster)'
 
@@ -1507,7 +1831,7 @@ spec:
           env:
             PGHOST:         '$(context.output.status.atProvider.endpoint)'
             PGDATABASE:     '$(context.output.status.atProvider.dbName)'
-            DEST_BUCKET:    '$(source["archive"].bucket)'
+            DEST_BUCKET:    '$(source.archive.bucket)'
             DEST_PREFIX:    '$(context.appName)/$(context.componentName)/$(context.cluster)'
             RETENTION_DAYS: '$(context.operationParams.retentionDays)'
 
@@ -1549,7 +1873,7 @@ spec:
           env:
             SRC_BUCKET:     '$(context.output.status.atProvider.bucketName)'
             SRC_REGION:     '$(context.output.status.atProvider.region)'
-            DEST_BUCKET:    '$(source["archive"].bucket)'
+            DEST_BUCKET:    '$(source.archive.bucket)'
             DEST_PREFIX:    '$(context.appName)/$(context.componentName)/$(context.cluster)'
             RETENTION_DAYS: '$(context.operationParams.retentionDays)'
 ```
@@ -1722,6 +2046,27 @@ spec:
             TARGET_REGION: '$(context.operationParams.from)'
 ```
 
+```mermaid
+sequenceDiagram
+    actor O as Operator
+    actor A as Approver
+    participant F as dr-failover, on the hub
+    participant W as eu-west-1, the primary
+    participant C as eu-central-1, the standby
+    O->>F: vela op run dr-failover
+    F->>W: pause-writes
+    W--xF: no answer in 2 minutes: goes on
+    Note over F: Suspended: Waiting for Approval
+    A->>F: vela op approve
+    F->>C: promote-replica
+    F->>F: switch routing
+    Note over F: Suspended at await-primary-recovery, for a week perhaps
+    O->>F: vela op resume
+    F->>W: rebuild-replica, from the new primary
+    F->>F: switch routing back
+    Note over F: Succeeded
+```
+
 Note `cluster` differing between steps. `pause-writes-in-primary` dispatches into the region being abandoned, `promote-standby` into the one taking over, from a single workflow. Without per-child cluster targeting this would have to be two operations with a human holding the ordering in their head.
 
 ### Running it
@@ -1774,7 +2119,7 @@ $ vela op resume dr-failover-payments-20260806-c41d
 
 Resuming is an act of the same weight as invoking: it releases `promote-replica` and a routing change. It is therefore permission-checked the same way, against the [template](#may-the-invoker-use-the-template) and the [target](#may-the-invoker-act-on-the-target), and not merely against whoever can edit the `Operation`.
 
-The resumer is often not the person who started it, which is the point of an approval gate. The operation continues to run under the identity resolved at creation, so the change of hands is recorded, in `by` on the [attempt](#attempts), rather than silently changing what the workflow can do. A resumer never changes the identity, which would quietly widen or narrow an operation's reach midway through.
+The resumer is often not the person who started it, which is the point of an approval gate. The operation continues to run under the identity resolved at creation, so the change of hands is recorded, in `by` on the [attempt](#attempts), rather than silently changing what the workflow can do. A resumer never changes the identity, which would quietly widen or narrow an operation's reach midway through. If a setting, or the project the namespace is in, would have it go on as somebody else, the run ends `Failed` and says so: *started as X and would go on as Y*. A restart works out the identity afresh.
 
 ## Hooks
 
@@ -1794,14 +2139,32 @@ The changes that can have one:
 
 | Change | `attach` |
 |---|---|
-| A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#stretch-goal-component-migrations) |
+| A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#component-migrations) |
 | A Tenant or a project is removed | `scope: Tenant` or `scope: Project`, `hook: {remove: {}}`: [Removing a Tenant or a Project](#removing-a-tenant-or-a-project) |
 | An addon is removed | `scope: Addon`, `hook: {remove: {addon}}`: [Removing an addon](#removing-an-addon) |
 | An addon moves to a later version | `scope: Addon`, `hook: {upgrade: {addon, from, to}}`: [Upgrading an addon](#upgrading-an-addon) |
 
-**What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39).
+**What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39). [Clusters](#hooks-for-clusters) wait for a KEP of their own.
 
 The field is `hook` and not `on`, because YAML as Kubernetes reads it takes a bare `on` for `true`: the key would arrive as `true` and the hook would be dropped.
+
+The change and its Operation go through the same states, whatever the change is. "Time is up" is the template's `timeout` passing, where it says `onTimeout: Continue`:
+
+```mermaid
+stateDiagram-v2
+    state "Asked for" as Asked
+    state "Held" as Held
+    state "Failed, still held" as Failed
+    state "Let go" as Let
+    [*] --> Asked: somebody makes the change
+    Asked --> Let: no template matches
+    Asked --> Held: Operation created
+    Held --> Let: the change's own step runs, skip, or time is up
+    Held --> Failed: a step before it fails
+    Failed --> Held: restart
+    Failed --> Let: skip, or time is up
+    Let --> [*]: the change is made
+```
 
 ### A hook that doesn't succeed
 
@@ -1827,6 +2190,10 @@ attach:
 - **The timeout runs from when the Operation is created**, whatever it is waiting for, and a restart starts it again. One that fails early is given the rest of its time, so that somebody can still fix it.
 - **`onTimeout: Continue` is refused beside `approval`**: whoever waits long enough would go on without it.
 - A migration that is skipped still treats the old type's [leftovers](#a-handover-not-a-replacement) as its template says. One skipped before it had read its template keeps them.
+
+Skipping names what won't be done:
+
+![The skip dialog, listing the step that has not succeeded](./images/skip.png)
 
 ### Removing a Tenant or a Project
 
@@ -1875,6 +2242,10 @@ The `RemovalHeld` condition on the Tenant or project says how it stands:
 | True | `OperationRefused` | the platform to put something right, two templates for the same removal for instance. It is tried again by itself |
 | False | `Released` | nothing: it is going |
 
+What its admins see meanwhile:
+
+![A Tenant being removed whose Operation failed, still working as before, with a Restart button](./images/tenant-removal-failed.png)
+
 **A project that goes with its Tenant runs no hook of its own.** The Tenant's has them all in `context.removal`, and runs after the Tenants below it have gone. A project moved to another Tenant isn't removed, so it runs none either.
 
 **The steps read what was there, not what is left.** KubeVela writes it into the Operation when the removal starts, so a step after `remove-target` can still read it:
@@ -1888,7 +2259,7 @@ The `RemovalHeld` condition on the Tenant or project says how it stands:
 
 There is no Application, so none of `context.output` and its like.
 
-**It runs in `vela-system`, on the hub, as the account the template names.** The usual answer, the project's own identity, is part of what is going, so `runAs.serviceAccountName` is required. What `runAs.requires` lists is checked in the namespace of what is being removed. The Operation is kept until somebody deletes it: it may be the only record that the Tenant existed.
+**It runs in `vela-system`, on the hub, as the account the template names.** The usual answer, the project's own identity, is part of what is going, so `runAs.serviceAccountName` is required. What `runAs.requires` lists is checked in the namespace of what is being removed. The Operation is named `remove-<name>-<hash>`, belongs to nothing, and is kept until somebody deletes it: it may be the only record that the Tenant existed.
 
 **Deleting the Operation while it holds the removal starts it over**, with the template as it now is. If the template has gone by then the removal goes ahead without one. Deleting only the template lets nothing go: an Operation that has started still holds. So who may delete Operations and templates in `vela-system` is the platform's to keep to itself.
 
@@ -1943,6 +2314,23 @@ spec:
     steps:
       - {name: drain, type: delete-and-wait, properties: {kind: Kafka}}   # the operator clears each one
       - {name: remove, type: remove-target}                               # now the addon goes
+```
+
+```mermaid
+sequenceDiagram
+    participant P as Whoever disables it
+    participant C as Application controller
+    participant O as Operation (vela-system)
+    participant K as Kafka's operator
+    P->>P: is anything using it? (--force skips this check)
+    P->>C: delete Application addon-kafka
+    Note over C: RemovalHeld: True. The operator stays up
+    C->>O: create drain-kafka
+    O->>K: delete each Kafka
+    K-->>O: finalizers cleared, all gone
+    O->>C: remove-target is running
+    Note over C: RemovalHeld: False. The addon goes
+    C-->>O: gone
 ```
 
 It works as a [Tenant's](#removing-a-tenant-or-a-project) does: nothing goes before `remove-target`, one that was let go isn't held again, the template names its account, and the Operation is kept. What differs:
@@ -2011,12 +2399,15 @@ While it is held, the Application has the condition `UpgradeHeld`, with [those r
 |---|---|
 | Where it is held | the Application `addon-<name>` in `vela-system`, so the CLI, VelaUX and the `addon` component all wait |
 | What the steps read | `context.upgrade`: `addon`, `from`, `to`, `namespace`, and the `clusters` it has objects in |
+| The Operation | `upgrade-<addon>-<hash>` in `vela-system`. It belongs to the addon's Application, so it is kept for as long as the addon is |
 | Who may set it off | whoever may upgrade the addon. They need nothing on the template |
 | Once it fails | `vela op restart` or `vela op skip`, or go back to the version that is installed |
 | Cancelling it | VelaUX puts the Application back as its last finished revision has it, so nothing is rolled out and the parameters are the ones it had. `vela addon upgrade --version` with the installed version does it from the CLI, and rolls that out again. An Operation that is still open is ended |
 | Trying again after that | a new Operation, whatever became of the last one |
 | Another version meanwhile | the open Operation is ended, and one for the new move starts if a template covers it |
 | Removing the addon meanwhile | the same: the Operation is ended, and a hook for the removal runs if there is one |
+
+![An addon still at its old version, with its Operation failed and the choice to open it or cancel the upgrade](./images/addon-upgrade-held.png)
 
 **A failure after `upgrade-addon` holds nothing.** The new version is there by then, so what is left is a failed Operation for somebody to look at. Restarting it from a step before `upgrade-addon` while the rollout is still going holds the rest of the rollout until that step has passed again.
 
@@ -2077,11 +2468,19 @@ With the access model on (KEP-2.37), `vela:operations:module:ops-pg` covers ever
 
 **They are installed on the hub only**, whatever clusters the crate's definitions go to, because that is where Operations run. A placement annotation on one is ignored, with a warning.
 
+```mermaid
+flowchart LR
+    AUX["auxiliary/"] --> DEF["definitions/<br/>component and step types"]
+    DEF --> CH["operations/<br/>templates others dispatch"]
+    CH --> PA["operations/<br/>templates that dispatch them"]
+    PA -.->|"each is checked by the webhook:<br/>its steps and children must be there"| OK(["usable"])
+```
+
 A line that is kept because something still uses it keeps its operations. A KubeVela from before this feature doesn't read the folder, so the same crate installs there without them. With Operations turned off they are installed all the same, and nothing runs.
 
 ### A migration to a new line
 
-The template for a [move between lines](#stretch-goal-component-migrations) ships in the line being moved to, since that is the version that knows both:
+The template for a [move between lines](#component-migrations) ships in the line being moved to, since that is the version that knows both:
 
 ```yaml
 # ops-pg/v2/operations/from-v1.yaml
@@ -2116,13 +2515,13 @@ Its steps come from both lines, so the crate still ships `v1`. Upgrading the cra
 
 A run isn't affected. It has [its own copy](#the-definitions-are-kept-too) of the template and of the definitions its steps use, so an Operation that is suspended while the crate is upgraded, or uninstalled, still ends on what it began with. What it doesn't keep is anything else the crate installed: a step that needs the crate's account or its controller fails without it.
 
-## Stretch Goal: Component Migrations
+## Component Migrations
 
 A component moves to another type with one edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`, or `type: aws-storage/v1/bucket` becomes `type: gcp-storage/v1/bucket`. Today that edit is a re-render: the new type's resources are applied and whatever only the old one had is collected. That is fine when v2 is v1 with a new field, data loss when an S3 bucket becomes a GCS bucket, and an outage when the new type wants the same object in a shape the old one can't be patched into.
 
 **Whoever knows both types is the only person who knows how to get from one to the other.** For a new line of a crate that is the crate's author. Between crates it is whoever runs the platform and decided on the move. Either way it is the same encapsulation argument this KEP makes for day 2 procedures, and a migration is one: a declarative procedure, attached to the thing it acts on, and recorded when it runs. So it is an `OperationTemplate` attached to the change of type, and the platform runs it when a component makes that change.
 
-This is a stretch goal. Nothing in v1 of this KEP depends on it. It compares the type a component names with [what it last had](#which-type-it-had), so it doesn't need KEP-2.20's lock. Where that lock is in place, it has to let through a change of type that a migration covers.
+Nothing else in this KEP depends on it. It compares the type a component names with [what it last had](#which-type-it-had), so it doesn't need KEP-2.20's lock. Where that lock is in place, it has to let through a change of type that a migration covers.
 
 ### Attaching to a change of type
 
@@ -2221,6 +2620,28 @@ sequenceDiagram
   C->>C: leftovers deleted or kept, drift corrected again
 ```
 
+The component goes through these states in each cluster, where "it" is the `migrate-component` step. Drift isn't corrected between leaving one version and settling on the other. Putting the type back after the switch brings back v1's objects, not its data.
+
+```mermaid
+stateDiagram-v2
+    state "On v1" as V1
+    state "Migrating, v1 live" as M1
+    state "Migrating, v2 live" as M2
+    state "MigrationFailed" as MF
+    state "On v2" as V2
+    [*] --> V1
+    V1 --> V2: no template
+    V1 --> M1: Operation created
+    M1 --> V1: type put back
+    M1 --> M2: migrate-component
+    M1 --> MF: a step fails
+    M2 --> V2: succeeds
+    M2 --> MF: it or a later step fails
+    MF --> M1: restart from before it
+    MF --> M2: restart from it, or later
+    MF --> V1: type put back
+```
+
 1. The author changes the type string. Admission checks that they may use the v2 definition. That is the author's only gate.
 2. The Application's rollout gets to the component in a cluster, sees that its type differs from the one it had there, and finds a migration template for it. It creates an `Operation` against that component in that cluster, owned by the Application, and **takes its hands off the component**: it doesn't apply v2, and it stops correcting drift on v1's objects. Until the rollout gets there v1 is reconciled as before.
 3. The steps before `migrate-component` run with v1 live, and are free to change it.
@@ -2275,6 +2696,20 @@ A type that an override policy gives a component in some clusters is not a chang
 | removed by the migration | nothing: there is nothing left to collect |
 | only v1's, and still there | `leftovers` decides: `Delete` collects it, `Keep` lets go of it and leaves it running |
 
+```mermaid
+flowchart LR
+    subgraph V1["What v1 had"]
+        A["Service assets"]
+        B["ConfigMap exporter"]
+        C["S3 Bucket"]
+    end
+    A -->|"v2 renders it too"| A2["updated in place, kept"]
+    B -->|"the migration removed it"| B2["nothing left to do"]
+    C -->|"only v1 had it"| Q{"leftovers"}
+    Q -->|Delete| D["collected, once the<br/>whole Operation has succeeded"]
+    Q -->|Keep| K["left running,<br/>no longer KubeVela's"]
+```
+
 **`leftovers` is required and has no default.** Deleting by default could lose data, and keeping by default would leave a bucket nobody knows about. Only the template's author knows which is right, so they say.
 
 **`Delete` acts only once the whole Operation has succeeded**, not at `migrate-component`. An import that fails half way still has its source to retry from. The Application's `garbage-collect` policy still counts: what it says to keep is kept under `Delete` too.
@@ -2316,6 +2751,8 @@ status:
         to: gcp-storage/v1/bucket
 ```
 
+![A failed migration, with Restart and Go Back to the Old Type](./images/migration-failed.png)
+
 Reverting the type string to v1 terminates the Operation, waits for it to end so that the two don't get in each other's way, applies v1 again as it is rendered, and collects what only v2 had. Taking the component out of the Application ends its migration too, and so does a workflow that finishes without applying it. **It puts back v1's objects, not its data**: whatever the migration changed in a database or a bucket stays changed. A `v2` to `v1` migration doesn't run here, since the component never finished becoming v2. It is for going back once the move to v2 is done, and then runs like any other.
 
 **A migration the Application has moved on from can't be restarted.** Once the component's type has gone back, or on to a third one, a restart is refused as it is asked for, saying which type the component is now, so the record of what ran stays as it was. Change the type again to migrate again.
@@ -2345,6 +2782,19 @@ That is also the answer to [System-Invoked Operations](#system-invoked-operation
 | a cluster the same edit adds | none: v2 is applied, since nothing is there to migrate |
 | a cluster the same edit drops | none: v1 is collected there, as for any dropped cluster |
 
+```mermaid
+sequenceDiagram
+    participant R as The rollout of shop v8
+    participant S as Migration in staging
+    participant P as Migration in production
+    R->>S: reaches staging: create
+    S-->>R: Succeeded
+    Note over R: waits for the rollout's own approval step
+    R->>P: reaches production: create
+    P-->>R: Succeeded
+    R->>R: rollout finished: leftovers go or stay, in both
+```
+
 A failure in one cluster holds the rollout as a component that isn't healthy does, and says nothing about the others. Leftovers wait for the end of the rollout, which doesn't come until every migration in it has succeeded.
 
 ## Deferred
@@ -2373,6 +2823,10 @@ spec:
 
 It is deferred rather than rejected because it needs a role vocabulary agreed across the ecosystem, and every crate publishing templates has to adopt it before it is worth more than explicit dispatch. Explicit dispatch works today with no ecosystem ask, and the two compose: a step can name a template or a role, and role-based dispatch can arrive without changing anything already written.
 
+### Hooks for Clusters
+
+Detaching a cluster, or moving what runs on it to another, is as hard to undo as removing a Tenant, and a [hook](#hooks) suits both. They wait for the Cluster KEP, whose objects they would attach to: today a cluster is a Secret or a `ManagedCluster`, and there is nothing to hold.
+
 ### Invoker-Chosen Identity
 
 An operator cannot currently choose the identity an operation runs under; the template and the platform decide between them. A `vela op run --as system:serviceaccount:ns:name` would let them, checked by the ordinary `impersonate` rule against the invoker, so they could only ever assume something they already hold.
@@ -2391,7 +2845,7 @@ It is also not free mechanically. Impersonation does not chain within a request,
 
 ### System-Invoked Operations
 
-Operations triggered by something other than a person. The first case, a migration when a component moves from one type to another, is the [stretch goal above](#stretch-goal-component-migrations), which answers both assumptions this section raised: there is no invoker because the platform performs it, and discovery never offers it. Other triggers (a schedule, an alert) are not designed here; each needs the same two answers.
+Operations triggered by something other than a person. The first case, a migration when a component moves from one type to another, is a [component migration](#component-migrations), which answers both assumptions this section raised: there is no invoker because the platform performs it, and discovery never offers it. Other triggers (a schedule, an alert) are not designed here; each needs the same two answers.
 
 ## Status
 
@@ -2450,8 +2904,8 @@ status:
   # one entry per request answered: see Attempts
   attempts: []
 
-  # one workflow execution per target cluster. Each carries the engine's
-  # WorkflowRunStatus verbatim, plus the cluster it ran against and any
+  # one workflow execution per target cluster. Each carries the fields of the engine's
+  # WorkflowRunStatus, plus the cluster it ran against and any
   # child Operations its steps dispatched.
   workflows:
     - cluster: eu-west-1
@@ -2460,7 +2914,7 @@ status:
       contextBackend: {name: op-backup-payments-db-eu-west-1-context, kind: ConfigMap}
       # the sources this cluster's workflow read, and never what they held
       sources:
-        - name: backup-archive
+        - name: backupArchive
           phase: Resolved
           resolvedAt: "2026-08-04T02:00:14Z"   # when a step first read it
           readBySteps: [notify-start, backup, verify]
@@ -2482,11 +2936,62 @@ status:
       steps: [...]
 ```
 
+Who writes which part of it:
+
+```mermaid
+flowchart LR
+    P(["A person<br/>CLI or VelaUX"]) -->|"asks"| REQ["request"]
+    WH["Webhook"] -->|"checks it,<br/>and says who asked"| REQ
+    REQ -->|"answered, then cleared"| CT["Operation controller"]
+    CT --> ATT["attempts"]
+    CT --> PH["phase, message, conditions"]
+    CT --> FIX["template, definitions,<br/>resolved: once, at the start"]
+    CT --> WF["workflows"]
+    AC["Application controller"] -->|"a migration only"| MIG["migration"]
+```
+
+And how long the record lasts:
+
+```mermaid
+stateDiagram-v2
+    state "Going, or waiting" as Going
+    state "Over" as Over
+    state "Kept" as Kept
+    [*] --> Going
+    Going --> Over: Succeeded, Failed or Cancelled
+    Over --> Going: restart, which resets the clock
+    Over --> Kept: no TTL, or it went wrong and onFailure is Retain
+    Over --> [*]: TTL runs out
+    Kept --> Going: restart
+    Kept --> [*]: somebody deletes it
+```
+
 Every `Operation` has `workflows[]` with one or more entries, so a single-cluster backup is one entry rather than a different shape. `vela op status` collapses it for display when there is only one.
 
 The list is named for what it holds. Each entry has a status, steps and children, which is a workflow execution; the cluster is one of its attributes. Naming it `clusters[]` would name the discriminator instead of the object, and would then have to explain why a cluster has steps.
 
-`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which a controller flag sets, and `0` keeps the record. (A Job's `0` deletes it at once. For a record of what was done, keeping it is the safer reading.) `onFailure` says what the TTL does to a run that ended `Failed` or `Cancelled`: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
+`spec.retention` governs this record, not the resources the operation created. `ttlSecondsAfterFinished` deletes it that many seconds after it finishes, an integer in the same unit as a Job's; an `Operation` that sets none gets the cluster default, which `--default-operation-ttl-seconds` sets, and `0` keeps the record. (A Job's `0` deletes it at once. For a record of what was done, keeping it is the safer reading.) `onFailure` says what the TTL does to a run that ended `Failed` or `Cancelled`: `Retain`, the default, keeps it past the TTL so a failure is always available for diagnosis, and `Delete` lets the TTL collect it like any other. A suspended operation has not finished, so neither applies and it is never collected.
+
+### Status fields in full
+
+The example shows what a reader meets most. The rest:
+
+| Field | What it holds |
+|---|---|
+| `firstStepTime` | when a step first ran. From then on the [role session](#permissions) the run started from no longer matters |
+| `restarted` | [who the run is for now](#permissions), once somebody has restarted it: the user, their groups, the person and session behind a role, and when |
+| `childTemplates[]` | the copies of the templates it can [dispatch](#composition-and-fan-out), 16 at most |
+| `template.stepDefinitions[]`, `template.sourceDefinitions[]` | each definition's name, namespace and revision, and whether a step is `idempotent` |
+| `resolved.runAs` | the account or person the steps act as |
+| `approval` | while one is asked for, and after: `waitingFor[]` (cluster and step), `needed`, `since`, `expiresAt`, `approvals[]` (who and when), and `restartedBy`, who can't give one |
+| `droppedAttempts` | how many `attempts` were left out, past the last 50 |
+| `workflows[].namespace` | the target's namespace in that cluster |
+| `workflows[].mode`, `suspend`, `suspendState`, `terminated`, `startTime`, `endTime`, `conditions` | the engine's own state |
+| `workflows[].stepAttempts` | the history of steps a restart has yet to come to again |
+| `workflows[].sourcesRefreshedAt` | when somebody last asked for its [sources to be read again](#parameters-are-reused-not-re-resolved) |
+| `request.by`, `person`, `invoker`, `time` | who asked, written by the webhook |
+
+`kubectl get op` (or `vop`) shows the template, target, clusters, phase and age. `opt` is short for `operationtemplate`.
 
 ## CLI
 
@@ -2501,9 +3006,10 @@ vela op run <template> [-a|--app <app> [-C|--component <comp>]] [--clusters <nam
 vela op list           [-a|--app <app>] [-C|--component <comp>]
 vela op status  <name> [--step <step>] [--cluster <c>] [-t, --tree]
 vela op logs    <name> [--step <step>] [--cluster <c>] [-o default|raw|json]
-vela op suspend <name>
+vela op suspend <name> [--step <step>]
 vela op resume  <name> [--step <step>]
 vela op restart <name> [--cluster <c>] [--step <step>] [--only] [--failed-only] [--refresh-inputs]
+                        [--force [-y|--yes]]
 vela op terminate <name>
 vela op approve <name>
 vela op skip <name>                 # a hook only: let the change go on without it
@@ -2534,6 +3040,22 @@ rotate-creds      Rotate the instance's generated credentials  notifyChannel
 **It lists what the person asking may invoke**, not what their project may. The answer comes from `operationtemplates.vela.oam.dev`, a view beside those of KEP-2.38, which gives each template's name, home, description, `attach`, impact, parameters, and what a run waits for (`approval`, `startSuspended`, `startDelay`). Getting one template adds its parameters' OpenAPI schema and its steps: name, type, alias, impact, condition and dependencies, and which of them run at the same time (`parallel`, and `parallelPasses` for a loop), but not the properties they are given. It adds the template's `runAs` too, so that somebody whose run is refused for want of access can say exactly what to ask a platform admin for. That is what a form is drawn from. A plain access review can't give it, as it misses what the hub grants everybody by default. The view answers under every access mode, as admission does. A template of the namespace hides the one of the same name in `vela-system`, and migration templates are left out, since only KubeVela runs those. Where the view isn't served, the CLI reads the templates and asks the API server about each one.
 
 **`run` waits until the run is over, or until it needs somebody.** It exits zero only when the run Succeeded. At an approval, or a suspension with no end of its own, it stops, says which command goes on with it, and exits non-zero, so a pipeline never takes a run that is waiting for one that is done. A `startDelay`, or a suspend step with a duration, is waited out.
+
+```mermaid
+flowchart TD
+    R["vela op run"] --> AD{"admitted?"}
+    AD -->|no| E1["prints why, exits non-zero"]
+    AD -->|yes| W["follows the run"]
+    W --> Q{"what happens?"}
+    Q -->|Succeeded| E0["exits 0"]
+    Q -->|"Failed or Cancelled"| E2["exits non-zero"]
+    Q -->|"needs an approval,<br/>or a person to resume it"| E3["prints the command that<br/>goes on with it, exits non-zero"]
+    Q -->|"a delay, or a timed suspend"| W
+```
+
+The same from VelaUX, which works out the plan before anything runs: what each step does, where the approval falls, and what can't be undone.
+
+![The run form for a failover: clusters to pick, its steps with their impact, and the approval it waits for](./images/run-form-approval.png)
 
 ### Supplying parameters
 
@@ -2596,6 +3118,10 @@ skipped
 ```
 
 A cluster matching the selector but not running the component is skipped and reported rather than treated as an error. The operator asked for "the EU clusters", and being told which of them were not applicable is more useful than a refusal. Naming a cluster explicitly that the component is not in is an error, because there the operator asserted something untrue rather than described a set. A selector that leaves no cluster at all is an error too, naming the selector, since an operation that ran nowhere should never report success.
+
+On an Application's Operations page, what a run dispatched folds under it:
+
+![An Application's Operations, with the children of two runs shown under them](./images/list-with-children.png)
 
 ### Seeing the whole thing at once
 
@@ -2701,11 +3227,29 @@ status:
           phase: succeeded
           # how the step went each time
           attempts:
-            - {n: 1, phase: failed,    startTime: "...", message: "AccessDenied: bucket policy"}
-            - {n: 2, phase: succeeded, startTime: "..."}
+            - {attemptNumber: 1, phase: failed,    startTime: "...", message: "AccessDenied: bucket policy"}
+            - {attemptNumber: 2, phase: succeeded, startTime: "...", triggeredBy: niamh@acme.example}
 ```
 
 **A person asks through one field.** `vela op restart` and the rest write `status.request`, with the action, the cluster, the step, `force`, `failedOnly`, `only` and `refreshInputs`. The webhook refuses one the run's state doesn't allow, or from someone who may not invoke the template (for an approval, may not `approve` it), and refuses any other write to the status that isn't KubeVela's. The controller answers the request before it runs anything, clears it, and records it in `attempts[]`. One that no longer fits by then is recorded with `refused` and the reason.
+
+```mermaid
+sequenceDiagram
+    participant P as niamh
+    participant W as Webhook
+    participant O as Operation
+    participant C as Controller
+    P->>W: status.request = restart, step backup
+    W->>W: may niamh do this? does the run's state allow it?
+    alt refused
+        W-->>P: what is in the way, cause by cause
+    else admitted
+        W->>O: request stored, by niamh
+        C->>O: does it still fit?
+        C->>O: attempts gets an entry, request is cleared
+        C->>C: only then runs anything
+    end
+```
 
 **A refusal says what is in the way, one cause at a time.** The message is for reading, and `status.details.causes` in the API server's answer is for a client that wants to list the steps or word them its own way:
 
@@ -2718,7 +3262,7 @@ status:
 
 Someone who may not run the operation gets no causes, only that they may not. Where the template is one their Tenant may not see, the refusal names the Operation and leaves the template out.
 
-The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress also goes out as Kubernetes Events, and the API server's audit log stays the system of record.
+The Operation's list holds the last 50, with `droppedAttempts` counting the rest. `by` comes from the request and a client cannot set it. Progress is meant to go out as Kubernetes Events too, which is [not built yet](#what-is-built). The API server's audit log stays the system of record.
 
 Retaining failed attempts is the point. An operation that succeeded on the third try is a materially different fact from one that succeeded first time, and the record should say so.
 
@@ -2760,6 +3304,17 @@ A KubeVela release without Operations refuses a definition with the field, as wi
 
 Re-running any other step requires `--force` and an interactive confirmation naming the step. This is deliberately more friction than `vela workflow restart --step`, because an Application workflow step re-runs against a convergent desired state, whereas an operation step re-runs against whatever the world looks like now.
 
+```mermaid
+flowchart TD
+    R["Restart asked for"] --> S{"Did the run succeed<br/>in a cluster it covers?"}
+    S -->|yes| F["needs --force"]
+    S -->|no| I{"Is every step it would run<br/>again idempotent: true?"}
+    I -->|no| F
+    I -->|yes| GO["runs"]
+    F -->|given| GO
+    F -->|"not given"| N["refused, naming the steps"]
+```
+
 ### Scope of a re-run
 
 | Invocation | Behaviour |
@@ -2771,6 +3326,10 @@ Re-running any other step requires `--force` and an interactive confirmation nam
 | `restart <name> --failed-only` | Goes back to the first `dispatch-operations` step with a child that did not succeed, and restarts only those children, each in place with a new attempt. |
 
 Any other restart of a `dispatch-operations` step restarts all its children in place. A child that would now be given other parameters is replaced, since a spec is immutable. `--force` is needed when a child would run something unsafe again, as if the parent ran it itself.
+
+VelaUX asks the same questions, and wants a tick wherever the CLI wants `--force`:
+
+![The restart dialog, warning that a step is not marked safe to run twice](./images/restart-from-a-step.png)
 
 **`--only` is for a step that failed on something external while the steps after it went ahead**, or one whose effect was lost since. The rest of the record then describes a run that differs from what happened, so it is never the default. It is refused, with or without `--force`, where running one step would not be the whole story:
 
@@ -2797,17 +3356,22 @@ From a pass, the loop goes on with the list it had, so an item added since is no
 
 ### Permitted states
 
-| Operation phase | `restart` | `resume` |
-|---|---|---|
-| `Failed` | yes | n/a |
-| `Suspended` | yes | yes |
-| `Running` | no | n/a |
-| `Succeeded` | `--force` only | n/a |
-| `Cancelled` | yes | n/a |
+| Phase | `suspend` | `resume` | `approve` | `terminate` | `restart` | `skip`, a hook only |
+|---|---|---|---|---|---|---|
+| `Pending` | no | no | no | yes | no | yes |
+| `Running` | yes | where one cluster is suspended | no | yes | no | yes |
+| `Suspended` | no | yes, but not past an approval | while one is waited for | yes | yes | yes |
+| `Succeeded` | no | no | no | no | with `--force`, and never a hook | no |
+| `Failed` | no | no | no | no | yes | yes |
+| `Cancelled` | no | no | no | no | yes | yes |
+
+One that was skipped can't be restarted, or skipped again. A single cluster of several is restarted only once the whole run is over.
+
+**Requests are taken one at a time.** While one waits to be answered, another is refused, but for a terminate, which replaces whatever is waiting.
 
 `Suspended` arises from the `suspend` step type, which gives an operation a human approval gate, a natural fit for failover, where the decision to promote is often a person's rather than a controller's. It also arises from an [approval](#approval-by-somebody-else), from a template whose runs [start later](#starting-later-suspended-or-after-a-delay), and from a [controller restart](#executing-the-workflow) that found an unsafe step half done.
 
-**Terminate is sticky.** Once a terminate is requested, a resume made at the same moment or later is refused with a message saying so.
+**Terminate is sticky.** Nothing replaces a terminate that is waiting: a resume made at the same moment or later is refused with a message saying so.
 
 **A restart reopens the record.** It clears `completionTime` and resets the TTL clock, so a restarted operation is never collected mid-run. When each step finished before stays in the step's own attempts.
 
@@ -2825,9 +3389,30 @@ So there are two layers, doing different jobs:
 
 **The lease goes by its holder, not by the clock.** It names the `Operation` that has it, and it is held for as long as that `Operation` exists and isn't over. Leader election renews a lease because nobody can see whether the holder is still alive; here anybody can read the holder. An expiry would do harm as well: after KubeVela had been down for an hour, whichever operation was looked at first would take the target from a half-done failover. Nothing blocks a target for good either, since a terminated or deleted operation lets go. A *suspended* operation keeps its target, which is correct: a week-long failover gate should block a second failover of the same Application.
 
+```mermaid
+sequenceDiagram
+    participant A as Operation A, a failover
+    participant L as Lease for payments in eu-west
+    participant B as Operation B, a backup
+    A->>L: create
+    L-->>A: held by A
+    B->>L: create
+    L-->>B: AlreadyExists: held by A
+    Note over B: Pending, waitsFor: A
+    Note over A: Suspended for a week. The lease stays A's
+    A->>L: over: released
+    B->>L: create
+    L-->>B: held by B
+    Note over B: Running
+```
+
 **Admission is the courtesy.** It lists non-terminal `Operation`s on the same target and admits with a warning naming the one already running, so whoever applied it knows straight away that it will wait. The lease is what makes it correct; admission is what makes it pleasant.
 
 An `Operation` that cannot acquire its lease goes `Pending` with the holder named, rather than failing. Automation colliding with an incident should wait or be cancelled by a person, not disappear.
+
+In VelaUX:
+
+![A Pending Operation, naming the one that has its target](./images/waiting-behind-another.png)
 
 ### Lock granularity, and why it does not deadlock
 
@@ -2836,7 +3421,24 @@ An `Operation` that cannot acquire its lease goes `Pending` with the holder name
 | Component | the target component in the target cluster |
 | Application | the Application, not the components underneath it |
 
-If an Application-scoped operation took locks on the components it was about to dispatch to, it would hold exactly the locks its own children then need, and deadlock on its first step. Locking one level up keeps the hierarchy strict: a parent never holds anything a child wants, and the children serialise against each other and against any directly-invoked component operation.
+If an Application-scoped operation took locks on the components it was about to dispatch to, it would hold exactly the locks its own children then need, and deadlock on its first step. Locking one level up keeps the hierarchy strict: such a parent never holds anything a child wants, and the children serialise against each other and against any directly-invoked component operation.
+
+A Component-scoped operation may dispatch as well, and there a child could be after the very component its parent holds. Admission refuses a child whose target an operation anywhere above it has.
+
+```mermaid
+flowchart TB
+    subgraph L1["Application level"]
+        A["dr-failover holds<br/>payments in eu-west"]
+    end
+    subgraph L2["Component level"]
+        C1["its child holds<br/>payments-db in eu-west"]
+        C2["its child holds<br/>orders-db in eu-west"]
+        X["a backup somebody runs on<br/>payments-db waits for the child"]
+    end
+    A --> C1
+    A --> C2
+    X -.->|waits| C1
+```
 
 The consequence is that two application-scoped operations on the same Application are mutually exclusive, which is what anyone would want, and a component-scoped backup can still run while an unrelated application-scoped operation is in flight, up until the moment that operation dispatches a child to the same component.
 
@@ -2855,6 +3457,8 @@ spec:
 ```
 
 This is worth having for three reasons that have nothing to do with creating anything. It makes the template self-describing, so a reviewer can see what a runbook will reach for without reading its steps. It lets admission check, when an `Operation` is created, that the account it would run as holds those permissions in that namespace, so a missing grant is refused by name at `kubectl apply` rather than as a `Forbidden` halfway through a failover. And it gives the platform administrator granting the template a concrete list to weigh, rather than a name.
+
+The list comes to 100 single accesses at most, counting each group, resource, name and verb.
 
 It also pairs with the [`use` check](#choosing-the-identity-per-template): that one establishes the author was granted the account, this one establishes the account can actually do the job. Together they answer both halves of "is this the right identity", and both fail at apply time rather than mid-run.
 
@@ -2916,6 +3520,19 @@ Three grants, one object: what the account may do, where it may do it, and who m
 - VelaUX leaves alone an account or an Application it didn't make, or one a GitOps tool manages, and gives YAML for a separate `Role` and `RoleBinding`.
 
 A template that names no account runs as the project, so what it lacks is a matter for the project's roles.
+
+```mermaid
+flowchart LR
+    TA(["Template author"]) -->|use| SA["ServiceAccount"]
+    OP(["Operator"]) -->|create| O["operations"]
+    OP -->|invoke| T["OperationTemplate"]
+    OP -->|operate| APP["Application"]
+    OP -->|operate| VC["VirtualCluster"]
+    AP(["Approver"]) -->|approve| T
+    SK(["Whoever may go on<br/>without a hook"]) -->|skip| T
+    CT["operation-controller"] -->|impersonate| SA
+    SA -->|"Role per namespace"| W["what the steps touch"]
+```
 
 **Who needs which grant**, since five different subjects need different things and they are easy to conflate:
 
@@ -2987,7 +3604,7 @@ And it removes self-healing at the moment risk is highest. An operation is a del
 
 ### Declared on the template, not stepped in the workflow
 
-Where an operation does need it, the template says so:
+**This is the design, and it is [not built yet](#what-is-built)**: today an Application corrects drift while an operation runs. Where an operation needs it not to, the template would say so:
 
 ```yaml
 spec:
@@ -2997,16 +3614,34 @@ spec:
   suspendTargetReconciliation: true    # default false
 ```
 
+```mermaid
+sequenceDiagram
+    participant O as Operation, promote-replica
+    participant A as Application controller
+    participant D as The database
+    O->>A: stop correcting drift
+    O->>D: promote the replica
+    Note over A,D: the change is left alone
+    O->>O: over, or deleted half way
+    O->>A: correct drift again
+    Note over A,D: anything the Application doesn't agree with is put back now
+```
+
 A `suspend-reconciliation` / `resume-reconciliation` step pair would be more flexible and is the wrong shape, because it can leak. If the workflow dies between the two, or the controller restarts, or a step panics, reconciliation stays off with nothing left running to turn it back on. `if: always` narrows that window without closing it.
 
 Declaring it on the template lets the controller own the lifecycle: acquired before the first step, released when the operation reaches a terminal phase, and released by the [finalizer](#deletion) if the `Operation` is deleted mid-flight. The same guarantee that releases the [concurrency lease](#concurrency) releases this.
-
 
 ## Deletion
 
 Deleting an `Operation` deletes what it created *as records*, and does not undo what it did.
 
-**A finalizer orders the teardown.** `operation.oam.dev/finalizer` on the `Operation` holds deletion until, in order: running workflows are terminated, child `Operation`s are deleted and confirmed gone, the lease is released, and any [reconciliation suspension](#drift-correction-during-an-operation) is lifted. Children have the same finalizer, so a tree tears down depth-first without the parent's record vanishing while its children are still running.
+**A finalizer orders the teardown.** `operation.oam.dev/finalizer` on the `Operation` holds deletion until, in order: running workflows are terminated, child `Operation`s are deleted and confirmed gone, the lease is released, and any [reconciliation suspension](#drift-correction-during-an-operation), once that is built, is lifted. Children have the same finalizer, so a tree tears down depth-first without the parent's record vanishing while its children are still running.
+
+```mermaid
+flowchart LR
+    D["kubectl delete operation"] --> T["stop running<br/>workflows"] --> C["delete children,<br/>wait until they're gone"] --> L["release<br/>the lease"] --> G(["the record goes"])
+    G -.- E["what the steps did stays"]
+```
 
 Owner references alone would not be enough. They give cascade deletion, but in the default background propagation the parent disappears immediately and the children are collected whenever the garbage collector gets to them. For an operation that is mid-promotion, "the record is gone but the work is still happening" is the worst available state.
 
@@ -3070,7 +3705,7 @@ is present on the object, queryable, and stable across `vela def get` / `apply`.
 
 Enforcement belongs at admission, where the cost of being wrong is a rejected apply rather than a runbook that fails halfway. An `Application` or `OperationTemplate` whose workflow names a step the scope excludes is refused, in the same webhook that already checks the definitions an Application references.
 
-The step generator is the backstop. `GenerateRunners` loads templates through a `TemplateLoader`, the single point every step passes through, so anything that reaches execution without having been admitted still fails to load with a named error rather than running where it does not belong. Between them, this keeps `write-status` and `application-workflow` out of application delivery workflows and `apply-component` out of Operations.
+The step generator is the backstop. `GenerateRunners` loads templates through a `TemplateLoader`, the single point every step passes through, so anything that reaches execution without having been admitted still fails to load with a named error rather than running where it does not belong. **The Operation's side of this is built and the Application's [is not yet](#what-is-built).** Between them, this keeps `write-status` and `application-workflow` out of application delivery workflows and `apply-component` out of Operations.
 
 **Multi-scope needs one key per scope.** A label value holds a single token, Kubernetes label values are alphanumeric plus `-_.`, so a delimited list is not available, and plenty of steps (`notification`, `request`, `suspend`, `read-object`) are legitimately valid everywhere. The shape that stays in labels and stays selectable is one key per permitted context:
 
@@ -3091,6 +3726,8 @@ Three separate questions, answered with existing mechanisms rather than new ones
 
 **The webhook fails closed.** Its `failurePolicy` is `Fail` and is not configurable, so no `Operation` is ever admitted unchecked. The checks here also run whether or not [`AuthenticateOperation`](#two-settings-not-one) is on: that setting decides who executes, not who may ask.
 
+**The controller checks that it did.** An `Operation` with no invoker or no clusters never went through the webhook, one made while the webhook's configuration was missing for instance, and ends `Failed` with nothing run.
+
 **The webhook says who asked.** It stamps `spec.invoker` from the request on create, and `by` on every [attempt](#attempts), and refuses either from a client. A child copies its parent's `invoker`, or whoever restarted the parent where somebody has.
 
 **An `Operation` started from a role needs its session until it starts.** Somebody who has assumed a role (KEP-2.37) asks as the role's ServiceAccount, which every holder shares and which outlives their session. So the webhook also records the person behind it (`invoker.person`) and the ID of the credential they used (`invoker.credential`), and the controller looks at that session until a step has run:
@@ -3100,9 +3737,32 @@ Three separate questions, answered with existing mechanisms rather than new ones
 | before its first step, whatever it waits for: an approval, its `startDelay`, a resume, or another Operation on the target | ends `Cancelled`, saying whose session ended and to start a new one. A newer session of the same role doesn't rescue it |
 | after a step has run (`status.firstStepTime`), even if it then waits for an approval | goes on to its end, and so do its children |
 
+```mermaid
+flowchart TD
+    A["ann assumes the role dba,<br/>and starts a failover"] --> W["it waits: for approval, a delay,<br/>a resume or another Operation"]
+    W --> Q{"is ann's session still open<br/>when the first step is due?"}
+    Q -->|yes| R["runs, to its end,<br/>whatever the session does now"]
+    Q -->|no| C["Cancelled: ann's session ended,<br/>start a new one"]
+    Q -->|"can't tell just now"| W
+```
+
 Where the sessions can't be read just then, it waits: it is neither run nor refused.
 
 **A restart runs for whoever makes it.** Ann starts a failover and it fails overnight; Bob restarts it in the morning. From then on it is Bob's run: with `runAs.mode: Invoker` its steps act as Bob, and it is Bob who is asked about for each cluster, whatever the template runs as. If Bob did it from a role, that session has to be open when the first step the restart runs does, as for a new `Operation`. Where the steps would act as Bob, Bob must hold what `runAs.requires` lists too, or the restart is refused. KubeVela writes Bob to `status.restarted`, and `spec.invoker` still says that Ann started it.
+
+```mermaid
+sequenceDiagram
+    actor Ann
+    actor Bob
+    participant O as Operation
+    Ann->>O: run (mode: Invoker)
+    Note over O: spec.invoker: ann. Steps act as ann
+    O->>O: Failed overnight
+    Bob->>O: restart
+    O->>O: may bob run it, there, and has he what runAs.requires lists?
+    Note over O: status.restarted: bob. Steps act as bob
+    Note over O: spec.invoker is still ann: she started it
+```
 
 Two restarts are nobody's own. One that a parent makes of its child is for whoever the parent runs for. One of an `Operation` that KubeVela started for a change, such as a migration or a removal, stays KubeVela's.
 
@@ -3113,34 +3773,48 @@ Two paths, checked at two different moments against two different people. [Desig
 **Applying an `OperationTemplate`**, checked against its author:
 
 ```mermaid
-graph LR
-    A1([Author]) --> A2{"may they use every<br/>WorkflowStepDefinition<br/>it references?"}
-    A2 -->|no| AR["rejected"]
-    A2 -->|yes| A3{"may they invoke every<br/>child template<br/>it dispatches?"}
-    A3 -->|no| AR
-    A3 -->|yes| A4{"may they use<br/>the service account<br/>runAs names?"}
-    A4 -->|no| AR
-    A4 -->|yes| AOK["template admitted"]
+flowchart TD
+    A1(["Author applies a template"]) --> V["Is it sound?"]
+    V --> V1["parameters are valid CUE, selectors parse,<br/>fields fit the scope, runOnce and hook rules hold,<br/>approval.before is a step it has"]
+    V1 --> H{"a hook?"}
+    H -->|yes| H1["in vela-system, its change's step exactly once,<br/>every parameter with a default,<br/>no second template for the same change"]
+    H -->|no| S
+    H1 --> S["Each step: does its type exist,<br/>may it be used in an Operation,<br/>do its expressions and sources fit?"]
+    S --> P["May the author do this?"]
+    P --> P1["use each step type and source"]
+    P --> P2["use the account runAs names"]
+    P --> P3["invoke each template it dispatches"]
+    P1 --> D
+    P2 --> D
+    P3 --> D{"dispatches: no cycle, none<br/>missing, 16 at most?"}
+    D -->|"all of it holds"| OK["admitted, with the scope<br/>written into a label"]
+    D -->|"anything doesn't"| R["refused, naming every<br/>problem found at once"]
 ```
 
 **Creating an `Operation`**, checked against its invoker:
 
 ```mermaid
-graph LR
-    B1([Operator]) --> B2{"may they operate<br/>on the target?"}
-    B2 -->|no| BR["rejected"]
-    B2 -->|yes| B3{"may they invoke<br/>the template?"}
-    B3 -->|no| BR
-    B3 -->|yes| BC{"may they operate on<br/>every target cluster?"}
-    BC -->|no| BR
-    BC -->|yes| B4{"may they invoke any child<br/>marked requireDirectGrant?"}
-    B4 -->|no| BR
-    B4 -->|yes| B5{"does the target match<br/>the template's attach?"}
-    B5 -->|no| BR
-    B5 -->|yes| BOK["admitted"]
-    BOK --> B6{"concurrency: Allow, or lease free<br/>for this target and cluster?"}
-    B6 -->|no| BP["Pending, holder named"]
-    B6 -->|yes| BRUN["runs, as the runAs identity"]
+flowchart TD
+    B1(["Operator creates an Operation"]) --> M["The webhook writes in who asked,<br/>and the clusters where they were left out"]
+    M --> T{"is there such a template?<br/>own namespace, then vela-system"}
+    T -->|no| R["refused"]
+    T -->|yes| G["May they do this?"]
+    G --> G1["invoke the template"]
+    G --> G2["operate on the target, or<br/>operate-irreversible"]
+    G --> G3["operate on every cluster,<br/>those its steps name included"]
+    G --> G4["invoke each child marked<br/>requireDirectGrant"]
+    G1 --> Q{"all four?"}
+    G2 --> Q
+    G3 --> Q
+    G4 --> Q
+    Q -->|no| R
+    Q -->|yes| H{"is the template a hook's?"}
+    H -->|yes| R
+    H -->|no| I{"is there somebody to run it as,<br/>holding what runAs.requires lists?"}
+    I -->|no| R
+    I -->|yes| F{"does it fit? parameters, scope,<br/>target, attach, clusters"}
+    F -->|no| R
+    F -->|yes| OK["admitted, with a warning if it will wait<br/>for another run, or for an approval"]
 ```
 
 Everything down to *admitted* happens in the webhook, so a refusal costs a `kubectl apply` and nothing else. The [lease](#concurrency) is acquired later by the controller, before the first step, because that is the only place it can be held for the duration of the run.
@@ -3213,11 +3887,33 @@ A step mostly works in `context.cluster`, and [`dispatch-operations`](#compositi
 virtualclusters.cluster.core.oam.dev "eu-west" is forbidden: ann may not operate on cluster eu-west for payments
 ```
 
+```mermaid
+flowchart TD
+    subgraph AD["Admission: fail early"]
+        A1["spec.clusters"] --> AQ{"operate on each?"}
+        A2["clusters dispatch steps name"] --> AQ
+        A3["clusters KubeVela's own steps name"] --> AQ
+    end
+    AQ -->|no| R["refused, nothing ran"]
+    AQ -->|yes| S["a step runs"]
+    subgraph CL["The client: the last protection"]
+        S --> Q1{"a joined cluster?"}
+        Q1 -->|"no, the hub"| ACT["acts as the run's account"]
+        Q1 -->|yes| Q2{"did a person start it?"}
+        Q2 -->|yes| Q3{"may they operate there?"}
+        Q2 -->|no| Q4{"is it one of the clusters<br/>being changed?"}
+    end
+    Q3 -->|yes| OK["the request is sent"]
+    Q3 -->|no| F["Forbidden, nothing is sent"]
+    Q4 -->|yes| OK
+    Q4 -->|no| F
+```
+
 - **A run can still be refused half way**, where a cluster is only known once the step gets to it, or is named by a step with an `if` or a step type that is not KubeVela's. An author who wants the answer before anything starts names the cluster outright or by a parameter, and one whose own step type goes there has it [ask first](#a-step-that-asks-first).
 - **It is asked as the run goes, not once.** Somebody who loses `operate` on a cluster loses it for the runs they have going too, in the clusters those run in as in any other. KubeVela asks once for each cluster each time it looks at an Operation.
 - **A child counts as its parent's.** One that a person's run dispatched goes by that person, and one that a migration dispatched by the migration, wherever the child itself runs.
 - **It applies inside a project and out.** In a project the step still acts as the project there, so it needs both.
-- **`--access-mode=audit` only logs it**, as it only warns at admission.
+- **`--access-mode=audit` only logs it**, as it only warns at admission. Audit lets a missing grant by and nothing else: an operation with nobody to run as, an account that lacks what `runAs.requires` lists, a target that doesn't fit and an approval of one's own run are refused all the same.
 - **A cluster's own refusal says who was refused.** Where the step gets past this check and the RBAC of a cluster, the hub included, refuses it, KubeVela adds to the message who the Operation acts as there and what would let it: a role that has the access, or, for an account, the access itself or `runAs.mode: Invoker`.
 - **A source is not a step.** KubeVela reads [sources](#source-resolution) with its own access, confined to the Operation's namespace, whichever cluster they name.
 
@@ -3260,7 +3956,7 @@ if standby.$returns != _|_ if !standby.$returns.allowed {
 
 ### Approval by somebody else
 
-Some procedures should not run on one person's word. Which ones is the author's call, so nothing waits for an approval unless its template has an `approval` block, and a template used by a schedule, or by a [migration](#stretch-goal-component-migrations), runs from end to end without one. KubeVela mandates none, not even before an `Irreversible` step: a hub-wide rule would hold a nightly backup until somebody got up.
+Some procedures should not run on one person's word. Which ones is the author's call, so nothing waits for an approval unless its template has an `approval` block, and a template used by a schedule, or by a [migration](#component-migrations), runs from end to end without one. KubeVela mandates none, not even before an `Irreversible` step: a hub-wide rule would hold a nightly backup until somebody got up.
 
 ```yaml
 spec:
@@ -3281,7 +3977,19 @@ rules:
     verbs: ["approve"]
 ```
 
-An approver holds `approve` on the template, as an invoker holds `invoke`, so a platform can say who approves a failover without letting them approve everything. By default a project's admins approve what their project may run, given to it or to a Tenant above it, and nothing else: `approveImpact` in the project roles' settings narrows that, or gives it to another role. An Operation that removes a Tenant, a Project or an addon runs in the system namespace, outside any project, so the platform binds its approvers itself. The approver is never the invoker: the webhook compares the request against `spec.invoker`. A child carries its parent's invoker, so nobody approves their own work one level down.
+An approver holds `approve` on the template, as an invoker holds `invoke`, so a platform can say who approves a failover without letting them approve everything. By default a project's admins approve what their project may run, given to it or to a Tenant above it, and nothing else: `approveImpact` in the project roles' settings narrows that, or gives it to another role. An Operation that removes a Tenant, a Project or an addon runs in the system namespace, outside any project, so the platform binds its approvers itself. A child carries its parent's invoker, so nobody approves their own work one level down.
+
+**It is people that are compared, not usernames.** Somebody who has assumed a role, or has two linked accounts, is one person whichever they use:
+
+| Who can't approve | |
+|---|---|
+| whoever created the Operation | |
+| whoever restarted it | for the approval that restart needs |
+| whoever changed the component's type | for a [migration](#a-platform-act-not-an-operators) |
+| whoever has approved it already | `count: 2` means two people |
+| a role with nobody to name behind it | the approval doesn't count, and says to assume the role again |
+
+Where nobody can be named for the Operation's creator, nobody may approve it at all: it has to be created again.
 
 | `spec.approval` | Default | Means |
 |---|---|---|
@@ -3292,7 +4000,30 @@ An approver holds `approve` on the template, as an invoker holds `invoke`, so a 
 
 **An approval covers the children.** The parent is held before a step whose child's template asks for one, so failing over twelve databases is approved once. A child that [requires a direct grant](#requiring-a-direct-grant-instead) is the exception, and is approved by itself. An `Irreversible` step in a child counts for the parent too: its invoker needs `operate-irreversible`, and whoever applies a parent that does not say so is warned.
 
+```mermaid
+sequenceDiagram
+    actor R as rory, who started it
+    actor I as ivy
+    actor J as jo
+    participant O as Operation, count: 2
+    R->>O: run
+    O->>O: steps ahead of promote-standby
+    Note over O: Suspended: 0 of 2 approvals
+    R->>O: approve
+    O--xR: refused: rory started it
+    I->>O: approve
+    Note over O: 1 of 2
+    R->>O: resume
+    O--xR: refused: it waits for an approval
+    J->>O: approve
+    Note over O: 2 of 2: promote-standby runs
+```
+
 One approval covers the whole run, and a held run is `Suspended`; a resume doesn't get past it. **A restart is approved again**, by somebody who is neither the invoker nor the one who asked for the restart. A step its `if` would skip asks nobody, and the wait is no part of a step's `timeout`.
+
+What an approver sees, once they have approved and one more is needed:
+
+![An Operation waiting for approval, with one of two given](./images/approval-one-of-two.png)
 
 #### Asking for more where it matters
 
@@ -3334,6 +4065,24 @@ Two more things a template may ask for, each off unless set. Neither is an appro
 | `vela op terminate` | ends it, with nothing done | ends it, with nothing done |
 
 A waiting run is `Suspended`, and its message says which it is: `starts at 2026-08-06T09:14:30Z: terminate it to cancel, or resume it to start now`, with the time in `status.startsAt` too. The two together are refused, since a run that waits for a person has no use for a clock.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Waiting for its turn" as Turn
+    state "Suspended: startSuspended" as SS
+    state "Suspended: startDelay" as SD
+    state "Running" as Run
+    state "Cancelled, nothing done" as Can
+    [*] --> Turn
+    Turn --> SS: lease taken
+    Turn --> SD: lease taken
+    Turn --> Run: lease taken, neither set
+    SS --> Run: resume
+    SD --> Run: time is up, or resume
+    SS --> Can: terminate
+    SD --> Can: terminate
+```
 
 - **It holds its [lease](#concurrency) while it waits**, so nothing changes the target between the decision and the first step.
 - **It is for a run's first start.** A restart was asked for by somebody who has just looked at the run, and a [child](#dispatched-children-inherit-the-grant) starts when its parent gets there, so neither waits.
@@ -3588,6 +4337,17 @@ sre-tools
                           exactly the account the author was checked against
 ```
 
+```mermaid
+flowchart LR
+    AU(["Author"]) -->|"holds use"| SA["ServiceAccount<br/>vela-system/op-backup"]
+    AU -->|writes| T["OperationTemplate<br/>vela-system/s3-backup"]
+    T -->|names| SA
+    OP(["Operator"]) -->|"holds invoke"| T
+    OP -->|creates| O["Operation<br/>sre-tools/backup-payments"]
+    O -->|"runs as"| SA
+    RB["RoleBinding in sre-tools"] -->|"says what it may do there"| SA
+```
+
 It also gives the better operational shape: a template published once uses one account, provisioned once, rather than requiring an identically-named account in every namespace it might be invoked from.
 
 ### Templates resolve two-tier, identity does not
@@ -3658,16 +4418,91 @@ The removal of an addon has one addition. VelaUX's Administrators enable and dis
 
 The existing `skipUsers` list on the handler covers controller and system identities, and applies unchanged.
 
+## What Is Built
+
+A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but for what is listed here. It has been run on a hub with one joined cluster, with and without Tenants.
+
+**Described here and not built:**
+
+| | What happens today |
+|---|---|
+| [`suspendTargetReconciliation`](#drift-correction-during-an-operation) | The field doesn't exist. The Application goes on correcting drift while an ordinary Operation runs. A [migration](#a-handover-not-a-replacement) and a held [removal](#removing-a-tenant-or-a-project) or [upgrade](#upgrading-an-addon) do hold it off |
+| [Kubernetes Events](#attempts) for a run's progress | None are sent. The record has it all |
+| The [step scope](#workflowstepdefinition-scope) check on an Application | Only the Operation's side of it: a template can't use a step meant for Applications, and nothing yet stops an Application naming one meant for Operations |
+| The [`vela def vet` warning](#open-questions) for a step that reads `context.output` outside its crate | No warning |
+| `Details`, `Retries` and `Cluster` on [`StepStatus`](#fields-worth-adding-to-stepstatus) | The fields aren't in the workflow library |
+
+[Role-based dispatch](#role-based-dispatch), [invoker-chosen identity](#invoker-chosen-identity), [cluster hooks](#hooks-for-clusters) and [Cluster scope](./design/04-cluster-scope.md) are put off on purpose.
+
+### The switches
+
+All three gates are alpha, and off by default.
+
+| Gate | Chart value | What it does |
+|---|---|---|
+| `EnableOperations` | `operations.enabled` | turns the feature on |
+| `AuthenticateOperation` | `operations.authenticate` | [carries the run's identity](#two-settings-not-one) to joined clusters, and allows `mode: Invoker` |
+| `OperationsRunAsInvoker` | `operations.runAsInvoker` | [every run is as its invoker](#two-settings-not-one) |
+
+| Flag | Chart value | Default |
+|---|---|---|
+| `--default-operation-service-account` | `operations.defaultServiceAccount` | one the chart creates, with the rules in `operations.defaultServiceAccountRules` |
+| `--operation-max-depth` | `operations.maxDepth` | `3` |
+| `--operation-require-direct-grant` | `operations.requireDirectGrant` | off |
+| `--default-operation-ttl-seconds` | none yet | `0`, which keeps the record |
+
+### Limits to know about
+
+| | |
+|---|---|
+| **A cluster refused half way** | One that is only known as a step runs is caught by the [client](#a-step-that-leaves-its-own-cluster), so a run can stop with some of its work done |
+| **Sources** | KubeVela reads them [with its own access](#source-resolution), confined to the Operation's namespace. A value read before access to it was withdrawn is served from the shared cache until it expires |
+| **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
+| **What an attempt records** | not whether it was forced, and a step's attempt has a start and no end |
+| **`runAs.requires`** | 100 single accesses at most, counting each group, resource, name and verb |
+
 ## Open Questions
 
 1. **Which of the three rendering approaches to adopt.** Resolved: Options 1 and 3 are adopted together. A step shipped in the same crate as the ComponentDefinition it reads (`postgres-promote` beside `postgres`) may read `context` directly; a generic step (`apply-object`, `notification`, `request`) gets target, parameter and platform data through `$( )` expressions in its properties. Both may appear in one template. [Option 2](#option-2-cue-template-rendered-at-invocation) is dropped: `forEach` covers its one unique case.
 
    With it:
 
-   - **Options 1 and 3 coexist, with one rule for choosing:** steps shipped in a component's crate read context; generic steps are fed by expressions. The author docs state it, and `vela def vet` warns when a `WorkflowStepDefinition` reads `context.output` or `context.outputs` and is not shipped in the same crate as a `ComponentDefinition`. Admission does not enforce it.
+   - **Options 1 and 3 coexist, with one rule for choosing:** steps shipped in a component's crate read context; generic steps are fed by expressions. The author docs state it, and `vela def vet` is to warn ([not built yet](#what-is-built)) when a `WorkflowStepDefinition` reads `context.output` or `context.outputs` and is not shipped in the same crate as a `ComponentDefinition`. Admission does not enforce it.
    - **Parameters are declared in CUE only**, as a `parameter: {}` block under `parameters.cue`, the spelling every X-Definition uses. OpenAPI for discovery and forms is derived from it, and a declared `openAPIV3` form is deferred. See [Parameters](#parameters).
    - **Parameters reach expressions as `context.operationParams`**, through the operation surfaces in KEP-2.16's context registry, so no new expression root is needed. That surface work is tracked as work, not as an open question.
 
 2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
 
-3. **How a [component migration](#stretch-goal-component-migrations) behaves when only some clusters succeed.** Resolved: [each cluster has its own Operation](#across-clusters), and leftovers go or stay when the rollout finishes, so none go while a cluster is still to be migrated. A component can be on different types in different clusters while the rollout is part way, as it can with any staged rollout, and the Operations say which cluster is where.
+3. **How a [component migration](#component-migrations) behaves when only some clusters succeed.** Resolved: [each cluster has its own Operation](#across-clusters), and leftovers go or stay when the rollout finishes, so none go while a cluster is still to be migrated. A component can be on different types in different clusters while the rollout is part way, as it can with any staged rollout, and the Operations say which cluster is where.
+
+## Addendum: The Screens
+
+VelaUX as it is in the prototype, taken against a running hub with one joined cluster, `spoke`. The names starting `vx-` are test templates. The screens show only where the hub runs Operations.
+
+| Where | What a person does there |
+|---|---|
+| **Operations** in the sidebar | sees every run in a project or in all of them, filtered by status or environment, with those that need them on top. Removals and addon upgrades show to people who may read them |
+| **Operations** on an Application | the same for one Application, and **Run Operation** |
+| A component's row | runs one on that component, or sees that it is migrating |
+| **An Operation** | reads what it is doing in each cluster, as a list or a graph, with logs, parameters and history. One card on top says what it needs now |
+| **Tenant Settings** and **Addons** | what runs before a removal or an upgrade, what holds one, and how to go on |
+
+### Starting a run
+
+![Six screens: the list of operations to run, the run form with its approval, a missing grant, setting up access, and a delayed start before and after it is created](./images/collage-1-starting.png)
+
+### Watching a run
+
+![Six screens: runs with their children, a run per cluster, one waiting behind another, one of two approvals given, a failed child, and the graph view](./images/collage-2-watching.png)
+
+### Running something again
+
+![Four screens: restarting from a step, one step refused, only what failed, and the attempts on record](./images/collage-3-recovering.png)
+
+### Changes that wait for a run
+
+![Nine screens: a failed migration, deleting a Tenant, a held Tenant, skipping, and an addon upgrade before, while held and after](./images/collage-4-hooks.png)
+
+### Operations a crate ships
+
+![Three screens: a crate's operations offered by name, their runs, and a migration between two lines](./images/collage-5-crates.png)
