@@ -145,10 +145,7 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if err := c.Get(ctx, client.ObjectKeyFromObject(moved), &existing); err == nil {
 				problems = append(problems, fmt.Sprintf("Tenant %s already has a project %s: pass --as <name>", to, moved.Name))
 			}
-			if t := st.Tenants[from]; t != nil && tenancy.SharedNamespace(t) == ns {
-				problems = append(problems, fmt.Sprintf("namespace %s also holds Tenant %s's shared Configs and definitions: point its spec.namespace elsewhere first", ns, from))
-			}
-			for _, pr := range after.Projects[ns].Problems {
+			for _, pr := range tenancy.MoveProblems(st, before, after, ns, from) {
 				problems = append(problems, fmt.Sprintf("%s %s: %s", pr.Kind, pr.Name, pr.Reason))
 			}
 			for _, t := range []string{from, to} {
@@ -163,7 +160,7 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			}
 			streams.Infof("Moving %s to %s, keeping namespace %s.\n", tenancy.ProjectRef(p), tenancy.ProjectRef(moved), ns)
 			if len(problems) == 0 {
-				streams.Info("Fits the new tenant.")
+				streams.Info("Fits the new Tenant.")
 			} else {
 				streams.Info("Does not fit:")
 				for _, x := range problems {

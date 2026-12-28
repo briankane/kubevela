@@ -58,7 +58,9 @@ func moveHub(t *testing.T, status v1alpha1.ProjectStatus, admin ...string) (clie
 		},
 	})
 	vela := velaOn(t, c)
-	return c, func(args ...string) (string, string, error) { return vela("project", append([]string{"move"}, args...)...) }
+	return c, func(args ...string) (string, string, error) {
+		return vela("project", append([]string{"move"}, args...)...)
+	}
 }
 
 func TestAnAdminOfBothTenantsMovesAProject(t *testing.T) {
