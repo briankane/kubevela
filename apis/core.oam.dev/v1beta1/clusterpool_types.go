@@ -115,6 +115,10 @@ type ClusterPoolAutoscaling struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=8
 	Metrics []ClusterPoolMetric `json:"metrics"`
+	// ScaleUpAfter is how long more members have to be needed before any is added. 0s adds them at once.
+	// +optional
+	// +kubebuilder:default="30s"
+	ScaleUpAfter *metav1.Duration `json:"scaleUpAfter,omitempty"`
 	// ScaleDownAfter is how long fewer members have to be enough before one goes.
 	// +optional
 	// +kubebuilder:default="10m"
@@ -236,6 +240,9 @@ type ClusterPoolStatus struct {
 	// Metrics are what autoscaling went by last.
 	// +optional
 	Metrics []ClusterPoolMetricStatus `json:"metrics,omitempty"`
+	// MoreSince is since when more members would have been needed.
+	// +optional
+	MoreSince *metav1.Time `json:"moreSince,omitempty"`
 	// FewerSince is since when fewer members would have been enough.
 	// +optional
 	FewerSince *metav1.Time `json:"fewerSince,omitempty"`

@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
@@ -139,12 +140,13 @@ func TestAPoolIsCreated(t *testing.T) {
 	_, _, err = onPool(t, h, append(args, "--replicas", "3")...)
 	exits(t, ui.CodeFailed, err, "vela cluster pool edit gpus")
 	args[1] = "web"
-	_, _, err = onPool(t, h, append(args, "--min", "2", "--max", "6", "--cpu", "70", "--cpu-capacity", "8", "--scale-down-after", "5m")...)
+	_, _, err = onPool(t, h, append(args, "--min", "2", "--max", "6", "--cpu", "70", "--cpu-capacity", "8", "--scale-up-after", "2m", "--scale-down-after", "5m")...)
 	require.NoError(t, err)
 	a := h.pool(t, "web").Spec.Autoscaling
 	require.Nil(t, h.pool(t, "web").Spec.Replicas)
 	require.Equal(t, []v1beta1.ClusterPoolMetric{{Type: "Utilization", Resource: "cpu", Target: 70, MemberCapacity: "8"}}, a.Metrics)
 	require.Equal(t, []int32{2, 6}, []int32{a.MinReplicas, a.MaxReplicas})
+	require.Equal(t, []time.Duration{2 * time.Minute, 5 * time.Minute}, []time.Duration{a.ScaleUpAfter.Duration, a.ScaleDownAfter.Duration})
 }
 
 func TestWhatAPoolIsMadeOfHasToGoTogether(t *testing.T) {
@@ -160,6 +162,7 @@ func TestWhatAPoolIsMadeOfHasToGoTogether(t *testing.T) {
 		"--max 3 --cpu 70 --memory-capacity 4Gi":       "--memory-capacity needs --memory",
 		"--max 3 --cpu 70 --cpu-capacity lots":         "is a quantity",
 		"--max 3 --cpu 70 --scale-down-after soon":     "is a length of time",
+		"--max 3 --cpu 70 --scale-up-after soon":       "is a length of time",
 		"--replicas 2 --update-strategy Now":           "RollingUpdate or OnDelete",
 		"--replicas 2 --max-surge some":                "--max-surge is a number",
 		"--replicas 2 --label nothing":                 "--label takes key=value",
