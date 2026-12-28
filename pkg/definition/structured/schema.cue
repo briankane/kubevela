@@ -261,7 +261,7 @@ package definition
 }
 
 // +kind=policy
-// +context=policy-rendered
+// +context=policy-template
 #Policy: {
 	#Base
 
@@ -357,6 +357,7 @@ package definition
 }
 
 // +kind=source
+// +context=source-template
 #Source: {
 	#Base
 

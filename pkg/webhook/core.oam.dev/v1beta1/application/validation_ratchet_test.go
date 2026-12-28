@@ -36,6 +36,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -268,4 +269,28 @@ func TestValidateCreateRestartWorkflowAnnotation(t *testing.T) {
 	errs, warnings = handler.ValidateCreate(context.Background(), app("10s"), req)
 	require.Empty(t, errs)
 	require.Empty(t, warnings)
+}
+
+// A type installed as a v2 Definition of its role is not missing; one of
+// another role is.
+func TestAV2DefinitionIsNotAMissingDefinition(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	require.NoError(t, defv2alpha1.AddToScheme(scheme))
+	v2 := func(name, role string) *defv2alpha1.Definition {
+		return &defv2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: oam.SystemDefinitionNamespace},
+			Spec: defv2alpha1.DefinitionSpec{Role: role, Name: name}}
+	}
+	handler := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		v2("web", "#Component"), v2("audit", "#Policy"), v2("label", "#Trait")).Build()}
+	app := &v1beta1.Application{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"},
+		Spec: v1beta1.ApplicationSpec{
+			Components: []common.ApplicationComponent{{Name: "web", Type: "web"}},
+			Policies:   []v1beta1.AppPolicy{{Name: "a", Type: "audit"}},
+		},
+	}
+	require.False(t, handler.usesMissingDefinition(context.Background(), app))
+	app.Spec.Policies[0].Type = "label"
+	require.True(t, handler.usesMissingDefinition(context.Background(), app), "a trait is no policy")
 }

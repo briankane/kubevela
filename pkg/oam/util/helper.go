@@ -246,8 +246,13 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 		return err
 	}
 	if isLatestRevision {
-
-		return GetDefinition(ctx, cli, definition, definitionName)
+		err := GetDefinition(ctx, cli, definition, definitionName)
+		if apierrors.IsNotFound(err) && convertedRoles[definitionType] != "" {
+			if found, v2err := getConverted(ctx, cli, definition, definitionName, definitionType, annotations); found || v2err != nil {
+				return v2err
+			}
+		}
+		return err
 	}
 	// A DefinitionRevision is named "<definition>-v<n>" with no kind in it, so
 	// definitions of different kinds sharing a name share revision names too -
@@ -258,6 +263,9 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 	// and no error. That surfaces much later as "declares no parameters" or
 	// "undefined field", neither of which points at the collision.
 	if defRev.Spec.DefinitionType == common.DefinitionV2Type && definitionType != common.DefinitionV2Type {
+		if copyConverted(definition, defRev, definitionType) {
+			return nil
+		}
 		// The pin names a Definitions 2.0 Definition, which the caller loads next.
 		return apierrors.NewNotFound(v1beta1.SchemeGroupVersion.WithResource(strings.ToLower(kindName(definitionType))+"s").GroupResource(), definitionName)
 	}
@@ -289,6 +297,53 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 	return nil
 }
 
+// convertedRoles are the Definitions 2.0 roles the runtime reads as the
+// legacy kind a revision records beside the Definition, by that kind.
+var convertedRoles = map[common.DefinitionType]string{common.PolicyType: "#Policy", common.SourceType: "#Source"}
+
+// getConverted reads into definition the policy or source a Definitions 2.0
+// Definition called definitionName runs as, from its latest revision; found
+// is false when there is no Definition of that role.
+func getConverted(ctx context.Context, cli client.Reader, definition client.Object, definitionName string,
+	typ common.DefinitionType, annotations map[string]string) (bool, error) {
+	d := &defv2alpha1.Definition{}
+	rev, err := resolveRevision(ctx, cli, d, definitionName, common.DefinitionV2Type, annotations, func() *common.Revision { return d.Status.LatestRevision })
+	switch {
+	case apierrors.IsNotFound(err), meta.IsNoMatchError(err), runtime.IsNotRegisteredError(err):
+		return false, nil
+	case d.Spec.Role != "" && d.Spec.Role != convertedRoles[typ]:
+		return false, nil
+	case err != nil:
+		return true, err
+	}
+	return copyConverted(definition, rev, typ), nil
+}
+
+// copyConverted copies into definition the policy or source defRev records
+// for a Definition of that role, in the revision's namespace; false when it
+// holds none.
+func copyConverted(definition client.Object, defRev *v1beta1.DefinitionRevision, typ common.DefinitionType) bool {
+	if defRev.Spec.Definition == nil || convertedRoles[typ] == "" || defRev.Spec.Definition.Spec.Role != convertedRoles[typ] {
+		return false
+	}
+	switch def := definition.(type) {
+	case *v1beta1.PolicyDefinition:
+		if defRev.Spec.PolicyDefinition.Spec.Schematic == nil {
+			return false
+		}
+		*def = defRev.Spec.PolicyDefinition
+	case *v1beta1.SourceDefinition:
+		if defRev.Spec.SourceDefinition.Spec.Schematic == nil {
+			return false
+		}
+		*def = defRev.Spec.SourceDefinition
+	default:
+		return false
+	}
+	definition.SetNamespace(defRev.Namespace)
+	return true
+}
+
 // kindName is the kind a definition type is stored as.
 func kindName(typ common.DefinitionType) string {
 	if typ == common.DefinitionV2Type {
@@ -310,24 +365,40 @@ func ResolveWorkflowStepRevision(ctx context.Context, cli client.Reader, definit
 	if err == nil || !apierrors.IsNotFound(err) {
 		return rev, err
 	}
-	d := &defv2alpha1.Definition{}
-	v2rev, v2err := resolveRevision(ctx, cli, d, definitionName, common.DefinitionV2Type, annotations, func() *common.Revision { return d.Status.LatestRevision })
-	switch {
-	case apierrors.IsNotFound(v2err), meta.IsNoMatchError(v2err), runtime.IsNotRegisteredError(v2err):
-		// No such Definition, or none can exist here.
-		return nil, err
-	case v2err != nil:
-		return nil, v2err
-	case v2rev.Spec.Definition == nil || v2rev.Spec.Definition.Spec.Role != "#WorkflowStep":
-		return nil, err
-	}
-	return v2rev, nil
+	return resolveV2Revision(ctx, cli, definitionName, "#WorkflowStep", annotations, err)
 }
 
 // ResolveSourceRevision is ResolveWorkflowStepRevision for a SourceDefinition.
+// A source written as a Definitions 2.0 Definition resolves to the revision
+// that records it, with the SourceDefinition it runs as.
 func ResolveSourceRevision(ctx context.Context, cli client.Reader, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
 	def := &v1beta1.SourceDefinition{}
-	return resolveRevision(ctx, cli, def, definitionName, common.SourceType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+	rev, err := resolveRevision(ctx, cli, def, definitionName, common.SourceType, annotations, func() *common.Revision { return def.Status.LatestRevision })
+	if err == nil || !apierrors.IsNotFound(err) {
+		return rev, err
+	}
+	return resolveV2Revision(ctx, cli, definitionName, "#Source", annotations, err)
+}
+
+// resolveV2Revision is the revision of the Definitions 2.0 Definition of role
+// that definitionName stands for, or notFound, the legacy kind's error, when
+// there is none.
+func resolveV2Revision(ctx context.Context, cli client.Reader, definitionName, role string, annotations map[string]string,
+	notFound error) (*v1beta1.DefinitionRevision, error) {
+	d := &defv2alpha1.Definition{}
+	rev, err := resolveRevision(ctx, cli, d, definitionName, common.DefinitionV2Type, annotations, func() *common.Revision { return d.Status.LatestRevision })
+	switch {
+	case apierrors.IsNotFound(err), meta.IsNoMatchError(err), runtime.IsNotRegisteredError(err):
+		// No such Definition, or none can exist here.
+		return nil, notFound
+	case d.Spec.Role != "" && d.Spec.Role != role:
+		return nil, notFound
+	case err != nil:
+		return nil, err
+	case rev.Spec.Definition == nil || rev.Spec.Definition.Spec.Role != role:
+		return nil, notFound
+	}
+	return rev, nil
 }
 
 func resolveRevision(ctx context.Context, cli client.Reader, def client.Object, definitionName string, typ common.DefinitionType,

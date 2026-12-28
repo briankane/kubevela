@@ -226,6 +226,8 @@ labels: {
 	"composition-template":  "composition"
 	"trigger-template":      "trigger template"
 	"action-template":       "action"
+	"source-template":       "source template"
+	"policy-template":       "policy template"
 	"policy-default":        "built-in policy"
 	"policy-rendered":       "policy"
 	"policy-app":            "application-scoped policy"
@@ -243,6 +245,8 @@ plurals: {
 	"composition-template":  "compositions"
 	"trigger-template":      "trigger templates"
 	"action-template":       "actions"
+	"source-template":       "source templates"
+	"policy-template":       "policy templates"
 	"policy-default":        "built-in policies"
 	"policy-rendered":       "policies"
 	"policy-app":            "application-scoped policies"
@@ -430,6 +434,42 @@ templates: {
 		appName: string
 		// +usage=The Application's namespace
 		namespace: string
+	}
+
+	// A PolicyDefinition's template, as either render reads it: a policy that
+	// renders resources (generatePolicyUnstructuredFromCUEModule) sees the
+	// components' rendered resources, and an Application-scoped one
+	// (renderPolicyCUETemplate) the Application's spec and its own revision.
+	"policy-template": {
+		#AppIdentity
+		#TenancyIdentity
+		#DeliveryIdentity
+		#ClusterIdentity
+		#PublishedContext
+		#PolicyIdentity
+		#PolicyRevisionIdentity
+
+		// +usage=The policy being rendered
+		name: string
+		// +usage=Each component's rendered resources, by component name: ready, workload, and traits by type and resource
+		artifacts: [string]: {...}
+		// +usage=The Application's components, as its spec writes them; for an Application-scoped policy
+		appComponents: [...{...}]
+		// +usage=The Application's workflow, as its spec writes it; for an Application-scoped policy
+		appWorkflow: _
+		// +usage=The Application's policies, as its spec writes them; for an Application-scoped policy
+		appPolicies: [...{...}]
+	}
+
+	// A SourceDefinition's template, as the source engine resolves it for one
+	// binding: the Application and the cluster it is read for. The engine
+	// passes only the fields the source's cache key covers.
+	"source-template": {
+		#AppIdentity
+		#ClusterIdentity
+
+		// +usage=The source's name in the Application
+		name: string
 	}
 
 	// An ActionDefinition's template, as an Application's trigger fires it:

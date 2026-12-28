@@ -914,285 +914,6 @@ impl PolicyIdentityRef {
     }
 }
 
-/// PolicyRenderedContextTenant is generated.
-#[derive(Default)]
-pub struct PolicyRenderedContextTenant {
-    pub name: Val<String>,
-    /// The Tenants above it, outermost first, and itself
-    pub path: Val<Vec<Val<String>>>,
-    pub attributes: Val<std::collections::BTreeMap<String, Val<String>>>,
-}
-
-impl IntoValue for PolicyRenderedContextTenant {
-    fn into_value(self) -> Value {
-        fields(vec![("name", self.name.into_value()), ("path", self.path.into_value()), ("attributes", self.attributes.into_value())])
-    }
-}
-
-impl From<PolicyRenderedContextTenant> for Val<PolicyRenderedContextTenant> {
-    fn from(x: PolicyRenderedContextTenant) -> Self {
-        as_val(x)
-    }
-}
-
-/// PolicyRenderedContextTenantRef reads a PolicyRenderedContextTenant through its fields.
-pub struct PolicyRenderedContextTenantRef(pub Ref<PolicyRenderedContextTenant>);
-
-impl From<Ref<PolicyRenderedContextTenant>> for PolicyRenderedContextTenantRef {
-    fn from(r: Ref<PolicyRenderedContextTenant>) -> Self {
-        PolicyRenderedContextTenantRef(r)
-    }
-}
-
-impl PolicyRenderedContextTenantRef {
-    pub fn name(&self) -> Ref<String> {
-        self.0.child("name")
-    }
-    pub fn path(&self) -> Ref<Vec<Val<String>>> {
-        self.0.child("path")
-    }
-    pub fn attributes(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
-        self.0.child("attributes")
-    }
-}
-
-/// PolicyRenderedContextProjectEnvironments is generated.
-#[derive(Default)]
-pub struct PolicyRenderedContextProjectEnvironments {
-    pub namespace: Val<String>,
-    pub clusters: Val<Vec<Val<String>>>,
-}
-
-impl IntoValue for PolicyRenderedContextProjectEnvironments {
-    fn into_value(self) -> Value {
-        fields(vec![("namespace", self.namespace.into_value()), ("clusters", self.clusters.into_value())])
-    }
-}
-
-impl From<PolicyRenderedContextProjectEnvironments> for Val<PolicyRenderedContextProjectEnvironments> {
-    fn from(x: PolicyRenderedContextProjectEnvironments) -> Self {
-        as_val(x)
-    }
-}
-
-/// PolicyRenderedContextProjectEnvironmentsRef reads a PolicyRenderedContextProjectEnvironments through its fields.
-pub struct PolicyRenderedContextProjectEnvironmentsRef(pub Ref<PolicyRenderedContextProjectEnvironments>);
-
-impl From<Ref<PolicyRenderedContextProjectEnvironments>> for PolicyRenderedContextProjectEnvironmentsRef {
-    fn from(r: Ref<PolicyRenderedContextProjectEnvironments>) -> Self {
-        PolicyRenderedContextProjectEnvironmentsRef(r)
-    }
-}
-
-impl PolicyRenderedContextProjectEnvironmentsRef {
-    pub fn namespace(&self) -> Ref<String> {
-        self.0.child("namespace")
-    }
-    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
-        self.0.child("clusters")
-    }
-}
-
-/// PolicyRenderedContextProject is generated.
-#[derive(Default)]
-pub struct PolicyRenderedContextProject {
-    pub name: Val<String>,
-    pub attributes: Val<std::collections::BTreeMap<String, Val<String>>>,
-    pub environments: Val<std::collections::BTreeMap<String, Val<PolicyRenderedContextProjectEnvironments>>>,
-}
-
-impl IntoValue for PolicyRenderedContextProject {
-    fn into_value(self) -> Value {
-        fields(vec![("name", self.name.into_value()), ("attributes", self.attributes.into_value()), ("environments", self.environments.into_value())])
-    }
-}
-
-impl From<PolicyRenderedContextProject> for Val<PolicyRenderedContextProject> {
-    fn from(x: PolicyRenderedContextProject) -> Self {
-        as_val(x)
-    }
-}
-
-/// PolicyRenderedContextProjectRef reads a PolicyRenderedContextProject through its fields.
-pub struct PolicyRenderedContextProjectRef(pub Ref<PolicyRenderedContextProject>);
-
-impl From<Ref<PolicyRenderedContextProject>> for PolicyRenderedContextProjectRef {
-    fn from(r: Ref<PolicyRenderedContextProject>) -> Self {
-        PolicyRenderedContextProjectRef(r)
-    }
-}
-
-impl PolicyRenderedContextProjectRef {
-    pub fn name(&self) -> Ref<String> {
-        self.0.child("name")
-    }
-    pub fn attributes(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
-        self.0.child("attributes")
-    }
-    pub fn environments(&self) -> Ref<std::collections::BTreeMap<String, Val<PolicyRenderedContextProjectEnvironments>>> {
-        self.0.child("environments")
-    }
-}
-
-/// PolicyRenderedContextClusterVersion is generated.
-#[derive(Default)]
-pub struct PolicyRenderedContextClusterVersion {
-    pub major: Val<String>,
-    pub minor: Val<i64>,
-    pub git_version: Val<String>,
-    pub platform: Val<String>,
-}
-
-impl IntoValue for PolicyRenderedContextClusterVersion {
-    fn into_value(self) -> Value {
-        fields(vec![("major", self.major.into_value()), ("minor", self.minor.into_value()), ("gitVersion", self.git_version.into_value()), ("platform", self.platform.into_value())])
-    }
-}
-
-impl From<PolicyRenderedContextClusterVersion> for Val<PolicyRenderedContextClusterVersion> {
-    fn from(x: PolicyRenderedContextClusterVersion) -> Self {
-        as_val(x)
-    }
-}
-
-/// PolicyRenderedContextClusterVersionRef reads a PolicyRenderedContextClusterVersion through its fields.
-pub struct PolicyRenderedContextClusterVersionRef(pub Ref<PolicyRenderedContextClusterVersion>);
-
-impl From<Ref<PolicyRenderedContextClusterVersion>> for PolicyRenderedContextClusterVersionRef {
-    fn from(r: Ref<PolicyRenderedContextClusterVersion>) -> Self {
-        PolicyRenderedContextClusterVersionRef(r)
-    }
-}
-
-impl PolicyRenderedContextClusterVersionRef {
-    pub fn major(&self) -> Ref<String> {
-        self.0.child("major")
-    }
-    pub fn minor(&self) -> Ref<i64> {
-        self.0.child("minor")
-    }
-    pub fn git_version(&self) -> Ref<String> {
-        self.0.child("gitVersion")
-    }
-    pub fn platform(&self) -> Ref<String> {
-        self.0.child("platform")
-    }
-}
-
-/// PolicyRenderedContext is generated.
-#[derive(Default)]
-pub struct PolicyRenderedContext {
-    /// The Application's name
-    pub app_name: Val<String>,
-    /// The namespace being rendered for: the Application's, or the one a topology policy places the component in
-    pub namespace: Val<String>,
-    /// The Application's own namespace, wherever the component is placed
-    pub app_namespace: Val<String>,
-    /// Name of the current ApplicationRevision; empty before the first exists
-    pub app_revision: Val<String>,
-    /// Revision ordinal; 0 before the first revision exists
-    pub app_revision_num: Val<i64>,
-    /// Labels on the Application, read by key
-    pub app_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
-    /// Annotations on the Application, read by key
-    pub app_annotations: Val<std::collections::BTreeMap<String, Val<String>>>,
-    /// The Tenant the Application's project belongs to
-    pub tenant: Val<PolicyRenderedContextTenant>,
-    /// The project the Application is in
-    pub project: Val<PolicyRenderedContextProject>,
-    /// Version of the target cluster. A struct, so never a cache-key segment
-    pub cluster_version: Val<PolicyRenderedContextClusterVersion>,
-    /// The publish version, when set
-    pub publish_version: Val<String>,
-    /// The workflow being executed, when set
-    pub workflow_name: Val<String>,
-    /// The cluster being rendered for
-    pub cluster: Val<String>,
-    /// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
-    pub custom: Val<Value>,
-    /// The policy's name, from its spec.policies[] entry
-    pub policy_name: Val<String>,
-    /// The policy's type
-    pub policy_type: Val<String>,
-    /// The policy being rendered
-    pub name: Val<String>,
-}
-
-impl IntoValue for PolicyRenderedContext {
-    fn into_value(self) -> Value {
-        fields(vec![("appName", self.app_name.into_value()), ("namespace", self.namespace.into_value()), ("appNamespace", self.app_namespace.into_value()), ("appRevision", self.app_revision.into_value()), ("appRevisionNum", self.app_revision_num.into_value()), ("appLabels", self.app_labels.into_value()), ("appAnnotations", self.app_annotations.into_value()), ("tenant", self.tenant.into_value()), ("project", self.project.into_value()), ("clusterVersion", self.cluster_version.into_value()), ("publishVersion", self.publish_version.into_value()), ("workflowName", self.workflow_name.into_value()), ("cluster", self.cluster.into_value()), ("custom", self.custom.into_value()), ("policyName", self.policy_name.into_value()), ("policyType", self.policy_type.into_value()), ("name", self.name.into_value())])
-    }
-}
-
-impl From<PolicyRenderedContext> for Val<PolicyRenderedContext> {
-    fn from(x: PolicyRenderedContext) -> Self {
-        as_val(x)
-    }
-}
-
-/// PolicyRenderedContextRef reads a PolicyRenderedContext through its fields.
-pub struct PolicyRenderedContextRef(pub Ref<PolicyRenderedContext>);
-
-impl From<Ref<PolicyRenderedContext>> for PolicyRenderedContextRef {
-    fn from(r: Ref<PolicyRenderedContext>) -> Self {
-        PolicyRenderedContextRef(r)
-    }
-}
-
-impl PolicyRenderedContextRef {
-    pub fn app_name(&self) -> Ref<String> {
-        self.0.child("appName")
-    }
-    pub fn namespace(&self) -> Ref<String> {
-        self.0.child("namespace")
-    }
-    pub fn app_namespace(&self) -> Ref<String> {
-        self.0.child("appNamespace")
-    }
-    pub fn app_revision(&self) -> Ref<String> {
-        self.0.child("appRevision")
-    }
-    pub fn app_revision_num(&self) -> Ref<i64> {
-        self.0.child("appRevisionNum")
-    }
-    pub fn app_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
-        self.0.child("appLabels")
-    }
-    pub fn app_annotations(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
-        self.0.child("appAnnotations")
-    }
-    pub fn tenant(&self) -> PolicyRenderedContextTenantRef {
-        PolicyRenderedContextTenantRef(self.0.child("tenant"))
-    }
-    pub fn project(&self) -> PolicyRenderedContextProjectRef {
-        PolicyRenderedContextProjectRef(self.0.child("project"))
-    }
-    pub fn cluster_version(&self) -> PolicyRenderedContextClusterVersionRef {
-        PolicyRenderedContextClusterVersionRef(self.0.child("clusterVersion"))
-    }
-    pub fn publish_version(&self) -> Ref<String> {
-        self.0.child("publishVersion")
-    }
-    pub fn workflow_name(&self) -> Ref<String> {
-        self.0.child("workflowName")
-    }
-    pub fn cluster(&self) -> Ref<String> {
-        self.0.child("cluster")
-    }
-    pub fn custom(&self) -> Ref<Value> {
-        self.0.child("custom")
-    }
-    pub fn policy_name(&self) -> Ref<String> {
-        self.0.child("policyName")
-    }
-    pub fn policy_type(&self) -> Ref<String> {
-        self.0.child("policyType")
-    }
-    pub fn name(&self) -> Ref<String> {
-        self.0.child("name")
-    }
-}
-
 /// PolicyRevisionIdentity is generated.
 #[derive(Default)]
 pub struct PolicyRevisionIdentity {
@@ -1234,6 +955,317 @@ impl PolicyRevisionIdentityRef {
     }
 }
 
+/// PolicyTemplateContextTenant is generated.
+#[derive(Default)]
+pub struct PolicyTemplateContextTenant {
+    pub name: Val<String>,
+    /// The Tenants above it, outermost first, and itself
+    pub path: Val<Vec<Val<String>>>,
+    pub attributes: Val<std::collections::BTreeMap<String, Val<String>>>,
+}
+
+impl IntoValue for PolicyTemplateContextTenant {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("path", self.path.into_value()), ("attributes", self.attributes.into_value())])
+    }
+}
+
+impl From<PolicyTemplateContextTenant> for Val<PolicyTemplateContextTenant> {
+    fn from(x: PolicyTemplateContextTenant) -> Self {
+        as_val(x)
+    }
+}
+
+/// PolicyTemplateContextTenantRef reads a PolicyTemplateContextTenant through its fields.
+pub struct PolicyTemplateContextTenantRef(pub Ref<PolicyTemplateContextTenant>);
+
+impl From<Ref<PolicyTemplateContextTenant>> for PolicyTemplateContextTenantRef {
+    fn from(r: Ref<PolicyTemplateContextTenant>) -> Self {
+        PolicyTemplateContextTenantRef(r)
+    }
+}
+
+impl PolicyTemplateContextTenantRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn path(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("path")
+    }
+    pub fn attributes(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("attributes")
+    }
+}
+
+/// PolicyTemplateContextProjectEnvironments is generated.
+#[derive(Default)]
+pub struct PolicyTemplateContextProjectEnvironments {
+    pub namespace: Val<String>,
+    pub clusters: Val<Vec<Val<String>>>,
+}
+
+impl IntoValue for PolicyTemplateContextProjectEnvironments {
+    fn into_value(self) -> Value {
+        fields(vec![("namespace", self.namespace.into_value()), ("clusters", self.clusters.into_value())])
+    }
+}
+
+impl From<PolicyTemplateContextProjectEnvironments> for Val<PolicyTemplateContextProjectEnvironments> {
+    fn from(x: PolicyTemplateContextProjectEnvironments) -> Self {
+        as_val(x)
+    }
+}
+
+/// PolicyTemplateContextProjectEnvironmentsRef reads a PolicyTemplateContextProjectEnvironments through its fields.
+pub struct PolicyTemplateContextProjectEnvironmentsRef(pub Ref<PolicyTemplateContextProjectEnvironments>);
+
+impl From<Ref<PolicyTemplateContextProjectEnvironments>> for PolicyTemplateContextProjectEnvironmentsRef {
+    fn from(r: Ref<PolicyTemplateContextProjectEnvironments>) -> Self {
+        PolicyTemplateContextProjectEnvironmentsRef(r)
+    }
+}
+
+impl PolicyTemplateContextProjectEnvironmentsRef {
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn clusters(&self) -> Ref<Vec<Val<String>>> {
+        self.0.child("clusters")
+    }
+}
+
+/// PolicyTemplateContextProject is generated.
+#[derive(Default)]
+pub struct PolicyTemplateContextProject {
+    pub name: Val<String>,
+    pub attributes: Val<std::collections::BTreeMap<String, Val<String>>>,
+    pub environments: Val<std::collections::BTreeMap<String, Val<PolicyTemplateContextProjectEnvironments>>>,
+}
+
+impl IntoValue for PolicyTemplateContextProject {
+    fn into_value(self) -> Value {
+        fields(vec![("name", self.name.into_value()), ("attributes", self.attributes.into_value()), ("environments", self.environments.into_value())])
+    }
+}
+
+impl From<PolicyTemplateContextProject> for Val<PolicyTemplateContextProject> {
+    fn from(x: PolicyTemplateContextProject) -> Self {
+        as_val(x)
+    }
+}
+
+/// PolicyTemplateContextProjectRef reads a PolicyTemplateContextProject through its fields.
+pub struct PolicyTemplateContextProjectRef(pub Ref<PolicyTemplateContextProject>);
+
+impl From<Ref<PolicyTemplateContextProject>> for PolicyTemplateContextProjectRef {
+    fn from(r: Ref<PolicyTemplateContextProject>) -> Self {
+        PolicyTemplateContextProjectRef(r)
+    }
+}
+
+impl PolicyTemplateContextProjectRef {
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn attributes(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("attributes")
+    }
+    pub fn environments(&self) -> Ref<std::collections::BTreeMap<String, Val<PolicyTemplateContextProjectEnvironments>>> {
+        self.0.child("environments")
+    }
+}
+
+/// PolicyTemplateContextClusterVersion is generated.
+#[derive(Default)]
+pub struct PolicyTemplateContextClusterVersion {
+    pub major: Val<String>,
+    pub minor: Val<i64>,
+    pub git_version: Val<String>,
+    pub platform: Val<String>,
+}
+
+impl IntoValue for PolicyTemplateContextClusterVersion {
+    fn into_value(self) -> Value {
+        fields(vec![("major", self.major.into_value()), ("minor", self.minor.into_value()), ("gitVersion", self.git_version.into_value()), ("platform", self.platform.into_value())])
+    }
+}
+
+impl From<PolicyTemplateContextClusterVersion> for Val<PolicyTemplateContextClusterVersion> {
+    fn from(x: PolicyTemplateContextClusterVersion) -> Self {
+        as_val(x)
+    }
+}
+
+/// PolicyTemplateContextClusterVersionRef reads a PolicyTemplateContextClusterVersion through its fields.
+pub struct PolicyTemplateContextClusterVersionRef(pub Ref<PolicyTemplateContextClusterVersion>);
+
+impl From<Ref<PolicyTemplateContextClusterVersion>> for PolicyTemplateContextClusterVersionRef {
+    fn from(r: Ref<PolicyTemplateContextClusterVersion>) -> Self {
+        PolicyTemplateContextClusterVersionRef(r)
+    }
+}
+
+impl PolicyTemplateContextClusterVersionRef {
+    pub fn major(&self) -> Ref<String> {
+        self.0.child("major")
+    }
+    pub fn minor(&self) -> Ref<i64> {
+        self.0.child("minor")
+    }
+    pub fn git_version(&self) -> Ref<String> {
+        self.0.child("gitVersion")
+    }
+    pub fn platform(&self) -> Ref<String> {
+        self.0.child("platform")
+    }
+}
+
+/// PolicyTemplateContext is generated.
+#[derive(Default)]
+pub struct PolicyTemplateContext {
+    /// The Application's name
+    pub app_name: Val<String>,
+    /// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+    pub namespace: Val<String>,
+    /// The Application's own namespace, wherever the component is placed
+    pub app_namespace: Val<String>,
+    /// Name of the current ApplicationRevision; empty before the first exists
+    pub app_revision: Val<String>,
+    /// Revision ordinal; 0 before the first revision exists
+    pub app_revision_num: Val<i64>,
+    /// Labels on the Application, read by key
+    pub app_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// Annotations on the Application, read by key
+    pub app_annotations: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// The Tenant the Application's project belongs to
+    pub tenant: Val<PolicyTemplateContextTenant>,
+    /// The project the Application is in
+    pub project: Val<PolicyTemplateContextProject>,
+    /// Version of the target cluster. A struct, so never a cache-key segment
+    pub cluster_version: Val<PolicyTemplateContextClusterVersion>,
+    /// The publish version, when set
+    pub publish_version: Val<String>,
+    /// The workflow being executed, when set
+    pub workflow_name: Val<String>,
+    /// The cluster being rendered for
+    pub cluster: Val<String>,
+    /// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+    pub custom: Val<Value>,
+    /// The policy's name, from its spec.policies[] entry
+    pub policy_name: Val<String>,
+    /// The policy's type
+    pub policy_type: Val<String>,
+    pub policy_revision_name: Val<String>,
+    pub policy_revision_hash: Val<String>,
+    pub policy_revision: Val<i64>,
+    /// The policy being rendered
+    pub name: Val<String>,
+    /// Each component's rendered resources, by component name: ready, workload, and traits by type and resource
+    pub artifacts: Val<std::collections::BTreeMap<String, Val<std::collections::BTreeMap<String, Val<Value>>>>>,
+    /// The Application's components, as its spec writes them; for an Application-scoped policy
+    pub app_components: Val<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>>,
+    /// The Application's workflow, as its spec writes it; for an Application-scoped policy
+    pub app_workflow: Val<Value>,
+    /// The Application's policies, as its spec writes them; for an Application-scoped policy
+    pub app_policies: Val<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>>,
+}
+
+impl IntoValue for PolicyTemplateContext {
+    fn into_value(self) -> Value {
+        fields(vec![("appName", self.app_name.into_value()), ("namespace", self.namespace.into_value()), ("appNamespace", self.app_namespace.into_value()), ("appRevision", self.app_revision.into_value()), ("appRevisionNum", self.app_revision_num.into_value()), ("appLabels", self.app_labels.into_value()), ("appAnnotations", self.app_annotations.into_value()), ("tenant", self.tenant.into_value()), ("project", self.project.into_value()), ("clusterVersion", self.cluster_version.into_value()), ("publishVersion", self.publish_version.into_value()), ("workflowName", self.workflow_name.into_value()), ("cluster", self.cluster.into_value()), ("custom", self.custom.into_value()), ("policyName", self.policy_name.into_value()), ("policyType", self.policy_type.into_value()), ("policyRevisionName", self.policy_revision_name.into_value()), ("policyRevisionHash", self.policy_revision_hash.into_value()), ("policyRevision", self.policy_revision.into_value()), ("name", self.name.into_value()), ("artifacts", self.artifacts.into_value()), ("appComponents", self.app_components.into_value()), ("appWorkflow", self.app_workflow.into_value()), ("appPolicies", self.app_policies.into_value())])
+    }
+}
+
+impl From<PolicyTemplateContext> for Val<PolicyTemplateContext> {
+    fn from(x: PolicyTemplateContext) -> Self {
+        as_val(x)
+    }
+}
+
+/// PolicyTemplateContextRef reads a PolicyTemplateContext through its fields.
+pub struct PolicyTemplateContextRef(pub Ref<PolicyTemplateContext>);
+
+impl From<Ref<PolicyTemplateContext>> for PolicyTemplateContextRef {
+    fn from(r: Ref<PolicyTemplateContext>) -> Self {
+        PolicyTemplateContextRef(r)
+    }
+}
+
+impl PolicyTemplateContextRef {
+    pub fn app_name(&self) -> Ref<String> {
+        self.0.child("appName")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn app_namespace(&self) -> Ref<String> {
+        self.0.child("appNamespace")
+    }
+    pub fn app_revision(&self) -> Ref<String> {
+        self.0.child("appRevision")
+    }
+    pub fn app_revision_num(&self) -> Ref<i64> {
+        self.0.child("appRevisionNum")
+    }
+    pub fn app_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("appLabels")
+    }
+    pub fn app_annotations(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("appAnnotations")
+    }
+    pub fn tenant(&self) -> PolicyTemplateContextTenantRef {
+        PolicyTemplateContextTenantRef(self.0.child("tenant"))
+    }
+    pub fn project(&self) -> PolicyTemplateContextProjectRef {
+        PolicyTemplateContextProjectRef(self.0.child("project"))
+    }
+    pub fn cluster_version(&self) -> PolicyTemplateContextClusterVersionRef {
+        PolicyTemplateContextClusterVersionRef(self.0.child("clusterVersion"))
+    }
+    pub fn publish_version(&self) -> Ref<String> {
+        self.0.child("publishVersion")
+    }
+    pub fn workflow_name(&self) -> Ref<String> {
+        self.0.child("workflowName")
+    }
+    pub fn cluster(&self) -> Ref<String> {
+        self.0.child("cluster")
+    }
+    pub fn custom(&self) -> Ref<Value> {
+        self.0.child("custom")
+    }
+    pub fn policy_name(&self) -> Ref<String> {
+        self.0.child("policyName")
+    }
+    pub fn policy_type(&self) -> Ref<String> {
+        self.0.child("policyType")
+    }
+    pub fn policy_revision_name(&self) -> Ref<String> {
+        self.0.child("policyRevisionName")
+    }
+    pub fn policy_revision_hash(&self) -> Ref<String> {
+        self.0.child("policyRevisionHash")
+    }
+    pub fn policy_revision(&self) -> Ref<i64> {
+        self.0.child("policyRevision")
+    }
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
+    }
+    pub fn artifacts(&self) -> Ref<std::collections::BTreeMap<String, Val<std::collections::BTreeMap<String, Val<Value>>>>> {
+        self.0.child("artifacts")
+    }
+    pub fn app_components(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
+        self.0.child("appComponents")
+    }
+    pub fn app_workflow(&self) -> Ref<Value> {
+        self.0.child("appWorkflow")
+    }
+    pub fn app_policies(&self) -> Ref<Vec<Val<std::collections::BTreeMap<String, Val<Value>>>>> {
+        self.0.child("appPolicies")
+    }
+}
+
 /// PublishedContext is generated.
 #[derive(Default)]
 pub struct PublishedContext {
@@ -1265,6 +1297,80 @@ impl From<Ref<PublishedContext>> for PublishedContextRef {
 impl PublishedContextRef {
     pub fn custom(&self) -> Ref<Value> {
         self.0.child("custom")
+    }
+}
+
+/// SourceTemplateContext is generated.
+#[derive(Default)]
+pub struct SourceTemplateContext {
+    /// The Application's name
+    pub app_name: Val<String>,
+    /// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+    pub namespace: Val<String>,
+    /// The Application's own namespace, wherever the component is placed
+    pub app_namespace: Val<String>,
+    /// Name of the current ApplicationRevision; empty before the first exists
+    pub app_revision: Val<String>,
+    /// Revision ordinal; 0 before the first revision exists
+    pub app_revision_num: Val<i64>,
+    /// Labels on the Application, read by key
+    pub app_labels: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// Annotations on the Application, read by key
+    pub app_annotations: Val<std::collections::BTreeMap<String, Val<String>>>,
+    /// The cluster being rendered for
+    pub cluster: Val<String>,
+    /// The source's name in the Application
+    pub name: Val<String>,
+}
+
+impl IntoValue for SourceTemplateContext {
+    fn into_value(self) -> Value {
+        fields(vec![("appName", self.app_name.into_value()), ("namespace", self.namespace.into_value()), ("appNamespace", self.app_namespace.into_value()), ("appRevision", self.app_revision.into_value()), ("appRevisionNum", self.app_revision_num.into_value()), ("appLabels", self.app_labels.into_value()), ("appAnnotations", self.app_annotations.into_value()), ("cluster", self.cluster.into_value()), ("name", self.name.into_value())])
+    }
+}
+
+impl From<SourceTemplateContext> for Val<SourceTemplateContext> {
+    fn from(x: SourceTemplateContext) -> Self {
+        as_val(x)
+    }
+}
+
+/// SourceTemplateContextRef reads a SourceTemplateContext through its fields.
+pub struct SourceTemplateContextRef(pub Ref<SourceTemplateContext>);
+
+impl From<Ref<SourceTemplateContext>> for SourceTemplateContextRef {
+    fn from(r: Ref<SourceTemplateContext>) -> Self {
+        SourceTemplateContextRef(r)
+    }
+}
+
+impl SourceTemplateContextRef {
+    pub fn app_name(&self) -> Ref<String> {
+        self.0.child("appName")
+    }
+    pub fn namespace(&self) -> Ref<String> {
+        self.0.child("namespace")
+    }
+    pub fn app_namespace(&self) -> Ref<String> {
+        self.0.child("appNamespace")
+    }
+    pub fn app_revision(&self) -> Ref<String> {
+        self.0.child("appRevision")
+    }
+    pub fn app_revision_num(&self) -> Ref<i64> {
+        self.0.child("appRevisionNum")
+    }
+    pub fn app_labels(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("appLabels")
+    }
+    pub fn app_annotations(&self) -> Ref<std::collections::BTreeMap<String, Val<String>>> {
+        self.0.child("appAnnotations")
+    }
+    pub fn cluster(&self) -> Ref<String> {
+        self.0.child("cluster")
+    }
+    pub fn name(&self) -> Ref<String> {
+        self.0.child("name")
     }
 }
 

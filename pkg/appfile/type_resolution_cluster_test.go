@@ -396,3 +396,18 @@ func TestResolveCrateTypeForm1SeesV2Definitions(t *testing.T) {
 		assert.Equal(t, "bucket", got)
 	})
 }
+
+// A definition a type names exists when it is installed as a v2 Definition
+// of the role the type asks for, and not as one of another role.
+func TestDefinitionExistsSeesV2Definitions(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	require.NoError(t, v2alpha1.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		v2Definition(oam.SystemDefinitionNamespace, "s3-v1-audit", "#Policy", stampedLabels("s3", "v1", "audit")),
+		v2Definition(oam.SystemDefinitionNamespace, "s3-v1-cfg", "#Source", stampedLabels("s3", "v1", "cfg")),
+	).Build()
+	assert.NoError(t, DefinitionExists(appCtx(), cli, "s3-v1-audit", types.TypePolicy))
+	assert.NoError(t, DefinitionExists(appCtx(), cli, "s3-v1-cfg", types.TypeSource))
+	assert.Error(t, DefinitionExists(appCtx(), cli, "s3-v1-cfg", types.TypePolicy), "a source is no policy")
+}

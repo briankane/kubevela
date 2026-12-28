@@ -1323,7 +1323,8 @@ func (h *ValidatingHandler) usesMissingDefinition(ctx context.Context, app *v1be
 		if err != nil {
 			return false
 		}
-		return errors.IsNotFound(oamutil.GetDefinition(defCtx, h.Client, def, baseDefinitionName(resolved)))
+		name := baseDefinitionName(resolved)
+		return errors.IsNotFound(oamutil.GetDefinition(defCtx, h.Client, def, name)) && !appfile.V2DefinitionExists(defCtx, h.Client, name, capType)
 	}
 	for _, comp := range app.Spec.Components {
 		if missing(comp.Type, types.TypeComponentDefinition, &v1beta1.ComponentDefinition{}) {

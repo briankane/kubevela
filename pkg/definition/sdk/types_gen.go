@@ -810,220 +810,6 @@ func (r PolicyIdentityRef) PolicyName() Ref[string] { return Child[string](r.Ref
 
 func (r PolicyIdentityRef) PolicyType() Ref[string] { return Child[string](r.Ref, "policyType") }
 
-// PolicyRenderedContextTenant is generated.
-type PolicyRenderedContextTenant struct {
-	ValOf[PolicyRenderedContextTenant] `json:"-"`
-	Name                               Val[string] `json:"name,omitzero"`
-	// The Tenants above it, outermost first, and itself
-	Path       Val[[]string]          `json:"path,omitzero"`
-	Attributes Val[map[string]string] `json:"attributes,omitzero"`
-}
-
-// PolicyRenderedContextTenantRef reads a PolicyRenderedContextTenant through its fields.
-type PolicyRenderedContextTenantRef struct {
-	Ref[PolicyRenderedContextTenant]
-}
-
-// PolicyRenderedContextTenantAt reads r through its fields.
-func PolicyRenderedContextTenantAt(r Ref[PolicyRenderedContextTenant]) PolicyRenderedContextTenantRef {
-	return PolicyRenderedContextTenantRef{r}
-}
-
-func (r PolicyRenderedContextTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
-
-func (r PolicyRenderedContextTenantRef) Path() Ref[[]string] { return Child[[]string](r.Ref, "path") }
-
-func (r PolicyRenderedContextTenantRef) Attributes() Ref[map[string]string] {
-	return Child[map[string]string](r.Ref, "attributes")
-}
-
-// PolicyRenderedContextProjectEnvironments is generated.
-type PolicyRenderedContextProjectEnvironments struct {
-	ValOf[PolicyRenderedContextProjectEnvironments] `json:"-"`
-	Namespace                                       Val[string]   `json:"namespace,omitzero"`
-	Clusters                                        Val[[]string] `json:"clusters,omitzero"`
-}
-
-// PolicyRenderedContextProjectEnvironmentsRef reads a PolicyRenderedContextProjectEnvironments through its fields.
-type PolicyRenderedContextProjectEnvironmentsRef struct {
-	Ref[PolicyRenderedContextProjectEnvironments]
-}
-
-// PolicyRenderedContextProjectEnvironmentsAt reads r through its fields.
-func PolicyRenderedContextProjectEnvironmentsAt(r Ref[PolicyRenderedContextProjectEnvironments]) PolicyRenderedContextProjectEnvironmentsRef {
-	return PolicyRenderedContextProjectEnvironmentsRef{r}
-}
-
-func (r PolicyRenderedContextProjectEnvironmentsRef) Namespace() Ref[string] {
-	return Child[string](r.Ref, "namespace")
-}
-
-func (r PolicyRenderedContextProjectEnvironmentsRef) Clusters() Ref[[]string] {
-	return Child[[]string](r.Ref, "clusters")
-}
-
-// PolicyRenderedContextProject is generated.
-type PolicyRenderedContextProject struct {
-	ValOf[PolicyRenderedContextProject] `json:"-"`
-	Name                                Val[string]                                              `json:"name,omitzero"`
-	Attributes                          Val[map[string]string]                                   `json:"attributes,omitzero"`
-	Environments                        Val[map[string]PolicyRenderedContextProjectEnvironments] `json:"environments,omitzero"`
-}
-
-// PolicyRenderedContextProjectRef reads a PolicyRenderedContextProject through its fields.
-type PolicyRenderedContextProjectRef struct {
-	Ref[PolicyRenderedContextProject]
-}
-
-// PolicyRenderedContextProjectAt reads r through its fields.
-func PolicyRenderedContextProjectAt(r Ref[PolicyRenderedContextProject]) PolicyRenderedContextProjectRef {
-	return PolicyRenderedContextProjectRef{r}
-}
-
-func (r PolicyRenderedContextProjectRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
-
-func (r PolicyRenderedContextProjectRef) Attributes() Ref[map[string]string] {
-	return Child[map[string]string](r.Ref, "attributes")
-}
-
-func (r PolicyRenderedContextProjectRef) Environments() Ref[map[string]PolicyRenderedContextProjectEnvironments] {
-	return Child[map[string]PolicyRenderedContextProjectEnvironments](r.Ref, "environments")
-}
-
-// PolicyRenderedContextClusterVersion is generated.
-type PolicyRenderedContextClusterVersion struct {
-	ValOf[PolicyRenderedContextClusterVersion] `json:"-"`
-	Major                                      Val[string] `json:"major,omitzero"`
-	Minor                                      Val[int]    `json:"minor,omitzero"`
-	GitVersion                                 Val[string] `json:"gitVersion,omitzero"`
-	Platform                                   Val[string] `json:"platform,omitzero"`
-}
-
-// PolicyRenderedContextClusterVersionRef reads a PolicyRenderedContextClusterVersion through its fields.
-type PolicyRenderedContextClusterVersionRef struct {
-	Ref[PolicyRenderedContextClusterVersion]
-}
-
-// PolicyRenderedContextClusterVersionAt reads r through its fields.
-func PolicyRenderedContextClusterVersionAt(r Ref[PolicyRenderedContextClusterVersion]) PolicyRenderedContextClusterVersionRef {
-	return PolicyRenderedContextClusterVersionRef{r}
-}
-
-func (r PolicyRenderedContextClusterVersionRef) Major() Ref[string] {
-	return Child[string](r.Ref, "major")
-}
-
-func (r PolicyRenderedContextClusterVersionRef) Minor() Ref[int] { return Child[int](r.Ref, "minor") }
-
-func (r PolicyRenderedContextClusterVersionRef) GitVersion() Ref[string] {
-	return Child[string](r.Ref, "gitVersion")
-}
-
-func (r PolicyRenderedContextClusterVersionRef) Platform() Ref[string] {
-	return Child[string](r.Ref, "platform")
-}
-
-// PolicyRenderedContext is generated.
-type PolicyRenderedContext struct {
-	ValOf[PolicyRenderedContext] `json:"-"`
-	// The Application's name
-	AppName Val[string] `json:"appName,omitzero"`
-	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
-	Namespace Val[string] `json:"namespace,omitzero"`
-	// The Application's own namespace, wherever the component is placed
-	AppNamespace Val[string] `json:"appNamespace,omitzero"`
-	// Name of the current ApplicationRevision; empty before the first exists
-	AppRevision Val[string] `json:"appRevision,omitzero"`
-	// Revision ordinal; 0 before the first revision exists
-	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
-	// Labels on the Application, read by key
-	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
-	// Annotations on the Application, read by key
-	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
-	// The Tenant the Application's project belongs to
-	Tenant Val[PolicyRenderedContextTenant] `json:"tenant,omitzero"`
-	// The project the Application is in
-	Project Val[PolicyRenderedContextProject] `json:"project,omitzero"`
-	// Version of the target cluster. A struct, so never a cache-key segment
-	ClusterVersion Val[PolicyRenderedContextClusterVersion] `json:"clusterVersion,omitzero"`
-	// The publish version, when set
-	PublishVersion Val[string] `json:"publishVersion,omitzero"`
-	// The workflow being executed, when set
-	WorkflowName Val[string] `json:"workflowName,omitzero"`
-	// The cluster being rendered for
-	Cluster Val[string] `json:"cluster,omitzero"`
-	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
-	Custom Val[any] `json:"custom,omitzero"`
-	// The policy's name, from its spec.policies[] entry
-	PolicyName Val[string] `json:"policyName,omitzero"`
-	// The policy's type
-	PolicyType Val[string] `json:"policyType,omitzero"`
-	// The policy being rendered
-	Name Val[string] `json:"name,omitzero"`
-}
-
-// PolicyRenderedContextRef reads a PolicyRenderedContext through its fields.
-type PolicyRenderedContextRef struct{ Ref[PolicyRenderedContext] }
-
-// PolicyRenderedContextAt reads r through its fields.
-func PolicyRenderedContextAt(r Ref[PolicyRenderedContext]) PolicyRenderedContextRef {
-	return PolicyRenderedContextRef{r}
-}
-
-func (r PolicyRenderedContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
-
-func (r PolicyRenderedContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
-
-func (r PolicyRenderedContextRef) AppNamespace() Ref[string] {
-	return Child[string](r.Ref, "appNamespace")
-}
-
-func (r PolicyRenderedContextRef) AppRevision() Ref[string] {
-	return Child[string](r.Ref, "appRevision")
-}
-
-func (r PolicyRenderedContextRef) AppRevisionNum() Ref[int] {
-	return Child[int](r.Ref, "appRevisionNum")
-}
-
-func (r PolicyRenderedContextRef) AppLabels() Ref[map[string]string] {
-	return Child[map[string]string](r.Ref, "appLabels")
-}
-
-func (r PolicyRenderedContextRef) AppAnnotations() Ref[map[string]string] {
-	return Child[map[string]string](r.Ref, "appAnnotations")
-}
-
-func (r PolicyRenderedContextRef) Tenant() PolicyRenderedContextTenantRef {
-	return PolicyRenderedContextTenantAt(Child[PolicyRenderedContextTenant](r.Ref, "tenant"))
-}
-
-func (r PolicyRenderedContextRef) Project() PolicyRenderedContextProjectRef {
-	return PolicyRenderedContextProjectAt(Child[PolicyRenderedContextProject](r.Ref, "project"))
-}
-
-func (r PolicyRenderedContextRef) ClusterVersion() PolicyRenderedContextClusterVersionRef {
-	return PolicyRenderedContextClusterVersionAt(Child[PolicyRenderedContextClusterVersion](r.Ref, "clusterVersion"))
-}
-
-func (r PolicyRenderedContextRef) PublishVersion() Ref[string] {
-	return Child[string](r.Ref, "publishVersion")
-}
-
-func (r PolicyRenderedContextRef) WorkflowName() Ref[string] {
-	return Child[string](r.Ref, "workflowName")
-}
-
-func (r PolicyRenderedContextRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
-
-func (r PolicyRenderedContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
-
-func (r PolicyRenderedContextRef) PolicyName() Ref[string] { return Child[string](r.Ref, "policyName") }
-
-func (r PolicyRenderedContextRef) PolicyType() Ref[string] { return Child[string](r.Ref, "policyType") }
-
-func (r PolicyRenderedContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
-
 // PolicyRevisionIdentity is generated.
 type PolicyRevisionIdentity struct {
 	ValOf[PolicyRevisionIdentity] `json:"-"`
@@ -1052,6 +838,257 @@ func (r PolicyRevisionIdentityRef) PolicyRevision() Ref[int] {
 	return Child[int](r.Ref, "policyRevision")
 }
 
+// PolicyTemplateContextTenant is generated.
+type PolicyTemplateContextTenant struct {
+	ValOf[PolicyTemplateContextTenant] `json:"-"`
+	Name                               Val[string] `json:"name,omitzero"`
+	// The Tenants above it, outermost first, and itself
+	Path       Val[[]string]          `json:"path,omitzero"`
+	Attributes Val[map[string]string] `json:"attributes,omitzero"`
+}
+
+// PolicyTemplateContextTenantRef reads a PolicyTemplateContextTenant through its fields.
+type PolicyTemplateContextTenantRef struct {
+	Ref[PolicyTemplateContextTenant]
+}
+
+// PolicyTemplateContextTenantAt reads r through its fields.
+func PolicyTemplateContextTenantAt(r Ref[PolicyTemplateContextTenant]) PolicyTemplateContextTenantRef {
+	return PolicyTemplateContextTenantRef{r}
+}
+
+func (r PolicyTemplateContextTenantRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PolicyTemplateContextTenantRef) Path() Ref[[]string] { return Child[[]string](r.Ref, "path") }
+
+func (r PolicyTemplateContextTenantRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+// PolicyTemplateContextProjectEnvironments is generated.
+type PolicyTemplateContextProjectEnvironments struct {
+	ValOf[PolicyTemplateContextProjectEnvironments] `json:"-"`
+	Namespace                                       Val[string]   `json:"namespace,omitzero"`
+	Clusters                                        Val[[]string] `json:"clusters,omitzero"`
+}
+
+// PolicyTemplateContextProjectEnvironmentsRef reads a PolicyTemplateContextProjectEnvironments through its fields.
+type PolicyTemplateContextProjectEnvironmentsRef struct {
+	Ref[PolicyTemplateContextProjectEnvironments]
+}
+
+// PolicyTemplateContextProjectEnvironmentsAt reads r through its fields.
+func PolicyTemplateContextProjectEnvironmentsAt(r Ref[PolicyTemplateContextProjectEnvironments]) PolicyTemplateContextProjectEnvironmentsRef {
+	return PolicyTemplateContextProjectEnvironmentsRef{r}
+}
+
+func (r PolicyTemplateContextProjectEnvironmentsRef) Namespace() Ref[string] {
+	return Child[string](r.Ref, "namespace")
+}
+
+func (r PolicyTemplateContextProjectEnvironmentsRef) Clusters() Ref[[]string] {
+	return Child[[]string](r.Ref, "clusters")
+}
+
+// PolicyTemplateContextProject is generated.
+type PolicyTemplateContextProject struct {
+	ValOf[PolicyTemplateContextProject] `json:"-"`
+	Name                                Val[string]                                              `json:"name,omitzero"`
+	Attributes                          Val[map[string]string]                                   `json:"attributes,omitzero"`
+	Environments                        Val[map[string]PolicyTemplateContextProjectEnvironments] `json:"environments,omitzero"`
+}
+
+// PolicyTemplateContextProjectRef reads a PolicyTemplateContextProject through its fields.
+type PolicyTemplateContextProjectRef struct {
+	Ref[PolicyTemplateContextProject]
+}
+
+// PolicyTemplateContextProjectAt reads r through its fields.
+func PolicyTemplateContextProjectAt(r Ref[PolicyTemplateContextProject]) PolicyTemplateContextProjectRef {
+	return PolicyTemplateContextProjectRef{r}
+}
+
+func (r PolicyTemplateContextProjectRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PolicyTemplateContextProjectRef) Attributes() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "attributes")
+}
+
+func (r PolicyTemplateContextProjectRef) Environments() Ref[map[string]PolicyTemplateContextProjectEnvironments] {
+	return Child[map[string]PolicyTemplateContextProjectEnvironments](r.Ref, "environments")
+}
+
+// PolicyTemplateContextClusterVersion is generated.
+type PolicyTemplateContextClusterVersion struct {
+	ValOf[PolicyTemplateContextClusterVersion] `json:"-"`
+	Major                                      Val[string] `json:"major,omitzero"`
+	Minor                                      Val[int]    `json:"minor,omitzero"`
+	GitVersion                                 Val[string] `json:"gitVersion,omitzero"`
+	Platform                                   Val[string] `json:"platform,omitzero"`
+}
+
+// PolicyTemplateContextClusterVersionRef reads a PolicyTemplateContextClusterVersion through its fields.
+type PolicyTemplateContextClusterVersionRef struct {
+	Ref[PolicyTemplateContextClusterVersion]
+}
+
+// PolicyTemplateContextClusterVersionAt reads r through its fields.
+func PolicyTemplateContextClusterVersionAt(r Ref[PolicyTemplateContextClusterVersion]) PolicyTemplateContextClusterVersionRef {
+	return PolicyTemplateContextClusterVersionRef{r}
+}
+
+func (r PolicyTemplateContextClusterVersionRef) Major() Ref[string] {
+	return Child[string](r.Ref, "major")
+}
+
+func (r PolicyTemplateContextClusterVersionRef) Minor() Ref[int] { return Child[int](r.Ref, "minor") }
+
+func (r PolicyTemplateContextClusterVersionRef) GitVersion() Ref[string] {
+	return Child[string](r.Ref, "gitVersion")
+}
+
+func (r PolicyTemplateContextClusterVersionRef) Platform() Ref[string] {
+	return Child[string](r.Ref, "platform")
+}
+
+// PolicyTemplateContext is generated.
+type PolicyTemplateContext struct {
+	ValOf[PolicyTemplateContext] `json:"-"`
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// The Tenant the Application's project belongs to
+	Tenant Val[PolicyTemplateContextTenant] `json:"tenant,omitzero"`
+	// The project the Application is in
+	Project Val[PolicyTemplateContextProject] `json:"project,omitzero"`
+	// Version of the target cluster. A struct, so never a cache-key segment
+	ClusterVersion Val[PolicyTemplateContextClusterVersion] `json:"clusterVersion,omitzero"`
+	// The publish version, when set
+	PublishVersion Val[string] `json:"publishVersion,omitzero"`
+	// The workflow being executed, when set
+	WorkflowName Val[string] `json:"workflowName,omitzero"`
+	// The cluster being rendered for
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default
+	Custom Val[any] `json:"custom,omitzero"`
+	// The policy's name, from its spec.policies[] entry
+	PolicyName Val[string] `json:"policyName,omitzero"`
+	// The policy's type
+	PolicyType         Val[string] `json:"policyType,omitzero"`
+	PolicyRevisionName Val[string] `json:"policyRevisionName,omitzero"`
+	PolicyRevisionHash Val[string] `json:"policyRevisionHash,omitzero"`
+	PolicyRevision     Val[int]    `json:"policyRevision,omitzero"`
+	// The policy being rendered
+	Name Val[string] `json:"name,omitzero"`
+	// Each component's rendered resources, by component name: ready, workload, and traits by type and resource
+	Artifacts Val[map[string]map[string]any] `json:"artifacts,omitzero"`
+	// The Application's components, as its spec writes them; for an Application-scoped policy
+	AppComponents Val[[]map[string]any] `json:"appComponents,omitzero"`
+	// The Application's workflow, as its spec writes it; for an Application-scoped policy
+	AppWorkflow Val[any] `json:"appWorkflow,omitzero"`
+	// The Application's policies, as its spec writes them; for an Application-scoped policy
+	AppPolicies Val[[]map[string]any] `json:"appPolicies,omitzero"`
+}
+
+// PolicyTemplateContextRef reads a PolicyTemplateContext through its fields.
+type PolicyTemplateContextRef struct{ Ref[PolicyTemplateContext] }
+
+// PolicyTemplateContextAt reads r through its fields.
+func PolicyTemplateContextAt(r Ref[PolicyTemplateContext]) PolicyTemplateContextRef {
+	return PolicyTemplateContextRef{r}
+}
+
+func (r PolicyTemplateContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r PolicyTemplateContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r PolicyTemplateContextRef) AppNamespace() Ref[string] {
+	return Child[string](r.Ref, "appNamespace")
+}
+
+func (r PolicyTemplateContextRef) AppRevision() Ref[string] {
+	return Child[string](r.Ref, "appRevision")
+}
+
+func (r PolicyTemplateContextRef) AppRevisionNum() Ref[int] {
+	return Child[int](r.Ref, "appRevisionNum")
+}
+
+func (r PolicyTemplateContextRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r PolicyTemplateContextRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r PolicyTemplateContextRef) Tenant() PolicyTemplateContextTenantRef {
+	return PolicyTemplateContextTenantAt(Child[PolicyTemplateContextTenant](r.Ref, "tenant"))
+}
+
+func (r PolicyTemplateContextRef) Project() PolicyTemplateContextProjectRef {
+	return PolicyTemplateContextProjectAt(Child[PolicyTemplateContextProject](r.Ref, "project"))
+}
+
+func (r PolicyTemplateContextRef) ClusterVersion() PolicyTemplateContextClusterVersionRef {
+	return PolicyTemplateContextClusterVersionAt(Child[PolicyTemplateContextClusterVersion](r.Ref, "clusterVersion"))
+}
+
+func (r PolicyTemplateContextRef) PublishVersion() Ref[string] {
+	return Child[string](r.Ref, "publishVersion")
+}
+
+func (r PolicyTemplateContextRef) WorkflowName() Ref[string] {
+	return Child[string](r.Ref, "workflowName")
+}
+
+func (r PolicyTemplateContextRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+func (r PolicyTemplateContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+func (r PolicyTemplateContextRef) PolicyName() Ref[string] { return Child[string](r.Ref, "policyName") }
+
+func (r PolicyTemplateContextRef) PolicyType() Ref[string] { return Child[string](r.Ref, "policyType") }
+
+func (r PolicyTemplateContextRef) PolicyRevisionName() Ref[string] {
+	return Child[string](r.Ref, "policyRevisionName")
+}
+
+func (r PolicyTemplateContextRef) PolicyRevisionHash() Ref[string] {
+	return Child[string](r.Ref, "policyRevisionHash")
+}
+
+func (r PolicyTemplateContextRef) PolicyRevision() Ref[int] {
+	return Child[int](r.Ref, "policyRevision")
+}
+
+func (r PolicyTemplateContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
+
+func (r PolicyTemplateContextRef) Artifacts() Ref[map[string]map[string]any] {
+	return Child[map[string]map[string]any](r.Ref, "artifacts")
+}
+
+func (r PolicyTemplateContextRef) AppComponents() Ref[[]map[string]any] {
+	return Child[[]map[string]any](r.Ref, "appComponents")
+}
+
+func (r PolicyTemplateContextRef) AppWorkflow() Ref[any] { return Child[any](r.Ref, "appWorkflow") }
+
+func (r PolicyTemplateContextRef) AppPolicies() Ref[[]map[string]any] {
+	return Child[[]map[string]any](r.Ref, "appPolicies")
+}
+
 // PublishedContext is generated.
 type PublishedContext struct {
 	ValOf[PublishedContext] `json:"-"`
@@ -1066,6 +1103,65 @@ type PublishedContextRef struct{ Ref[PublishedContext] }
 func PublishedContextAt(r Ref[PublishedContext]) PublishedContextRef { return PublishedContextRef{r} }
 
 func (r PublishedContextRef) Custom() Ref[any] { return Child[any](r.Ref, "custom") }
+
+// SourceTemplateContext is generated.
+type SourceTemplateContext struct {
+	ValOf[SourceTemplateContext] `json:"-"`
+	// The Application's name
+	AppName Val[string] `json:"appName,omitzero"`
+	// The namespace being rendered for: the Application's, or the one a topology policy places the component in
+	Namespace Val[string] `json:"namespace,omitzero"`
+	// The Application's own namespace, wherever the component is placed
+	AppNamespace Val[string] `json:"appNamespace,omitzero"`
+	// Name of the current ApplicationRevision; empty before the first exists
+	AppRevision Val[string] `json:"appRevision,omitzero"`
+	// Revision ordinal; 0 before the first revision exists
+	AppRevisionNum Val[int] `json:"appRevisionNum,omitzero"`
+	// Labels on the Application, read by key
+	AppLabels Val[map[string]string] `json:"appLabels,omitzero"`
+	// Annotations on the Application, read by key
+	AppAnnotations Val[map[string]string] `json:"appAnnotations,omitzero"`
+	// The cluster being rendered for
+	Cluster Val[string] `json:"cluster,omitzero"`
+	// The source's name in the Application
+	Name Val[string] `json:"name,omitzero"`
+}
+
+// SourceTemplateContextRef reads a SourceTemplateContext through its fields.
+type SourceTemplateContextRef struct{ Ref[SourceTemplateContext] }
+
+// SourceTemplateContextAt reads r through its fields.
+func SourceTemplateContextAt(r Ref[SourceTemplateContext]) SourceTemplateContextRef {
+	return SourceTemplateContextRef{r}
+}
+
+func (r SourceTemplateContextRef) AppName() Ref[string] { return Child[string](r.Ref, "appName") }
+
+func (r SourceTemplateContextRef) Namespace() Ref[string] { return Child[string](r.Ref, "namespace") }
+
+func (r SourceTemplateContextRef) AppNamespace() Ref[string] {
+	return Child[string](r.Ref, "appNamespace")
+}
+
+func (r SourceTemplateContextRef) AppRevision() Ref[string] {
+	return Child[string](r.Ref, "appRevision")
+}
+
+func (r SourceTemplateContextRef) AppRevisionNum() Ref[int] {
+	return Child[int](r.Ref, "appRevisionNum")
+}
+
+func (r SourceTemplateContextRef) AppLabels() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appLabels")
+}
+
+func (r SourceTemplateContextRef) AppAnnotations() Ref[map[string]string] {
+	return Child[map[string]string](r.Ref, "appAnnotations")
+}
+
+func (r SourceTemplateContextRef) Cluster() Ref[string] { return Child[string](r.Ref, "cluster") }
+
+func (r SourceTemplateContextRef) Name() Ref[string] { return Child[string](r.Ref, "name") }
 
 // StepIdentity is generated.
 type StepIdentity struct {

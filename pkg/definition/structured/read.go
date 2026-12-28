@@ -101,12 +101,20 @@ func parse(src string) (*parsedFile, bool, error) {
 	return p, true, nil
 }
 
-// ErrNotSynthesized is returned by Read for a role the synthesizer does not
-// write yet; Convert handles it.
+// ErrNotSynthesized is returned for a role the synthesizer does not write:
+// Convert writes it as the legacy X-Definition the runtime reads.
 var ErrNotSynthesized = fmt.Errorf("role not synthesized")
 
 // synthesized are the roles the engine renders.
 var synthesized = map[string]bool{"#Component": true, "#Trait": true, "#WorkflowStep": true, "#Trigger": true, "#TriggerAction": true}
+
+// converted are the roles Read reads that the runtime runs as the legacy
+// X-Definition Convert writes.
+var converted = map[string]bool{"#Policy": true, "#Source": true}
+
+// Synthesized reports whether the engine renders role. A definition of any
+// other role runs as the legacy X-Definition Convert writes.
+func Synthesized(role string) bool { return synthesized[role] }
 
 // Read evaluates a vela/definition file against the schema and returns the
 // definition as data. The schema's markers say what each field is: the
@@ -131,7 +139,7 @@ func read(src string, compile Compile) (*Definition, bool, error) {
 	if !ok || err != nil {
 		return nil, ok, err
 	}
-	if !synthesized[pf.role] {
+	if !synthesized[pf.role] && !converted[pf.role] {
 		return nil, true, ErrNotSynthesized
 	}
 	name := labelName(pf.name)

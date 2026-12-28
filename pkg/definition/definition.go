@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strings"
 
+	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
+
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 
 	ast2 "github.com/oam-dev/kubevela/pkg/definition/ast"
@@ -591,10 +593,10 @@ func (def *Definition) FromCUEString(cueString string, _ *rest.Config) error {
 }
 
 // synthesize reads a vela/definition file as data and writes the stored form,
-// through the converter for roles the synthesizer does not write yet.
+// through the converter for roles the synthesizer does not write.
 func synthesize(src string) (string, bool, error) {
 	d, ok, err := structured.Read(src, compileDefinition)
-	if errors.Is(err, structured.ErrNotSynthesized) {
+	if errors.Is(err, structured.ErrNotSynthesized) || (err == nil && ok && !structured.Synthesized(d.Role)) {
 		return structured.Convert(src, compileDefinition)
 	}
 	if !ok || err != nil {
@@ -602,6 +604,29 @@ func synthesize(src string) (string, bool, error) {
 	}
 	out, err := structured.Synthesize(d)
 	return out, true, err
+}
+
+// LegacyOf is a Definitions 2.0 Definition of a role the engine does not
+// render, a policy or a source, as the X-Definition the runtime runs, named
+// and placed as d is.
+func LegacyOf(d *defv2alpha1.Definition) (*Definition, error) {
+	spec := d.Spec.DeepCopy()
+	// The X-Definition is named by its label, which also keys a source's cache.
+	spec.Name = d.Name
+	src, err := structured.Join(spec)
+	if err != nil {
+		return nil, err
+	}
+	legacy, _, err := structured.Convert(src, compileDefinition)
+	if err != nil {
+		return nil, fmt.Errorf("definition %s: %w", d.Name, err)
+	}
+	def := &Definition{}
+	if err := def.FromCUEString(legacy, nil); err != nil {
+		return nil, fmt.Errorf("definition %s: %w", d.Name, err)
+	}
+	def.SetNamespace(d.Namespace)
+	return def, nil
 }
 
 func compileDefinition(src string) (cue.Value, error) {

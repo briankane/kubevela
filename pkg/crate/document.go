@@ -625,7 +625,7 @@ func definitionMember(raw json.RawMessage, name string, compilers *memberCompile
 		return nil, "", fmt.Errorf("is not a definition: a definition is one field, name: definition.#Role & {...}")
 	case err == nil && spec.Name == "":
 		return nil, "", fmt.Errorf("a definition needs a name")
-	case err == nil:
+	case err == nil && structured.Synthesized(spec.Role):
 		labels, annotations, err := structured.Metadata(spec)
 		if err != nil {
 			return nil, "", err
@@ -642,7 +642,8 @@ func definitionMember(raw json.RawMessage, name string, compilers *memberCompile
 		meta, _ := obj["metadata"].(map[string]interface{})
 		delete(meta, "creationTimestamp")
 		return obj, roleKind(spec.Role), nil
-	case err == structured.ErrNotSynthesized:
+	case err == nil, err == structured.ErrNotSynthesized:
+		// A crate installs a policy or a source as the X-Definition it runs as.
 		legacy, _, err := structured.Convert(src, compile)
 		if err != nil {
 			return nil, "", fmt.Errorf("%s %q: %w", head.Kind, head.Name, err)

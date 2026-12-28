@@ -418,132 +418,6 @@ class PolicyIdentityRef(val ref: Ref<PolicyIdentity>) {
     val policyType: Ref<String> get() = ref.child("policyType")
 }
 
-/** PolicyRenderedContextTenant is generated. */
-class PolicyRenderedContextTenant(
-    val name: Val<String>? = null,
-    /** The Tenants above it, outermost first, and itself */
-    val path: Val<List<Val<String>>>? = null,
-    val attributes: Val<Map<String, Val<String>>>? = null,
-) : Val<PolicyRenderedContextTenant>, Published {
-    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
-}
-
-/** PolicyRenderedContextTenantRef reads a PolicyRenderedContextTenant through its fields. */
-class PolicyRenderedContextTenantRef(val ref: Ref<PolicyRenderedContextTenant>) {
-    val name: Ref<String> get() = ref.child("name")
-    val path: Ref<List<Val<String>>> get() = ref.child("path")
-    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
-}
-
-/** PolicyRenderedContextProjectEnvironments is generated. */
-class PolicyRenderedContextProjectEnvironments(
-    val namespace: Val<String>? = null,
-    val clusters: Val<List<Val<String>>>? = null,
-) : Val<PolicyRenderedContextProjectEnvironments>, Published {
-    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
-}
-
-/** PolicyRenderedContextProjectEnvironmentsRef reads a PolicyRenderedContextProjectEnvironments through its fields. */
-class PolicyRenderedContextProjectEnvironmentsRef(val ref: Ref<PolicyRenderedContextProjectEnvironments>) {
-    val namespace: Ref<String> get() = ref.child("namespace")
-    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
-}
-
-/** PolicyRenderedContextProject is generated. */
-class PolicyRenderedContextProject(
-    val name: Val<String>? = null,
-    val attributes: Val<Map<String, Val<String>>>? = null,
-    val environments: Val<Map<String, Val<PolicyRenderedContextProjectEnvironments>>>? = null,
-) : Val<PolicyRenderedContextProject>, Published {
-    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
-}
-
-/** PolicyRenderedContextProjectRef reads a PolicyRenderedContextProject through its fields. */
-class PolicyRenderedContextProjectRef(val ref: Ref<PolicyRenderedContextProject>) {
-    val name: Ref<String> get() = ref.child("name")
-    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
-    val environments: Ref<Map<String, Val<PolicyRenderedContextProjectEnvironments>>> get() = ref.child("environments")
-}
-
-/** PolicyRenderedContextClusterVersion is generated. */
-class PolicyRenderedContextClusterVersion(
-    val major: Val<String>? = null,
-    val minor: Val<Long>? = null,
-    val gitVersion: Val<String>? = null,
-    val platform: Val<String>? = null,
-) : Val<PolicyRenderedContextClusterVersion>, Published {
-    override fun publish(): Any? = fields("major" to major, "minor" to minor, "gitVersion" to gitVersion, "platform" to platform)
-}
-
-/** PolicyRenderedContextClusterVersionRef reads a PolicyRenderedContextClusterVersion through its fields. */
-class PolicyRenderedContextClusterVersionRef(val ref: Ref<PolicyRenderedContextClusterVersion>) {
-    val major: Ref<String> get() = ref.child("major")
-    val minor: Ref<Long> get() = ref.child("minor")
-    val gitVersion: Ref<String> get() = ref.child("gitVersion")
-    val platform: Ref<String> get() = ref.child("platform")
-}
-
-/** PolicyRenderedContext is generated. */
-class PolicyRenderedContext(
-    /** The Application's name */
-    val appName: Val<String>? = null,
-    /** The namespace being rendered for: the Application's, or the one a topology policy places the component in */
-    val namespace: Val<String>? = null,
-    /** The Application's own namespace, wherever the component is placed */
-    val appNamespace: Val<String>? = null,
-    /** Name of the current ApplicationRevision; empty before the first exists */
-    val appRevision: Val<String>? = null,
-    /** Revision ordinal; 0 before the first revision exists */
-    val appRevisionNum: Val<Long>? = null,
-    /** Labels on the Application, read by key */
-    val appLabels: Val<Map<String, Val<String>>>? = null,
-    /** Annotations on the Application, read by key */
-    val appAnnotations: Val<Map<String, Val<String>>>? = null,
-    /** The Tenant the Application's project belongs to */
-    val tenant: Val<PolicyRenderedContextTenant>? = null,
-    /** The project the Application is in */
-    val project: Val<PolicyRenderedContextProject>? = null,
-    /** Version of the target cluster. A struct, so never a cache-key segment */
-    val clusterVersion: Val<PolicyRenderedContextClusterVersion>? = null,
-    /** The publish version, when set */
-    val publishVersion: Val<String>? = null,
-    /** The workflow being executed, when set */
-    val workflowName: Val<String>? = null,
-    /** The cluster being rendered for */
-    val cluster: Val<String>? = null,
-    /** Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default */
-    val custom: Val<Any?>? = null,
-    /** The policy's name, from its spec.policies[] entry */
-    val policyName: Val<String>? = null,
-    /** The policy's type */
-    val policyType: Val<String>? = null,
-    /** The policy being rendered */
-    val name: Val<String>? = null,
-) : Val<PolicyRenderedContext>, Published {
-    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "tenant" to tenant, "project" to project, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "custom" to custom, "policyName" to policyName, "policyType" to policyType, "name" to name)
-}
-
-/** PolicyRenderedContextRef reads a PolicyRenderedContext through its fields. */
-class PolicyRenderedContextRef(val ref: Ref<PolicyRenderedContext>) {
-    val appName: Ref<String> get() = ref.child("appName")
-    val namespace: Ref<String> get() = ref.child("namespace")
-    val appNamespace: Ref<String> get() = ref.child("appNamespace")
-    val appRevision: Ref<String> get() = ref.child("appRevision")
-    val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
-    val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
-    val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
-    val tenant: PolicyRenderedContextTenantRef get() = PolicyRenderedContextTenantRef(ref.child("tenant"))
-    val project: PolicyRenderedContextProjectRef get() = PolicyRenderedContextProjectRef(ref.child("project"))
-    val clusterVersion: PolicyRenderedContextClusterVersionRef get() = PolicyRenderedContextClusterVersionRef(ref.child("clusterVersion"))
-    val publishVersion: Ref<String> get() = ref.child("publishVersion")
-    val workflowName: Ref<String> get() = ref.child("workflowName")
-    val cluster: Ref<String> get() = ref.child("cluster")
-    val custom: Ref<Any?> get() = ref.child("custom")
-    val policyName: Ref<String> get() = ref.child("policyName")
-    val policyType: Ref<String> get() = ref.child("policyType")
-    val name: Ref<String> get() = ref.child("name")
-}
-
 /** PolicyRevisionIdentity is generated. */
 class PolicyRevisionIdentity(
     val policyRevisionName: Val<String>? = null,
@@ -560,6 +434,150 @@ class PolicyRevisionIdentityRef(val ref: Ref<PolicyRevisionIdentity>) {
     val policyRevision: Ref<Long> get() = ref.child("policyRevision")
 }
 
+/** PolicyTemplateContextTenant is generated. */
+class PolicyTemplateContextTenant(
+    val name: Val<String>? = null,
+    /** The Tenants above it, outermost first, and itself */
+    val path: Val<List<Val<String>>>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+) : Val<PolicyTemplateContextTenant>, Published {
+    override fun publish(): Any? = fields("name" to name, "path" to path, "attributes" to attributes)
+}
+
+/** PolicyTemplateContextTenantRef reads a PolicyTemplateContextTenant through its fields. */
+class PolicyTemplateContextTenantRef(val ref: Ref<PolicyTemplateContextTenant>) {
+    val name: Ref<String> get() = ref.child("name")
+    val path: Ref<List<Val<String>>> get() = ref.child("path")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+}
+
+/** PolicyTemplateContextProjectEnvironments is generated. */
+class PolicyTemplateContextProjectEnvironments(
+    val namespace: Val<String>? = null,
+    val clusters: Val<List<Val<String>>>? = null,
+) : Val<PolicyTemplateContextProjectEnvironments>, Published {
+    override fun publish(): Any? = fields("namespace" to namespace, "clusters" to clusters)
+}
+
+/** PolicyTemplateContextProjectEnvironmentsRef reads a PolicyTemplateContextProjectEnvironments through its fields. */
+class PolicyTemplateContextProjectEnvironmentsRef(val ref: Ref<PolicyTemplateContextProjectEnvironments>) {
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val clusters: Ref<List<Val<String>>> get() = ref.child("clusters")
+}
+
+/** PolicyTemplateContextProject is generated. */
+class PolicyTemplateContextProject(
+    val name: Val<String>? = null,
+    val attributes: Val<Map<String, Val<String>>>? = null,
+    val environments: Val<Map<String, Val<PolicyTemplateContextProjectEnvironments>>>? = null,
+) : Val<PolicyTemplateContextProject>, Published {
+    override fun publish(): Any? = fields("name" to name, "attributes" to attributes, "environments" to environments)
+}
+
+/** PolicyTemplateContextProjectRef reads a PolicyTemplateContextProject through its fields. */
+class PolicyTemplateContextProjectRef(val ref: Ref<PolicyTemplateContextProject>) {
+    val name: Ref<String> get() = ref.child("name")
+    val attributes: Ref<Map<String, Val<String>>> get() = ref.child("attributes")
+    val environments: Ref<Map<String, Val<PolicyTemplateContextProjectEnvironments>>> get() = ref.child("environments")
+}
+
+/** PolicyTemplateContextClusterVersion is generated. */
+class PolicyTemplateContextClusterVersion(
+    val major: Val<String>? = null,
+    val minor: Val<Long>? = null,
+    val gitVersion: Val<String>? = null,
+    val platform: Val<String>? = null,
+) : Val<PolicyTemplateContextClusterVersion>, Published {
+    override fun publish(): Any? = fields("major" to major, "minor" to minor, "gitVersion" to gitVersion, "platform" to platform)
+}
+
+/** PolicyTemplateContextClusterVersionRef reads a PolicyTemplateContextClusterVersion through its fields. */
+class PolicyTemplateContextClusterVersionRef(val ref: Ref<PolicyTemplateContextClusterVersion>) {
+    val major: Ref<String> get() = ref.child("major")
+    val minor: Ref<Long> get() = ref.child("minor")
+    val gitVersion: Ref<String> get() = ref.child("gitVersion")
+    val platform: Ref<String> get() = ref.child("platform")
+}
+
+/** PolicyTemplateContext is generated. */
+class PolicyTemplateContext(
+    /** The Application's name */
+    val appName: Val<String>? = null,
+    /** The namespace being rendered for: the Application's, or the one a topology policy places the component in */
+    val namespace: Val<String>? = null,
+    /** The Application's own namespace, wherever the component is placed */
+    val appNamespace: Val<String>? = null,
+    /** Name of the current ApplicationRevision; empty before the first exists */
+    val appRevision: Val<String>? = null,
+    /** Revision ordinal; 0 before the first revision exists */
+    val appRevisionNum: Val<Long>? = null,
+    /** Labels on the Application, read by key */
+    val appLabels: Val<Map<String, Val<String>>>? = null,
+    /** Annotations on the Application, read by key */
+    val appAnnotations: Val<Map<String, Val<String>>>? = null,
+    /** The Tenant the Application's project belongs to */
+    val tenant: Val<PolicyTemplateContextTenant>? = null,
+    /** The project the Application is in */
+    val project: Val<PolicyTemplateContextProject>? = null,
+    /** Version of the target cluster. A struct, so never a cache-key segment */
+    val clusterVersion: Val<PolicyTemplateContextClusterVersion>? = null,
+    /** The publish version, when set */
+    val publishVersion: Val<String>? = null,
+    /** The workflow being executed, when set */
+    val workflowName: Val<String>? = null,
+    /** The cluster being rendered for */
+    val cluster: Val<String>? = null,
+    /** Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default */
+    val custom: Val<Any?>? = null,
+    /** The policy's name, from its spec.policies[] entry */
+    val policyName: Val<String>? = null,
+    /** The policy's type */
+    val policyType: Val<String>? = null,
+    val policyRevisionName: Val<String>? = null,
+    val policyRevisionHash: Val<String>? = null,
+    val policyRevision: Val<Long>? = null,
+    /** The policy being rendered */
+    val name: Val<String>? = null,
+    /** Each component's rendered resources, by component name: ready, workload, and traits by type and resource */
+    val artifacts: Val<Map<String, Val<Map<String, Val<Any?>>>>>? = null,
+    /** The Application's components, as its spec writes them; for an Application-scoped policy */
+    val appComponents: Val<List<Val<Map<String, Val<Any?>>>>>? = null,
+    /** The Application's workflow, as its spec writes it; for an Application-scoped policy */
+    val appWorkflow: Val<Any?>? = null,
+    /** The Application's policies, as its spec writes them; for an Application-scoped policy */
+    val appPolicies: Val<List<Val<Map<String, Val<Any?>>>>>? = null,
+) : Val<PolicyTemplateContext>, Published {
+    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "tenant" to tenant, "project" to project, "clusterVersion" to clusterVersion, "publishVersion" to publishVersion, "workflowName" to workflowName, "cluster" to cluster, "custom" to custom, "policyName" to policyName, "policyType" to policyType, "policyRevisionName" to policyRevisionName, "policyRevisionHash" to policyRevisionHash, "policyRevision" to policyRevision, "name" to name, "artifacts" to artifacts, "appComponents" to appComponents, "appWorkflow" to appWorkflow, "appPolicies" to appPolicies)
+}
+
+/** PolicyTemplateContextRef reads a PolicyTemplateContext through its fields. */
+class PolicyTemplateContextRef(val ref: Ref<PolicyTemplateContext>) {
+    val appName: Ref<String> get() = ref.child("appName")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val appNamespace: Ref<String> get() = ref.child("appNamespace")
+    val appRevision: Ref<String> get() = ref.child("appRevision")
+    val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
+    val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
+    val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
+    val tenant: PolicyTemplateContextTenantRef get() = PolicyTemplateContextTenantRef(ref.child("tenant"))
+    val project: PolicyTemplateContextProjectRef get() = PolicyTemplateContextProjectRef(ref.child("project"))
+    val clusterVersion: PolicyTemplateContextClusterVersionRef get() = PolicyTemplateContextClusterVersionRef(ref.child("clusterVersion"))
+    val publishVersion: Ref<String> get() = ref.child("publishVersion")
+    val workflowName: Ref<String> get() = ref.child("workflowName")
+    val cluster: Ref<String> get() = ref.child("cluster")
+    val custom: Ref<Any?> get() = ref.child("custom")
+    val policyName: Ref<String> get() = ref.child("policyName")
+    val policyType: Ref<String> get() = ref.child("policyType")
+    val policyRevisionName: Ref<String> get() = ref.child("policyRevisionName")
+    val policyRevisionHash: Ref<String> get() = ref.child("policyRevisionHash")
+    val policyRevision: Ref<Long> get() = ref.child("policyRevision")
+    val name: Ref<String> get() = ref.child("name")
+    val artifacts: Ref<Map<String, Val<Map<String, Val<Any?>>>>> get() = ref.child("artifacts")
+    val appComponents: Ref<List<Val<Map<String, Val<Any?>>>>> get() = ref.child("appComponents")
+    val appWorkflow: Ref<Any?> get() = ref.child("appWorkflow")
+    val appPolicies: Ref<List<Val<Map<String, Val<Any?>>>>> get() = ref.child("appPolicies")
+}
+
 /** PublishedContext is generated. */
 class PublishedContext(
     /** Data published by an Application-scoped policy's output.ctx. Absent unless a policy set it, and unshaped - a read needs a type assertion and a default */
@@ -571,6 +589,43 @@ class PublishedContext(
 /** PublishedContextRef reads a PublishedContext through its fields. */
 class PublishedContextRef(val ref: Ref<PublishedContext>) {
     val custom: Ref<Any?> get() = ref.child("custom")
+}
+
+/** SourceTemplateContext is generated. */
+class SourceTemplateContext(
+    /** The Application's name */
+    val appName: Val<String>? = null,
+    /** The namespace being rendered for: the Application's, or the one a topology policy places the component in */
+    val namespace: Val<String>? = null,
+    /** The Application's own namespace, wherever the component is placed */
+    val appNamespace: Val<String>? = null,
+    /** Name of the current ApplicationRevision; empty before the first exists */
+    val appRevision: Val<String>? = null,
+    /** Revision ordinal; 0 before the first revision exists */
+    val appRevisionNum: Val<Long>? = null,
+    /** Labels on the Application, read by key */
+    val appLabels: Val<Map<String, Val<String>>>? = null,
+    /** Annotations on the Application, read by key */
+    val appAnnotations: Val<Map<String, Val<String>>>? = null,
+    /** The cluster being rendered for */
+    val cluster: Val<String>? = null,
+    /** The source's name in the Application */
+    val name: Val<String>? = null,
+) : Val<SourceTemplateContext>, Published {
+    override fun publish(): Any? = fields("appName" to appName, "namespace" to namespace, "appNamespace" to appNamespace, "appRevision" to appRevision, "appRevisionNum" to appRevisionNum, "appLabels" to appLabels, "appAnnotations" to appAnnotations, "cluster" to cluster, "name" to name)
+}
+
+/** SourceTemplateContextRef reads a SourceTemplateContext through its fields. */
+class SourceTemplateContextRef(val ref: Ref<SourceTemplateContext>) {
+    val appName: Ref<String> get() = ref.child("appName")
+    val namespace: Ref<String> get() = ref.child("namespace")
+    val appNamespace: Ref<String> get() = ref.child("appNamespace")
+    val appRevision: Ref<String> get() = ref.child("appRevision")
+    val appRevisionNum: Ref<Long> get() = ref.child("appRevisionNum")
+    val appLabels: Ref<Map<String, Val<String>>> get() = ref.child("appLabels")
+    val appAnnotations: Ref<Map<String, Val<String>>> get() = ref.child("appAnnotations")
+    val cluster: Ref<String> get() = ref.child("cluster")
+    val name: Ref<String> get() = ref.child("name")
 }
 
 /** StatusKstatusExclude is generated. */

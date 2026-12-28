@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 
+	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
+
 	defv2alpha1 "github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 
 	"github.com/Masterminds/semver"
@@ -274,6 +276,9 @@ func GatherRevisionInfo(def runtime.Object) (*v1beta1.DefinitionRevision, *commo
 		}
 		defRev.Spec.DefinitionType = common.DefinitionV2Type
 		defRev.Spec.Definition = defCopy
+		if err := recordConverted(defRev, defCopy); err != nil {
+			return nil, nil, err
+		}
 		LastRevision = defCopy.Status.LatestRevision
 		defRev.ObjectMeta.OwnerReferences = []metav1.OwnerReference{{
 			APIVersion: defv2alpha1.SchemeGroupVersion.String(),
@@ -292,6 +297,26 @@ func GatherRevisionInfo(def runtime.Object) (*v1beta1.DefinitionRevision, *commo
 	}
 	defRev.Spec.RevisionHash = defHash
 	return defRev, LastRevision, nil
+}
+
+// recordConverted records, beside a policy or a source Definition, the
+// PolicyDefinition or SourceDefinition it runs as: the engine renders neither
+// role, so the runtime reads that.
+func recordConverted(defRev *v1beta1.DefinitionRevision, d *defv2alpha1.Definition) error {
+	var into interface{}
+	switch d.Spec.Role {
+	case "#Policy":
+		into = &defRev.Spec.PolicyDefinition
+	case "#Source":
+		into = &defRev.Spec.SourceDefinition
+	default:
+		return nil
+	}
+	legacy, err := pkgdef.LegacyOf(d)
+	if err != nil {
+		return err
+	}
+	return runtime.DefaultUnstructuredConverter.FromUnstructured(legacy.Object, into)
 }
 
 // canonicalHeader writes a Definition's header as JSON with sorted keys: the

@@ -579,14 +579,37 @@ class PolicyIdentityRef(Ref["PolicyIdentity"]):
 
 
 @dataclass
-class PolicyRenderedContextTenant:
+class PolicyRevisionIdentity:
+    policyRevisionName: Optional[Val[str]] = None
+    policyRevisionHash: Optional[Val[str]] = None
+    policyRevision: Optional[Val[int]] = None
+
+
+class PolicyRevisionIdentityRef(Ref["PolicyRevisionIdentity"]):
+    """Reads a PolicyRevisionIdentity through its fields."""
+
+    @property
+    def policyRevisionName(self) -> Ref[str]:
+        return Ref(self._child("policyRevisionName"))
+
+    @property
+    def policyRevisionHash(self) -> Ref[str]:
+        return Ref(self._child("policyRevisionHash"))
+
+    @property
+    def policyRevision(self) -> Ref[int]:
+        return Ref(self._child("policyRevision"))
+
+
+@dataclass
+class PolicyTemplateContextTenant:
     name: Optional[Val[str]] = None
     path: Optional[Val[Sequence[Val[str]]]] = None
     attributes: Optional[Val[Mapping[str, Val[str]]]] = None
 
 
-class PolicyRenderedContextTenantRef(Ref["PolicyRenderedContextTenant"]):
-    """Reads a PolicyRenderedContextTenant through its fields."""
+class PolicyTemplateContextTenantRef(Ref["PolicyTemplateContextTenant"]):
+    """Reads a PolicyTemplateContextTenant through its fields."""
 
     @property
     def name(self) -> Ref[str]:
@@ -602,13 +625,13 @@ class PolicyRenderedContextTenantRef(Ref["PolicyRenderedContextTenant"]):
 
 
 @dataclass
-class PolicyRenderedContextProjectEnvironments:
+class PolicyTemplateContextProjectEnvironments:
     namespace: Optional[Val[str]] = None
     clusters: Optional[Val[Sequence[Val[str]]]] = None
 
 
-class PolicyRenderedContextProjectEnvironmentsRef(Ref["PolicyRenderedContextProjectEnvironments"]):
-    """Reads a PolicyRenderedContextProjectEnvironments through its fields."""
+class PolicyTemplateContextProjectEnvironmentsRef(Ref["PolicyTemplateContextProjectEnvironments"]):
+    """Reads a PolicyTemplateContextProjectEnvironments through its fields."""
 
     @property
     def namespace(self) -> Ref[str]:
@@ -620,14 +643,14 @@ class PolicyRenderedContextProjectEnvironmentsRef(Ref["PolicyRenderedContextProj
 
 
 @dataclass
-class PolicyRenderedContextProject:
+class PolicyTemplateContextProject:
     name: Optional[Val[str]] = None
     attributes: Optional[Val[Mapping[str, Val[str]]]] = None
-    environments: Optional[Val[Mapping[str, Val[PolicyRenderedContextProjectEnvironments]]]] = None
+    environments: Optional[Val[Mapping[str, Val[PolicyTemplateContextProjectEnvironments]]]] = None
 
 
-class PolicyRenderedContextProjectRef(Ref["PolicyRenderedContextProject"]):
-    """Reads a PolicyRenderedContextProject through its fields."""
+class PolicyTemplateContextProjectRef(Ref["PolicyTemplateContextProject"]):
+    """Reads a PolicyTemplateContextProject through its fields."""
 
     @property
     def name(self) -> Ref[str]:
@@ -638,20 +661,20 @@ class PolicyRenderedContextProjectRef(Ref["PolicyRenderedContextProject"]):
         return Ref(self._child("attributes"))
 
     @property
-    def environments(self) -> Ref[Mapping[str, PolicyRenderedContextProjectEnvironments]]:
+    def environments(self) -> Ref[Mapping[str, PolicyTemplateContextProjectEnvironments]]:
         return Ref(self._child("environments"))
 
 
 @dataclass
-class PolicyRenderedContextClusterVersion:
+class PolicyTemplateContextClusterVersion:
     major: Optional[Val[str]] = None
     minor: Optional[Val[int]] = None
     gitVersion: Optional[Val[str]] = None
     platform: Optional[Val[str]] = None
 
 
-class PolicyRenderedContextClusterVersionRef(Ref["PolicyRenderedContextClusterVersion"]):
-    """Reads a PolicyRenderedContextClusterVersion through its fields."""
+class PolicyTemplateContextClusterVersionRef(Ref["PolicyTemplateContextClusterVersion"]):
+    """Reads a PolicyTemplateContextClusterVersion through its fields."""
 
     @property
     def major(self) -> Ref[str]:
@@ -671,7 +694,7 @@ class PolicyRenderedContextClusterVersionRef(Ref["PolicyRenderedContextClusterVe
 
 
 @dataclass
-class PolicyRenderedContext:
+class PolicyTemplateContext:
     appName: Optional[Val[str]] = None
     namespace: Optional[Val[str]] = None
     appNamespace: Optional[Val[str]] = None
@@ -679,20 +702,27 @@ class PolicyRenderedContext:
     appRevisionNum: Optional[Val[int]] = None
     appLabels: Optional[Val[Mapping[str, Val[str]]]] = None
     appAnnotations: Optional[Val[Mapping[str, Val[str]]]] = None
-    tenant: Optional[Val[PolicyRenderedContextTenant]] = None
-    project: Optional[Val[PolicyRenderedContextProject]] = None
-    clusterVersion: Optional[Val[PolicyRenderedContextClusterVersion]] = None
+    tenant: Optional[Val[PolicyTemplateContextTenant]] = None
+    project: Optional[Val[PolicyTemplateContextProject]] = None
+    clusterVersion: Optional[Val[PolicyTemplateContextClusterVersion]] = None
     publishVersion: Optional[Val[str]] = None
     workflowName: Optional[Val[str]] = None
     cluster: Optional[Val[str]] = None
     custom: Optional[Val[Any]] = None
     policyName: Optional[Val[str]] = None
     policyType: Optional[Val[str]] = None
+    policyRevisionName: Optional[Val[str]] = None
+    policyRevisionHash: Optional[Val[str]] = None
+    policyRevision: Optional[Val[int]] = None
     name: Optional[Val[str]] = None
+    artifacts: Optional[Val[Mapping[str, Val[Mapping[str, Any]]]]] = None
+    appComponents: Optional[Val[Sequence[Val[Mapping[str, Any]]]]] = None
+    appWorkflow: Optional[Val[Any]] = None
+    appPolicies: Optional[Val[Sequence[Val[Mapping[str, Any]]]]] = None
 
 
-class PolicyRenderedContextRef(Ref["PolicyRenderedContext"]):
-    """Reads a PolicyRenderedContext through its fields."""
+class PolicyTemplateContextRef(Ref["PolicyTemplateContext"]):
+    """Reads a PolicyTemplateContext through its fields."""
 
     @property
     def appName(self) -> Ref[str]:
@@ -723,16 +753,16 @@ class PolicyRenderedContextRef(Ref["PolicyRenderedContext"]):
         return Ref(self._child("appAnnotations"))
 
     @property
-    def tenant(self) -> PolicyRenderedContextTenantRef:
-        return PolicyRenderedContextTenantRef(self._child("tenant"))
+    def tenant(self) -> PolicyTemplateContextTenantRef:
+        return PolicyTemplateContextTenantRef(self._child("tenant"))
 
     @property
-    def project(self) -> PolicyRenderedContextProjectRef:
-        return PolicyRenderedContextProjectRef(self._child("project"))
+    def project(self) -> PolicyTemplateContextProjectRef:
+        return PolicyTemplateContextProjectRef(self._child("project"))
 
     @property
-    def clusterVersion(self) -> PolicyRenderedContextClusterVersionRef:
-        return PolicyRenderedContextClusterVersionRef(self._child("clusterVersion"))
+    def clusterVersion(self) -> PolicyTemplateContextClusterVersionRef:
+        return PolicyTemplateContextClusterVersionRef(self._child("clusterVersion"))
 
     @property
     def publishVersion(self) -> Ref[str]:
@@ -759,21 +789,6 @@ class PolicyRenderedContextRef(Ref["PolicyRenderedContext"]):
         return Ref(self._child("policyType"))
 
     @property
-    def name(self) -> Ref[str]:
-        return Ref(self._child("name"))
-
-
-@dataclass
-class PolicyRevisionIdentity:
-    policyRevisionName: Optional[Val[str]] = None
-    policyRevisionHash: Optional[Val[str]] = None
-    policyRevision: Optional[Val[int]] = None
-
-
-class PolicyRevisionIdentityRef(Ref["PolicyRevisionIdentity"]):
-    """Reads a PolicyRevisionIdentity through its fields."""
-
-    @property
     def policyRevisionName(self) -> Ref[str]:
         return Ref(self._child("policyRevisionName"))
 
@@ -784,6 +799,26 @@ class PolicyRevisionIdentityRef(Ref["PolicyRevisionIdentity"]):
     @property
     def policyRevision(self) -> Ref[int]:
         return Ref(self._child("policyRevision"))
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
+
+    @property
+    def artifacts(self) -> Ref[Mapping[str, Mapping[str, Any]]]:
+        return Ref(self._child("artifacts"))
+
+    @property
+    def appComponents(self) -> Ref[Sequence[Mapping[str, Any]]]:
+        return Ref(self._child("appComponents"))
+
+    @property
+    def appWorkflow(self) -> Ref[Any]:
+        return Ref(self._child("appWorkflow"))
+
+    @property
+    def appPolicies(self) -> Ref[Sequence[Mapping[str, Any]]]:
+        return Ref(self._child("appPolicies"))
 
 
 @dataclass
@@ -797,6 +832,59 @@ class PublishedContextRef(Ref["PublishedContext"]):
     @property
     def custom(self) -> Ref[Any]:
         return Ref(self._child("custom"))
+
+
+@dataclass
+class SourceTemplateContext:
+    appName: Optional[Val[str]] = None
+    namespace: Optional[Val[str]] = None
+    appNamespace: Optional[Val[str]] = None
+    appRevision: Optional[Val[str]] = None
+    appRevisionNum: Optional[Val[int]] = None
+    appLabels: Optional[Val[Mapping[str, Val[str]]]] = None
+    appAnnotations: Optional[Val[Mapping[str, Val[str]]]] = None
+    cluster: Optional[Val[str]] = None
+    name: Optional[Val[str]] = None
+
+
+class SourceTemplateContextRef(Ref["SourceTemplateContext"]):
+    """Reads a SourceTemplateContext through its fields."""
+
+    @property
+    def appName(self) -> Ref[str]:
+        return Ref(self._child("appName"))
+
+    @property
+    def namespace(self) -> Ref[str]:
+        return Ref(self._child("namespace"))
+
+    @property
+    def appNamespace(self) -> Ref[str]:
+        return Ref(self._child("appNamespace"))
+
+    @property
+    def appRevision(self) -> Ref[str]:
+        return Ref(self._child("appRevision"))
+
+    @property
+    def appRevisionNum(self) -> Ref[int]:
+        return Ref(self._child("appRevisionNum"))
+
+    @property
+    def appLabels(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("appLabels"))
+
+    @property
+    def appAnnotations(self) -> Ref[Mapping[str, str]]:
+        return Ref(self._child("appAnnotations"))
+
+    @property
+    def cluster(self) -> Ref[str]:
+        return Ref(self._child("cluster"))
+
+    @property
+    def name(self) -> Ref[str]:
+        return Ref(self._child("name"))
 
 
 @dataclass

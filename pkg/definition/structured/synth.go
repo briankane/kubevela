@@ -65,12 +65,18 @@ func synthesize(d *Definition) (string, error) {
 // from the field the schema maps onto it. The schema it carries is the
 // runtime one, every type open: d was checked against the real schema when it
 // was read.
-func Program(d *Definition) (string, error) { return program(d, false) }
+func Program(d *Definition) (string, error) {
+	if !synthesized[d.Role] {
+		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
+	}
+	return program(d, false)
+}
 
 // program is d's program. Checking, it imports the types-only packages, which
-// are closed; otherwise it carries an open copy of each instead.
+// are closed; otherwise it carries an open copy of each instead. A converted
+// role's program is only checked: it runs as the X-Definition Convert writes.
 func program(d *Definition, checking bool) (string, error) {
-	if !synthesized[d.Role] {
+	if !synthesized[d.Role] && !(checking && converted[d.Role]) {
 		return "", fmt.Errorf("%s: %w", d.Name, ErrNotSynthesized)
 	}
 	helpers, body, err := readsOfParameter(d.Helpers, d.Body)

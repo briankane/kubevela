@@ -222,15 +222,23 @@ export interface PolicyIdentity {
   policyType: string;
 }
 
-export interface PolicyRenderedContext extends AppIdentity, TenancyIdentity, DeliveryIdentity, ClusterIdentity, PublishedContext, PolicyIdentity {
-  /** The policy being rendered */
-  name: string;
-}
-
 export interface PolicyRevisionIdentity {
   policyRevisionName: string;
   policyRevisionHash: string;
   policyRevision: number;
+}
+
+export interface PolicyTemplateContext extends AppIdentity, TenancyIdentity, DeliveryIdentity, ClusterIdentity, PublishedContext, PolicyIdentity, PolicyRevisionIdentity {
+  /** The policy being rendered */
+  name: string;
+  /** Each component's rendered resources, by component name: ready, workload, and traits by type and resource */
+  artifacts: Record<string, Record<string, unknown>>;
+  /** The Application's components, as its spec writes them; for an Application-scoped policy */
+  appComponents: Array<Record<string, unknown>>;
+  /** The Application's workflow, as its spec writes it; for an Application-scoped policy */
+  appWorkflow: unknown;
+  /** The Application's policies, as its spec writes them; for an Application-scoped policy */
+  appPolicies: Array<Record<string, unknown>>;
 }
 
 export type Program = Record<string, unknown>;
@@ -257,6 +265,11 @@ export interface Source extends Base {
   storage?: Storage;
   /** run computes output, which must match schema. */
   run?: Program;
+}
+
+export interface SourceTemplateContext extends AppIdentity, ClusterIdentity {
+  /** The source's name in the Application */
+  name: string;
 }
 
 export interface Status {

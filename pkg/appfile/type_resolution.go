@@ -469,17 +469,32 @@ func GetTypeDefinition(ctx context.Context, cli client.Reader, obj client.Object
 }
 
 // DefinitionExists verifies that the resolved definition name exists in the app
-// namespace or vela-system. Used by the webhook to catch Form 3 references
-// where resolution is pure string math and does not touch the cluster.
+// namespace or vela-system, as the legacy kind or as a v2 Definition of its
+// role. Used by the webhook to catch Form 3 references where resolution is
+// pure string math and does not touch the cluster.
 func DefinitionExists(ctx context.Context, cli client.Reader, name string, capType types.CapType) error {
 	obj := definitionObjectFor(capType)
 	if err := oamutil.GetDefinition(ctx, cli, obj, name); err != nil {
+		if apierrors.IsNotFound(err) && V2DefinitionExists(ctx, cli, name, capType) {
+			return nil
+		}
 		if apierrors.IsNotFound(err) {
 			return fmt.Errorf("definition %q not found: ensure the crate is installed", name)
 		}
 		return err
 	}
 	return nil
+}
+
+// V2DefinitionExists reports whether name is installed as a v2 Definition of
+// capType's role.
+func V2DefinitionExists(ctx context.Context, cli client.Reader, name string, capType types.CapType) bool {
+	role := v2Role(capType)
+	if role == "" {
+		return false
+	}
+	d := new(v2alpha1.Definition)
+	return oamutil.GetDefinition(ctx, cli, d, name) == nil && d.Spec.Role == role
 }
 
 // crateKinds are the capability types whose definitions a crate can install.
