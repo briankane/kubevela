@@ -132,10 +132,14 @@ on every apply. The engine selects one function per run and resolves only that.
 
 ### When `#apply` runs
 
-- **On a change to its own inputs only.** A settled composition is not re-run every reconcile; state-keep covers
+- **On a change to its own inputs.** A settled composition is not re-run every reconcile; state-keep covers
   what it dispatched, and `#read` covers what it recorded. Its inputs are hashed per component and placement
   (definition revision, properties, cluster, namespace), so editing one component never re-runs another's side
   effects. A side effect therefore runs once per change to what it was given.
+- **On a change to a part's outputs.** A part made again under a new id (an object deleted outside) has new
+  outputs its siblings and the composition's own outputs read. The entry keeps, per part, a hash of the outputs
+  `#apply` last passed on, and a part whose outputs differ runs `#apply` again before the parts after it run on
+  the old values.
 - **Re-entered until it settles.** A `#Wait` that is not yet true, or a call that has not answered,
   leaves the component not ready, and the deploy step calls `#apply` again next reconcile, as it already does for
   health.
@@ -487,7 +491,7 @@ spec:
       desired: 4be1c0ffee12ab34    # hash of what this placement asks the object to be
       recordedAt: "2026-12-19T20:26:08Z"                # first recorded wins a conflict
     observed: {observedAt: "2026-12-19T20:31:08Z", exists: true, drift: [], keep: {health: available}}
-    children: [{name: user, type: dbaas-user}]          # creation order, for reverse removal
+    children: [{name: user, type: dbaas-user, outputsHash: 3e5a90c4d1f2b7a8}]   # creation order, for reverse removal; outputsHash: what #apply last passed on from the part
     objects: []                    # what a plain inner part dispatched
     deleteFailingSince: null       # set while #delete keeps failing
     corrections: ["2026-12-19T20:31:08Z"]               # drift corrections within the window
