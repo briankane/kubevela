@@ -3329,6 +3329,12 @@ A reading back on target starts either wait again.
 
 **Opening and closing a member.** A member gets its `placementLabels` once it is connected and its blueprint is healthy, and the Applications whose topology selects them run again to be placed there. A member that is to go loses the labels first, is left by its Applications, and only then is detached and deleted. `drainTimeout` bounds the wait.
 
+**Minimums hold it.** A member isn't removed while a component would be left on fewer clusters than its [`minClusters`](#which-clusters-each-component-goes-to). `status.message` says why: "can't remove web-x: component website of shop/bookshop needs 2 clusters". Every ready cluster that suits the component counts, not only those it is on, so one with `maxClusters` moves first. A minimum never makes a pool grow.
+
+Any Application may hold a pool so, and `maxHeldReplicas` bounds what that costs: the pool is held at that size and no higher. Unset, there is no bound; `0` pays no heed to minimums.
+
+Replacing a member brings the new one up first, so a minimum doesn't stand in its way. With `maxSurge: 0` at the minimum nothing can move, and the pool says so. Detaching or deleting one cluster is refused with the components named, unless it is [done all the same](#cross-cluster-dependency-handling). Deleting the pool goes ahead, and lists them first.
+
 **Rolling replacement.** A changed template is brought in by replacing members, apart from what is said below:
 
 1. Make a new member from the new template.
@@ -3888,6 +3894,62 @@ Application with an llm-service, placed by region: eu
 *Why a plane and not a capability.* The planes are known already, with their health, so there is no second list to agree on. The price is that blueprints have to use the same name for the same thing.
 
 *What it doesn't check.* Whether there is room. An LLM cluster with every GPU taken still has the plane, and the Pod waits as it would on any cluster.
+
+##### Which Clusters Each Component Goes To
+
+> **Status:** agreed, not built yet.
+
+A topology policy sends every component to every cluster it matches. It can also say how many clusters each component needs, how many it may have, and which of the matching ones suit it:
+
+```yaml
+policies:
+  - name: prod
+    type: topology
+    properties:
+      clusterLabelSelector: { env: prod }
+      minClusters: 2                 # each component
+      components:                    # and those that differ
+        - { name: worker, maxClusters: 2 }
+        - { name: cache, with: website }
+        - { name: db, clusterLabelSelector: { storage: persistent }, minClusters: 1, maxClusters: 1 }
+```
+
+With five `env: prod` clusters, one of them also `storage: persistent`, `website` and `cache` are on all five, `worker` on two and `db` on the one.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `minClusters` | none | How many clusters a component needs. With fewer it runs where it can, and the Application says "website: 1 of 2 clusters" |
+| `maxClusters` | none | How many it may be on. KubeVela chooses which |
+| `components[].name` | | The component that differs. Its own counts take the place of those above |
+| `components[].clusterLabelSelector` | none | Labels a cluster needs for this component, besides what the topology asks. It narrows the choice and never widens it |
+| `components[].with` | none | The component whose clusters it shares. It then has no counts or labels of its own |
+
+They go with `clusterLabelSelector`, an `environment` or `targets`, and are refused with `clusters`, which names the clusters already. Clusters are counted, not namespaces, and each topology counts by itself.
+
+| | How it works |
+| --- | --- |
+| **Choosing** | Clusters with the fewest components come first, then by name. There is no reckoning of room or zones |
+| **The choice is kept** | It is recorded for each component in the Application's status, and stands for as long as the clusters match. A new cluster moves nothing |
+| **Moving** | A component moves when its cluster is leaving a pool, is detached or deleted, or no longer matches the topology. One that can't be reached for a while is not a reason. What the component had there is removed, and nothing else is |
+| **A cluster loses a label the component itself asked for** | The component stays, and the status says so, until somebody allows the move. Volumes would not go with it |
+| **No cluster suits it** | The Application is not deployed, and says which component and which labels |
+| **Planes** | What a definition [needs of a cluster](#what-an-application-needs-of-the-cluster) counts for that component alone. A database that needs `persistence` keeps nothing else off the other clusters |
+| **Access** | Whoever deploys needs access to every cluster that matches, so a later move can't be refused |
+
+**Reading another component.** `dependsOn`, inputs and a plain `$(component.db.output...)` are about the component in the same cluster and namespace. The reader so goes only where what it reads is, and is refused if it asks for more clusters than that. `$(component.db.cluster("east")...)` reads it in a cluster that is named. Where KubeVela chooses the cluster there is no name to write, and `placements()` gives the places it is in:
+
+```yaml
+# The one place of a component with maxClusters: 1
+host: '$(component.db.placements()[0].output.data.host)'
+# Every place
+hosts: '$(component.cache.placements().map(p, p.output.data.host))'
+```
+
+Each place has `cluster`, `namespace`, `output` and `outputs`, and they are sorted by cluster and namespace. A place is listed once the component has been healthy there, and until the component leaves it. The reader waits for as many as `minClusters`, or for one. `[0]` on a component that may be in several places is let through with a warning.
+
+- The reader is rendered again when the list changes. A value in its Pods' environment then restarts them, so for a component on every cluster of an autoscaled pool one shared address is the better choice.
+- Only the value crosses clusters. The address in it has to be one the reader's cluster can reach.
+- A component can't read its own places.
 
 ##### Deleting a Cluster that Was Provisioned
 
