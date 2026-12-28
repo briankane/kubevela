@@ -3289,6 +3289,7 @@ spec:
   autoscaling:
     minReplicas: 3
     maxReplicas: 10
+    scaleUpAfter: 30s
     scaleDownAfter: 10m
     metrics:
       - { type: Utilization, resource: cpu, target: 60 }
@@ -3314,6 +3315,15 @@ spec:
 **The template.** `template.spec` is a `SpokeCluster`'s spec, with every field it has. The pool fills in `$(context.cluster...)` for each member as it makes it: the name, number and labels. `$(context.shared...)`, for [what they share](#what-a-pools-clusters-share), and `$(context.planes...)` are left as they are for the member to read. A changed output so reaches a member without the template changing.
 
 A member that can't be provisioned stays, and its status says why. The pool counts it as not available, so a replacement goes no further.
+
+**Autoscaling.** The pool is sized as a `HorizontalPodAutoscaler` sizes a Deployment: for as many members as bring what is used to the target. Clusters take minutes to make, so a short spike makes none.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `scaleUpAfter` | `30s` | How long the target has to be exceeded before members are added, at most doubling the pool at a time. `0s` adds them at once |
+| `scaleDownAfter` | `10m` | How long fewer members have to be enough before one goes. They go one at a time, each after a wait of its own |
+
+A reading back on target starts either wait again.
 
 **Names and numbers.** A member is called `<namePrefix>-<random characters>`. The prefix is the pool's name unless it is set, and may be a CEL expression. No name is used again, so a new cluster cannot pick up the DNS, metrics or identity of an old one. `context.cluster.index` is the lowest number no other member has, given again once nothing is left of its member, for what has to be small and not overlap, such as networks and zones. A replacement is made before the old member goes, so numbers pass the pool's size.
 
