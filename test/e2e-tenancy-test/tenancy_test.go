@@ -1502,7 +1502,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(read(hub, "files-index").UID).Should(Equal(index["local"]), "updated in place")
 
 		By("whoever changed the type does not approve it")
-		Expect(ask(dev, op, approve)).Should(MatchError(ContainSubstring("e2e-dev changed its type, so somebody else must approve it")))
+		Expect(ask(dev, op, approve)).Should(MatchError(ContainSubstring("migrates the component whose type was changed by e2e-dev, so somebody else must approve it")))
 		Expect(ask(jo, op, approve)).Should(Succeed())
 		becomes("failed at the import", func(g Gomega) {
 			now, _ := state("local")
