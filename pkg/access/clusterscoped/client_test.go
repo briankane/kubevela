@@ -240,3 +240,39 @@ func TestAProjectReachesOnlyItsOwnTenantsObjects(t *testing.T) {
 	}})
 	require.NoError(t, reads.Get(ctx, client.ObjectKey{Name: "theirs"}, got), "a kind opened to reading is read whoever made it")
 }
+
+// The rules are read with the client that asks them, so a project's request that finds them due must not read them as the
+// project.
+func TestTheRulesAreReadAsKubeVelaWhoeverAsks(t *testing.T) {
+	var as []string
+	c := NewClient(interceptor.NewClient(fake.NewClientBuilder().WithScheme(common.Scheme).Build(), interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, o ...client.ListOption) error {
+			if u, ok := request.UserFrom(ctx); ok && u != nil {
+				as = append(as, u.GetName())
+			}
+			return c.List(ctx, l, o...)
+		},
+	}), InForce{})
+	prev := accessrules.Default
+	t.Cleanup(func() { accessrules.Default = prev })
+	accessrules.Default = accessrules.NewStore(func() client.Reader { return c }, time.Minute, nil)
+	accessrules.Default.Tenancy = func(ctx context.Context, _ string) map[string]string {
+		if ActsAsProject(ctx) {
+			as = append(as, "tenancy")
+		}
+		return nil
+	}
+	project := request.WithUser(context.Background(), &user.DefaultInfo{Name: "system:serviceaccount:payments-api" + suffix})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		accessrules.Default.CrossNamespace(project, renderscope.Read, renderscope.Namespace{Name: "payments-api"},
+			renderscope.Namespace{Name: "payments-batch"}, corev1.SchemeGroupVersion.WithKind("ConfigMap").GroupKind())
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reading the rules waits on itself")
+	}
+	require.Empty(t, as, "read as the project")
+}

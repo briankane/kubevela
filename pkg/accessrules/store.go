@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -116,6 +117,7 @@ func (s *Store) Rules(ctx context.Context) *Set {
 	if s == nil {
 		return nil
 	}
+	ctx = asKubeVela(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.builtAt.IsZero() && s.now().Sub(s.builtAt) < s.ttl {
@@ -129,9 +131,7 @@ func (s *Store) Rules(ctx context.Context) *Set {
 		return s.set
 	}
 	list := &configv1alpha1.ConfigList{}
-	// Rules are the hub's, whichever cluster the check is for: the client
-	// follows a cluster named in the context.
-	if err := r.List(multicluster.WithCluster(ctx, multicluster.Local), list); err != nil {
+	if err := r.List(ctx, list); err != nil {
 		if !meta.IsNoMatchError(err) {
 			// Without the Config kind there are no rules to read.
 			klog.ErrorS(err, "Cannot list Configs for access rules; keeping the last rules", "listedAt", s.listedAt)
@@ -176,6 +176,13 @@ func (s *Store) Rules(ctx context.Context) *Set {
 	s.builtAt = s.now()
 	s.warnExpired(ctx, list)
 	return s.set
+}
+
+// asKubeVela is ctx for reading the rules: they are the hub's, whichever cluster the check is for, and KubeVela's to
+// read, whoever it is made as. The client asks these same rules about a project's request, so a read of them as the
+// project would wait on itself.
+func asKubeVela(ctx context.Context) context.Context {
+	return multicluster.WithCluster(request.WithUser(ctx, nil), multicluster.Local)
 }
 
 // parse reads one Config. One that does not parse grants nothing, with a
@@ -378,7 +385,7 @@ func (s *Store) describe(ctx context.Context, ns renderscope.Namespace) rendersc
 			out.Annotations[k] = v
 		}
 	}
-	for k, v := range s.Tenancy(ctx, ns.Name) {
+	for k, v := range s.Tenancy(asKubeVela(ctx), ns.Name) {
 		out.Annotations[k] = v
 	}
 	return out
