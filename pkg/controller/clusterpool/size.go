@@ -29,6 +29,8 @@ import (
 const (
 	// tolerance is how far off its target, as a part of it, an average is left alone.
 	tolerance = 0.1
+	// scaleUpAfter is how long more members have to be needed, unless the pool says.
+	scaleUpAfter = 30 * time.Second
 	// scaleDownAfter is how long fewer members have to be enough, unless the pool says.
 	scaleDownAfter = 10 * time.Minute
 )
@@ -47,8 +49,8 @@ func bound(n int32, a *v1beta1.ClusterPoolAutoscaling) int32 {
 	return min(max(n, a.MinReplicas), a.MaxReplicas)
 }
 
-// size is how many members the pool should have, and notes in status what it went by. More are added as soon as they are
-// needed, though no more than there are already. Fewer go one at a time, each once fewer were enough all the while.
+// size is how many members the pool should have, and notes in status what it went by. More are added once they were
+// needed all the while, though no more than there are already. Fewer go one at a time, each once fewer were enough all the while.
 func size(a *v1beta1.ClusterPoolAutoscaling, status *v1beta1.ClusterPoolStatus, loads []load, now time.Time) int32 {
 	was := status.DesiredReplicas
 	at := bound(was, a)
@@ -78,25 +80,33 @@ func size(a *v1beta1.ClusterPoolAutoscaling, status *v1beta1.ClusterPoolStatus, 
 	want = bound(want, a)
 	switch {
 	case !seen, want == at:
-		status.FewerSince = nil
+		status.MoreSince, status.FewerSince = nil, nil
 	case want > at:
 		status.FewerSince = nil
-		at = min(want, max(2*at, 1))
+		if lasted(&status.MoreSince, a.ScaleUpAfter, scaleUpAfter, now) {
+			at = min(want, max(2*at, 1))
+		}
 	default:
-		after := scaleDownAfter
-		if a.ScaleDownAfter != nil {
-			after = a.ScaleDownAfter.Duration
-		}
-		if status.FewerSince == nil {
-			status.FewerSince = &metav1.Time{Time: now}
-		}
-		if now.Sub(status.FewerSince.Time) >= after {
+		status.MoreSince = nil
+		if lasted(&status.FewerSince, a.ScaleDownAfter, scaleDownAfter, now) {
 			at--
-			status.FewerSince = ptr.To(metav1.NewTime(now))
 		}
 	}
 	if at != was {
 		status.LastScaleTime = &metav1.Time{Time: now}
 	}
 	return at
+}
+
+// lasted says whether what began at since, or begins now, has gone on for after, or for otherwise where that is not set. The
+// wait then starts again.
+func lasted(since **metav1.Time, after *metav1.Duration, otherwise time.Duration, now time.Time) bool {
+	if *since == nil {
+		*since = &metav1.Time{Time: now}
+	}
+	if now.Sub((*since).Time) < ptr.Deref(after, metav1.Duration{Duration: otherwise}).Duration {
+		return false
+	}
+	*since = &metav1.Time{Time: now}
+	return true
 }

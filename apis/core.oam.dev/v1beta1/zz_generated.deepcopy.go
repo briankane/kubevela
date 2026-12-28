@@ -1075,6 +1075,11 @@ func (in *ClusterPoolAutoscaling) DeepCopyInto(out *ClusterPoolAutoscaling) {
 		*out = make([]ClusterPoolMetric, len(*in))
 		copy(*out, *in)
 	}
+	if in.ScaleUpAfter != nil {
+		in, out := &in.ScaleUpAfter, &out.ScaleUpAfter
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.ScaleDownAfter != nil {
 		in, out := &in.ScaleDownAfter, &out.ScaleDownAfter
 		*out = new(v1.Duration)
@@ -1237,6 +1242,10 @@ func (in *ClusterPoolStatus) DeepCopyInto(out *ClusterPoolStatus) {
 		in, out := &in.Metrics, &out.Metrics
 		*out = make([]ClusterPoolMetricStatus, len(*in))
 		copy(*out, *in)
+	}
+	if in.MoreSince != nil {
+		in, out := &in.MoreSince, &out.MoreSince
+		*out = (*in).DeepCopy()
 	}
 	if in.FewerSince != nil {
 		in, out := &in.FewerSince, &out.FewerSince

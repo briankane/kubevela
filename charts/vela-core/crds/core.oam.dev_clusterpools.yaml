@@ -112,6 +112,11 @@ spec:
                     description: ScaleDownAfter is how long fewer members have to
                       be enough before one goes.
                     type: string
+                  scaleUpAfter:
+                    default: 30s
+                    description: ScaleUpAfter is how long more members have to be
+                      needed before any is added. 0s adds them at once.
+                    type: string
                 required:
                 - maxReplicas
                 - metrics
@@ -545,6 +550,11 @@ spec:
                   - target
                   type: object
                 type: array
+              moreSince:
+                description: MoreSince is since when more members would have been
+                  needed.
+                format: date-time
+                type: string
               observedGeneration:
                 format: int64
                 type: integer

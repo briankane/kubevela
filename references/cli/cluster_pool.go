@@ -127,7 +127,7 @@ func (c poolCommands) show() *cobra.Command {
 
 func (r *fleetRun) showPool(p *fleet.Pool) error {
 	size := clusters(int(p.Status.DesiredReplicas))
-	by, after := "", ""
+	by, upAfter, after := "", "", ""
 	if a := p.Spec.Autoscaling; a != nil {
 		size += fmt.Sprintf(", from %d to %d", a.MinReplicas, a.MaxReplicas)
 		var each []string
@@ -139,6 +139,9 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 			each = append(each, is)
 		}
 		by = strings.Join(each, ", ")
+		if a.ScaleUpAfter != nil {
+			upAfter = shortTime(a.ScaleUpAfter)
+		}
 		if a.ScaleDownAfter != nil {
 			after = shortTime(a.ScaleDownAfter)
 		}
@@ -160,7 +163,7 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 	}
 	t := p.Spec.Template
 	r.facts([][2]string{{"Name", p.Metadata.Name}, {"Deleting", deleting}, {"Size", size}, {"Ready", fmt.Sprintf("%d of %d", p.Status.ReadyReplicas, p.Status.DesiredReplicas)}, {"Kept in use", by},
-		{"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
+		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
 		{"Placement labels", labelText(t.PlacementLabels)}, {"Message", p.Status.Message}})
 	members := ui.Table{Columns: []string{"CLUSTER", "STATUS", "VERSION", "TEMPLATE", "MESSAGE"}}
 	for _, m := range p.Status.Members {

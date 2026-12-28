@@ -617,6 +617,10 @@ func TestAutoscaling(t *testing.T) {
 	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts())
 	require.Equal(t, []v1beta1.ClusterPoolMetricStatus{{Resource: "cpu", Average: 50, Target: 50}}, w.pool().Status.Metrics)
 	w.millicores = 900
+	w.turn(3)
+	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts(), "it may not last")
+	require.NotNil(t, w.pool().Status.MoreSince)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Autoscaling.ScaleUpAfter = &metav1.Duration{} })
 	w.turn(12)
 	require.Equal(t, "3 wanted, 3 there, 3 ready", w.counts())
 	require.Equal(t, 3, w.where())

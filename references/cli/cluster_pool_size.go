@@ -38,11 +38,11 @@ import (
 type poolFlags struct {
 	fs *pflag.FlagSet
 
-	replicas, least, most, cpu, memory                 int32
-	cpuOf, memoryOf, after, drain, updates, surge, few string
+	replicas, least, most, cpu, memory                          int32
+	cpuOf, memoryOf, upAfter, after, drain, updates, surge, few string
 }
 
-var autoscaleFlags = []string{"min", "max", "cpu", "memory", "cpu-capacity", "memory-capacity", "scale-down-after"}
+var autoscaleFlags = []string{"min", "max", "cpu", "memory", "cpu-capacity", "memory-capacity", "scale-up-after", "scale-down-after"}
 
 const poolSizeFlags = "--replicas, or --min and --max"
 
@@ -59,6 +59,7 @@ func (p *poolFlags) addAll(fs *pflag.FlagSet) {
 	fs.Int32Var(&p.memory, "memory", 0, "the percentage of its clusters' memory to keep in use, from 1 to 100; 0 to not go by memory")
 	fs.StringVar(&p.cpuOf, "cpu-capacity", "", "the CPU that a cluster has, such as 8; needed for virtual clusters, whose nodes are their host's")
 	fs.StringVar(&p.memoryOf, "memory-capacity", "", "the memory that a cluster has, such as 32Gi; needed for virtual clusters")
+	fs.StringVar(&p.upAfter, "scale-up-after", "", "how long more clusters have to be needed before any is added, such as 30s; 0s to add them at once")
 	fs.StringVar(&p.after, "scale-down-after", "", "how long fewer clusters have to be enough before one goes, such as 10m")
 	fs.StringVar(&p.drain, "drain-timeout", "", "how long a cluster that goes is waited for while applications leave it, such as 5m")
 	fs.StringVar(&p.updates, "update-strategy", "", "what a changed template does to the clusters there are: RollingUpdate (replace them) or OnDelete (leave them)")
@@ -161,12 +162,18 @@ func (p *poolFlags) autoscale(spec *v1beta1.ClusterPoolSpec) error {
 		}
 		a.Metrics = withMetric(a.Metrics, m)
 	}
-	if p.changed("scale-down-after") {
-		d, err := lengthOf("--scale-down-after", p.after)
+	for _, of := range []struct {
+		name, is string
+		into     **metav1.Duration
+	}{{"scale-up-after", p.upAfter, &a.ScaleUpAfter}, {"scale-down-after", p.after, &a.ScaleDownAfter}} {
+		if !p.changed(of.name) {
+			continue
+		}
+		d, err := lengthOf("--"+of.name, of.is)
 		if err != nil {
 			return ui.Usagef("%w", err)
 		}
-		a.ScaleDownAfter = d
+		*of.into = d
 	}
 	if err := checkAutoscaling(a); err != nil {
 		return ui.Usagef("%w", err)
@@ -327,7 +334,10 @@ func (r *fleetRun) askSize(ctx context.Context, spec *v1beta1.ClusterPoolSpec, e
 	}
 	cpu, memory := metric("cpu"), metric("memory")
 	quantity := func(v any) error { return checkQuantity(fmt.Sprint(v)) }
-	after := "10m"
+	upAfter, after := "30s", "10m"
+	if a.ScaleUpAfter != nil {
+		upAfter = shortTime(a.ScaleUpAfter)
+	}
 	if a.ScaleDownAfter != nil {
 		after = shortTime(a.ScaleDownAfter)
 	}
@@ -338,6 +348,7 @@ func (r *fleetRun) askSize(ctx context.Context, spec *v1beta1.ClusterPoolSpec, e
 		put(ui.Field{Name: "memory", Title: "Memory to keep in use", Description: "A percentage, or 0 to not go by memory.", Kind: ui.KindInteger, Check: atLeast(0)}, int64(memory.Target)),
 		put(ui.Field{Name: "cpuOf", Title: "CPU of a cluster", Description: "Such as 8. Needed for virtual clusters.", Kind: ui.KindString, Advanced: true, Check: quantity}, orNone(cpu.MemberCapacity)),
 		put(ui.Field{Name: "memoryOf", Title: "Memory of a cluster", Description: "Such as 32Gi. Needed for virtual clusters.", Kind: ui.KindString, Advanced: true, Check: quantity}, orNone(memory.MemberCapacity)),
+		put(ui.Field{Name: "upAfter", Title: "Add clusters after", Description: "How long more have to be needed.", Kind: ui.KindString, Advanced: true, Check: isLength}, upAfter),
 		put(ui.Field{Name: "after", Title: "Remove a cluster after", Description: "How long fewer have to be enough.", Kind: ui.KindString, Advanced: true, Check: isLength}, after),
 	}, nil)
 	if err != nil {
@@ -347,6 +358,11 @@ func (r *fleetRun) askSize(ctx context.Context, spec *v1beta1.ClusterPoolSpec, e
 	cpu.Target, cpu.MemberCapacity = intOf(said, "cpu", cpu.Target), textOf(said, "cpuOf", cpu.MemberCapacity)
 	memory.Target, memory.MemberCapacity = intOf(said, "memory", memory.Target), textOf(said, "memoryOf", memory.MemberCapacity)
 	a.Metrics = withMetric(withMetric(a.Metrics, cpu), memory)
+	if to := textOf(said, "upAfter", upAfter); to != upAfter {
+		if a.ScaleUpAfter, err = lengthOf("it", to); err != nil {
+			return err
+		}
+	}
 	if to := textOf(said, "after", after); to != after {
 		if a.ScaleDownAfter, err = lengthOf("it", to); err != nil {
 			return err
@@ -442,6 +458,9 @@ func sizeArgs(spec *v1beta1.ClusterPoolSpec) []ui.Arg {
 		if m.MemberCapacity != "" {
 			out = append(out, ui.Arg{Flag: "--" + m.Resource + "-capacity", Value: m.MemberCapacity})
 		}
+	}
+	if a.ScaleUpAfter != nil {
+		out = append(out, ui.Arg{Flag: "--scale-up-after", Value: shortTime(a.ScaleUpAfter)})
 	}
 	if a.ScaleDownAfter != nil {
 		out = append(out, ui.Arg{Flag: "--scale-down-after", Value: shortTime(a.ScaleDownAfter)})

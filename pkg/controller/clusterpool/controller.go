@@ -215,7 +215,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		}
 	default:
 		desired = ptr.Deref(pool.Spec.Replicas, 0)
-		pool.Status.Metrics, pool.Status.FewerSince, pool.Status.LastScaleTime = nil, nil, nil
+		pool.Status.Metrics, pool.Status.MoreSince, pool.Status.FewerSince, pool.Status.LastScaleTime = nil, nil, nil, nil
 	}
 	pool.Status.DesiredReplicas = desired
 	n := int(desired) - len(staying)
