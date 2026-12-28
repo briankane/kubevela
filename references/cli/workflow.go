@@ -29,6 +29,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
@@ -510,8 +511,8 @@ func (w *WorkflowArgs) printLogs(ctx context.Context, cli client.Client, ioStrea
 	}
 	switch {
 	case logConfig.Data:
+		// The controller is looked for in every namespace: that of WorkflowRuns may be installed in any.
 		return w.printResourceLogs(ctx, cli, ioStreams, []wfTypes.Resource{{
-			Namespace:     types.DefaultKubeVelaNS,
 			LabelSelector: w.ControllerLabels,
 		}}, filters)
 	case logConfig.Source != nil:
@@ -620,12 +621,27 @@ func (w *WorkflowArgs) printResourceLogs(ctx context.Context, cli client.Client,
 	return l.printPodLogs(ctx, ioStreams, selectPod, filters)
 }
 
+// podsAt are the pods resource names. The workflow engine's own lookup by label leaves the namespace out, and few people may
+// read pods in all of them.
+func podsAt(ctx context.Context, cli client.Client, resource wfTypes.Resource) ([]corev1.Pod, error) {
+	if resource.LabelSelector != nil {
+		pods := &corev1.PodList{}
+		err := cli.List(pkgmulticluster.WithCluster(ctx, resource.Cluster), pods, client.InNamespace(resource.Namespace), client.MatchingLabels(resource.LabelSelector))
+		return pods.Items, err
+	}
+	pods, err := wfUtils.GetPodListFromResources(ctx, cli, []wfTypes.Resource{resource})
+	if err != nil && err.Error() == noPodFound {
+		return nil, nil
+	}
+	return pods, err
+}
+
 // podsOf are the pods resources name, each with the cluster it is in.
 func podsOf(ctx context.Context, cli client.Client, resources []wfTypes.Resource) ([]querytypes.PodBase, error) {
 	var out []querytypes.PodBase
 	for _, resource := range resources {
-		pods, err := wfUtils.GetPodListFromResources(ctx, cli, []wfTypes.Resource{resource})
-		if err != nil && err.Error() != noPodFound {
+		pods, err := podsAt(ctx, cli, resource)
+		if err != nil {
 			return nil, err
 		}
 		for _, pod := range pods {

@@ -29,7 +29,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -399,6 +401,29 @@ func TestLogsAreReadInTheClusterTheirPodIsIn(t *testing.T) {
 			}
 			require.Equal(t, tc.want, strings.Join(got, ", "))
 		})
+	}
+}
+
+func TestLogsAreLookedForWhereTheStepSays(t *testing.T) {
+	pod := func(namespace, name string) client.Object {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, Labels: map[string]string{"job": "copy"}}}
+	}
+	// Somebody with a role in payments, who may not read pods elsewhere.
+	c := interceptor.NewClient(fake.NewClientBuilder().WithScheme(velaargs.Scheme).WithObjects(pod("payments", "theirs"), pod("bank", "others")).Build(), interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if in := (&client.ListOptions{}).ApplyOptions(opts).Namespace; in != "payments" {
+				return apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", fmt.Errorf("not in %q", in))
+			}
+			return c.List(ctx, list, opts...)
+		}})
+	labels := map[string]string{"job": "copy"}
+	pods, err := podsOf(context.Background(), c, []wfTypes.Resource{{Namespace: "payments", LabelSelector: labels}})
+	require.NoError(t, err)
+	require.Len(t, pods, 1)
+	require.Equal(t, "theirs", pods[0].Metadata.Name)
+	for _, elsewhere := range []string{"bank", ""} {
+		_, err = podsOf(context.Background(), c, []wfTypes.Resource{{Namespace: elsewhere, LabelSelector: labels}})
+		require.True(t, apierrors.IsForbidden(err), "%q: %v", elsewhere, err)
 	}
 }
 
