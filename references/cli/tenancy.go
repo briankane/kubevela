@@ -90,15 +90,14 @@ func ProjectCommandGroup(f velacmd.Factory, c common.Args, order string, streams
 			Short: "Make a project current: vela commands that follow the current env follow it.",
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				p, err := findProject(cmd.Context(), f.Client(), args[0])
+				p, err := projectSeen(cmd.Context(), f.Client(), args[0])
 				if err != nil {
 					return err
 				}
-				ns := tenancy.ProjectNamespace(p)
-				if err := env.SetCurrentEnv(&types.EnvMeta{Name: ns, Namespace: ns}); err != nil {
+				if err := env.SetCurrentEnv(&types.EnvMeta{Name: p.Namespace, Namespace: p.Namespace}); err != nil {
 					return err
 				}
-				streams.Infof("Now using project %s (namespace %s).\n", tenancy.ProjectRef(p), ns)
+				streams.Infof("Now using project %s (namespace %s).\n", p.Name, p.Namespace)
 				return nil
 			},
 		}, newProjectMoveCommand(f, streams))

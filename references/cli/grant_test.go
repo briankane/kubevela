@@ -93,7 +93,8 @@ func velaOn(t *testing.T, c client.Client) func(group string, args ...string) (s
 		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 		streams := util.IOStreams{In: &bytes.Buffer{}, Out: out, ErrOut: errOut}
 		f := velacmd.NewTestFactory(&rest.Config{}, c)
-		cmd := map[string]func() *cobra.Command{"access": func() *cobra.Command { return AccessCommandGroup(f, "", streams) }, "tenant": func() *cobra.Command { return TenantCommandGroup(f, "", streams) }}[group]()
+		cmd := map[string]func() *cobra.Command{"access": func() *cobra.Command { return AccessCommandGroup(f, "", streams) }, "tenant": func() *cobra.Command { return TenantCommandGroup(f, "", streams) },
+			"project": func() *cobra.Command { return ProjectCommandGroup(f, common.Args{}, "", streams) }}[group]()
 		cmd.SilenceErrors, cmd.SilenceUsage = true, true
 		cmd.SetArgs(args)
 		err := cmd.ExecuteContext(t.Context())
@@ -259,4 +260,19 @@ func TestAProjectsListShowsAThingOnce(t *testing.T) {
 	for name, want := range map[string]bool{"packages": false, "packages:read": true, "package/vela/http": true, "function/vela/kube.Get": true} {
 		require.Equal(t, want, listedAnyway(name, has), name)
 	}
+}
+
+func TestAProjectsOwnPeopleMayUseAndSeeIt(t *testing.T) {
+	t.Setenv("VELA_HOME", t.TempDir())
+	vela := memberHub(t, true)
+	for _, project := range []string{"payments/api", "payments-api"} {
+		out, _, err := vela("project", "use", project)
+		require.NoError(t, err)
+		require.Equal(t, "Now using project payments/api (namespace payments-api).\n", out)
+		out, _, err = vela("project", "show", project)
+		require.NoError(t, err)
+		require.Regexp(t, `(?s)Project +payments/api\n.*Namespace +payments-api\n.*May deploy to +local/prod\n`, out)
+	}
+	_, _, err := vela("project", "use", "payments/other")
+	require.True(t, apierrors.IsForbidden(err), "%v", err)
 }

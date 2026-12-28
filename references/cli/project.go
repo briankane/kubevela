@@ -98,6 +98,24 @@ func projectViews(ctx context.Context, c client.Client) (out []projectView, mine
 	return out, false, nil
 }
 
+// projectSeen is one project by <tenant>/<project> or its namespace, for whoever may read it or belongs to it.
+func projectSeen(ctx context.Context, c client.Client, ref string) (projectView, error) {
+	p, err := findProject(ctx, c, ref)
+	if err == nil {
+		return viewProject(p), nil
+	}
+	if apierrors.IsForbidden(err) {
+		if all, _, e := projectViews(ctx, c); e == nil {
+			for _, v := range all {
+				if v.Name == ref || v.Namespace == ref {
+					return v, nil
+				}
+			}
+		}
+	}
+	return projectView{}, err
+}
+
 func viewProject(p *v1alpha1.Project) projectView {
 	v := projectView{Name: tenancy.ProjectRef(p), Alias: p.Annotations[tenancy.AnnotationAlias], Description: p.Spec.Description,
 		Namespace: tenancy.ProjectNamespace(p), Destinations: p.Status.Destinations}
@@ -158,11 +176,10 @@ func newProjectShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if err != nil {
 				return err
 			}
-			p, err := findProject(cmd.Context(), f.Client(), ref)
+			v, err := projectSeen(cmd.Context(), f.Client(), ref)
 			if err != nil {
 				return err
 			}
-			v := viewProject(p)
 			rows := [][]string{{"Project", v.Name}}
 			for _, r := range [][]string{{"Alias", v.Alias}, {"Description", v.Description}, {"Namespace", v.Namespace}, {"Status", strings.TrimSuffix(v.Status+": "+v.Message, ": ")}} {
 				if r[1] != "" {
@@ -174,6 +191,9 @@ func newProjectShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			}
 			for _, d := range v.Destinations {
 				rows = append(rows, []string{"May deploy to", d})
+			}
+			if r := rolesOf(v.Roles, v.Assumes); r != "" {
+				rows = append(rows, []string{"Your roles", r})
 			}
 			return u.Print(format, v, ui.Table{Rows: rows})
 		},
