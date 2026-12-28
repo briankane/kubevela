@@ -24,9 +24,11 @@ import (
 	"github.com/stretchr/testify/require"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -82,7 +84,12 @@ func grantHub(t *testing.T, before func(client.Client)) (client.Client, func(gro
 			u.Object, err = runtime.DefaultUnstructuredConverter.ToUnstructured(got)
 			return err
 		}})
-	return c, func(group string, args ...string) (string, string, error) {
+	return c, velaOn(t, c)
+}
+
+// velaOn runs vela access and vela tenant as c.
+func velaOn(t *testing.T, c client.Client) func(group string, args ...string) (string, string, error) {
+	return func(group string, args ...string) (string, string, error) {
 		out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
 		streams := util.IOStreams{In: &bytes.Buffer{}, Out: out, ErrOut: errOut}
 		f := velacmd.NewTestFactory(&rest.Config{}, c)
@@ -165,4 +172,91 @@ func TestLimitingATenant(t *testing.T) {
 	_, _, err = vela("tenant", "limit", "clear", "payments")
 	require.NoError(t, err)
 	require.Empty(t, tenant(t, c, "payments").Spec.Ceiling)
+}
+
+// memberHub is grantHub for somebody who belongs to project payments/api: they read their own project, and may ask the hub
+// about no other's access, nor read a Tenant, a role or a binding.
+func memberHub(t *testing.T, belongs bool) func(string, ...string) (string, string, error) {
+	c, _ := grantHub(t, nil)
+	no := func(what string) error { return apierrors.NewForbidden(schema.GroupResource{Resource: what}, "", nil) }
+	return velaOn(t, interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return no("objects")
+		},
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			return no("objects")
+		},
+		Create: func(ctx context.Context, w client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			u, ok := obj.(*unstructured.Unstructured)
+			switch {
+			case !ok, !belongs && u.GetKind() == "GrantOptions":
+				return no("subjectaccessreviews")
+			case u.GetKind() == "Membership":
+				st := &views.MembershipStatus{}
+				if belongs {
+					st.Projects = []views.ProjectMembership{{Tenant: "payments", Name: "api", Namespace: "payments-api", Destinations: []string{"local/prod"}, Roles: []string{"developer"}, Assumes: []string{"admin"}}}
+				}
+				got, err := runtime.DefaultUnstructuredConverter.ToUnstructured(st)
+				u.Object["status"] = got
+				return err
+			}
+			return w.Create(ctx, obj, opts...)
+		},
+	}))
+}
+
+func TestAProjectsOwnPeopleMayAskWhatItMayUse(t *testing.T) {
+	vela := memberHub(t, true)
+	const web, scaler = "componentdefinitions/vela-system.webservice", "traitdefinitions/vela-system.scaler"
+	for _, project := range []string{"payments/api", "payments-api"} {
+		out, _, err := vela("access", "can-i", "use", web, "--project", project)
+		require.NoError(t, err)
+		require.Equal(t, "yes\n", out)
+		out, _, err = vela("access", "can-i", "use", scaler, "--project", project)
+		require.ErrorIs(t, err, ErrAccessRefused)
+		require.Equal(t, "no: trait/scaler is not granted to project payments/api. An admin of Tenant payments grants it: vela access grant trait/scaler --project payments/api\n", out)
+		out, _, err = vela("access", "why", "use", web, "--project", project)
+		require.NoError(t, err)
+		require.Regexp(t, `^yes: project payments/api has component/webservice, from .*payments\n$`, out)
+		out, _, err = vela("access", "why", "use", "componentdefinitions/vela-system.none", "--project", project)
+		require.NoError(t, err)
+		require.Equal(t, "no: there is no componentdefinitions vela-system.none that project payments/api may be granted\n", out)
+		out, _, err = vela("access", "list", "--project", project)
+		require.NoError(t, err)
+		require.Regexp(t, `(?s)definitions:\n  component/webservice, from .*payments`, out)
+		require.Contains(t, out, "destinations now:\n  local/prod\n")
+		require.Contains(t, out, "your roles:\n  developer; may assume admin\n")
+		require.NotContains(t, out, "scaler")
+	}
+	out, _, err := vela("access", "can-i", "use", scaler, "--project", "payments/api", "--json")
+	require.ErrorIs(t, err, ErrAccessRefused)
+	require.Contains(t, out, `"allowed":false`)
+	_, _, err = vela("access", "can-i", "operate", "virtualclusters/prod", "--project", "payments/api")
+	require.NotErrorIs(t, err, ErrAccessRefused, "not knowing is not a no")
+	require.ErrorContains(t, err, "only a hub admin may ask")
+}
+
+func TestAnotherProjectsAccessIsNotTold(t *testing.T) {
+	vela := memberHub(t, false)
+	for _, args := range [][]string{{"can-i", "use", "componentdefinitions/vela-system.webservice"}, {"why", "use", "componentdefinitions/vela-system.webservice"}, {"list"}} {
+		out, _, err := vela("access", append(args, "--project", "payments-api")...)
+		require.True(t, apierrors.IsForbidden(err), "%v: %v", args, err)
+		require.NotErrorIs(t, err, ErrAccessRefused)
+		require.Empty(t, out)
+	}
+}
+
+func TestAProjectsListShowsAThingOnce(t *testing.T) {
+	has := map[string]bool{"package/vela/http": true, "package/vela/kube": false}
+	for name, want := range map[string]bool{
+		"component/webservice": false, "category/database": true, "module/aws/v1": true, "definitions:standard": true,
+		"package/vela/http": false, "package/vela/http:read": true, "function/vela/http.Get": true,
+		"package/vela/kube:read": false, "function/vela/kube.Get": false, "operation/restart": false, "packages:read": false,
+	} {
+		require.Equal(t, want, listedAnyway(name, has), name)
+	}
+	has["packages"] = true
+	for name, want := range map[string]bool{"packages": false, "packages:read": true, "package/vela/http": true, "function/vela/kube.Get": true} {
+		require.Equal(t, want, listedAnyway(name, has), name)
+	}
 }

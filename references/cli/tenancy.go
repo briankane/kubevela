@@ -216,6 +216,15 @@ func movedProject(p *v1alpha1.Project, to, as string) *v1alpha1.Project {
 	}
 }
 
+// lookupRefused says what to write instead, and is still the refusal it came from.
+type lookupRefused struct {
+	say   string
+	cause error
+}
+
+func (e lookupRefused) Error() string { return e.say }
+func (e lookupRefused) Unwrap() error { return e.cause }
+
 // findProject finds a project by <tenant>/<project>, or by its hub namespace.
 func findProject(ctx context.Context, c client.Client, ref string) (*v1alpha1.Project, error) {
 	if t, name, ok := strings.Cut(ref, "/"); ok {
@@ -223,7 +232,7 @@ func findProject(ctx context.Context, c client.Client, ref string) (*v1alpha1.Pr
 		if err := c.Get(ctx, client.ObjectKey{Namespace: tenancy.TenantNamespace(t), Name: name}, &p); err != nil {
 			if apierrors.IsForbidden(err) {
 				// Its members may not read it there, and one that adopted a namespace is not in the usual one.
-				return nil, fmt.Errorf("you may not look up projects in Tenant %s: name the project by its namespace, which is %s-%s unless it adopted another", t, t, name)
+				return nil, lookupRefused{fmt.Sprintf("you may not look up projects in Tenant %s: name the project by its namespace, which is %s-%s unless it adopted another", t, t, name), err}
 			}
 			return nil, err
 		}
