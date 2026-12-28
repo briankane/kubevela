@@ -488,6 +488,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		}
 	} else {
 		children = map[string]*nodeResult{}
+		moved := false
 		for _, c := range entry.Children {
 			child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
 			if child == nil {
@@ -497,9 +498,20 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			if err != nil {
 				return nil, err
 			}
+			// A part whose outputs changed, as one made again does, is read
+			// by the parts after it and by this part's outputs: #apply passes
+			// them on, before a sibling runs on the old ones.
+			if res.Settled && !sameJSON(child.Outputs, rawOf(res.Outputs)) {
+				moved = true
+				break
+			}
 			children[c.Name] = res
 			out.Conflicts = append(out.Conflicts, res.Conflicts...)
 			out.DriftHolds = append(out.DriftHolds, res.DriftHolds...)
+		}
+		if moved {
+			entry.Settled = false
+			return e.reconcileComposition(ctx, entry, def, hash, properties, p)
 		}
 	}
 
