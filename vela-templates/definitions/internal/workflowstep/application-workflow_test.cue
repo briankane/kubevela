@@ -17,6 +17,13 @@ import "vela/test"
 	expect: calls: "vela/operation": "#ControlWorkflow": [{$params: {action: "restart", step: "deploy"}}]
 }
 
+"passes the step to resume": test.#WorkflowStepExec & {
+	definition: "application-workflow"
+	parameter: {action: "resume", step: "gate"}
+	mocks: "vela/operation": "#ControlWorkflow": {}
+	expect: calls: "vela/operation": "#ControlWorkflow": [{$params: {action: "resume", step: "gate"}}]
+}
+
 "an unknown action is refused": test.#WorkflowStepExec & {
 	definition: "application-workflow"
 	parameter: action: "delete"

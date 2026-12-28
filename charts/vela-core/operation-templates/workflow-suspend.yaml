@@ -4,17 +4,23 @@ metadata:
   name: workflow-suspend
   namespace: '{{ include "systemDefinitionNamespace" . }}'
   annotations:
-    definition.oam.dev/description: Suspend the Application's workflow, and the rollouts under way.
+    definition.oam.dev/description: Suspend the Application's workflow and the rollouts under way, or one step.
   labels:
     definition.oam.dev/crate: workflow
 spec:
-  description: Suspend the Application's workflow, and the rollouts under way.
+  description: Suspend the Application's workflow and the rollouts under way, or one step.
   attach:
     scope: Application
     runOnce: true
   runAs:
     serviceAccountName: vela-workflow-controls
   concurrency: Allow
+  parameters:
+    cue: |
+      parameter: {
+      	// +usage=The step to suspend. The whole workflow and the rollouts under way, if left out
+      	step: *"" | string
+      }
   workflow:
     steps:
       - name: suspend
@@ -23,3 +29,4 @@ spec:
           impact: Safe
         properties:
           action: suspend
+          step: $(context.operationParams.step)

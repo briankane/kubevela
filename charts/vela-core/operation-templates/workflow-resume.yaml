@@ -4,17 +4,23 @@ metadata:
   name: workflow-resume
   namespace: '{{ include "systemDefinitionNamespace" . }}'
   annotations:
-    definition.oam.dev/description: Have the Application's suspended workflow go on, and its rollouts.
+    definition.oam.dev/description: Have the Application's suspended workflow go on, and its rollouts, or one step.
   labels:
     definition.oam.dev/crate: workflow
 spec:
-  description: Have the Application's suspended workflow go on, and its rollouts.
+  description: Have the Application's suspended workflow go on, and its rollouts, or one step.
   attach:
     scope: Application
     runOnce: true
   runAs:
     serviceAccountName: vela-workflow-controls
   concurrency: Allow
+  parameters:
+    cue: |
+      parameter: {
+      	// +usage=The step to resume. The whole workflow and its rollouts, if left out
+      	step: *"" | string
+      }
   workflow:
     steps:
       - name: resume
@@ -23,3 +29,4 @@ spec:
           impact: Disruptive
         properties:
           action: resume
+          step: $(context.operationParams.step)

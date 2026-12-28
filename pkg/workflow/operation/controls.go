@@ -23,6 +23,8 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/rollout"
 )
@@ -31,9 +33,9 @@ import (
 type WorkflowAction string
 
 const (
-	// WorkflowSuspend stops the workflow where it is, and the rollouts under way.
+	// WorkflowSuspend stops the workflow where it is, and the rollouts under way, or one step and no rollouts.
 	WorkflowSuspend WorkflowAction = "suspend"
-	// WorkflowResume has a suspended workflow go on, and its rollouts.
+	// WorkflowResume has a suspended workflow go on, and its rollouts, or one step and no rollouts.
 	WorkflowResume WorkflowAction = "resume"
 	// WorkflowRestart runs the workflow again, from the start or from one step.
 	WorkflowRestart WorkflowAction = "restart"
@@ -47,8 +49,8 @@ const (
 // stop, it changes nothing more. What only writes the workflow's status is done with account, and first; what reaches
 // past it, to rollouts, revisions, trackers and the workflow's context, with kubevela.
 func ControlWorkflow(account, kubevela context.Context, cli client.Client, key client.ObjectKey, action WorkflowAction, step string) (string, error) {
-	if step != "" && action != WorkflowRestart {
-		return "", fmt.Errorf("step is given and the action is %s: only restart takes a step", action)
+	if step != "" && action != WorkflowSuspend && action != WorkflowResume && action != WorkflowRestart {
+		return "", fmt.Errorf("step is given, and %s takes no step", action)
 	}
 	message := ""
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() (err error) {
@@ -60,7 +62,7 @@ func ControlWorkflow(account, kubevela context.Context, cli client.Client, key c
 
 func controlWorkflow(account, kubevela context.Context, cli client.Client, key client.ObjectKey, action WorkflowAction, step string) (string, error) {
 	reader := account
-	if action == WorkflowRollback || step != "" {
+	if action == WorkflowRollback || action == WorkflowRestart && step != "" {
 		reader = kubevela
 	}
 	app := &v1beta1.Application{}
@@ -96,6 +98,9 @@ func controlWorkflow(account, kubevela context.Context, cli client.Client, key c
 	if workflow.Terminated {
 		return "", fmt.Errorf("%s was terminated: restart it instead", of)
 	}
+	if step != "" {
+		return controlStep(account, cli, app, action, step)
+	}
 	if action == WorkflowSuspend {
 		if err := SuspendWorkflow(account, cli, app, ""); err != nil {
 			return "", err
@@ -107,4 +112,45 @@ func controlWorkflow(account, kubevela context.Context, cli client.Client, key c
 	}
 	_, err := rollout.ResumeRollout(kubevela, cli, app, nil)
 	return "resumed " + of, err
+}
+
+// controlStep suspends or resumes one step of the workflow of app, which has one that was not terminated.
+func controlStep(ctx context.Context, cli client.Client, app *v1beta1.Application, action WorkflowAction, step string) (string, error) {
+	of := fmt.Sprintf("step %s of the workflow of Application %s", step, app.Name)
+	phase, found := phaseOf(app.Status.Workflow.Steps, step)
+	if !found {
+		return "", fmt.Errorf("the workflow of Application %s has no step %s that has started", app.Name, step)
+	}
+	if action == WorkflowSuspend {
+		switch phase {
+		case workflowv1alpha1.WorkflowStepPhaseSuspending:
+			return of + " is suspended already", nil
+		case workflowv1alpha1.WorkflowStepPhaseRunning:
+			return "suspended " + of, SuspendWorkflow(ctx, cli, app, step)
+		default:
+			return "", fmt.Errorf("%s is not running: it is %s", of, phase)
+		}
+	}
+	switch phase {
+	case workflowv1alpha1.WorkflowStepPhaseSuspending:
+		return "resumed " + of, ResumeWorkflow(ctx, cli, app, step)
+	case workflowv1alpha1.WorkflowStepPhasePending:
+		return "", fmt.Errorf("%s has not started", of)
+	default:
+		return of + " is not suspended: it has gone on already", nil
+	}
+}
+
+func phaseOf(steps []workflowv1alpha1.WorkflowStepStatus, name string) (workflowv1alpha1.WorkflowStepPhase, bool) {
+	for _, s := range steps {
+		if s.Name == name {
+			return s.Phase, true
+		}
+		for _, sub := range s.SubStepsStatus {
+			if sub.Name == name {
+				return sub.Phase, true
+			}
+		}
+	}
+	return "", false
 }

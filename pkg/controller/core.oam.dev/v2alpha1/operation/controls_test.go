@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubevela/pkg/util/singleton"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -222,6 +223,34 @@ func TestKubeVelaLendsItsAccessToTheHubsTemplatesOnly(t *testing.T) {
 			h.look(t, op, 4)
 			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 			require.Equal(t, []string{who}, slices.Compact(h.toShop()))
+		})
+	}
+}
+
+func TestResumeOrSuspendOneStep(t *testing.T) {
+	for name, tc := range map[string]struct {
+		from, to workflowv1alpha1.WorkflowStepPhase
+	}{
+		"workflow-resume":  {workflowv1alpha1.WorkflowStepPhaseSuspending, workflowv1alpha1.WorkflowStepPhaseRunning},
+		"workflow-suspend": {workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseSuspending},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := controlling(t, name, nil)
+			app := h.shop(t)
+			for _, s := range []string{"east", "west"} {
+				app.Status.Workflow.Steps = append(app.Status.Workflow.Steps, workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{Name: s, Phase: tc.from}})
+			}
+			require.NoError(t, h.Client.Update(context.Background(), app))
+			h.writes = nil
+			op := h.start(t, "first")
+			op.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"step":"west"}`)}
+			require.NoError(t, h.Client.Update(context.Background(), op))
+			h.look(t, op, 4)
+			require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+			steps := h.shop(t).Status.Workflow.Steps
+			require.Equal(t, tc.from, steps[0].Phase)
+			require.Equal(t, tc.to, steps[1].Phase)
+			require.Equal(t, []string{controlsAccount}, h.toShop())
 		})
 	}
 }

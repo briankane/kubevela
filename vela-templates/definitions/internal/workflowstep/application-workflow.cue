@@ -21,7 +21,7 @@ template: {
 	parameter: {
 		// +usage=What to do. A rollback puts the Application back to its last revision that succeeded
 		action: "suspend" | "resume" | "restart" | "terminate" | "rollback"
-		// +usage=The step to restart from. From the start, if left out or empty
+		// +usage=The step to suspend, resume or restart from. The whole workflow, if left out or empty
 		step?: string
 	}
 }

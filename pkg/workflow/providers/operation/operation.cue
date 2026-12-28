@@ -45,7 +45,7 @@
 
 	$params: {
 		action: "suspend" | "resume" | "restart" | "terminate" | "rollback"
-		// The step to restart from. From the start, if left out or empty.
+		// The step to suspend, resume or restart from. The whole workflow, and for the first two its rollouts, if left out or empty.
 		step?: string
 	}
 }

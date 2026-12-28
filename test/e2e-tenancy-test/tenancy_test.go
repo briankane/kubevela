@@ -1777,6 +1777,10 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		becomes("suspended", func(st *common.WorkflowStatus) bool { return st.Suspend && phases(st)["hold"] == "suspending" })
 		control("workflow-resume", "")
 		becomes("resumed again", holding)
+		control("workflow-suspend", `{"step":"hold"}`)
+		becomes("suspended at one step", func(st *common.WorkflowStatus) bool { return st.Suspend && phases(st)["hold"] == "suspending" })
+		control("workflow-resume", `{"step":"hold"}`)
+		becomes("resumed at one step", holding)
 		controlOf("later", "workflow-resume", "")
 		becomes("finished", func(st *common.WorkflowStatus) bool { return st.Finished && !st.Terminated })
 

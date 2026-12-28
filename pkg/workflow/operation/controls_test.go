@@ -131,6 +131,65 @@ func suspended() *apicommon.WorkflowStatus {
 	return st
 }
 
+func inPhase(phase workflowv1alpha1.WorkflowStepPhase) *apicommon.WorkflowStatus {
+	st := running()
+	st.Steps[0].Phase = phase
+	return st
+}
+
+// gates is a workflow with a group of two gates in the phase given, beside another.
+func gates(phase workflowv1alpha1.WorkflowStepPhase) *apicommon.WorkflowStatus {
+	gate := func(name string) workflowv1alpha1.StepStatus {
+		return workflowv1alpha1.StepStatus{Name: name, Phase: phase}
+	}
+	return &apicommon.WorkflowStatus{Suspend: phase == workflowv1alpha1.WorkflowStepPhaseSuspending, Steps: []workflowv1alpha1.WorkflowStepStatus{
+		{StepStatus: gate("group"), SubStepsStatus: []workflowv1alpha1.StepStatus{gate("east"), gate("west")}}, {StepStatus: gate("other")}}}
+}
+
+func TestOneStepIsControlled(t *testing.T) {
+	const on, off = workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseSuspending
+	for action, tc := range map[WorkflowAction]struct {
+		from, to workflowv1alpha1.WorkflowStepPhase
+		did      string
+	}{WorkflowResume: {off, on, "resumed"}, WorkflowSuspend: {on, off, "suspended"}} {
+		for _, step := range []string{"other", "west"} {
+			t.Run(string(action)+" "+step, func(t *testing.T) {
+				h := newControlled(t, gates(tc.from), kruisev1alpha1.RolloutPhaseProgressing, action == WorkflowResume)
+				message, err := h.does(action, step)
+				require.NoError(t, err)
+				require.Equal(t, tc.did+" step "+step+" of the workflow of Application shop", message)
+				once := h.workflow(t)
+				phases := map[string]workflowv1alpha1.WorkflowStepPhase{}
+				for _, s := range once.Steps {
+					phases[s.Name] = s.Phase
+					for _, sub := range s.SubStepsStatus {
+						phases[sub.Name] = sub.Phase
+					}
+				}
+				require.Equal(t, tc.to, phases[step])
+				require.Equal(t, tc.from, phases["east"], "its neighbour is left as it was")
+				require.Equal(t, action == WorkflowResume, h.paused(t), "the rollouts are the whole workflow's")
+				require.Equal(t, []string{"account shop"}, h.writes)
+
+				message, err = h.does(action, step)
+				require.NoError(t, err, "a step cut short is run again")
+				require.Contains(t, message, "already")
+				require.Equal(t, once, h.workflow(t))
+				require.Len(t, h.writes, 1)
+			})
+		}
+	}
+}
+
+// Between the two goes, the resumed step may have finished.
+func TestAResumedStepThatIsOverIsResumedAlready(t *testing.T) {
+	h := newControlled(t, inPhase(workflowv1alpha1.WorkflowStepPhaseSucceeded), kruisev1alpha1.RolloutPhaseHealthy, false)
+	message, err := h.does(WorkflowResume, "deploy")
+	require.NoError(t, err)
+	require.Contains(t, message, "already")
+	require.Empty(t, h.writes)
+}
+
 func TestTheAccountControlsTheWorkflowAndKubeVelaItsRollouts(t *testing.T) {
 	h := newControlled(t, running(), kruisev1alpha1.RolloutPhaseProgressing, false)
 	message, err := h.does(WorkflowSuspend, "")
@@ -217,7 +276,11 @@ func TestWhatCannotBeControlled(t *testing.T) {
 		"terminate what has no workflow": {action: WorkflowTerminate, why: "the Application shop has no workflow yet"},
 		"suspend what was terminated":    {st: over, action: WorkflowSuspend, why: "was terminated"},
 		"resume what was terminated":     {st: over, action: WorkflowResume, why: "was terminated"},
-		"suspend one step":               {st: running(), action: WorkflowSuspend, step: "deploy", why: "only restart takes a step"},
+		"suspend no such step":           {st: running(), action: WorkflowSuspend, step: "nope", why: "has no step nope"},
+		"resume no such step":            {st: suspended(), action: WorkflowResume, step: "nope", why: "has no step nope"},
+		"suspend a step that is over":    {st: inPhase(workflowv1alpha1.WorkflowStepPhaseSucceeded), action: WorkflowSuspend, step: "deploy", why: "is not running: it is succeeded"},
+		"resume a step yet to start":     {st: inPhase(workflowv1alpha1.WorkflowStepPhasePending), action: WorkflowResume, step: "deploy", why: "has not started"},
+		"terminate one step":             {st: running(), action: WorkflowTerminate, step: "deploy", why: "terminate takes no step"},
 		"roll back what is running":      {st: running(), action: WorkflowRollback, why: "can not rollback a running workflow"},
 		"something else":                 {st: running(), action: "delete", why: `there is no action "delete"`},
 	} {
