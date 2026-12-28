@@ -31,8 +31,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 )
 
-// told is what the hub tells a project's own people of one thing: they may read neither its bindings nor the roles.
-type told struct {
+// memberAnswer is what the hub tells a project's own people of one thing: they may read neither its bindings nor the roles.
+type memberAnswer struct {
 	allowed   bool
 	role, why string
 	from      []string
@@ -55,13 +55,13 @@ func askAsMember(ctx context.Context, c client.Client, verb, thing, project stri
 	home, def := access.SplitQualifiedName(name)
 	i := slices.IndexFunc(st.Options, func(o views.GrantOption) bool { return o.Role == roles.DefinitionRole(kind, home, def) })
 	if i < 0 {
-		return &told{why: fmt.Sprintf("there is no %s %s that %s may be granted", resource, name, g)}, nil
+		return &memberAnswer{why: fmt.Sprintf("there is no %s %s that %s may be granted", resource, name, g)}, nil
 	}
 	o := st.Options[i]
 	if from := grantedFrom(o); len(from) > 0 {
-		return &told{allowed: true, role: o.Role, from: from, why: fmt.Sprintf("%s has %s, %s", g, o.Name, strings.Join(from, ", "))}, nil
+		return &memberAnswer{allowed: true, role: o.Role, from: from, why: fmt.Sprintf("%s has %s, %s", g, o.Name, strings.Join(from, ", "))}, nil
 	}
-	return &told{role: o.Role, why: fmt.Sprintf("%s is not granted to %s. An admin of Tenant %s grants it: vela access grant %s --project %s/%s",
+	return &memberAnswer{role: o.Role, why: fmt.Sprintf("%s is not granted to %s. An admin of Tenant %s grants it: vela access grant %s --project %s/%s",
 		o.Name, g, g.tenant, o.Name, g.tenant, g.name)}, nil
 }
 

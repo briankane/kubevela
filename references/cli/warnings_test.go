@@ -68,9 +68,9 @@ func TestAdmissionWarningsAreShown(t *testing.T) {
 		"an assumed role": func() (client.Client, error) { return roleClient(velacmd.NewDefaultFactory(cfg).Config()) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, was := &bytes.Buffer{}, common.Warnings
-			common.Warnings = rest.NewWarningWriter(out, rest.WarningWriterOptions{})
-			defer func() { common.Warnings = was }()
+			out, was := &bytes.Buffer{}, common.WarningHandler
+			common.WarningHandler = rest.NewWarningWriter(out, rest.WarningWriterOptions{})
+			defer func() { common.WarningHandler = was }()
 			c, err := made()
 			require.NoError(t, err)
 			require.NoError(t, c.Create(t.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: "b"}}))

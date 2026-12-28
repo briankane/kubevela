@@ -47,7 +47,8 @@ func main() {
 		os.Exit(1)
 	}
 	system.BindEnvironmentVariables()
-	rest.SetDefaultWarningHandler(common.Warnings)
+	common.WarningHandler = rest.NewWarningWriter(os.Stderr, rest.WarningWriterOptions{Deduplicate: true})
+	rest.SetDefaultWarningHandler(common.WarningHandler)
 
 	command := cli.NewCommand()
 

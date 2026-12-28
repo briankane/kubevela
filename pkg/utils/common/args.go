@@ -17,6 +17,8 @@ limitations under the License.
 package common
 
 import (
+	"context"
+
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -30,6 +32,33 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+// WarningHandler says what the API server warns of, for the configs the CLI makes. Without it controller-runtime logs each
+// warning, and the CLI shows no logs.
+var WarningHandler rest.WarningHandler
+
+type noWarnings struct{}
+
+// WithoutWarnings is ctx for a call whose warnings are not said: one that only checks, ahead of a write that puts right
+// what is warned of.
+func WithoutWarnings(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noWarnings{}, true)
+}
+
+type warnings struct{ rest.WarningHandler }
+
+func (w warnings) HandleWarningHeaderWithContext(ctx context.Context, code int, agent, text string) {
+	if ctx.Value(noWarnings{}) == nil {
+		w.HandleWarningHeader(code, agent, text)
+	}
+}
+
+// SayWarnings has WarningHandler say the warnings of c, unless c has a handler.
+func SayWarnings(c *rest.Config) {
+	if WarningHandler != nil && c.WarningHandler == nil && c.WarningHandlerWithContext == nil {
+		c.WarningHandlerWithContext = warnings{WarningHandler}
+	}
+}
 
 // Args is args for controller-runtime client
 type Args struct {
@@ -52,7 +81,7 @@ func (a *Args) SetConfig(c *rest.Config) error {
 		return err
 	}
 	restConf.RateLimiter = flowcontrol.NewTokenBucketRateLimiter(100, 200)
-	restConf.WarningHandler = Warnings
+	SayWarnings(restConf)
 	a.config = restConf
 	return nil
 }
