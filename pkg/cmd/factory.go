@@ -97,6 +97,9 @@ func (f *defaultFactory) Config() *rest.Config {
 func NewDefaultFactory(cfg *rest.Config) Factory {
 	copiedCfg := *cfg
 	copiedCfg.RateLimiter = DefaultRateLimiter
+	if copiedCfg.WarningHandler == nil && copiedCfg.WarningHandlerWithContext == nil {
+		copiedCfg.WarningHandler = common.Warnings
+	}
 	copiedCfg.Wrap(multicluster.NewTransportWrapper())
 	return &defaultFactory{cfg: &copiedCfg}
 }

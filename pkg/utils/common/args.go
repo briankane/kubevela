@@ -52,6 +52,7 @@ func (a *Args) SetConfig(c *rest.Config) error {
 		return err
 	}
 	restConf.RateLimiter = flowcontrol.NewTokenBucketRateLimiter(100, 200)
+	restConf.WarningHandler = Warnings
 	a.config = restConf
 	return nil
 }

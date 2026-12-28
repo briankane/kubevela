@@ -24,6 +24,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/system"
 	"github.com/oam-dev/kubevela/references/a/preimport"
 	"github.com/oam-dev/kubevela/references/cli"
@@ -46,7 +47,7 @@ func main() {
 		os.Exit(1)
 	}
 	system.BindEnvironmentVariables()
-	rest.SetDefaultWarningHandler(rest.NewWarningWriter(os.Stderr, rest.WarningWriterOptions{Deduplicate: true}))
+	rest.SetDefaultWarningHandler(common.Warnings)
 
 	command := cli.NewCommand()
 
