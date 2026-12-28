@@ -3277,7 +3277,7 @@ A `ClusterPool` keeps a number of clusters made from one template. Each member i
 | Which goes when there are too many | Sets up the planes of its blueprint, and says how it is |
 | When a member is drained, and deleted | Takes down its planes, then the real cluster |
 
-> **Status:** built in the POC and proved on k3d with vClusters: members that make themselves, scaling, replacement, `properties` changed on the members with none replaced, and a rollout that has the pool replace them. Not tried: autoscaling on this engine.
+> **Status:** built in the POC and proved on k3d with vClusters: members that make themselves, scaling, replacement, `properties` changed on the members with none replaced, a rollout that has the pool replace them, and members with data kept while the pool shrinks or is deleted. Not tried: autoscaling on this engine.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -3336,6 +3336,16 @@ Any Application may hold a pool so, and `maxHeldReplicas` bounds what that costs
 
 Replacing a member brings the new one up first, so a minimum doesn't stand in its way. With `maxSurge: 0` at the minimum nothing can move, and the pool says so. Detaching or deleting one cluster is refused with the components named, unless it is [done all the same](#cross-cluster-dependency-handling). Deleting the pool goes ahead, and lists them first.
 
+**Data holds it.** A cluster isn't deleted while there is data on it: a volume claim that is bound, in any namespace, those of its planes included. A pool that needs one fewer takes a member without data, and where there is none it keeps them and `status.message` names the claims: "can't remove clusters with data on them: web-x (team/pg-1)". A cluster that doesn't answer counts as having data, since nobody can tell.
+
+| To let data go | Where | For |
+| --- | --- | --- |
+| `cluster.oam.dev/disposable-data: "true"` | A volume claim, or a Namespace for all of its claims | What can be made again: a cache, metrics kept elsewhere |
+| `cluster.oam.dev/delete-data: "true"` | A `SpokeCluster` | One cluster |
+| `spec.deleteData: true` | A `ClusterPool` | A pool that never keeps anything. Turning it on takes leave to delete clusters |
+
+The check covers every way a cluster goes: a pool that shrinks, replaces a member or is deleted, a member marked by hand, and a `SpokeCluster` whose `provision.deletionPolicy` is `delete`. A member with data stays open to Applications, and `drainTimeout` doesn't wear it down. It is looked at again just before the cluster is deleted, as a claim may have been made meanwhile. A pool that would lose data is refused when it is deleted. For a `SpokeCluster`, which may be deleted without a hub that reaches it, the deletion waits and its status says for what; the CLI refuses beforehand. A cluster that is left running keeps its data, so nothing is checked for it.
+
 **Rolling replacement.** A changed template is brought in by replacing members, apart from what is said below:
 
 1. Make a new member from the new template.
@@ -3362,7 +3372,7 @@ Any change to the template replaces members, with two exceptions. `namePrefix` i
 
 **A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
 
-**Open: data.** Volumes do not follow an Application to another cluster. What keeps data in a pool needs replication, or a backup and a restore, and the design has no answer for it yet.
+**Open: moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. The design has no step for that yet.
 
 ##### What a Pool's Clusters Share
 
@@ -4670,6 +4680,8 @@ spec:
 **Cross-Cluster Dependency Check:**
 
 A cluster that others [require](#cross-cluster-dependency-handling) is not decommissioned while they do. The refusal names those that require it, and the annotation `cluster.oam.dev/break-requirements: "true"` lets it through.
+
+One with data on it is not either, and that takes an annotation of its own: `cluster.oam.dev/delete-data: "true"`.
 
 **CLI Commands:**
 
