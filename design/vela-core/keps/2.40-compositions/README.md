@@ -19,6 +19,37 @@ workflow step. Because any API with create, read, update and delete can be wrapp
 proposes generating from an OpenAPI document: a Package of typed functions, one per operation, and components over
 it, so an API becomes component types without anyone writing a provider.
 
+```mermaid
+flowchart LR
+  subgraph App["Application shop"]
+    front["component front<br/>type: storefront (a composition)"]
+    hello["component hello<br/>type: webservice"]
+  end
+  subgraph Engine["composition engine, in the deploy step"]
+    apply["front: #apply"]
+    db["part front/db<br/>dbaas-database"]
+    web["part front/web<br/>webservice"]
+  end
+  subgraph Cluster["cluster"]
+    objs["Deployment, Service<br/>front-web"]
+    hobjs["Deployment<br/>hello"]
+    rt[("root ResourceTracker<br/>spec.compositions")]
+  end
+  api["DBaaS API<br/>db-1"]
+  front --> apply
+  apply --> db
+  apply --> web
+  db -- "vela/http, Config credentials" --> api
+  db -- "#Record" --> rt
+  web -- "dispatch" --> objs
+  web -- "tracked" --> rt
+  hello -- "dispatch, as today" --> hobjs
+```
+
+The Application asks for `front` as it asks for any component. The engine runs `front`'s `#apply`, which makes two
+parts: one behind an API, recorded in the root ResourceTracker, and one that renders Kubernetes objects, dispatched
+and tracked as `hello`'s are.
+
 ## Background
 
 ### What already exists
@@ -155,6 +186,104 @@ Re-entry means a call before a wait runs again each time `#apply` is re-entered.
 remote must be safe to repeat (look up before create, idempotency keys), or keep their results per generation;
 see [Saved results](#saved-results).
 
+The life of one entry (one composition or part, on one placement):
+
+```mermaid
+stateDiagram-v2
+  [*] --> Applying: first deploy
+  Applying --> Applying: waiting
+  Applying --> Settled: resolved
+  Applying --> Held: claimed elsewhere
+  Held --> Applying: wait over
+  Settled --> Applying: rerun
+  Settled --> DriftHeld: too many corrections
+  DriftHeld --> Applying: inputs changed
+  Settled --> Deleting: removed
+  Applying --> Deleting: removed
+  Deleting --> Deleting: failing, backoff
+  Deleting --> [*]: done, or orphaned on timeout
+```
+
+| Transition | When |
+|---|---|
+| waiting | a `#Wait` is false, or a call has not answered: the deploy step calls again next reconcile |
+| resolved | `#apply` resolved with no `errs`, and every part settled |
+| claimed elsewhere | `#Claim` finds another placement recorded the object first, wanting something else |
+| wait over | the hold's backoff ended, or the inputs changed |
+| rerun | the inputs changed; a part's outputs changed; `#read` found the object gone; `#read` found drift under `mode: correct` |
+| too many corrections | `maxCorrections` within `window`: drift is reported, not corrected |
+| removed | the part is no longer asked for, its component or placement left, or the Application is being deleted |
+| failing, backoff | `#delete` failed: the removal or the finalizer waits, and status names the call |
+| done, or orphaned on timeout | `#delete` finished (a 404 counts), or `onTimeout: orphan` passed its timeout (`CompositionOrphaned`) |
+
+Settled says nothing about health. A settled entry is healthy, unhealthy or failed by its status rules over the last
+observation, which `#read` refreshes at its interval:
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Progressing: not settled
+  Progressing --> Unhealthy: settled, rules not met
+  Progressing --> Healthy: settled, isHealth
+  Unhealthy --> Healthy: a read finds it ready
+  Healthy --> Unhealthy: a read finds it not ready
+  Unhealthy --> Failed: failed is true
+  Healthy --> Drifted: a read finds drift
+  Drifted --> Healthy: corrected
+  Failed --> Progressing: inputs changed
+```
+
+These are the states `vela status` and VelaUX show for a part: `progressing`, `failed`, `drifted`, healthy or not
+(see [Operating a composition](#operating-a-composition)).
+
+### Parts made again
+
+An object behind an API can go without KubeVela asking: deleted by hand, lost by the provider, reset with its
+service. The engine makes it again and carries the new identity to everything that read the old one.
+
+- **A read that finds it gone unsettles the part.** `#read`'s `exists: false` sends the next reconcile to `#apply`.
+- **A create after a 404 replaces the kind's records.** `#Resource` creates with `replaces: {kind}` (no id), so
+  the new object's record takes the place of every record of that kind the part held; a part keeps one object per
+  kind. An accepted asynchronous create (`202`) does the same with its operation record, so the next run polls it
+  rather than finding the old record and creating again.
+- **The new outputs reach the siblings.** Each part in an entry's `children` keeps `outputsHash`, the hash of the
+  outputs `#apply` last passed on from it. A settled composition still reconciles its parts every pass with the
+  properties they last ran with; when a part settles with outputs whose hash differs, the composition runs `#apply`
+  again at once, before the parts after it run on the old values. The hash is set only when the composition
+  settles, so an application left stuck by an earlier build, or a controller that dies between the part's save and
+  the composition's re-run, still finds the mismatch and heals.
+- **A record the tracker refuses is not lost.** A record written as an object is made can fail to save (a conflict
+  on the tracker, an API server restart). The engine keeps it in memory, one store per controller process, and
+  puts it back before the part runs again, so the next run finds the object it made. A restart loses that store;
+  the create key covers the restart where the API honours one.
+
+```mermaid
+sequenceDiagram
+  participant E as engine
+  participant DB as part front/db
+  participant U as part front/user
+  participant API as DBaaS API
+  participant T as root tracker
+  Note over API: db-1 deleted outside
+  E->>DB: reconcile with stored properties
+  DB->>API: GET /databases/db-1
+  API-->>DB: 404
+  DB->>T: unsettled, exists false
+  E->>DB: #35;apply
+  DB->>API: POST /databases
+  API-->>DB: 201 db-2
+  DB->>T: record db-2, replaces every dbaas-database record
+  E->>E: outputs of db (id db-2) differ from outputsHash (db-1)
+  E->>E: front unsettled, #35;apply runs again before user
+  E->>U: properties database db-2
+  U->>API: POST /databases/db-2/users
+  E->>T: front settled, outputsHash for db and user saved
+```
+
+`outputsHash` is a field of the ResourceTracker CRD. `helm upgrade` never updates a chart's `crds/`, and without
+the field the API server prunes it on every write, so the composition runs `#apply` every pass: apply the CRDs
+server-side after an upgrade.
+
 ### `vela/composition`
 
 | Function | Does | Built on |
@@ -177,6 +306,32 @@ see [Saved results](#saved-results).
 
 Every verb acts only on this composition's own records. `#Adopt` needs the most care there, since it brings in
 objects with no record yet.
+
+`#Resource` is what most components are written over. One run of it:
+
+```mermaid
+flowchart TD
+  start(["#Resource in #apply"]) --> known{"a record of this kind?"}
+  known -- "yes" --> getat["#get at the record's place"]
+  known -- "no" --> getname["#get by name (lookup), where the API allows"]
+  getat -- "404" --> gone["gone: create replaces every record of the kind"]
+  getat -- "200" --> claim
+  getname -- "404" --> create
+  getname -- "200" --> claim
+  gone --> create["#create, with context.createKey"]
+  create -- "201" --> rec["#Record now, not at the end"]
+  create -- "202 + Location" --> op["record kind/operation, wait: being created"]
+  op --> poll["#poll each recheck"]
+  poll -- "pollDone" --> rec
+  poll -- "pollFailed" --> forget["#Forget the operation, create again next run"]
+  claim{"#Claim: another placement recorded it first wanting something else?"}
+  claim -- "yes" --> hold["held, CompositionConflict"]
+  claim -- "no" --> diff{"#Diff desired against live"}
+  diff -- "differs" --> update["#update the fields that differ"]
+  diff -- "same" --> rec
+  update --> rec
+  rec --> done(["settled, outputs from the object"])
+```
 
 Inside `#apply`, the verbs are for order, not cleanup: anything dispatched last generation and not this one is
 collected by onAppUpdate GC already. `#Delete` in `#apply` is for "remove X before creating Y".
@@ -256,6 +411,34 @@ as values:
 }
 ```
 
+The first minutes of that composition, with the database read every 10 minutes and the user every 5:
+
+| t | Reconcile | Calls | Result |
+|---|---|---|---|
+| 0:00 | first | `GET /databases?name=orders` 404, `POST /databases` | record `db-7` written as it is made; `db` settled, unhealthy (`creating`); `#Wait` false, so no user yet; the deploy step waits |
+| 0:05 | recheck | `GET /databases/db-7` | still `creating` |
+| 0:20 | recheck | `GET /databases/db-7` | `available`, the host from `#read.outputs`; the user's `#apply`: `POST /users`, recorded |
+| 0:21 | next | `GET /users/u-3` | everything healthy; `status.services` carries the host as a detail; the step is done |
+| 0:21 to 10:21 | resync | none | health from the stored observation |
+| 10:21 | reads due | `GET /databases/db-7`, `GET /users/u-3` (also read at 5:21) | healthy |
+| Application deleted | finalizer | `DELETE /users/u-3`, then `DELETE /databases/db-7` | entries gone, finalizer removed |
+
+```mermaid
+gantt
+  title Calls over the first minutes
+  dateFormat mm:ss
+  axisFormat %M:%S
+  section db
+  create and wait for available :active, 00:00, 00:20
+  healthy, no calls             :00:20, 10:00
+  read                          :milestone, 10:21, 0s
+  section user
+  waits on db health            :done, 00:00, 00:20
+  create                        :milestone, 00:20, 0s
+  read                          :milestone, 05:21, 0s
+  read                          :milestone, 10:21, 0s
+```
+
 ### Cached reads
 
 Expensive or rate-limited reads that are not one component's own observation (a team's ID by name, the latest
@@ -292,6 +475,66 @@ wait, and `failed` to an error, which fails the step. No nested step group and n
 needed, so suspend, terminate and restart behave as they already do. The controller asks to be requeued when the
 next read or hold is due.
 
+```
+AppHandler.applyComponentFunc / checkComponentHealth   (pkg/controller/.../application/generator.go)
+   └─ a composition ──> the composition engine, once per placement   (pkg/composition)
+applyComponents (pkg/workflow/providers/multicluster/deploy.go)      unchanged: sees healthy / waiting / error
+evalStatus (application_controller.go)                               #read when due
+handleFinalizers / gcResourceTrackers                                #delete before GC drops the tracker
+```
+
+One reconcile, from the deploy step's side:
+
+```mermaid
+sequenceDiagram
+  participant D as deploy step
+  participant H as AppHandler
+  participant E as composition engine
+  participant C as CompositionCompiler
+  participant T as root ResourceTracker
+  participant API as external API
+  D->>H: apply component front, placement local
+  H->>E: Reconcile(front, local)
+  E->>T: load entry front@local
+  alt inputs changed, or not settled
+    E->>C: run #35;apply with context.records, previous.outputs, cluster
+    C->>API: GET by name, POST create
+    C->>E: #35;Record
+    E->>T: patch the entry now
+    C->>E: #35;Component db, run under front/db
+    C->>E: #35;Wait continue false
+    E->>T: settled false, message
+  else settled
+    E->>E: reconcile each part with its stored properties
+    E->>E: a part's outputs moved: unsettle, run #35;apply now
+  end
+  alt unhealthy, or read due
+    E->>C: run #35;read
+    C->>API: GET
+    E->>T: observed, outputs from #35;read
+  end
+  E->>E: status rules over context.observed
+  E-->>H: healthy, waiting with a message, or failed
+  H-->>D: healthy, wait, or error
+```
+
+The settled branch, which runs on every pass once a composition has settled:
+
+```mermaid
+flowchart TD
+  s(["entry settled, inputs unchanged"]) --> each["for each part in creation order"]
+  each --> rec["reconcile the part with the properties it last ran with"]
+  rec --> moved{"part settled and its outputs' hash differs from outputsHash?"}
+  moved -- "yes" --> unsettle["unsettle the entry, run #apply now, before the later parts"]
+  moved -- "no" --> next{"more parts?"}
+  next -- "yes" --> each
+  next -- "no" --> read{"read due, or unhealthy?"}
+  read -- "yes" --> observe["#read"]
+  read -- "no" --> status["status rules over the stored observation"]
+  observe -- "exists false, or drift to correct" --> unset["unsettled: #apply next reconcile"]
+  observe -- "otherwise" --> status
+```
+
 ### Layers
 
 Three layers, each usable on its own:
@@ -301,6 +544,28 @@ Three layers, each usable on its own:
 | **Package** | typed functions over an API, one per operation (`github/repos`: `#ReposGet`, `#ReposCreateInOrg`, `#ReposAddTeam`, ...) | generated from OpenAPI, or by hand | none; providers are Go |
 | **Component** | one thing managed through its lifecycle (`github-repository`), a few lines over `#Resource` | generated for chosen resources, or by hand | managed resource |
 | **Composition** | several components, and any calls of its own, behind one type (`team-service`) | platform team | Composition / XR |
+
+```mermaid
+flowchart BT
+  doc["OpenAPI document"] -- "vela def gen-openapi" --> pkg
+  subgraph L1["Package: github/repos"]
+    pkg["#ReposGet, #ReposCreateInOrg, #ReposUpdate, #ReposDelete, #ReposAddTeam, ..."]
+  end
+  subgraph L2["Components"]
+    repo["github-repository<br/>over #Resource"]
+    hook["github-repository-webhook"]
+  end
+  subgraph L3["Composition"]
+    ts["team-service<br/>#Component repo, #Component hook"]
+  end
+  pkg --> repo
+  pkg --> hook
+  repo --> ts
+  hook --> ts
+  ts --> app["Application component<br/>type: team-service"]
+  repo -. "used directly" .-> app
+  pkg -. "an action, called directly from a step or source" .-> step["workflow step, source"]
+```
 
 An Application can use any component or composition directly; wrapping is for hiding detail, not a requirement.
 Compositions, workflow steps and sources can all call a Package's functions directly for what is an action rather
@@ -348,6 +613,28 @@ template: {
 - **On delete,** inner components are removed in the reverse of the order they were made, then the composition's
   own `#delete` runs if it has one. Nobody writes cleanup for parts that know how to remove themselves.
 
+What deleting one entry does, whether its part stopped being asked for, its component left the Application, its
+placement left the topology, or the Application went:
+
+```mermaid
+flowchart TD
+  d(["entry to delete"]) --> kids{"parts left?"}
+  kids -- "yes" --> last["delete the last made part first (this same flow)"]
+  last --> kids
+  kids -- "no" --> orphan{"drift policy deletion: orphan, or observe?"}
+  orphan -- "yes" --> drop["drop the records, CompositionOrphaned OrphanedByPolicy"]
+  orphan -- "no" --> shared{"every record held by another placement too?"}
+  shared -- "yes" --> dropq["drop the entry, no #delete"]
+  shared -- "no" --> has{"a #delete?"}
+  has -- "no" --> gc["entry dropped; dispatched objects go by GC"]
+  has -- "yes" --> run["#delete against context.records (shared ones left out)"]
+  run -- "done, or 404" --> gone(["entry and its Secrets removed"])
+  run -- "fails" --> timeout{"onTimeout orphan, past its timeout?"}
+  timeout -- "no" --> retry["held: removal or finalizer waits, status names the call, retried with backoff"]
+  retry --> run
+  timeout -- "yes" --> orph["entry dropped, CompositionOrphaned DeleteTimedOut"]
+```
+
 **A declarative form** covers the common case of components wired by outputs, with no calls of their own, which is
 all KRO offers. The engine expands it into the `#apply` above:
 
@@ -367,6 +654,12 @@ It follows the explicit form once the engine is proven.
 - A composition runs once per placement its topology resolves to, each run with its own `context.cluster` and its
   own state, keyed by path and cluster. A composition that wants one external object whatever the placement names
   it by cluster or by something placement-free. `#Dispatch` may name another cluster.
+- **The hub is `local`, named or not.** A step that applies to the hub without naming a cluster (`apply-component`)
+  and a deploy step whose topology names `local` reach the same entry: the engine reads `""` and `local` as one and
+  writes `local`, so a deploy added to a running Application keeps what an earlier step made rather than making it
+  again. An entry written as `""` by an earlier build is read as `local`.
+- **A plain part on another cluster is read there.** Its health and `valueFrom` outputs come from the cluster it
+  was dispatched to, not the hub.
 - An object outside the cluster is known by its record, `{kind, id}`. Placements whose runs record the same one
   share it: a placement that goes runs its `#delete` with the records another placement still holds left out of
   `context.records`, so it deletes what only it made and leaves the shared objects for the last placement holding
@@ -385,6 +678,22 @@ It follows the explicit form once the engine is proven.
   (15s); each look that still conflicts doubles it, never past the part's read interval (its `#Observe` interval,
   else `--composition-read-interval`). New inputs end the hold at once, and a look that no longer conflicts clears
   it, so a later conflict starts from the recheck again.
+
+```mermaid
+sequenceDiagram
+  participant L as repo on local
+  participant E as repo on east
+  participant API as GitHub
+  L->>API: create acme/shop, description "Shop"
+  Note over L: recorded first, at 20:26
+  E->>API: GET acme/shop
+  E->>E: #35;Claim: local holds it, wanting "Shop", east wants "Shop (east)"
+  Note over E: held, no PATCH, CompositionConflict names both
+  E->>API: look again at 15s, then 30s, 1m, 2m, 4m (never past the read interval)
+  Note over L,E: a spec change makes them agree
+  E->>API: GET, same desired: share the object
+  Note over E: CompositionConflict False, PlacementsAgree
+```
 - `CompositionConflict` outlives a revision: the restart a new revision's workflow makes keeps it, as it keeps
   `Redirected`, since it is about objects outside the revision. When the new revision's placements agree it goes
   `False` (reason `PlacementsAgree`); while they still disagree it stays `True`.
@@ -503,6 +812,44 @@ spec:
       conflicts: [{path: repo, cluster: east, holder: local, kind: github-repository, at: https://api.github.com/repos/acme/shop}]
 ```
 
+How the pieces of an entry relate:
+
+```mermaid
+classDiagram
+  direction LR
+  class ResourceTracker {
+    type: root
+    compositions[]
+  }
+  class CompositionEntry {
+    path, cluster: the key
+    type, definition, appRevision
+    inputHash, settled, healthy, failed, message
+    properties, outputs
+    deleteFailingSince, corrections, driftHold, hold
+  }
+  class CompositionRecord {
+    kind, id
+    at: where #get reads it
+    desired: hash
+    recordedAt
+  }
+  class CompositionChild {
+    name, type
+    outputsHash
+  }
+  class Observation {
+    observedAt, exists
+    drift[]
+    keep
+  }
+  ResourceTracker "1" *-- "many" CompositionEntry
+  CompositionEntry "1" *-- "many" CompositionRecord : records
+  CompositionEntry "1" *-- "many" CompositionChild : children, creation order
+  CompositionEntry "1" *-- "0..1" Observation : observed
+  CompositionChild ..> CompositionEntry : names the entry at path/name
+```
+
 Three Application conditions come from compositions: `CompositionConflict` (`True` while a placement is held,
 naming both placements and the object; `False`, reason `PlacementsAgree`, once they agree), `CompositionDrift`
 (`True`, reason `CorrectionsExceeded`, while a fight with another writer stops correction) and
@@ -558,6 +905,31 @@ and fails naming the Config and the cause, never a value.
 - **Another server** is the component's `baseURL` parameter, since a sensitive Config cannot be read for one.
 - **A Config change alone runs nothing.** The next call that runs (a read at its interval, an apply for a
   parameter change) uses the new values.
+
+```mermaid
+sequenceDiagram
+  participant T as template
+  participant G as guarded vela/http
+  participant R as Config resolver
+  participant A as httpauth (pkg)
+  participant S as token server
+  participant API as API
+  T->>G: #35;Do, request.auth config "db"
+  G->>G: URL allowed?
+  G->>R: Config db in context.appNamespace
+  R-->>G: scheme oauth2-client-credentials, values
+  G->>A: apply the scheme
+  alt token cached for this Config and resourceVersion
+    A-->>G: Authorization header
+  else
+    A->>S: client-credentials grant, through the same guard
+    S-->>A: token, expires in
+    A-->>G: Authorization header, token cached
+  end
+  G->>API: request
+  API-->>G: response
+  G-->>T: status, body (no header, no secret)
+```
 
 ### Drift
 
@@ -621,6 +993,22 @@ change to the component's inputs clears the count and the hold. The defaults, 5 
 `composition-settings` (`drift: {maxCorrections: 5, window: 1h}`) and the policy overrides them per component.
 Drift is found at the read interval, so with the 5m default a fight is held within about half an hour.
 
+```mermaid
+flowchart TD
+  read(["#read at its interval"]) --> found{"object there?"}
+  found -- "no" --> mode0{"mode"}
+  mode0 -- "observe" --> rep0["reported: the drift policy only observes, nothing is created"]
+  mode0 -- "correct, report" --> recreate["unsettled: #apply makes it again"]
+  found -- "yes" --> diff{"#Diff over what the parameters set, less ignore"}
+  diff -- "none" --> ok["healthy by the rules, observation stored"]
+  diff -- "fields" --> mode{"mode"}
+  mode -- "report, observe" --> rep["drift in status, never corrected"]
+  mode -- "correct" --> count{"corrections in window below maxCorrections?"}
+  count -- "yes" --> fix["unsettled: #apply puts the parameters back, count + 1"]
+  count -- "no" --> hold["CompositionDrift, CorrectionsExceeded: reported only"]
+  hold -- "inputs change" --> clear["count and hold cleared"]
+```
+
 ### Sensitive values
 
 Some APIs return a secret exactly once: the password of a new database user, the key of a new API token. It has
@@ -665,7 +1053,23 @@ A crash between the create call and `#Record` repeats the create. Three things s
 "`<kind>` is being created". `#Resource` reads the operation through `#poll` each recheck. The definition says what
 done and failed look like (`pollDone`, `pollFailed`) and where the object is (`pollResult`), and on done the object
 is recorded in place of the operation (`#Record` with `replaces`). A failed operation drops its record through
-`#Forget`, and the next run creates again with a new key. The generator writes this from config:
+`#Forget`, and the next run creates again with a new key.
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> KeySaved: #apply will create, createKey saved in the entry
+  KeySaved --> Created: POST answers 201, recorded
+  KeySaved --> Operation: POST answers 202, operation recorded
+  KeySaved --> KeySaved: crash before the record, POST repeated with the same key
+  Operation --> Operation: polled each recheck, being created
+  Operation --> Created: pollDone, object recorded, replaces the operation
+  Operation --> [*]: pollFailed, operation forgotten, next run creates with a new key
+  Created --> [*]: settled, key cleared
+```
+
+The generator writes this from config:
+
 
 ```yaml
 dbaas-backup:
@@ -720,6 +1124,23 @@ sources:
 ```
 vela def gen-openapi --spec github.json --suggest --api github > github.yaml   # propose, then edit
 vela def gen-openapi --spec github.json --config github.yaml -o definitions/
+```
+
+```mermaid
+flowchart LR
+  spec["OpenAPI 3 document"] --> suggest["--suggest"]
+  suggest --> cfg["config: resources, sources, auth, package tags"]
+  edit["the author edits it"] --> cfg
+  spec --> gen["vela def gen-openapi --config"]
+  cfg --> gen
+  gen --> pkgo["Package object<br/>one function per operation, per tag"]
+  gen --> comps["components over #Resource<br/>with status rules, #read, #delete"]
+  gen --> srcs["SourceDefinitions<br/>one per GET named"]
+  gen --> tests["a vela def test beside each component"]
+  pkgo --> apply["vela def apply, kubectl apply"]
+  comps --> apply
+  srcs --> apply
+  tests --> run["vela def test, passes as generated"]
 ```
 
 The second writes the components as CUE and the Package as an object to apply. `--suggest` proposes resources from
@@ -857,15 +1278,19 @@ definition. Authors only write the config.
 
 ### Prototype
 
-Three branches on the forks, no PRs: two in kubevela and one in pkg.
+Four branches on the forks, no PRs: two in kubevela, one in pkg and one in velaux.
 
 - `feat/openapi-compositions`, the generator: `pkg/definition/openapigen` (config, schema to CUE, the Package,
   components, sources, `--suggest`), `vela def gen-openapi`, and `pkg/cue/cuex/providers/composition`.
 - `feat/compositions-engine`, stacked on it, the controller slice behind the `EnableCompositions` gate:
   `spec.type` and `spec.compositions`, admission by type, the `CompositionCompiler`, `pkg/composition` (the engine),
   the Application controller's wiring, `composition-settings`, `#Claim`, drift correction, and the credentials
-  resolver and ConfigTemplates. It pins kubevela/pkg to the fork's `feat/http-auth` with a `replace` of its own,
-  swapped for an upstream version once that merges.
+  resolver and ConfigTemplates, the parts reader and the CLI. It pins kubevela/pkg to the fork's `feat/http-auth`
+  with a `replace` of its own, swapped for an upstream version once that merges. The chart's
+  `featureGates.enableCompositions` passes the gate only when it is on (an image older than the gate exits on an
+  unknown one) and turns on the controller's watch of Packages.
+- `feat/compositions` in velaux: the parts in the application and resource graphs, record nodes, failed parts, and
+  compositions in dry-run, reading through the engine's `composition.ReadParts`.
 - `feat/http-auth` in kubevela/pkg: `vela/http`'s typed `request.auth` and `util/httpauth`, the five schemes and their
   token cache.
 
@@ -927,6 +1352,16 @@ from `vela def gen-openapi`):
 It found one bug: planning a create whose identity the server assigns failed on the record's CUE error. A plan now
 names each part it stopped at as known after apply.
 
+Then on the shared demo cluster, where every 1.13 feature runs together, and on k3d to prove each fix:
+
+| Found | Fixed, and proven |
+|---|---|
+| a plain part on another cluster read its health from the hub | read on the part's own cluster (unit) |
+| an `apply-component` step then a deploy step made the database twice: one entry keyed `""`, one `local` | the hub is `local` whether named or not; on k3d a deploy added to a running Application kept `db-1`, one entry `keep@local` |
+| a database deleted outside was made again on every pass (`db-2`, `db-3`, ...) | a create after a 404 replaces the kind's records; on k3d `db-1` deleted outside was made again once in four minutes, the record naming `db-2` |
+| a record the tracker refused to save was lost, so the next run created again | kept in memory and put back before the part runs again (unit) |
+| after the database was made again, its user and the composition's outputs stayed on the old id | a part's changed outputs run `#apply` again; on the demo cluster a tracker reset to the stuck state healed to the new database within a minute and held, with no calls and no tracker writes over two quiet minutes |
+
 Unit and envtest only: a trait on a composition that settles over several reconciles, and a
 `composition-settings` Config outside `vela-system` granting nothing. Not proven anywhere yet: prune through nested
 compositions, and a real API.
@@ -937,7 +1372,8 @@ admission check (a bad one is refused at reconcile, naming it), plans across a t
 first run (`vela dry-run` plans a new component at the hub), auth in
 workflow HTTP steps, AWS SigV4 and GCP against the real services (unit-tested against fakes), the
 declarative `components:` form, the `composition` source surface, `failed` for components that are not
-compositions, and health for a composition's traits.
+compositions, health for a composition's traits, and moving `at` when an object is made again (see
+[Open questions](#open-questions)).
 
 ### What the generator still needs
 
@@ -1048,6 +1484,41 @@ answers as the API would on success, echoing the body with `X-Vela-Planned: true
 what follows it is planned too. Secrets are not written and plain parts are not dispatched. A read that finds
 drift is followed by a second pass, since the correction is the next reconcile's.
 
+```mermaid
+sequenceDiagram
+  participant U as vela dry-run
+  participant T as root tracker (copied)
+  participant E as engine, plan mode
+  participant G as guarded vela/http
+  participant API as API
+  U->>U: render the other components' manifests
+  U->>T: copy the composition entries
+  U->>E: run each composition against the copy
+  E->>G: GET /databases/db-2
+  G->>API: GET, sent
+  API-->>G: 200
+  E->>G: PATCH /databases/db-2
+  G->>G: not sent, planned against shop.db
+  G-->>E: 200, the body echoed, X-Vela-Planned true
+  E->>G: POST /databases/db-2/users
+  G->>G: not sent, planned against shop.db.user
+  E-->>U: parts: update size, create user, with their calls
+  U->>U: manifests, then the plan as YAML comments
+```
+
+Gating a change is the workflow's job, for a composition as for any component:
+
+```mermaid
+flowchart LR
+  edit["spec edited: size large"] --> preview["vela dry-run: ~ shop.db size, PATCH"]
+  preview --> apply["vela up"]
+  apply --> wf{"workflow"}
+  wf -- "suspend step before deploy" --> wait["nothing changes on the API"]
+  wait -- "vela workflow resume" --> deploy["deploy: #apply sends the PATCH"]
+  wf -- "no gate" --> deploy
+  deploy --> read["#read finds it applied, healthy"]
+```
+
 The plan follows the manifests as YAML comments, so the output still applies with `kubectl apply -f -`:
 
 ```
@@ -1079,6 +1550,90 @@ With `--offline` nothing can be read, so each composition is named and no calls 
   is planned once it is.
 - **Only the guarded `vela/http` honours a plan.** It is the one provider in `CompositionCompiler` that sends
   changes, which is why compositions may not import another.
+
+## Operating a composition
+
+A user should perceive no difference between a composition and a component: the commands, the pages and the words
+are the same. A part is shown where a component would be, named by its path, with its type and its state. Only two
+things differ, because a component has nothing like them: a part keeping something outside the cluster has its own
+icon, and what it keeps is listed as "Outside the cluster".
+
+### The CLI
+
+No new noun: a composition is used through the component commands.
+
+| Command | For a composition |
+|---|---|
+| `vela status` | each part as a service, `front/web`, with its type, its state (`progressing`, `failed`, `drifted`, healthy or not) and an "Outside the cluster" line naming its records |
+| `vela status --tree` | the parts' own Kubernetes objects (they sit in the root tracker, which the tree never read before), then an "Outside the cluster" table |
+| `vela logs`, `exec`, `port-forward`, `status --pod`, `--endpoint` | `-c front/web` names a part; it resolves to the dispatched component, `front-web` |
+| `vela dry-run` | the manifests, then each composition's calls; see [Change control](#change-control) |
+| `vela def gen-openapi`, `vela def test` | generate and test the definitions; see [Testing](#testing) |
+
+```
+$ vela status shop -n team-a
+...
+Services:
+
+  - Name: front
+    Cluster: local
+    Type: storefront
+    Health: ⏳progressing
+  - Name: front/web
+    Cluster: local
+    Type: webservice
+    Health: ✅
+  - Name: front/db
+    Cluster: local
+    Type: dbaas-database
+    Health: ⏳progressing
+      Message: creating
+    Outside the cluster: database db-1
+  - Name: front/dns
+    Cluster: local
+    Type: dns-record
+    Health: ❌failed
+      Message: 403 from api.example.com
+
+$ vela status shop -n team-a --tree
+...
+Outside the cluster:
+
+CLUSTER  PART      OBJECT         STATE        READ
+local    front/db  database db-1  progressing  just now
+
+$ vela logs shop -n team-a -c front/web
+```
+
+The STATE column reads `failed`, `drifted: <fields>`, `progressing`, `healthy` or `unhealthy`, and READ how long
+ago the object was last read (`not read yet` before the first read).
+
+The parts are read from the root tracker through one reader (`composition.ReadParts`), which VelaUX's server uses
+too, so the CLI and the UI never disagree on a part's state. `-o json` stays the raw Application.
+
+### VelaUX
+
+The application graph nests a composition's parts under it, by path, each with its type, its definition revision and
+its health. A composition is drawn as several boxes (it is a component, but many); a part keeping an object outside
+the cluster as a cloud; a part that renders objects as a box, as any component is:
+
+![The application graph: front, a composition, with its parts front/db and front/web](images/app-graph-parts.png)
+
+The resource graph shows the objects a part dispatched under the cluster they went to, named by the part's path,
+and an object outside the cluster as a node of its own, beside them:
+
+![The resource graph: front-web's Deployment and Service under front/web, and db-1 under front/db](images/resource-graph-parts.png)
+
+An outside object's tooltip names its part, definition, when it was last read, what has drifted and where it lives:
+
+![The tooltip of db-reports: part reports, definition dbaas-database, read just now, drifted size](images/record-tooltip.png)
+
+A part whose status rules say `failed` is drawn failed, not waiting:
+
+![A failed dbaas-database part](images/failed-part.png)
+
+VelaUX's dry-run shows the same plan as the CLI's, after the manifests, through the same planner
+(`application.DryRunCompositions`).
 
 ## Security
 
@@ -1148,7 +1703,8 @@ and the generator. The rest of each phase is listed there as not built.
    ConfigTemplate generation, tests from examples. Then the declarative `components:` form.
 4. **Change control.** Compositions in `vela dry-run`, gated by the workflow as any component is, the `drift` policy's observe and orphan modes (prototyped),
    plans across every placement, `moved` mappings for renamed inner components, bulk adopt.
-5. **VelaUX.** Inner components and records in the resource tree with links out, compositions in its dry-run.
+5. **Operating.** The CLI and VelaUX showing parts as components (prototyped, see
+   [Operating a composition](#operating-a-composition)); links out from a record to the API's own page.
 
 ## Open questions
 
@@ -1174,6 +1730,10 @@ and the generator. The rest of each phase is listed there as not built.
 - An API keyed by a custom header (`X-API-Key`) has no scheme: add an `http-header` template naming the header?
 - A part declared behind `if x.healthy` with no `#Wait` holding its composition open is never declared: the
   composition settles once `x` is healthy and does not run again. Should the engine or the generated tests catch it?
+- A record made again keeps the old record's `at` (the new database's record reads at `db-1`'s URL), because the
+  create replaces records by kind and `at` comes from the read before it. Only `#Claim` reads `at`, so nothing
+  misbehaves yet. Should a create after a 404 take `at` from the new object, given placements sharing an object
+  found by name match on it?
 
 ## Alternatives
 
