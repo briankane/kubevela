@@ -47,8 +47,10 @@
     - [ClusterRolloutStrategy](#5-clusterrolloutstrategy)
     - [ClusterPool](#6-clusterpool)
       - [Operations a Pool Waits For](#operations-a-pool-waits-for)
-      - [Pools of Pools](#pools-of-pools)
+      - [Failovers](#failovers)
+      - [Several Regions at Once](#several-regions-at-once)
       - [Losing a Region](#losing-a-region)
+      - [Looking Up a Pool's Clusters](#looking-up-a-pools-clusters)
       - [Traffic to a Pool's Clusters](#traffic-to-a-pools-clusters)
     - [Maintenance Window Enforcement](#maintenance-window-enforcement)
   - [Cluster Lifecycle Management](#cluster-lifecycle-management)
@@ -238,8 +240,9 @@ A proof of concept was built on this design. Each section says what was proved, 
 | VelaUX pages and the [CLI](#as-built) | Built |
 | [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
 | [Placement by component](#which-clusters-each-component-goes-to) | Being built |
-| [Pools of pools](#pools-of-pools) | Agreed, not built |
-| [Operations a pool waits for](#operations-a-pool-waits-for), [losing a region](#losing-a-region) | Proposed |
+| [Operations a pool waits for](#operations-a-pool-waits-for), [failovers](#failovers), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
+| [Losing a region](#losing-a-region) with a database in it | Proposed. The database's part was tried by hand on k3d |
+| [Several regions at once](#several-regions-at-once) | Later |
 | The spoke-side `Cluster`, adopting, drift reports, maintenance windows, observability providers | Deferred |
 
 ---
@@ -3733,166 +3736,220 @@ The pool makes and replaces none while something it names is missing or unhealth
 
 Naming another one, or a changed output, makes the members whose Provision planes read it outdated. They are replaced as `updateStrategy` says, unless the plane that takes the value [can change it in place](#in-place-or-a-new-cluster). Where only Deploy planes read it, no member is replaced.
 
-##### Pools of Pools
+##### Failovers
 
-> **Status:** agreed, not built. It comes after [placement by component](#which-clusters-each-component-goes-to).
+> **Status:** proposed, not built. It comes after [placement by component](#which-clusters-each-component-goes-to). Losing a region with a database in it [was tried by hand](#losing-a-region).
 
-One set of clusters may be spread over clouds, regions or kinds of machine. Nearly all of the template then differs: the blueprint, the properties, the credential and what is shared. Each part so has a pool of its own, and a pool that lists them has one size for all:
-
-```yaml
-kind: ClusterPool
-metadata: { name: web, namespace: vela-system }
-spec:
-  autoscaling:
-    minReplicas: 2
-    maxReplicas: 10
-    metrics:
-      - { type: Utilization, resource: cpu, target: 60 }
-  # In place of template
-  pools:
-    - { name: web-eks, weight: 50 }
-    - { name: web-gke, weight: 50 }
-```
-
-```mermaid
-flowchart TD
-    W["ClusterPool web<br/>5 clusters"] -->|"weight 50: 3"| E["ClusterPool web-eks"]
-    W -->|"weight 50: 2"| G["ClusterPool web-gke"]
-    E --> E1["web-eks-1"] & E2["web-eks-2"] & E3["web-eks-3"]
-    G --> G1["web-gke-1"] & G2["web-gke-2"]
-    T["Topology: pool = web"] -.->|the same placementLabels| W
-```
-
-| The pool of pools decides | Each pool in it does for itself |
-| --- | --- |
-| How many clusters there are, from its `replicas` or from the load of them all | Makes, opens, drains and deletes its clusters |
-| How many of them each pool has, by `weight` | Replaces them when its template changes, by its own `updateStrategy` |
-
-- **Sizes are whole clusters.** What is left over goes to the pools in the order they are listed: 5 clusters at 50/50 are 3 and 2.
-- **It sets the size of the pools it lists.** They have no `autoscaling`, and a `replicas` set by hand is put back. A pool is in one other pool at most, in the same namespace, and one that lists pools can't be listed.
-- **Applications see clusters, not pools.** Give the pools the same `placementLabels`, and a topology selects the clusters of all of them.
-- **Minimums hold as they do in one pool.** A pool that [can't remove a cluster](#6-clusterpool) keeps it, and the split is off until it can. The pool of pools says so.
-- **Deleting it leaves the pools**, at the size they have. They were made apart from it.
-
-**A minimum for a pool, and others making up the number.** Both are for a pool that is a standby, or that may fail:
+A pool runs in one place. `failovers` lists the places it can go to when that one is lost, in order of preference:
 
 ```yaml
 kind: ClusterPool
 metadata: { name: web, namespace: vela-system }
 spec:
   autoscaling: { minReplicas: 3, maxReplicas: 10, metrics: [ ... ] }
-  # Off unless it is there
-  makeUp: { after: 15m }
-  pools:
-    - { name: web-eu, weight: 100 }
-    - { name: web-us, weight: 0, minReplicas: 1, maxReplicas: 6 }
+  template:
+    placementLabels: { pool: web, region: eu-west-1 }
+    spec:
+      blueprintRef: { name: web }
+      provision: { properties: { region: eu-west-1, nodes: 3 } }
+  failovers:
+    - name: us-east
+      replicas: 1
+      template:
+        placementLabels: { region: us-east-1 }
+        spec:
+          provision: { properties: { region: us-east-1 } }
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `pools[].minReplicas` | 0 | Clusters the pool always has, whatever its weight. They are part of the size, not on top of it: a size of 3 is two in `web-eu` and one in `web-us`. Minimums that come to more than the smallest size are refused |
-| `pools[].maxReplicas` | none | The most it may have, also when it makes up for another |
-| `makeUp.after` | off | How long a pool has to be short of ready clusters before the others make up what it lacks, by their weights, or evenly where those are 0 |
+| `failovers[].name` | required | What it is called in a failover, and in the names of its clusters. `primary` is taken: it is the pool's own `template` |
+| `failovers[].replicas` | 0 | Clusters kept ready there while it is a standby. With 0 they are made when needed |
+| `failovers[].template` | the pool's own | Only what differs. The rest comes from the pool's `template`, so a change to that reaches both, and a standby can't fall behind |
+| `status.active` | `primary` | Where the pool runs now |
 
 ```mermaid
 flowchart TD
-    A["Size of the whole, by replicas or load"] --> B["Split by weight, each pool<br/>kept within its own bounds"]
-    B --> C{"Is a pool short of ready clusters<br/>for makeUp.after?"}
-    C -->|no| D["The split stands"]
-    C -->|"yes, and makeUp is set"| E["The others get what it lacks,<br/>up to their maxReplicas"]
-    C -->|"yes, and it isn't"| F["The split stands, and<br/>status.message says what is missing"]
-    E --> G{"Is it ready again?"}
-    G -->|yes| H["The others shrink back, one at a time<br/>after scaleDownAfter, where nothing holds a cluster"]
+    P["ClusterPool web<br/>active: primary"]
+    P --> A
+    P --> B
+    subgraph A["primary: eu-west-1, as many as the load needs"]
+        A1["web-1"]
+        A2["web-2"]
+        A3["web-3"]
+    end
+    subgraph B["failover us-east: us-east-1, replicas 1"]
+        B1["web-us-east-1<br/>blueprint only"]
+    end
+    T["Applications"] -->|placed here| A
+    T -.->|"only components that ask<br/>to be on a standby"| B
 ```
 
-- **Clusters that don't answer count as missing here.** They are kept, and paid for if they are still there. Growing by mistake costs money and loses nothing, so it needs nobody's leave. Having a database take over does: see [below](#losing-a-region).
-- **What can't be made up is said.** With every other pool at its `maxReplicas`, `status.message` has the number that is missing.
-- **A split that is off for a short while makes nothing.** Clusters take minutes to make, so `after` should be longer than that.
+- **A standby is a cluster with its blueprint and nothing else on it.** Applications aren't placed there. A component may ask to be, as the copy of a database has to.
+- **After a failover it has the pool's own size.** `replicas` or `autoscaling` then apply to it, and it grows from what it had.
+- **It can be somewhere else altogether.** With a `blueprintRef` and a `credential` of its own it is on another cloud.
+- **It is updated with the pool.** A `ClusterRollout` includes the standby clusters, and a strategy can take them first by their labels: nobody is using them.
 
-**Spreading a component.** `spreadBy` in a topology names a cluster label, and a component with `maxClusters` is put on clusters with different values of it first:
+```mermaid
+stateDiagram-v2
+    [*] --> Primary
+    Primary: On primary
+    Growing: Growing the failover
+    Failover: On the failover
+    Back: Growing primary again
+    Primary --> Growing: failover --to us-east
+    Growing --> Failover: ready, and Applications placed
+    Failover --> Back: failover --to primary
+    Back --> Primary: ready, and Applications placed
+    note right of Failover
+        Clusters of primary that
+        still answer are drained.
+        The rest are kept until
+        somebody says they are gone
+    end note
+```
+
+**A person starts it**, with `vela cluster pool failover web --to us-east`, or on the pool's page. From the hub, a region that is lost looks the same as one it can't reach, and failing over in the second case leaves the pool running in both. For Applications that may safely run twice, a pool can say so and do it by itself: `failover: { after: 15m }`.
+
+A failover may [run an Operation](#operations-a-pool-waits-for), such as the one that has a database take over.
+
+*Why not a pool for each place, and a pool over them.* That was drafted here before, with a weight, a minimum and a "make up the number" for each pool. Two pools with the same `placementLabels` already give Applications the clusters of both. A pool over them would add an exact split, one limit for all and growing ahead of the load, for much more to understand. It is worth another look if several clouds are to serve at once.
+
+##### Several Regions at Once
+
+> **Status:** a later option. Neither part is built.
+
+For a pool that serves from more than one region at the same time, `regions` spreads one template over them:
 
 ```yaml
-policies:
-  - name: prod
-    type: topology
-    properties:
-      clusterLabelSelector: { pool: web }
+spec:
+  replicas: 5
+  regions: [eu-west-1, us-east-1]     # 3 and 2
+```
+
+- **The split is even**, and no region has more than one cluster over another. A new cluster goes where there are fewest, and one is removed where there are most. A replacement stays in its region.
+- **Each cluster has its region as a label**, `region`, which the template can use: `$(context.cluster.labels.region)`. Whether that also works for the name of what is [shared](#shared-infrastructure) is still to be checked.
+
+`spreadBy` in a topology does the same for a component. One with `maxClusters` goes to clusters with different values of that label first:
+
+```yaml
       components:
         - { name: website, minClusters: 2, maxClusters: 2, spreadBy: region }
 ```
 
-| | How it works |
-| --- | --- |
-| **Choosing** | The value with the fewest clusters of the component comes first. Within it, clusters are chosen [as before](#which-clusters-each-component-goes-to) |
-| **Too few values** | It runs with what there is, and the status says "website: 2 clusters in 1 region". It is a preference, as a region that is lost must not stop a deploy |
-| **The choice is kept** | A region that comes back moves nothing by itself, as with any new cluster. The next move takes it into account |
-| **A cluster without the label** | Comes last |
-| **Without `maxClusters`** | Refused, since the component is on every cluster anyway |
+It is a preference: with one region left, the component runs there, and the status says "website: 2 clusters in 1 region". A region that comes back moves nothing by itself.
 
-It is no use without clusters in both regions, which `pools[].minReplicas` sees to.
-
-*Why not several blueprints in one template.* It would come to several templates in one object, with one `updateStrategy` and one status for clusters that have little in common.
-
-**Open:**
-
-- **A component on clusters that don't answer.** One with `maxClusters` stays where it is while a cluster can't be reached, so it doesn't use the clusters another pool made in the meantime. One without data could run there after `makeUp.after` as well, and would be on more than `maxClusters` if the old cluster was up all along. To decide.
-- **Replacing in several pools at once.** Each pool keeps to its own bounds, so together more clusters may be on the move than in one pool. There is no order between them.
+**Open: a component on clusters that don't answer.** One with `maxClusters` stays where it is while a cluster can't be reached. One without data could start elsewhere after a while, and would be on more than `maxClusters` if the old cluster was up all along.
 
 ##### Losing a Region
 
-> **Status:** clusters in both regions are agreed, as part of [pools of pools](#pools-of-pools), and not built. The rest is proposed.
+> **Status:** proposed. The database's part was tried by hand on two k3d clusters. Nothing in KubeVela does it yet.
 
-A pool for each region, under one pool of pools, is a base for disaster recovery:
+[Failovers](#failovers) bring the clusters, which is enough for components without data once traffic follows. A database has to be there already. It does the copying itself: KubeVela would set up both sides, and say which one is in charge.
 
 ```mermaid
-flowchart TD
-    U(["Visitors"]) --> LB["One address"]
-    LB -->|now| E1
-    LB -.->|after a failover| U1
-    subgraph EU["Region eu: pool web-eu"]
-        E1["Clusters"] --> ED[("Database, primary")]
+flowchart LR
+    C(["Clients"]) --> LB["One address"]
+    LB -->|now| P
+    LB -.->|after a failover| S
+    subgraph EU["primary: eu"]
+        P[("Postgres<br/>primary")]
     end
-    subgraph US["Region us: pool web-us"]
-        U1["Clusters, at least one"] --> UD[("Database, copy")]
+    subgraph US["failover: us"]
+        S[("Postgres<br/>copy")]
     end
-    ED -->|always copying| UD
+    B[/"Bucket, in neither region"/]
+    P -->|"changes, every few minutes"| B --> S
+    P -.->|"or directly, as they happen"| S
 ```
 
-| Way to run it | The split | When `eu` is lost | Costs |
-| --- | --- | --- | --- |
-| **Both in use** | 50/50 | `us` has half of what is needed, and grows | Two regions in use, and room to spare in each |
-| **A small standby** | All in `eu`, at least one in `us` | `us` grows from that one | A cluster in `us` that is seldom used. Slower, since clusters take minutes to make |
-| **Made when needed** | All in `eu`, none in `us` | `us` starts from nothing | Nothing until then. The slowest, and no copy of the data is there |
+**What was tried.** Postgres 18 under CloudNativePG 1.31, one instance on each side, with a client outside both writing about 40 rows a second. The primary's cluster was killed outright, and the copy was told to take over without anything from the old side:
 
-[Pools of pools](#pools-of-pools) bring the clusters: a minimum in each region, `makeUp` when one can't have its share, and `spreadBy` for a component in both. That is enough for what has no data, once traffic follows. Still missing:
+| How the copy follows | Writes lost | Clients could write again after |
+| --- | --- | --- |
+| Through a bucket, sent every 5 minutes (the default) | The last 4 min 33 s, 12,241 rows | 3.8 s |
+| Through a bucket, sent every 30 seconds | The last 27 s, 1,253 rows | 2.2 s |
+| Directly | None | 3.0 s |
+
+Each is one run, and both bucket runs were stopped just before the next send, which is the worst moment. The times start at the kill and leave out what takes longest in practice, which is somebody deciding. Both clusters were on one machine, so copying directly had no distance to cover: between regions, the last moments of writes would be lost.
+
+**What it showed:**
+
+| # | Found | So |
+| --- | --- | --- |
+| 1 | The old primary takes writes again when its region returns. In one run it did so 20 s after the return, and stopped 4 s after it was told that it is a copy, which we held back until 35 s. Left alone it doesn't stop | There are two primaries until the hub gets through. Clients must have one address, which stops pointing at the old side before the copy takes over |
+| 2 | The old side can't rejoin, even when nothing was lost: it writes a little as it starts, and its history then parts from the new primary's | It is always made again as a copy, which took about 20 s for a small database |
+| 3 | CloudNativePG calls the old side "in healthy state" while its Postgres is stopped, or runs and follows nothing | A component's health has to come from whether the copy follows, and how far behind it is |
+| 4 | A copy made again can't use its old folder in the bucket: "Expected empty archive" | Each time it needs a new folder, and the other side has to be told its name |
+| 5 | The writes that were lost are still on the old side's disk, until it is made again | Making it again deletes data, so it [needs the same leave](#6-clusterpool) as removing a cluster with data on it |
+| 6 | The copy sets the application's password from its own Secret when it takes over. For copying directly, it also needs new keys each time the other side is made again | The component hands both sides the same credentials, and renews the keys |
+
+```mermaid
+sequenceDiagram
+    participant A as Somebody
+    participant K as KubeVela
+    participant L as One address
+    participant E as eu
+    participant U as us
+    Note over E: The region is lost
+    A->>K: fail over to us-east
+    K->>L: stop sending to eu
+    K->>U: take over, without eu
+    U-->>K: takes writes
+    K->>L: send to us
+    K->>U: grow to the pool's size
+    Note over E: The region returns, as a primary
+    K->>E: you are a copy now
+    Note over E: Takes no more writes, but can't follow
+    A->>K: what is only on eu may go
+    K->>E: made again, as a copy of us
+    Note over E,U: Going back is a planned move,<br/>and loses nothing
+```
+
+**Still missing:**
 
 | # | Missing | What it is for |
 | --- | --- | --- |
-| 1 | Traffic | One address that [stops sending](#traffic-to-a-pools-clusters) to the lost region |
+| 1 | [Traffic](#traffic-to-a-pools-clusters) | The one address. Without it, finding 1 stands |
 | 2 | A hub that outlives the region | Clusters go on without the hub, but nothing here can be done without it. It has to be in neither region, or be restored elsewhere |
-| 3 | Saying that a region is lost | A cluster that doesn't answer [counts as having data](#6-clusterpool) and is kept. Somebody has to say it is gone, and what was there must not come back as a second primary |
-| 4 | A component's own failover | A copy that runs all the time, and a step that has it take over with the old one gone. [A move](#operations-a-pool-waits-for) needs both clusters, so it doesn't cover this |
+| 3 | A database component that has a copy | Which side is in charge, the bucket and its folders, the keys, and health as in finding 3 |
+| 4 | An Operation for the failover | The steps above, with `eu` not answering. [A move](#operations-a-pool-waits-for) needs both clusters, so it doesn't cover this |
 
-The last two are for databases. How much may be lost is the database's to say: with a copy that is not synchronous, the last writes are.
+Through a bucket is the better start: it needs no network between the regions, and the bucket is a backup as well. Which loss is acceptable is for whoever owns the database to say.
 
-What a failover would be:
+Two pools that fail over together, such as one with the databases and one with what uses them, are one Operation that does the databases first.
 
-```mermaid
-flowchart TD
-    A["Clusters of eu stop answering"] --> B["Kept as they are:<br/>a lost connection is not a lost region"]
-    A -->|after makeUp.after| F["web-us grows by itself"]
-    B --> C{"Somebody says<br/>that eu is lost"}
-    C -->|no, it comes back| Z["The database hasn't moved,<br/>and web-us shrinks back"]
-    C -->|yes| D["The old side is shut out"]
-    D --> E["The copy in us takes over"]
-    E --> G["Traffic goes to us"]
-    F --> G
-    G --> I["eu returns: its data is made again from us,<br/>and going back is a planned move"]
+A failover that was never tried can't be relied on, so it should be possible to do one on purpose, with both regions there.
+
+##### Looking Up a Pool's Clusters
+
+> **Status:** proposed, not built.
+
+An Application may need what a pool's clusters have, such as the address of a database that a blueprint put on them. A `SourceDefinition` named `cluster-pool` would look it up:
+
+```yaml
+sources:
+  - name: db
+    type: cluster-pool
+    properties: { pool: persistence, sameLabels: [region] }
+components:
+  - name: website
+    type: webservice
+    properties:
+      env:
+        - { name: DB_HOST, value: "$(source.db.outputs.postgres.host)" }
 ```
 
-*Why a person says so.* Clusters can be made on a guess, and a primary can't. From the hub, a region that is lost and one that can't be reached look the same. Failing over in the second case leaves two primaries.
+| Who needs it | How |
+| --- | --- |
+| A cluster, from another cluster | [`requires`](#cross-cluster-dependency-handling) in its blueprint. Built. It names a blueprint, not a pool |
+| An Application, from a pool's clusters | `cluster-pool` |
+| A component, from another in the same Application | [Where that component is](#which-clusters-each-component-goes-to) |
 
-A failover that was never tried can't be relied on, so it should be possible to do one on purpose, as an Operation, with both regions there.
+- **`sameLabels`** picks the cluster that has the same value as the one the component is on, so that each region uses its own database.
+- **Addresses and the names of Secrets only**, never what is in them.
+- **It checks who asks.** A pool says which projects may look it up, and none may unless it does.
+- **It only looks.** It doesn't keep a cluster from going, and what it found may be up to 15 minutes old. After a failover that is too long, so a database should be reached by an address that stays the same.
 
 ##### Traffic to a Pool's Clusters
 
