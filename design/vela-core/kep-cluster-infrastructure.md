@@ -44,6 +44,7 @@
     - [ClusterRollout](#4-clusterrollout)
     - [ClusterRolloutStrategy](#5-clusterrolloutstrategy)
     - [ClusterPool](#6-clusterpool)
+      - [Pools of Pools](#pools-of-pools)
     - [Maintenance Window Enforcement](#maintenance-window-enforcement)
   - [Cluster Lifecycle Management](#cluster-lifecycle-management)
     - [Mode 1: Provision](#mode-1-provision---create-new-cluster)
@@ -3388,6 +3389,46 @@ spec:
 The pool makes and replaces none while something it names is missing or unhealthy, and `status.message` says which. What is shared outlives the pool, and other pools may use it.
 
 Naming another one, or a changed output, makes the members whose Provision planes read it outdated. They are replaced as `updateStrategy` says, unless the plane that takes the value [can change it in place](#in-place-or-a-new-cluster). Where only Deploy planes read it, no member is replaced.
+
+##### Pools of Pools
+
+> **Status:** agreed, not built. It comes after [placement by component](#which-clusters-each-component-goes-to).
+
+One set of clusters may be spread over clouds, regions or kinds of machine. Nearly all of the template then differs: the blueprint, the properties, the credential and what is shared. Each part so has a pool of its own, and a pool that lists them has one size for all:
+
+```yaml
+kind: ClusterPool
+metadata: { name: web, namespace: vela-system }
+spec:
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 10
+    metrics:
+      - { type: Utilization, resource: cpu, target: 60 }
+  # In place of template
+  pools:
+    - { name: web-eks, weight: 50 }
+    - { name: web-gke, weight: 50 }
+```
+
+| The pool of pools decides | Each pool in it does for itself |
+| --- | --- |
+| How many clusters there are, from its `replicas` or from the load of them all | Makes, opens, drains and deletes its clusters |
+| How many of them each pool has, by `weight` | Replaces them when its template changes, by its own `updateStrategy` |
+
+- **Sizes are whole clusters.** What is left over goes to the pools in the order they are listed: 5 clusters at 50/50 are 3 and 2.
+- **It sets the size of the pools it lists.** They have no `autoscaling`, and a `replicas` set by hand is put back. A pool is in one other pool at most, in the same namespace, and one that lists pools can't be listed.
+- **Applications see clusters, not pools.** Give the pools the same `placementLabels`, and a topology selects the clusters of all of them.
+- **Minimums hold as they do in one pool.** A pool that [can't remove a cluster](#6-clusterpool) keeps it, and the split is off until it can. The pool of pools says so.
+- **Deleting it leaves the pools**, at the size they have. They were made apart from it.
+
+*Why not several blueprints in one template.* It would come to several templates in one object, with one `updateStrategy` and one status for clusters that have little in common.
+
+**Open:**
+
+- **A pool that can't make clusters.** As proposed, the split is kept and `status.message` says what is missing. Having the others make up the number gives failover between clouds, at a cost nobody may expect, so it would be a choice.
+- **Spreading a component.** One with `maxClusters: 2` may get both in one cloud. Placement would need to spread by a cluster label.
+- **Replacing in several pools at once.** Each pool keeps to its own bounds, so together more clusters may be on the move than in one pool. There is no order between them.
 
 ### Fleet Scale Controls
 
