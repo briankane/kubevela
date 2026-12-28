@@ -1143,7 +1143,7 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)
 	warnings = append(warnings, appliesToWarnings...)
-	return errs, warnings
+	return errs, append(warnings, onePlaceWarnings(app)...)
 }
 
 // validateRendering renders the Application's components.

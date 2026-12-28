@@ -660,6 +660,10 @@ spec:
                     dependsOn:
                       description: DependsOn is the component depended on.
                       type: string
+                    everyPlace:
+                      description: EveryPlace is that an expression reads the component
+                        in every place it is in.
+                      type: boolean
                     namespace:
                       description: Namespace is the namespace an expression reads
                         the component in, when it names one.
@@ -796,6 +800,32 @@ spec:
                   required:
                   - name
                   - type
+                  type: object
+                type: array
+              readPlaces:
+                description: 'ReadPlaces are the places of each component that another
+                  reads in every place: those where it has been healthy.'
+                items:
+                  description: ComponentPlaces are places of a component.
+                  properties:
+                    component:
+                      type: string
+                    places:
+                      items:
+                        description: ComponentPlace is a cluster, the hub being "local",
+                          and a namespace in it.
+                        properties:
+                          cluster:
+                            type: string
+                          namespace:
+                            type: string
+                        required:
+                        - cluster
+                        - namespace
+                        type: object
+                      type: array
+                  required:
+                  - component
                   type: object
                 type: array
               services:

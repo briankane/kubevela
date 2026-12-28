@@ -398,6 +398,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// rendered by this point.
 	app.Status.Sources = handler.sourceStatusList()
 	app.Status.Dependencies = appFile.Dependencies
+	handler.reportReadPlaces(appFile, &app.Status, false)
 
 	// Remove services[] entries for components that no longer exist in spec
 	filteredServices, componentsRemoved := filterRemovedComponentsFromStatus(
@@ -527,6 +528,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		phase = common.ApplicationUnhealthy
 	}
 
+	handler.reportReadPlaces(appFile, &app.Status, true)
 	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
 	if err != nil {
 		logCtx.Error(err, "Failed to remove components from clusters they left")

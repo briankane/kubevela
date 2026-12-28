@@ -26,6 +26,8 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
 // CheckClusterCounts refuses the counts and choices of a topology that can't be met or don't go with the rest of it.
@@ -108,11 +110,31 @@ func CheckReaders(spec *v1alpha1.TopologyPolicySpec, dependencies []common.Compo
 	lead := func(c string) string { return cmp.Or(entryOf(spec, c).With, c) }
 	for _, d := range dependencies {
 		reader, of := lead(d.Component), lead(d.DependsOn)
-		if most := maxClusters(spec, of); d.Cluster == "" && reader != of && most > 0 && minClusters(spec, reader) > most {
+		if most := maxClusters(spec, of); d.Cluster == "" && !d.EveryPlace && reader != of && most > 0 && minClusters(spec, reader) > most {
 			return fmt.Errorf("component %s needs %d clusters, and %s, which it reads or depends on in its own cluster, may be on %d", d.Component, minClusters(spec, reader), d.DependsOn, most)
 		}
 	}
 	return nil
+}
+
+// OnePlaceAtMost says whether component goes to one place at most by policies: they have no topology, or one that sends it to
+// a single cluster.
+func OnePlaceAtMost(policies []v1beta1.AppPolicy, component string) bool {
+	topologies := 0
+	for _, p := range policies {
+		if p.Type != v1alpha1.TopologyPolicyType {
+			continue
+		}
+		spec := &v1alpha1.TopologyPolicySpec{}
+		if p.Properties == nil || utils.StrictUnmarshal(p.Properties.Raw, spec) != nil {
+			continue
+		}
+		lead := cmp.Or(entryOf(spec, component).With, component)
+		if topologies++; topologies > 1 || maxClusters(spec, lead) != 1 && len(spec.Clusters) != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // clustersOf are the clusters of placements, each once, by name.

@@ -188,9 +188,9 @@ func TestPlacementCallsOnlyOnAComponent(t *testing.T) {
 		_, err := Vela.PropertyReferences(expr)
 		require.ErrorContains(t, err, "only on a component read", expr)
 	}
-	// A read names one placement at most; there is no reading every placement.
+	// placements() is every place, so it takes none.
 	_, err := Vela.PropertyReferences(`component.db.placements("hub")[0].output`)
-	require.ErrorContains(t, err, "undeclared reference to 'placements'")
+	require.ErrorContains(t, err, "no matching overload for 'placements'")
 
 	_, err = Vela.PropertyReferences("component.db.output.data[\"a\\u0000b\"]")
 	require.ErrorContains(t, err, "NUL")

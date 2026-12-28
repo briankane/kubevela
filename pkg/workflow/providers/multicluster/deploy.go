@@ -127,6 +127,7 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 			names[i] = c.Name
 		}
 		executor.placements.Record(placed.Topologies, names, placed.Recorded)
+		executor.placements.Going(placed.At)
 	}
 	components, err = pkgpolicy.ReplicateComponents(policies, components)
 	if err != nil {

@@ -32,6 +32,7 @@ import (
 	"github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -161,6 +162,8 @@ type Placements interface {
 	// Record records where a deploy step has the components go that its topologies say something about. For the topologies
 	// and components it is about, it takes the place of what was recorded.
 	Record(topologies, components []string, at []common.ComponentPlacement)
+	// Going is told every place that a deploy step has its components go, before it applies them.
+	Going(at map[string][]v1alpha1.PlacementDecision)
 }
 
 // WorkloadRender render application component into workload

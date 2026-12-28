@@ -255,6 +255,9 @@ type ComponentDependency struct {
 	// Namespace is the namespace an expression reads the component in, when it names one.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// EveryPlace is that an expression reads the component in every place it is in.
+	// +optional
+	EveryPlace bool `json:"everyPlace,omitempty"`
 }
 
 // ApplicationSourceStatus records source resolution status.
@@ -492,6 +495,10 @@ type AppStatus struct {
 	// +optional
 	Placements []ComponentPlacement `json:"placements,omitempty"`
 
+	// ReadPlaces are the places of each component that another reads in every place: those where it has been healthy.
+	// +optional
+	ReadPlaces []ComponentPlaces `json:"readPlaces,omitempty"`
+
 	// OperationStatus is what Operations recorded about the Application and its components with a
 	// write-status step, such as when each was last backed up. The Application controller never writes it.
 	// +optional
@@ -500,6 +507,19 @@ type AppStatus struct {
 	// PolicyStatus records the status of policy
 	// Deprecated This field is only used by EnvBinding Policy which is deprecated.
 	PolicyStatus []PolicyStatus `json:"policy,omitempty"`
+}
+
+// ComponentPlaces are places of a component.
+type ComponentPlaces struct {
+	Component string `json:"component"`
+	// +optional
+	Places []ComponentPlace `json:"places,omitempty"`
+}
+
+// ComponentPlace is a cluster, the hub being "local", and a namespace in it.
+type ComponentPlace struct {
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace"`
 }
 
 // ComponentPlacement is where a topology policy last had a component go.

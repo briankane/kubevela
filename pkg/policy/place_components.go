@@ -550,7 +550,7 @@ func (p *placer) beside(component string) []common.ComponentDependency {
 		}
 	}
 	for _, d := range p.step.Dependencies {
-		if d.Component == component && d.Cluster == "" {
+		if d.Component == component && d.Cluster == "" && !d.EveryPlace {
 			out = append(out, d)
 		}
 	}

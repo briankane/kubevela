@@ -56,6 +56,8 @@ const leavingRequeue = 15 * time.Second
 type recordedPlacements struct {
 	mu   sync.Mutex
 	runs []recordedPlacement
+	// going is every place that they have each component go.
+	going map[string][]common.ComponentPlace
 }
 
 type recordedPlacement struct {
@@ -97,6 +99,21 @@ func (a applicationPlacements) MayLeave(component, cluster string) bool {
 // Record implements types.Placements.
 func (a applicationPlacements) Record(topologies, components []string, at []common.ComponentPlacement) {
 	a.h.placements.record(topologies, components, at)
+}
+
+// Going implements types.Placements.
+func (a applicationPlacements) Going(at map[string][]v1alpha1.PlacementDecision) {
+	r := &a.h.placements
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.going == nil {
+		r.going = map[string][]common.ComponentPlace{}
+	}
+	for name, places := range at {
+		for _, p := range places {
+			r.going[name] = append(r.going[name], common.ComponentPlace{Cluster: normaliseCluster(p.Cluster), Namespace: p.Namespace})
+		}
+	}
 }
 
 func (r *recordedPlacements) record(topologies, components []string, at []common.ComponentPlacement) {

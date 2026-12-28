@@ -46,7 +46,7 @@ type ComponentRead struct {
 	// template.Call spells them; empty for the producer beside the reader.
 	Placement []string
 	// Path is the read below the producer and its placement: ["output", ...] or
-	// ["outputs", <resource>, ...].
+	// ["outputs", <resource>, ...], after the index of a place where the read is of every place.
 	Path []string
 	// Guarded records that the read sits under has() or a ternary arm testing it.
 	Guarded bool
@@ -66,10 +66,12 @@ type ReadTarget struct {
 	// Cluster and Namespace name one placement; either may be empty, meaning the
 	// reader's own cluster, or the one namespace the producer has in Cluster.
 	Cluster, Namespace string
+	// All is every place the producer is in.
+	All bool
 }
 
 // Target reads the placement calls: none, cluster(), namespace() or
-// cluster().namespace(), and nothing else.
+// cluster().namespace(), placements(), and nothing else.
 func (r ComponentRead) Target() (ReadTarget, error) {
 	var t ReadTarget
 	fns := make([]string, 0, len(r.Placement))
@@ -81,15 +83,17 @@ func (r ComponentRead) Target() (ReadTarget, error) {
 			t.Cluster = arg
 		case propexpr.PlaceNamespace:
 			t.Namespace = arg
+		case propexpr.PlaceAll:
+			t.All = true
 		}
 	}
 	switch strings.Join(fns, ".") {
-	case "", propexpr.PlaceCluster, propexpr.PlaceNamespace,
+	case "", propexpr.PlaceCluster, propexpr.PlaceNamespace, propexpr.PlaceAll,
 		propexpr.PlaceCluster + "." + propexpr.PlaceNamespace:
 		return t, nil
 	}
 	return ReadTarget{}, fmt.Errorf("%s: name a placement with .cluster(\"<cluster>\"), .namespace(\"<namespace>\") "+
-		"or .cluster(\"<cluster>\").namespace(\"<namespace>\")", r)
+		".cluster(\"<cluster>\").namespace(\"<namespace>\"), or read every place with .placements()", r)
 }
 
 // Misplaced reports a placement call anywhere but straight after the component.
@@ -182,7 +186,7 @@ func Orders(d common.ComponentDependency) bool {
 	case common.DependencySourceDependsOn:
 		return true
 	case common.DependencySourceExpression:
-		return d.Cluster == "" && d.Namespace == ""
+		return d.Cluster == "" && d.Namespace == "" && !d.EveryPlace
 	case common.DependencySourceInputs:
 		return false
 	}
@@ -242,7 +246,7 @@ func Dependencies(comps []common.ApplicationComponent, annotations map[string]st
 				continue
 			}
 			add(common.ComponentDependency{Component: c.Name, DependsOn: r.Producer, Source: common.DependencySourceExpression,
-				Cluster: t.Cluster, Namespace: t.Namespace})
+				Cluster: t.Cluster, Namespace: t.Namespace, EveryPlace: t.All})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -254,11 +258,13 @@ func Dependencies(comps []common.ApplicationComponent, annotations map[string]st
 }
 
 // DependencyPlacement is where an expression reads a component, as it named it:
-// a cluster, a cluster and namespace, or a namespace of the reader's own cluster,
+// a cluster, a cluster and namespace, every place, or a namespace of the reader's own cluster,
 // said as such so that it is not taken for a cluster. It is empty for a
 // dependency beside its component.
 func DependencyPlacement(d common.ComponentDependency) string {
 	switch {
+	case d.EveryPlace:
+		return "every place"
 	case d.Cluster != "" && d.Namespace != "":
 		return d.Cluster + "/" + d.Namespace
 	case d.Cluster != "":

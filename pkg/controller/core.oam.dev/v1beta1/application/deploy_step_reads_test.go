@@ -159,4 +159,42 @@ var _ = Describe("A component read inside a deploy step", func() {
 		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: "chain-third"}, cm)).Should(Succeed())
 		Expect(cm.Data["v"]).Should(Equal("one-two-three"))
 	})
+
+	It("gives a component every place of another, in each place of its own", func() {
+		for _, n := range []string{ns + "-a", ns + "-b"} {
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: n}})).
+				Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+		topology := func(name string) v1beta1.AppPolicy {
+			return v1beta1.AppPolicy{Name: name, Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(
+				fmt.Sprintf(`{"clusters":["local"],"namespace":"%s-%s"}`, ns, name))}}
+		}
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "every", Namespace: ns, Annotations: map[string]string{oam.AnnotationCelExpressions: "true"}},
+			Spec: v1beta1.ApplicationSpec{
+				Components: []common.ApplicationComponent{
+					{Name: "db", Type: "k8s-objects", Properties: &runtime.RawExtension{Raw: []byte(
+						`{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"every-db"},"data":{"k":"v"}}]}`)}},
+					{Name: "reader", Type: "k8s-objects", Properties: &runtime.RawExtension{Raw: []byte(
+						`{"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"every-reader"},` +
+							`"data":{"places":"$(component.db.placements().map(p, p.output.metadata.namespace).join(\",\"))"}}]}`)}},
+				},
+				Policies: []v1beta1.AppPolicy{topology("a"), topology("b")},
+				Workflow: &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{{
+					WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{Name: "deploy", Type: "deploy", Properties: &runtime.RawExtension{Raw: []byte(`{"policies":["a","b"]}`)}},
+				}}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+		Eventually(waitAppRunning(ctx, app), 30*time.Second, 300*time.Millisecond).Should(BeNil())
+		for _, n := range []string{ns + "-a", ns + "-b"} {
+			cm := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: n, Name: "every-reader"}, cm)).Should(Succeed())
+			Expect(cm.Data["places"]).Should(Equal(ns + "-a," + ns + "-b"))
+		}
+		got := &v1beta1.Application{}
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), got)).Should(Succeed())
+		Expect(got.Status.ReadPlaces).Should(Equal([]common.ComponentPlaces{{Component: "db", Places: []common.ComponentPlace{
+			{Cluster: "local", Namespace: ns + "-a"}, {Cluster: "local", Namespace: ns + "-b"}}}}))
+	})
 })

@@ -571,6 +571,13 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 			}
 		}
 
+		if isHealth && !h.outsideWorkflow {
+			readNamespace, _ := readPlacementFrom(ctx)
+			if short := h.componentReads().shortOf(comp, clusterName, readNamespace); short != "" {
+				return nil, nil, false, short, nil
+			}
+		}
+
 		if DisableResourceApplyDoubleCheck {
 			return readyWorkload, readyTraits, isHealth, "", nil
 		}
