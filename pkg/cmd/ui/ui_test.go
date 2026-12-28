@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -200,6 +202,7 @@ func TestExitCode(t *testing.T) {
 	require.Equal(t, 0, ExitCode(nil))
 	require.Equal(t, CodeFailed, ExitCode(errors.New("x")))
 	require.Equal(t, CodeNotPermitted, ExitCode(fmt.Errorf("saving: %w", Exit(CodeNotPermitted, "no"))))
+	require.Equal(t, CodeNotPermitted, ExitCode(fmt.Errorf("saving: %w", apierrors.NewForbidden(schema.GroupResource{Resource: "tenants"}, "acme", nil))))
 }
 
 func TestAskIsNotAnsweredByYes(t *testing.T) {
