@@ -29,6 +29,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
@@ -169,6 +170,46 @@ func clearSpoke() {
 			g.Expect(apierrors.IsNotFound(spoke.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
 	}, 3*time.Minute).Should(Succeed())
+}
+
+// sessionsOnly has e2e-pay's members hold their roles in sessions alone, which is when there are roles to assume.
+func sessionsOnly() {
+	GinkgoHelper()
+	t, off := &v1alpha1.Tenant{}, false
+	edit(t, client.ObjectKey{Name: "e2e-pay"}, func() { t.Spec.StandingGrants = &off })
+	Eventually(func() error {
+		return hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "developer"}, &accessv1alpha1.AccessRole{})
+	}, time.Minute).Should(Succeed())
+}
+
+// assume has who open a session of role in webNS, and gives it and a client in the role.
+func assume(who client.Client, role string) (*accessv1alpha1.AccessSession, client.Client) {
+	GinkgoHelper()
+	me := &authnv1.SelfSubjectReview{}
+	Expect(who.Create(ctx, me)).Should(Succeed())
+	public, private, err := sessions.NewKey()
+	Expect(err).Should(Succeed())
+	s := &accessv1alpha1.AccessSession{
+		ObjectMeta: metav1.ObjectMeta{Namespace: webNS, GenerateName: role + "-", Annotations: map[string]string{
+			sessions.AnnotationUser: me.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(me.Status.UserInfo.Groups)}},
+		Spec: accessv1alpha1.AccessSessionSpec{Role: role, Duration: metav1.Duration{Duration: 15 * time.Minute}, PublicKey: public}}
+	Eventually(func() error { return who.Create(ctx, s) }, time.Minute).Should(Succeed())
+	Eventually(func(g Gomega) accessv1alpha1.SessionPhase {
+		g.Expect(who.Get(ctx, client.ObjectKeyFromObject(s), s)).Should(Succeed())
+		return s.Status.Phase
+	}, time.Minute).Should(Equal(accessv1alpha1.SessionOpen), func() string { return s.Status.Message })
+	token, err := sessions.Open(public, private, s.Status.SealedToken)
+	Expect(err).Should(Succeed())
+	return s, withToken(token)
+}
+
+// end has who end their session s, and waits for role, its client, to stop working.
+func end(who client.Client, s *accessv1alpha1.AccessSession, role client.Client) {
+	GinkgoHelper()
+	Expect(who.Patch(ctx, s, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+accessv1alpha1.AnnotationEnd+`":"`+s.Annotations[sessions.AnnotationUser]+`"}}}`)))).Should(Succeed())
+	Eventually(func() bool {
+		return apierrors.IsUnauthorized(role.Create(ctx, &authnv1.SelfSubjectReview{}))
+	}, 30*time.Second, time.Second).Should(BeTrue(), "the token stops working once the session ends")
 }
 
 var _ = Describe("Tenants, projects and the access model", Ordered, func() {
@@ -2019,38 +2060,116 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 	})
 
 	It("holds members to sessions under standingGrants false, in their project only", func() {
-		t := &v1alpha1.Tenant{}
-		off := false
-		edit(t, client.ObjectKey{Name: "e2e-pay"}, func() { t.Spec.StandingGrants = &off })
+		sessionsOnly()
 		ann := as("e2e-ann", "e2e-devs", "system:authenticated")
 		Eventually(func() error {
 			return ann.Create(ctx, app(webNS, "standing", "e2e-db"), client.DryRunAll)
 		}, time.Minute).Should(Satisfy(apierrors.IsForbidden), "no standing role")
 
-		who := &authnv1.SelfSubjectReview{}
-		Expect(ann.Create(ctx, who)).Should(Succeed())
-		public, private, err := sessions.NewKey()
-		Expect(err).Should(Succeed())
-		s := &accessv1alpha1.AccessSession{
-			ObjectMeta: metav1.ObjectMeta{Namespace: webNS, GenerateName: "developer-", Annotations: map[string]string{
-				sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
-			Spec: accessv1alpha1.AccessSessionSpec{Role: "developer", Duration: metav1.Duration{Duration: 15 * time.Minute}, PublicKey: public}}
-		Eventually(func() error { return ann.Create(ctx, s) }, time.Minute).Should(Succeed())
-		Eventually(func(g Gomega) accessv1alpha1.SessionPhase {
-			g.Expect(ann.Get(ctx, client.ObjectKeyFromObject(s), s)).Should(Succeed())
-			return s.Status.Phase
-		}, time.Minute).Should(Equal(accessv1alpha1.SessionOpen), func() string { return s.Status.Message })
-		token, err := sessions.Open(public, private, s.Status.SealedToken)
-		Expect(err).Should(Succeed())
-
-		role := withToken(token)
+		s, role := assume(ann, "developer")
 		Expect(role.Create(ctx, app(webNS, "assumed", "e2e-db"), client.DryRunAll)).Should(Succeed())
 		Expect(apierrors.IsForbidden(role.Create(ctx, app(batchNS, "assumed", "e2e-db"), client.DryRunAll))).Should(BeTrue())
 
 		Expect(ann.Delete(ctx, s)).Should(MatchError(ContainSubstring("a session is ended, not deleted")))
-		Expect(ann.Patch(ctx, s, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+accessv1alpha1.AnnotationEnd+`":"`+who.Status.UserInfo.Username+`"}}}`)))).Should(Succeed())
-		Eventually(func() bool {
-			return apierrors.IsUnauthorized(role.Create(ctx, &authnv1.SelfSubjectReview{}))
-		}, 30*time.Second, time.Second).Should(BeTrue(), "the token stops working once the session ends")
+		end(ann, s, role)
+	})
+
+	It("runs an Operation for whoever is in the role, and a restart for whoever makes it", func() {
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-sessions.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		applyFile("testdata/operation-sessions.yaml")
+		sessionsOnly()
+		ann := as("e2e-ann", "e2e-devs", "system:authenticated")
+		s, role := assume(ann, "developer")
+		account := &authnv1.SelfSubjectReview{}
+		Expect(role.Create(ctx, account)).Should(Succeed())
+		roleNS, roleName, err := serviceaccount.SplitUsername(account.Status.UserInfo.Username)
+		Expect(err).Should(Succeed())
+
+		// The two may do the same, save that only the role may operate on the spoke.
+		may := func(name string, who rbacv1.Subject, clusters ...string) {
+			GinkgoHelper()
+			r := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Rules: []rbacv1.PolicyRule{
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations"}, Verbs: []string{"create", "get"}},
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operations/status"}, Verbs: []string{"patch"}},
+				{APIGroups: []string{"core.oam.dev"}, Resources: []string{"operationtemplates"}, ResourceNames: []string{"vela-system.e2e-enter", "vela-system.e2e-enter-held"}, Verbs: []string{access.VerbInvoke}},
+				{APIGroups: []string{"cluster.core.oam.dev"}, Resources: []string{"virtualclusters"}, ResourceNames: clusters, Verbs: []string{access.VerbOperate}},
+			}}
+			b := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Subjects: []rbacv1.Subject{who},
+				RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name}}
+			for _, obj := range []client.Object{r, b} {
+				Expect(hub.Create(ctx, obj)).Should(Succeed())
+				DeferCleanup(func() { Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed()) })
+			}
+		}
+		may("e2e-enter-role", rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: roleNS, Name: roleName}, "local", spokeName)
+		may("e2e-enter-kit", rbacv1.Subject{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "e2e-kit"}, "local")
+		kit := as("e2e-kit", "system:authenticated")
+
+		run := func(name, template string) *v2alpha1.Operation {
+			GinkgoHelper()
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}, Spec: v2alpha1.OperationSpec{Template: template}}
+			Eventually(func() error { return role.Create(ctx, op) }, time.Minute).Should(Succeed())
+			DeferCleanup(func() { Expect(client.IgnoreNotFound(hub.Delete(ctx, op))).Should(Succeed()) })
+			return op
+		}
+		// becomes waits for op to be in phase, since it was last restarted by restarter where one is named.
+		becomes := func(op *v2alpha1.Operation, phase v2alpha1.OperationPhase, restarter string) string {
+			GinkgoHelper()
+			var raw []byte
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ = json.Marshal(op.Status.Workflows)
+				if restarter != "" {
+					g.Expect(op.Status.Restarted).ShouldNot(BeNil())
+					g.Expect([]string{op.Status.Restarted.User, op.Status.Restarted.Person}).Should(ContainElement(restarter))
+				}
+				g.Expect(op.Status.Phase).Should(Equal(phase), "%s %s", op.Status.Message, raw)
+			}, 2*time.Minute).Should(Succeed())
+			return string(raw)
+		}
+		entered := func(name string) bool {
+			GinkgoHelper()
+			err := hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, &corev1.ConfigMap{})
+			Expect(client.IgnoreNotFound(err)).Should(Succeed())
+			return err == nil
+		}
+		forget := func(name string) {
+			GinkgoHelper()
+			Expect(hub.Delete(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}})).Should(Succeed())
+		}
+		restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
+
+		op := run("enter", "e2e-enter")
+		becomes(op, v2alpha1.OperationPhaseSucceeded, "")
+		Expect(entered("enter")).Should(BeTrue())
+		Expect(op.Spec.Invoker.User).Should(Equal(account.Status.UserInfo.Username))
+		Expect(op.Spec.Invoker.Person).Should(Equal("e2e-ann"))
+
+		By("somebody else's restart, which has only what they have")
+		forget("enter")
+		Expect(veloperation.Ask(ctx, kit, op.DeepCopy(), restart)).Should(Succeed())
+		Expect(becomes(op, v2alpha1.OperationPhaseFailed, "e2e-kit")).Should(ContainSubstring("e2e-kit may not operate on cluster " + spokeName + " for " + webNS))
+		Expect(entered("enter")).Should(BeFalse())
+		Expect(op.Spec.Invoker.Person).Should(Equal("e2e-ann"), "who first started it is kept")
+
+		By("a restart from the role")
+		Expect(veloperation.Ask(ctx, role, op.DeepCopy(), restart)).Should(Succeed())
+		becomes(op, v2alpha1.OperationPhaseSucceeded, "e2e-ann")
+		Expect(entered("enter")).Should(BeTrue())
+
+		By("the session ending before the first step")
+		held := run("enter-late", "e2e-enter-held")
+		becomes(held, v2alpha1.OperationPhaseSuspended, "")
+		end(ann, s, role)
+		if err := veloperation.Ask(ctx, kit, held.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume}); err != nil {
+			Expect(err).Should(MatchError(ContainSubstring("Cancelled")), "it is over already")
+		}
+		becomes(held, v2alpha1.OperationPhaseCancelled, "")
+		Expect(held.Status.Message).Should(And(ContainSubstring("e2e-ann"), ContainSubstring("has ended, so it was not run")))
+		Expect(entered("enter-late")).Should(BeFalse())
 	})
 })
