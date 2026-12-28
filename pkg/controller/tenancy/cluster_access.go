@@ -120,22 +120,24 @@ func (a *ClusterAccess) registered(ctx context.Context) (clusters []registered, 
 	if err != nil {
 		return nil, false, err
 	}
-	owners := map[string]string{}
 	slices.SortFunc(secrets.Items, func(x, y corev1.Secret) int { return strings.Compare(x.Name, y.Name) })
+	var errs []error
 	for _, s := range secrets.Items {
-		owners[s.Name] = s.Annotations[annotationSpokeOwner]
-		sc := spokes[owners[s.Name]]
-		if s.DeletionTimestamp != nil || s.Annotations[onclusters.AnnotationDetaching] == "true" || (sc != nil && leaves(sc)) {
+		sc := spokes[s.Annotations[annotationSpokeOwner]]
+		if s.DeletionTimestamp != nil {
 			continue
 		}
-		if sc != nil && sc.GetDeletionTimestamp() != nil {
-			// The cluster outlives it.
-			sc = nil
+		if s.Annotations[onclusters.AnnotationDetaching] == "true" {
+			// With no SpokeCluster, whoever detaches it takes the access off.
+			if sc != nil {
+				again, err := a.letGo(ctx, s.Name, sc)
+				going, errs = going || again, append(errs, err)
+			}
+			continue
 		}
 		clusters = append(clusters, registered{Cluster: onclusters.Cluster{Name: s.Name, Labels: s.Labels}, spoke: sc})
 	}
-	going, err = a.letGo(ctx, spokes, owners)
-	return clusters, going, err
+	return clusters, going, errors.Join(errs...)
 }
 
 func (a *ClusterAccess) hub(ctx context.Context, clusters []registered) (onclusters.Hub, error) {

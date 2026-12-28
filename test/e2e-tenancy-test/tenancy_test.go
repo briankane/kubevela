@@ -149,7 +149,10 @@ func removeFixtures() {
 				g.Expect(client.IgnoreNotFound(hub.Delete(ctx, rev))).Should(Succeed())
 			}
 		}
+		// What a source read is kept past the project it was read for, and a project of the same name is served it.
 		for _, ns := range []string{webNS, batchNS, devNS} {
+			g.Expect(hub.DeleteAllOf(ctx, &corev1.Secret{}, client.InNamespace("vela-system"),
+				client.MatchingLabels{"sourcecache.oam.dev/consumer-namespace": ns})).Should(Succeed())
 			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
 	}, 3*time.Minute).Should(Succeed())
@@ -556,9 +559,12 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			Expect(cm.Name).ShouldNot(Equal("db"), "a render writes nothing")
 		}
 
-		_, err = render(dev, "k8s-objects")
-		Expect(apierrors.IsBadRequest(err)).Should(BeTrue(), "%v", err)
-		Expect(err.Error()).Should(ContainSubstring("k8s-objects"))
+		_, ungranted := render(dev, "k8s-objects")
+		Expect(apierrors.IsForbidden(ungranted)).Should(BeTrue(), "%v", ungranted)
+		Expect(ungranted.Error()).Should(ContainSubstring("has no component type of this name that it may use"))
+		_, unknown := render(dev, "e2e-no-such-type")
+		Expect(unknown).Should(HaveOccurred())
+		Expect(strings.ReplaceAll(unknown.Error(), "e2e-no-such-type", "k8s-objects")).Should(Equal(ungranted.Error()), "nobody learns what the hub holds")
 
 		_, err = render(viewer, "e2e-db")
 		Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "RBAC: a viewer reads, a developer renders: %v", err)
