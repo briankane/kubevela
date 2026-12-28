@@ -3774,17 +3774,73 @@ flowchart TD
 - **Minimums hold as they do in one pool.** A pool that [can't remove a cluster](#6-clusterpool) keeps it, and the split is off until it can. The pool of pools says so.
 - **Deleting it leaves the pools**, at the size they have. They were made apart from it.
 
+**A minimum for a pool, and others making up the number.** Both are for a pool that is a standby, or that may fail:
+
+```yaml
+kind: ClusterPool
+metadata: { name: web, namespace: vela-system }
+spec:
+  autoscaling: { minReplicas: 3, maxReplicas: 10, metrics: [ ... ] }
+  # Off unless it is there
+  makeUp: { after: 15m }
+  pools:
+    - { name: web-eu, weight: 100 }
+    - { name: web-us, weight: 0, minReplicas: 1, maxReplicas: 6 }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `pools[].minReplicas` | 0 | Clusters the pool always has, whatever its weight. They are part of the size, not on top of it: a size of 3 is two in `web-eu` and one in `web-us`. Minimums that come to more than the smallest size are refused |
+| `pools[].maxReplicas` | none | The most it may have, also when it makes up for another |
+| `makeUp.after` | off | How long a pool has to be short of ready clusters before the others make up what it lacks, by their weights, or evenly where those are 0 |
+
+```mermaid
+flowchart TD
+    A["Size of the whole, by replicas or load"] --> B["Split by weight, each pool<br/>kept within its own bounds"]
+    B --> C{"Is a pool short of ready clusters<br/>for makeUp.after?"}
+    C -->|no| D["The split stands"]
+    C -->|"yes, and makeUp is set"| E["The others get what it lacks,<br/>up to their maxReplicas"]
+    C -->|"yes, and it isn't"| F["The split stands, and<br/>status.message says what is missing"]
+    E --> G{"Is it ready again?"}
+    G -->|yes| H["The others shrink back, one at a time<br/>after scaleDownAfter, where nothing holds a cluster"]
+```
+
+- **Clusters that don't answer count as missing here.** They are kept, and paid for if they are still there. Growing by mistake costs money and loses nothing, so it needs nobody's leave. Having a database take over does: see [below](#losing-a-region).
+- **What can't be made up is said.** With every other pool at its `maxReplicas`, `status.message` has the number that is missing.
+- **A split that is off for a short while makes nothing.** Clusters take minutes to make, so `after` should be longer than that.
+
+**Spreading a component.** `spreadBy` in a topology names a cluster label, and a component with `maxClusters` is put on clusters with different values of it first:
+
+```yaml
+policies:
+  - name: prod
+    type: topology
+    properties:
+      clusterLabelSelector: { pool: web }
+      components:
+        - { name: website, minClusters: 2, maxClusters: 2, spreadBy: region }
+```
+
+| | How it works |
+| --- | --- |
+| **Choosing** | The value with the fewest clusters of the component comes first. Within it, clusters are chosen [as before](#which-clusters-each-component-goes-to) |
+| **Too few values** | It runs with what there is, and the status says "website: 2 clusters in 1 region". It is a preference, as a region that is lost must not stop a deploy |
+| **The choice is kept** | A region that comes back moves nothing by itself, as with any new cluster. The next move takes it into account |
+| **A cluster without the label** | Comes last |
+| **Without `maxClusters`** | Refused, since the component is on every cluster anyway |
+
+It is no use without clusters in both regions, which `pools[].minReplicas` sees to.
+
 *Why not several blueprints in one template.* It would come to several templates in one object, with one `updateStrategy` and one status for clusters that have little in common.
 
 **Open:**
 
-- **A pool that can't make clusters.** As proposed, the split is kept and `status.message` says what is missing. Having the others make up the number gives failover between clouds, at a cost nobody may expect, so it would be a choice. [Losing a region](#losing-a-region) needs it.
-- **Spreading a component.** One with `maxClusters: 2` may get both in one cloud. Placement would need to spread by a cluster label. [Losing a region](#losing-a-region) needs this too.
+- **A component on clusters that don't answer.** One with `maxClusters` stays where it is while a cluster can't be reached, so it doesn't use the clusters another pool made in the meantime. One without data could run there after `makeUp.after` as well, and would be on more than `maxClusters` if the old cluster was up all along. To decide.
 - **Replacing in several pools at once.** Each pool keeps to its own bounds, so together more clusters may be on the move than in one pool. There is no order between them.
 
 ##### Losing a Region
 
-> **Status:** proposed, not agreed in detail and not built. It builds on pools of pools and [placement by component](#which-clusters-each-component-goes-to).
+> **Status:** clusters in both regions are agreed, as part of [pools of pools](#pools-of-pools), and not built. The rest is proposed.
 
 A pool for each region, under one pool of pools, is a base for disaster recovery:
 
@@ -3805,39 +3861,36 @@ flowchart TD
 | Way to run it | The split | When `eu` is lost | Costs |
 | --- | --- | --- | --- |
 | **Both in use** | 50/50 | `us` has half of what is needed, and grows | Two regions in use, and room to spare in each |
-| **A small standby** | All in `eu`, at least one in `us` | `us` grows from that one | One more cluster. Slower, since clusters take minutes to make |
+| **A small standby** | All in `eu`, at least one in `us` | `us` grows from that one | A cluster in `us` that is seldom used. Slower, since clusters take minutes to make |
 | **Made when needed** | All in `eu`, none in `us` | `us` starts from nothing | Nothing until then. The slowest, and no copy of the data is there |
 
-Pools of pools bring the clusters. The rest is missing:
+[Pools of pools](#pools-of-pools) bring the clusters: a minimum in each region, `makeUp` when one can't have its share, and `spreadBy` for a component in both. That is enough for what has no data, once traffic follows. Still missing:
 
 | # | Missing | What it is for |
 | --- | --- | --- |
-| 1 | A minimum for each pool in a pool of pools | A standby that is always there, whatever the split |
-| 2 | The others making up the number | When a region can't make clusters, up to a size that is set. A choice, for its cost |
-| 3 | Spreading a component by a cluster label | Two copies in two regions, and never both in one |
-| 4 | Saying that a region is lost | A cluster that doesn't answer [counts as having data](#6-clusterpool) and is kept. Somebody has to say it is gone, and what was there must not come back as a second primary |
-| 5 | A component's own failover | A copy that runs all the time, and a step that has it take over with the old one gone. [A move](#operations-a-pool-waits-for) needs both clusters, so it doesn't cover this |
-| 6 | Traffic | One address that stops sending to the lost region |
-| 7 | A hub that outlives the region | Clusters go on without the hub, but nothing above can be done without it. It has to be in neither region, or be restored elsewhere |
+| 1 | Traffic | One address that [stops sending](#traffic-to-a-pools-clusters) to the lost region |
+| 2 | A hub that outlives the region | Clusters go on without the hub, but nothing here can be done without it. It has to be in neither region, or be restored elsewhere |
+| 3 | Saying that a region is lost | A cluster that doesn't answer [counts as having data](#6-clusterpool) and is kept. Somebody has to say it is gone, and what was there must not come back as a second primary |
+| 4 | A component's own failover | A copy that runs all the time, and a step that has it take over with the old one gone. [A move](#operations-a-pool-waits-for) needs both clusters, so it doesn't cover this |
 
-What has no data needs 1, 2, 3, 6 and 7. A database needs 4 and 5 too. How much may be lost is the database's to say: with a copy that is not synchronous, the last writes are.
+The last two are for databases. How much may be lost is the database's to say: with a copy that is not synchronous, the last writes are.
 
 What a failover would be:
 
 ```mermaid
 flowchart TD
     A["Clusters of eu stop answering"] --> B["Kept as they are:<br/>a lost connection is not a lost region"]
+    A -->|after makeUp.after| F["web-us grows by itself"]
     B --> C{"Somebody says<br/>that eu is lost"}
-    C -->|no, it comes back| Z["Nothing has moved"]
+    C -->|no, it comes back| Z["The database hasn't moved,<br/>and web-us shrinks back"]
     C -->|yes| D["The old side is shut out"]
     D --> E["The copy in us takes over"]
-    D --> F["web-us grows"]
     E --> G["Traffic goes to us"]
     F --> G
     G --> I["eu returns: its data is made again from us,<br/>and going back is a planned move"]
 ```
 
-*Why a person says so.* From the hub, a region that is lost and one that can't be reached look the same. Failing over in the second case leaves two primaries.
+*Why a person says so.* Clusters can be made on a guess, and a primary can't. From the hub, a region that is lost and one that can't be reached look the same. Failing over in the second case leaves two primaries.
 
 A failover that was never tried can't be relied on, so it should be possible to do one on purpose, as an Operation, with both regions there.
 
