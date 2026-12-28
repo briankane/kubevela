@@ -33,6 +33,7 @@ import (
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
@@ -127,6 +128,18 @@ func TestMigrate(t *testing.T) {
 		}
 	}
 	require.Equal(t, []interface{}{"vela:definitions:components:vela-system.aws-rds"}, shopDev["spec"].(map[string]interface{})["grants"])
+}
+
+func TestMigratingAgainKeepsWhatTheHubGrantsEveryProject(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: roles.ConfigName}}).Build()
+	in, err := loadMigration(context.Background(), c, "kubevela")
+	require.NoError(t, err)
+	res := planMigration(in)
+	for _, m := range res.Manifests {
+		require.NotEqual(t, "Config", m.Object["kind"], "applying it would undo what the hub's admins set")
+	}
+	require.Contains(t, strings.Join(res.Report, "\n"), "Config vela-system/access-roles is there already, and is left as it is")
 }
 
 func TestOnlyAnotherPersonAnswersAWaitingSession(t *testing.T) {
