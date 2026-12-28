@@ -41,7 +41,7 @@ import (
 func NewRevisionDiffCommand(c common.Args) *cobra.Command {
 	cmd := &cobra.Command{Use: "diff [app] [from] [to]", Short: "Show what differs between two revisions of an application.",
 		Long: "Show what differs between two revisions of an application, each given as its number or the version it was published as. With one " +
-			"it is compared with the application as it is now, and with none the two newest are compared. Two revisions can also differ in the " +
+			"it is compared with the application as it is now, and with none the one that runs is compared with the newest other one. Two revisions can also differ in the " +
 			"definitions they were deployed with. What a value was and is now is left out: --values shows them, but for those whose name says " +
 			"that they are secret, and with (long) for one that does not fit a line.",
 		Example: "vela revision diff shop\nvela revision diff shop v2\nvela revision diff shop v2 v3 --values",
@@ -102,7 +102,13 @@ func diffRevisions(ctx context.Context, r *ui.UI, cmd *cobra.Command, c common.A
 	case len(revs) == 1:
 		return fmt.Errorf("application %s has one revision, %s: %s %s %s compares it with the application as it is now", name, revs[0].Name, cmd.CommandPath(), name, shortRevision(name, revs[0].Name))
 	default:
-		from, to = &revs[len(revs)-2], &revs[len(revs)-1]
+		var again bool
+		if from, to, again, err = lastTwo(ctx, hub, client.ObjectKey{Namespace: ns, Name: name}, revs); err != nil {
+			return err
+		}
+		if again {
+			r.Notef("%s runs %s again, an earlier revision.", name, calledRevision(to))
+		}
 	}
 	if len(args) > 2 {
 		if to, err = revisionOf(name, revs, args[2]); err != nil {
@@ -138,6 +144,27 @@ func diffRevisions(ctx context.Context, r *ui.UI, cmd *cobra.Command, c common.A
 	table := changeTable(changes, values)
 	table.Empty = "Nothing differs."
 	return r.Print(cmd.Flag("output").Value.String(), changes, table)
+}
+
+// lastTwo are the newest of revs, which has two at least, and the one that runs. again is whether the one that runs is an
+// earlier one: an application that goes back to what it was gets no new revision.
+func lastTwo(ctx context.Context, hub client.Reader, app client.ObjectKey, revs []v1beta1.ApplicationRevision) (from, to *v1beta1.ApplicationRevision, again bool, err error) {
+	from, to = &revs[len(revs)-2], &revs[len(revs)-1]
+	is := &v1beta1.Application{}
+	if err := hub.Get(ctx, app, is); err != nil {
+		if kerrors.IsNotFound(err) {
+			return from, to, false, nil
+		}
+		return nil, nil, false, notPermitted(err)
+	}
+	if is.Status.LatestRevision == nil || is.Status.LatestRevision.Name == to.Name {
+		return from, to, false, nil
+	}
+	i := slices.IndexFunc(revs, func(r v1beta1.ApplicationRevision) bool { return r.Name == is.Status.LatestRevision.Name })
+	if i < 0 {
+		return from, to, false, nil
+	}
+	return to, &revs[i], true, nil
 }
 
 func shortRevision(app, name string) string { return strings.TrimPrefix(name, app+"-") }

@@ -96,14 +96,23 @@ func TestWhatDiffersBetweenRevisions(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, "[]", out)
 
+	// One that goes back to what it was runs that revision again.
+	app := &v1beta1.Application{}
+	require.NoError(t, h.Client.Get(context.Background(), client.ObjectKey{Namespace: "prod", Name: "shop"}, app))
+	app.Status.LatestRevision = &apicommon.Revision{Name: "shop-v9", Revision: 9}
+	require.NoError(t, h.Client.Status().Update(context.Background(), app))
+	out, said, err = diff("shop")
+	require.NoError(t, err)
+	require.Contains(t, said, "From shop-v11 to shop-v9")
+	require.Contains(t, said, "shop runs shop-v9 again, an earlier revision")
+	require.Regexp(t, `components\s+web\s+removed`, out)
+
 	_, _, err = diff()
 	require.Equal(t, ui.ExitCode(err), ui.CodeUsage)
 	_, _, err = diff("shop", "v3")
 	require.ErrorContains(t, err, "no revision v3")
 	_, _, err = diff("nothing")
 	require.ErrorContains(t, err, "has no revisions")
-	app := &v1beta1.Application{}
-	require.NoError(t, h.Client.Get(context.Background(), client.ObjectKey{Namespace: "prod", Name: "shop"}, app))
 	require.NoError(t, h.Client.Delete(context.Background(), app))
 	_, _, err = diff("shop", "v9")
 	require.ErrorContains(t, err, "give two of its revisions")

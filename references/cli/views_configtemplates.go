@@ -149,16 +149,8 @@ func configOfUsableTemplate(ctx context.Context, f velacmd.Factory, home, name s
 		return nil, err
 	}
 	if template.Schema != nil {
-		b, err := json.Marshal(options.Properties)
-		if err != nil {
-			return nil, err
-		}
-		given := map[string]interface{}{}
-		if err := json.Unmarshal(b, &given); err != nil {
-			return nil, err
-		}
-		if err := template.Schema.VisitJSON(given, openapi3.MultiErrors()); err != nil {
-			return nil, fmt.Errorf("the properties do not fit the template %s/%s: %w", home, name, config.SchemaProblems(err))
+		if err := config.CheckProperties(template.Schema, options.Properties); err != nil {
+			return nil, fmt.Errorf("the properties do not fit the template %s/%s: %w", home, name, err)
 		}
 	}
 	return &config.Config{Template: *template, Metadata: config.Metadata{
