@@ -155,6 +155,10 @@ func Conclude[T any](params *Params[T], got Outcome, err error) (*struct{}, erro
 	return &struct{}{}, nil
 }
 
+// RecordPlacements records where a deploy step has the components go that its topologies count the clusters of. For the
+// topologies and components it is about, it takes the place of what was recorded.
+type RecordPlacements func(topologies, components []string, at []common.ComponentPlacement)
+
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
 
@@ -190,6 +194,7 @@ const (
 	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
 	removeTargetKey         providertypes.ContextKey = "removeTarget"
 	clusterRolloutKey       providertypes.ContextKey = "clusterRollout"
+	recordPlacementsKey     providertypes.ContextKey = "recordPlacements"
 )
 
 // RuntimeParams is the params for runtime
@@ -207,6 +212,8 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
+	// RecordPlacements is there in a step of an Application only.
+	RecordPlacements RecordPlacements
 	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent and RemoveTarget are there in a step of an Operation
 	// only.
 	DispatchOperations DispatchOperations
@@ -312,6 +319,7 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, componentRenderKey, params.ComponentRender)
 	ctx = context.WithValue(ctx, componentHealthCheckKey, params.ComponentHealthCheck)
 	ctx = context.WithValue(ctx, workloadRenderKey, params.WorkloadRender)
+	ctx = context.WithValue(ctx, recordPlacementsKey, params.RecordPlacements)
 
 	ctx = context.WithValue(ctx, appKey, params.App)
 	ctx = context.WithValue(ctx, providertypes.LabelsKey, params.AppLabels)
@@ -373,6 +381,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if workloadRender, ok := ctx.Value(workloadRenderKey).(WorkloadRender); ok {
 		params.WorkloadRender = workloadRender
+	}
+	if record, ok := ctx.Value(recordPlacementsKey).(RecordPlacements); ok {
+		params.RecordPlacements = record
 	}
 	if app, ok := ctx.Value(appKey).(*v1beta1.Application); ok {
 		params.App = app

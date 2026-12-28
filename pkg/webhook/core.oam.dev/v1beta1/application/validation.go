@@ -1138,6 +1138,7 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	warnings = append(warnings, h.ValidateReplacedTypes(ctx, app)...)
 	errs = append(errs, h.ValidateWorkflow(ctx, app)...)
 	errs = append(errs, h.ValidateComponentNames(ctx, app)...)
+	errs = append(errs, validateClusterCounts(app)...)
 	errs = append(errs, h.ValidateTraitConflicts(ctx, app)...)
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)

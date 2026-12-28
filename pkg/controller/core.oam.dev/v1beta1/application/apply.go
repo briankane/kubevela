@@ -92,6 +92,8 @@ type AppHandler struct {
 	destinationRefusals destinationRefusals
 	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
 	blueprintGates blueprintGates
+	// placements are where the deploy steps of this reconcile have components go (reportPlacements).
+	placements recordedPlacements
 	// migrations are the components changing type through an Operation, or nil where there are none.
 	migrations *migrations
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).

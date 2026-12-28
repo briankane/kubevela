@@ -41,6 +41,22 @@ type TopologyPolicySpec struct {
 	// Namespace is the target namespace to deploy in the selected clusters.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// MinClusters is how many clusters each component needs. With fewer it runs where it can, and the
+	// Application's status says so. Exclusive to Clusters.
+	// +optional
+	MinClusters *int `json:"minClusters,omitempty"`
+	// Components are those whose clusters differ from the others'. Exclusive to Clusters.
+	// +optional
+	Components []ComponentClusters `json:"components,omitempty"`
+}
+
+// ComponentClusters is how many clusters one component of a topology goes to.
+type ComponentClusters struct {
+	// Name is the component's.
+	Name string `json:"name"`
+	// MinClusters takes the place of the topology's.
+	// +optional
+	MinClusters *int `json:"minClusters,omitempty"`
 }
 
 // Placement describes which clusters to be selected in this topology

@@ -16,6 +16,15 @@ template: {
 		clusters?: [...string]
 		// +usage=Specify the label selector for clusters
 		clusterLabelSelector?: [string]: string
+		// +usage=How many clusters each component needs. With fewer it runs where it can, and the status says so
+		minClusters?: int & >=0
+		// +usage=Components whose clusters differ from the others'
+		components?: [...{
+			// +usage=The component
+			name: string
+			// +usage=How many clusters it needs, in place of the number above
+			minClusters?: int & >=0
+		}]
 		// +usage=Ignore empty cluster error
 		allowEmpty?: bool
 		// +usage=Deprecated: Use clusterLabelSelector instead.

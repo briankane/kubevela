@@ -69,7 +69,7 @@ type DeployWorkflowStepExecutor interface {
 }
 
 // NewDeployWorkflowStepExecutor .
-func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, renderer oamprovidertypes.WorkloadRender, parameter DeployParameter) DeployWorkflowStepExecutor {
+func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, renderer oamprovidertypes.WorkloadRender, record oamprovidertypes.RecordPlacements, parameter DeployParameter) DeployWorkflowStepExecutor {
 	return &deployWorkflowStepExecutor{
 		cli:         cli,
 		af:          af,
@@ -77,6 +77,7 @@ func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply
 		healthCheck: healthCheck,
 		renderer:    renderer,
 		parameter:   parameter,
+		record:      record,
 	}
 }
 
@@ -87,6 +88,7 @@ type deployWorkflowStepExecutor struct {
 	healthCheck oamprovidertypes.ComponentHealthCheck
 	renderer    oamprovidertypes.WorkloadRender
 	parameter   DeployParameter
+	record      oamprovidertypes.RecordPlacements
 }
 
 // Deploy execute deploy workflow step
@@ -119,6 +121,9 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 			return false, "", err
 		}
 	}
+	if err := executor.recordPlacements(ctx, policies, components, placements); err != nil {
+		return false, "", err
+	}
 	components, err = pkgpolicy.ReplicateComponents(policies, components)
 	if err != nil {
 		return false, "", err
@@ -128,6 +133,20 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 	// for what its definitions read and write there (pkg/oam/renderscope).
 	ctx = renderscope.WithPlacements(ctx, pkgpolicy.PlacementNamespaces(placements, executor.af.Namespace))
 	return applyComponents(ctx, executor.apply, executor.healthCheck, components, placements, int(executor.parameter.Parallelism))
+}
+
+// recordPlacements records which clusters the components go to, where a topology counts them.
+func (executor *deployWorkflowStepExecutor) recordPlacements(ctx context.Context, policies []v1beta1.AppPolicy, components []common.ApplicationComponent, placements []v1alpha1.PlacementDecision) error {
+	topologies, at, err := pkgpolicy.CountedPlacements(ctx, executor.cli, executor.af.Namespace, policies, components, placements)
+	if err != nil || executor.record == nil {
+		return err
+	}
+	names := make([]string, len(components))
+	for i, c := range components {
+		names[i] = c.Name
+	}
+	executor.record(topologies, names, at)
+	return nil
 }
 
 func selectPolicies(policies []v1beta1.AppPolicy, policyNames []string) ([]v1beta1.AppPolicy, error) {

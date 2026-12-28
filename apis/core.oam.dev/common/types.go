@@ -488,6 +488,10 @@ type AppStatus struct {
 	// +optional
 	Dependencies []ComponentDependency `json:"dependencies,omitempty"`
 
+	// Placements are the clusters of each component that a topology policy counts the clusters of.
+	// +optional
+	Placements []ComponentPlacement `json:"placements,omitempty"`
+
 	// OperationStatus is what Operations recorded about the Application and its components with a
 	// write-status step, such as when each was last backed up. The Application controller never writes it.
 	// +optional
@@ -496,6 +500,19 @@ type AppStatus struct {
 	// PolicyStatus records the status of policy
 	// Deprecated This field is only used by EnvBinding Policy which is deprecated.
 	PolicyStatus []PolicyStatus `json:"policy,omitempty"`
+}
+
+// ComponentPlacement is where a topology policy last had a component go.
+type ComponentPlacement struct {
+	Component string `json:"component"`
+	// Topology is the name of the policy.
+	Topology string `json:"topology"`
+	// Clusters are those the component goes to, the hub being "local".
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
+	// MinClusters is how many clusters the component needs.
+	// +optional
+	MinClusters int `json:"minClusters,omitempty"`
 }
 
 // ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.

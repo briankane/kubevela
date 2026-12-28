@@ -1135,6 +1135,33 @@ spec:
                                 - time
                                 type: object
                               type: array
+                            placements:
+                              description: Placements are the clusters of each component
+                                that a topology policy counts the clusters of.
+                              items:
+                                description: ComponentPlacement is where a topology
+                                  policy last had a component go.
+                                properties:
+                                  clusters:
+                                    description: Clusters are those the component
+                                      goes to, the hub being "local".
+                                    items:
+                                      type: string
+                                    type: array
+                                  component:
+                                    type: string
+                                  minClusters:
+                                    description: MinClusters is how many clusters
+                                      the component needs.
+                                    type: integer
+                                  topology:
+                                    description: Topology is the name of the policy.
+                                    type: string
+                                required:
+                                - component
+                                - topology
+                                type: object
+                              type: array
                             policy:
                               description: |-
                                 PolicyStatus records the status of policy

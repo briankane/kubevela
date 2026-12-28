@@ -379,6 +379,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	handler.reportRecordRefusal(&app.Status)
 	handler.reportDestinationRefusals(&app.Status)
 	handler.reportBlueprintGates(&app.Status)
+	handler.reportPlacements(appFile, &app.Status)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedWorkflow, err))
