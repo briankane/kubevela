@@ -70,7 +70,7 @@ func WithinCeiling(role string, chain []*v1alpha1.Tenant, lookup RoleLookup) str
 			continue
 		}
 		if !ceilingCovers(t.Spec.Ceiling, want, lookup) {
-			return fmt.Sprintf("%s is outside tenant %s's ceiling", role, t.Name)
+			return fmt.Sprintf("%s is outside Tenant %s's ceiling", role, t.Name)
 		}
 	}
 	return ""
@@ -116,7 +116,7 @@ func DestinationWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster, env str
 			}
 		}
 		if !in {
-			return fmt.Sprintf("env %s on cluster %s is outside tenant %s's destinations", env, c.Name, t.Name)
+			return fmt.Sprintf("env %s on cluster %s is outside Tenant %s's destinations", env, c.Name, t.Name)
 		}
 	}
 	return ""
@@ -130,7 +130,7 @@ func ClusterWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster) string {
 	if roles.NothingAllowed(chain) {
 		return nothingAllowed(chain)
 	}
-	return fmt.Sprintf("cluster %s is outside the tenant's destinations", c.Name)
+	return fmt.Sprintf("cluster %s is outside the Tenant's destinations", c.Name)
 }
 
 func nothingAllowed(chain []*v1alpha1.Tenant) string {
@@ -150,7 +150,7 @@ func envMatches(patterns []string, env string) bool {
 func NameWithinCeiling(chain []*v1alpha1.Tenant, name string) string {
 	for _, t := range chain {
 		if len(t.Spec.ProjectNames) > 0 && !envMatches(t.Spec.ProjectNames, name) {
-			return fmt.Sprintf("project name %s is outside tenant %s's projectNames", name, t.Name)
+			return fmt.Sprintf("project name %s is outside Tenant %s's projectNames", name, t.Name)
 		}
 	}
 	return ""
