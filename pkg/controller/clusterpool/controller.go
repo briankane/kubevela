@@ -38,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilrand "k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -207,7 +208,11 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 	switch {
 	case going:
 	case pool.Spec.Autoscaling != nil:
+		from := pool.Status.DesiredReplicas
 		desired = size(pool.Spec.Autoscaling, &pool.Status, r.loads(ctx, pool.Spec.Autoscaling.Metrics, staying), time.Now())
+		if desired != from {
+			klog.InfoS("Autoscaling changed the size of a pool", "pool", klog.KObj(pool), "from", from, "to", desired, "members", len(staying), "metrics", pool.Status.Metrics)
+		}
 	default:
 		desired = ptr.Deref(pool.Spec.Replicas, 0)
 		pool.Status.Metrics, pool.Status.FewerSince, pool.Status.LastScaleTime = nil, nil, nil
