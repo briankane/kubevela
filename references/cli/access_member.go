@@ -39,7 +39,7 @@ type memberAnswer struct {
 }
 
 // askAsMember answers verb on thing for project from what the hub says is granted to it.
-func askAsMember(ctx context.Context, c client.Client, verb, thing, project string) (*told, error) {
+func askAsMember(ctx context.Context, c client.Client, verb, thing, project string) (*memberAnswer, error) {
 	group, resource, name, err := parseThing(thing)
 	if err != nil {
 		return nil, err
