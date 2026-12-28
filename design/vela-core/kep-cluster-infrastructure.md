@@ -3372,7 +3372,59 @@ Any change to the template replaces members, with two exceptions. `namePrefix` i
 
 **A template that does not work stops there.** If the new member is refused, never comes up, or an Application is not healthy on it, no old member is touched and `status.message` says which member waits and for what. An Application that was unhealthy or suspended before the change holds a replacement up in the same way. Putting the former template back removes the new member and keeps the old ones.
 
-**Open: moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. The design has no step for that yet.
+**Moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. [An Operation could do that](#operations-a-pool-waits-for).
+
+##### Operations a Pool Waits For
+
+> **Status:** proposed, not built. It comes after [placement by component](#which-clusters-each-component-goes-to).
+
+A pool can run an [Operation](keps/2.15-operations/README.md) on a member at a point in its life, and wait for it:
+
+```yaml
+kind: ClusterPool
+spec:
+  operations:
+    - { when: join, template: smoke-test, serviceAccountName: pool-operations }
+    - { when: beforeUpdate, template: check-backups, serviceAccountName: pool-operations }
+    - { when: afterUpdate, template: smoke-test, serviceAccountName: pool-operations }
+    - { when: beforeRemove, template: export-audit-log, serviceAccountName: pool-operations }
+```
+
+| `when` | The point | Until it is over |
+| --- | --- | --- |
+| `join` | A new member is connected and its blueprint is healthy | It is not opened to Applications, and no old member goes for it |
+| `beforeUpdate` | A member is about to be [changed in place](#in-place-or-a-new-cluster), by the pool or by a `ClusterRollout` | The member is not touched |
+| `afterUpdate` | That is done, and its blueprint is healthy | The next member waits |
+| `beforeRemove` | A member is to go, because the pool shrinks or replaces it | It stays, and stays open to Applications |
+
+Each creates one Operation beside the `SpokeCluster`, with `spec.clusters` set to it, as a plane's trigger does and under the same rules for who it runs as and who may name it. Several for one point run in the order they are listed.
+
+**A component brings its own move.** A pool can't know how a Postgres database gets to another cluster, and shouldn't have to. Its crate does, and ships a template for it, as it would for a [migration to another type](keps/2.15-operations/README.md): `attach.hook.move`, for components of that type. Before a member goes, KubeVela looks at which components have to leave it, and runs the template of each that has one, with the cluster it is on and the one [chosen for it](#which-clusters-each-component-goes-to). For Postgres that is:
+
+1. Start a copy in the new cluster that follows the old one, and wait until it has caught up.
+2. Hold writes, and let the copy take over.
+3. Send readers to it, and let writes go on.
+4. Remove the old one.
+
+Any other component moves as it does today: started on the new cluster, then taken off the old.
+
+| | How it works |
+| --- | --- |
+| **It fails, or is refused** | The member stays as it is, `status.message` names the Operation, and nothing is removed. Somebody restarts it, or skips it with `vela op skip`, as with [any hook](keps/2.15-operations/README.md) |
+| **It succeeds, or is skipped** | What holds a member is looked at all the same. An Operation that says it moved the data and left a volume claim behind has not freed the member |
+| **It needs an approval** | The pool waits for it. `drainTimeout` counts from when the Operations are over |
+| **How many at once** | As many as members that may go or change at once, by `updateStrategy` |
+| **A cluster is lost** | Nothing can be run on it, so no Operation is started. What was there comes back from a backup, or from a copy that was elsewhere already |
+
+A move was tried by hand with cloudnative-pg, from one cluster to a new one on a later Kubernetes: no acknowledged write was lost, and writes stood still twice, for 9 and 15 seconds. It takes a network between the two clusters, and an address for the database that belongs to neither.
+
+*Why the pool, and not a rollout's strategy.* A strategy says how a version reaches the fleet. A pool also shrinks and replaces members when there is no rollout.
+
+**Open:**
+
+- Whether a `SpokeCluster` in no pool has `operations` too.
+- Whether a deletion of the whole pool runs `beforeRemove`, or only says what is lost, as now.
+- Whether the time an Operation takes to move data counts towards the pool's size, since both clusters are paid for meanwhile.
 
 ##### What a Pool's Clusters Share
 
