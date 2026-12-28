@@ -38,11 +38,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/definition.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
 	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 // topFields are the regular fields a template declares at the top, but its
@@ -143,6 +145,7 @@ func v2Client(t *testing.T, crd bool, objs ...client.Object) client.Client {
 		mapper.Add(v2alpha1.DefinitionGroupVersionKind, meta.RESTScopeNamespace)
 	}
 	mapper.Add(v1beta1.SchemeGroupVersion.WithKind("Application"), meta.RESTScopeNamespace)
+	mapper.Add(v1beta1.SchemeGroupVersion.WithKind(v1beta1.DefinitionRevisionKind), meta.RESTScopeNamespace)
 	return fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(objs...).Build()
 }
 
@@ -180,6 +183,46 @@ output: {name: context.data.metadata.name}
 	template, err = LoadTrigger(context.Background(), v2Client(t, false, legacy), "cm")
 	require.NoError(t, err)
 	require.Equal(t, main, template)
+}
+
+// A trigger or an action stored as a Definition is pinned with @v<n> to
+// the Definition that revision holds; a pin with no such revision, or of a
+// legacy kind, which has none, is refused.
+func TestAV2TriggerOrActionIsPinnedByRevision(t *testing.T) {
+	const then = `parameter: {name: string}
+watch: {apiVersion: "v1", kind: "ConfigMap", name: parameter.name}
+schema: {name: string}
+output: {name: context.data.metadata.name}
+`
+	now := strings.Replace(then, `kind: "ConfigMap"`, `kind: "Secret"`, 1)
+	live, old := v2Definition(t, "trigger", "cm", now), v2Definition(t, "trigger", "cm", then)
+	rev := &v1beta1.DefinitionRevision{
+		ObjectMeta: metav1.ObjectMeta{Namespace: DefinitionNamespace, Name: "cm-v1", Labels: map[string]string{oam.LabelV2DefinitionName: "cm"}},
+		Spec:       v1beta1.DefinitionRevisionSpec{Revision: 1, DefinitionType: common.DefinitionV2Type, Definition: old},
+	}
+	legacy := &triggerv1alpha1.ActionDefinition{
+		ObjectMeta: metav1.ObjectMeta{Namespace: DefinitionNamespace, Name: "old-stamp"},
+		Spec:       triggerv1alpha1.ActionDefinitionSpec{Templates: map[string]string{"main.cue": stamp}},
+	}
+	cli := v2Client(t, true, live, rev, legacy)
+	ctx := context.Background()
+
+	pinned, err := LoadTrigger(ctx, cli, "cm@v1")
+	require.NoError(t, err)
+	want, err := v2engine.Program(&old.Spec)
+	require.NoError(t, err)
+	require.Equal(t, want, pinned)
+
+	current, err := LoadTrigger(ctx, cli, "cm")
+	require.NoError(t, err)
+	require.NotEqual(t, pinned, current)
+
+	_, err = LoadTrigger(ctx, cli, "cm@v2")
+	require.ErrorContains(t, err, "no revision 2 of trigger cm")
+	_, err = LoadAction(ctx, cli, "cm@v1")
+	require.ErrorContains(t, err, "revision 1 of cm is no action")
+	_, err = LoadAction(ctx, cli, "old-stamp@v1")
+	require.ErrorContains(t, err, "no revision 1 of action old-stamp")
 }
 
 // A crate carries the shipped triggers and actions as its members, as YAML,
