@@ -85,7 +85,7 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	tenantOf := "(request.namespace == " + platform + " ? " + platform + " : request.namespace.substring(" + fmt.Sprint(len(TenantNamespacePrefix)) + "))"
 	movedFrom := annotation("object", AnnotationMovedFrom)
 	// A move is a Project's creation; the controller gives it only what the old one held.
-	isMove := "(request.operation == 'CREATE' && " + movedFrom + " != '' && " + canUpdate(movedFrom) + " && " + canUpdate(tenantOf) + ")"
+	isMove := "request.operation == 'CREATE' && " + movedFrom + " != '' && " + canUpdate(movedFrom) + " && variables.tenantAdmin"
 	newNS := field("object", "namespace")
 	restart := annotation("object", AnnotationRestartRemoval)
 	isTenants := "(request.resource.resource == 'tenants')"
@@ -154,26 +154,31 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			name:       "vela-tenancy-project-fields",
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "projects", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			// Kubernetes bounds what one expression costs at two of these checks. A variable is costed by itself, and once.
+			variables: []admissionv1.Variable{
+				{Name: "hubAdmin", Expression: hubAdmin},
+				{Name: "tenantAdmin", Expression: canUpdate(tenantOf)},
+				{Name: "isMove", Expression: isMove}},
 			validations: []admissionv1.Validation{
 				{Expression: inTenantNS,
 					Message: "a Project lives in its Tenant's namespace, " + TenantNamespacePrefix + "<tenant>"},
-				{Expression: "!" + inTenantNS + " || request.operation != 'CREATE' || " + canUpdate(tenantOf),
+				{Expression: "!" + inTenantNS + " || request.operation != 'CREATE' || variables.tenantAdmin",
 					MessageExpression: "'creating a Project in Tenant ' + " + tenantOf + " + ' needs update on tenants/' + " + tenantOf},
-				{Expression: "!" + inTenantNS + " || request.operation != 'UPDATE' || (" + strings.Join(fieldsUnchanged, " && ") + ") || " + canUpdate(tenantOf),
+				{Expression: "!" + inTenantNS + " || request.operation != 'UPDATE' || (" + strings.Join(fieldsUnchanged, " && ") + ") || variables.tenantAdmin",
 					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins change a Project's " + strings.Join(tenantOwnedFields, ", ") + "; project admins change description, members and the environments under its name\""},
-				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || " + hubAdmin + " || " + isMove,
+				{Expression: "!" + inTenantNS + " || " + newNS + " == (request.operation == 'UPDATE' ? " + field("oldObject", "namespace") + " : null) || variables.hubAdmin || variables.isMove",
 					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
-				{Expression: "['" + strings.Join([]string{AnnotationEndWith, AnnotationMovedTo, AnnotationReleased}, "', '") + "'].all(k, object.?metadata.annotations[k] == (request.operation == 'UPDATE' ? oldObject.?metadata.annotations[k] : optional.none())) || " + hubAdmin,
+				{Expression: "['" + strings.Join([]string{AnnotationEndWith, AnnotationMovedTo, AnnotationReleased}, "', '") + "'].all(k, object.?metadata.annotations[k] == (request.operation == 'UPDATE' ? oldObject.?metadata.annotations[k] : optional.none())) || variables.hubAdmin",
 					Message: "how a Project ends, and what a move left, are KubeVela's to write: its Tenant's deletionPolicy says what happens to its namespace"},
-				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || " + hubAdmin,
+				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || variables.hubAdmin",
 					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
-				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || " + hubAdmin + " || " + isMove,
+				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || variables.hubAdmin || variables.isMove",
 					Message: "an environment's namespace, allowedDestinations and adoption reach outside the project's name: a hub admin sets them, or a move (vela project move) by an admin of both Tenants"},
 				{Expression: "!" + inTenantNS + " || object.?spec.?environments.orValue([]).all(e, !has(e.namespace) || !(e.namespace.startsWith('vela-') || e.namespace.startsWith('kube-')))",
 					Message: "namespaces starting vela- and kube- are reserved: an environment adopts another"},
 				{Expression: "!" + inTenantNS + " || object.?spec.?environments.orValue([]).all(e, has(e.namespace) || e.name == 'default' || size(" + tenantOf + ") + size(object.metadata.name) + size(e.name) + 2 <= 63)",
 					MessageExpression: "'an environment namespace, ' + " + tenantOf + " + '-' + object.metadata.name + '-<environment>, is longer than 63 characters'"},
-				{Expression: "!" + inTenantNS + " || " + field("object", "adoption") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "adoption") + " : null) || " + hubAdmin,
+				{Expression: "!" + inTenantNS + " || " + field("object", "adoption") + " == (request.operation == 'UPDATE' ? " + field("oldObject", "adoption") + " : null) || variables.hubAdmin",
 					Message: "spec.adoption says what KubeVela may write on a namespace something else owns: a hub admin sets it"},
 				{Expression: "!" + inTenantNS + " || " + newNS + " != null || size(" + tenantOf + ") + 1 + size(object.metadata.name) <= 63",
 					MessageExpression: "'the project namespace ' + " + tenantOf + " + '-' + object.metadata.name + ' is longer than 63 characters'"},
