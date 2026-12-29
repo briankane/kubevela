@@ -26,6 +26,12 @@ spec:
             - "--access-mode={{ .Values.tenancy.accessMode }}"
             - "--project-mode={{ .Values.tenancy.projectMode }}"
             - "--feature-gates=EnableTenants=true"
+            - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
+            - "--max-workflow-http-timeout={{ .Values.workflow.http.maxTimeout }}"
+            - "--max-workflow-http-response-bytes={{ .Values.workflow.http.maxResponseBytes | int64 }}"
+            - "--workflow-http-deny-config-template-name={{ .Values.workflow.httpDeny.configTemplateName | default "" }}"
+          env:
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {apiVersion: v1, fieldPath: metadata.namespace}}}
           ports:
             - {containerPort: 9443, name: https}
           readinessProbe:
