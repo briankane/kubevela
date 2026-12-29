@@ -218,6 +218,9 @@ func (r Runner) look(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1
 		is.Result, is.Message = v1beta1.PoolOperationRunning, "waiting for an approval"
 	default:
 		is.Result = v1beta1.PoolOperationRunning
+		if sc.Status.Connection == v1beta1.ConnectionStateDisconnected {
+			is.Message = "the cluster is not connected"
+		}
 	}
 	return false, nil
 }

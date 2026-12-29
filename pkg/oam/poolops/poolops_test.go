@@ -159,6 +159,22 @@ func TestOneThatFailedHoldsUntilItIsRestartedOrSkipped(t *testing.T) {
 	require.Len(t, h.started, 1)
 }
 
+func TestOneOnALostClusterSaysSo(t *testing.T) {
+	r := require.New(t)
+	h := newHub(t, entry(v1beta1.PoolBeforeRemove, "export"))
+	h.look(t, v1beta1.PoolBeforeRemove, "1")
+	h.sc.Status.Connection = v1beta1.ConnectionStateDisconnected
+	r.NoError(h.Client.Status().Update(context.Background(), h.sc))
+	over, says := h.look(t, v1beta1.PoolBeforeRemove, "1")
+	r.False(over)
+	r.Contains(says, "waiting for Operation "+h.sc.Status.PoolOperations[0].Operation+": the cluster is not connected")
+	h.reread(t)
+	h.sc.Status.Connection = v1beta1.ConnectionStateConnected
+	r.NoError(h.Client.Status().Update(context.Background(), h.sc))
+	_, says = h.look(t, v1beta1.PoolBeforeRemove, "1")
+	r.NotContains(says, "not connected")
+}
+
 func TestThoseOfOnePointRunOneAfterAnother(t *testing.T) {
 	h := newHub(t, entry(v1beta1.PoolJoin, "one"), entry(v1beta1.PoolBeforeRemove, "other"), entry(v1beta1.PoolJoin, "two"))
 	h.look(t, v1beta1.PoolJoin, "a")
