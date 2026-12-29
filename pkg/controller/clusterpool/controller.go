@@ -199,9 +199,9 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		}
 	}
 	staying := stay(members)
-	says, err := r.bring(ctx, staying)
+	says, err := r.bring(ctx, pool, staying)
 	if err != nil {
-		return reconcile.Result{}, err
+		failed("", err)
 	}
 	errs = append(errs, says...)
 
@@ -397,9 +397,9 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 		if !ok {
 			return nil
 		}
-		over, waits, err := r.operations().Over(ctx, pool, m.spoke, v1beta1.PoolJoin, string(v1beta1.PoolJoin))
-		if err != nil || !over {
-			m.message = waits
+		is, err := r.operations().Over(ctx, pool, m.spoke, v1beta1.PoolJoin, string(v1beta1.PoolJoin))
+		if err != nil || !is.Over {
+			m.message = is.Says
 			return err
 		}
 		placed, err := r.place(ctx, pool, m)
@@ -643,12 +643,12 @@ func (r *Reconciler) leave(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 				return false, err
 			}
 		}
-		over, waits, err := r.operations().Over(ctx, pool, m.spoke, v1beta1.PoolBeforeRemove, since)
+		is, err := r.operations().Over(ctx, pool, m.spoke, v1beta1.PoolBeforeRemove, since)
 		if err != nil {
 			return false, err
 		}
-		if !over {
-			m.message = "to be removed, but " + waits
+		if !is.Over {
+			m.message = "to be removed, but " + is.Says
 			return false, nil
 		}
 	}

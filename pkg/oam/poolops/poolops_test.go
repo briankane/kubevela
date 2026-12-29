@@ -81,9 +81,9 @@ func (h *hub) reread(t *testing.T) {
 func (h *hub) look(t *testing.T, when v1beta1.ClusterPoolOperationWhen, change string) (bool, string) {
 	t.Helper()
 	h.reread(t)
-	is, says, err := h.Over(context.Background(), h.pool, h.sc, when, change)
+	is, err := h.Over(context.Background(), h.pool, h.sc, when, change)
 	require.NoError(t, err)
-	return is, says
+	return is.Over, is.Says
 }
 
 // ends has the last one started end in phase.
@@ -252,11 +252,11 @@ func TestOneOfThatNameThatSomebodyElseMadeDoesNotCount(t *testing.T) {
 		cli := fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithStatusSubresource(&v1beta1.SpokeCluster{}).WithObjects(h.sc.DeepCopy(), op).Build()
 		sc := &v1beta1.SpokeCluster{}
 		require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(h.sc), sc))
-		over, says, err := (Runner{Client: cli, Live: cli}).Over(context.Background(), h.pool, sc, v1beta1.PoolBeforeRemove, "a")
+		is, err := (Runner{Client: cli, Live: cli}).Over(context.Background(), h.pool, sc, v1beta1.PoolBeforeRemove, "a")
 		require.NoError(t, err)
-		require.Equal(t, what == "nothing", over, what)
-		if !over {
-			require.Contains(t, says, "another Operation has its name", what)
+		require.Equal(t, what == "nothing", is.Over, what)
+		if !is.Over {
+			require.Contains(t, is.Says, "another Operation has its name", what)
 		}
 	}
 }

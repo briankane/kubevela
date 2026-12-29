@@ -243,3 +243,80 @@ func TestADeletedPoolRunsThemOnEveryMemberThatWasInUse(t *testing.T) {
 	w.turn(8)
 	require.Empty(t, w.spokes())
 }
+
+func TestTheOneThatWasPickedStaysPicked(t *testing.T) {
+	w := newWorld(t, runs(v1beta1.PoolBeforeRemove))
+	w.turn(8)
+	w.resize(1)
+	w.turn(3)
+	started := w.operations(v1beta1.PoolBeforeRemove)
+	require.Len(t, started, 1)
+	w.down = func(sc *v1beta1.SpokeCluster) bool { return started[sc.Name] == nil }
+	w.turn(4)
+	require.Len(t, w.operations(v1beta1.PoolBeforeRemove), 1, "one that is not ready would have gone first")
+	w.end(v1beta1.PoolBeforeRemove, v2alpha1.OperationPhaseSucceeded)
+	w.turn(8)
+	for name := range started {
+		require.NotContains(t, w.names(), name)
+	}
+}
+
+func TestAMemberIsNotChangedUntilWhatComesBeforeIsOver(t *testing.T) {
+	w := growing(t, runs(v1beta1.PoolBeforeUpdate))
+	w.edit(asks("3", "10.0.0.0/16", "info"))
+	w.turn(4)
+	require.Zero(t, w.having(`"nodes":"3"`))
+	started := w.operations(v1beta1.PoolBeforeUpdate)
+	require.Len(t, started, 1, "one after the other")
+	require.Equal(t, 1, w.end(v1beta1.PoolBeforeUpdate, v2alpha1.OperationPhaseFailed))
+	w.turn(3)
+	require.Zero(t, w.having(`"nodes":"3"`))
+	for name, ops := range started {
+		require.Equal(t, "Ready: to be updated, but Operation "+ops[0].Name+" failed", w.message(name))
+		w.skip(w.operations(v1beta1.PoolBeforeUpdate)[name][0])
+	}
+	w.turn(4)
+	require.Equal(t, 1, w.having(`"nodes":"3"`))
+	require.Equal(t, 1, w.end(v1beta1.PoolBeforeUpdate, v2alpha1.OperationPhaseSucceeded))
+	w.watch(10, w.updated(2))
+	require.Equal(t, 2, w.having(`"nodes":"3"`))
+	for _, sc := range w.spokes() {
+		require.NotContains(t, sc.Annotations, v1beta1.AnnotationPoolMemberUpdating)
+	}
+
+	// What ran the last time it was changed to this is not of this time.
+	w.edit(asks("1", "10.0.0.0/16", "info"))
+	for range 2 {
+		w.turn(4)
+		require.Equal(t, 1, w.end(v1beta1.PoolBeforeUpdate, v2alpha1.OperationPhaseSucceeded))
+	}
+	w.turn(4)
+	w.edit(asks("3", "10.0.0.0/16", "info"))
+	w.turn(4)
+	require.Zero(t, w.having(`"nodes":"3"`))
+	require.Equal(t, 1, w.end(v1beta1.PoolBeforeUpdate, v2alpha1.OperationPhaseSucceeded))
+}
+
+func TestTheNextIsChangedOnceWhatComesAfterIsOver(t *testing.T) {
+	w := growing(t, nil)
+	w.edit(asks("2", "10.0.0.0/16", "info"))
+	w.watch(10, w.updated(2))
+	w.edit(runs(v1beta1.PoolAfterUpdate))
+	w.turn(4)
+	require.Empty(t, w.operations(v1beta1.PoolAfterUpdate), "those there were changed before it was added")
+	w.edit(asks("3", "10.0.0.0/16", "info"))
+	w.turn(6)
+	require.Equal(t, 1, w.having(`"nodes":"3"`))
+	started := w.operations(v1beta1.PoolAfterUpdate)
+	require.Len(t, started, 1)
+	for name, ops := range started {
+		require.Equal(t, "Ready: updated, but waiting for Operation "+ops[0].Name, w.message(name))
+	}
+	for range 2 {
+		require.Equal(t, 1, w.end(v1beta1.PoolAfterUpdate, v2alpha1.OperationPhaseSucceeded))
+		w.turn(6)
+	}
+	require.Equal(t, 2, w.having(`"nodes":"3"`))
+	require.Zero(t, w.end(v1beta1.PoolAfterUpdate, v2alpha1.OperationPhaseSucceeded))
+	require.Empty(t, w.pool().Status.Message)
+}

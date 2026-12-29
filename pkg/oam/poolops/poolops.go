@@ -22,6 +22,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	celengine "github.com/kubevela/pkg/cel"
 	corev1 "k8s.io/api/core/v1"
@@ -55,15 +57,24 @@ func Has(pool *v1beta1.ClusterPool, when v1beta1.ClusterPoolOperationWhen) bool 
 	return slices.ContainsFunc(pool.Spec.Operations, func(o v1beta1.ClusterPoolOperation) bool { return o.When == when })
 }
 
-// Over runs what pool has at when for sc, one after another, and is true once each has succeeded or was skipped. Until then
-// it says what it waits for. change tells one time from another: each has Operations of its own. What came of them is
+// State is whether what a pool runs at a point is over.
+type State struct {
+	// Over is that each has succeeded or was skipped.
+	Over bool
+	// Failed is that one ended otherwise, and somebody has to restart or skip it.
+	Failed bool
+	// Says is what is waited for.
+	Says string
+}
+
+// Over runs what pool has at when for sc, one after another. change tells one time from another: each has Operations of its own. What came of them is
 // kept in sc's status, which is refused with a conflict where sc has changed since it was read.
-func (r Runner) Over(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1.SpokeCluster, when v1beta1.ClusterPoolOperationWhen, change string) (bool, string, error) {
+func (r Runner) Over(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1.SpokeCluster, when v1beta1.ClusterPoolOperationWhen, change string) (State, error) {
 	if !Has(pool, when) {
-		return true, "", nil
+		return State{Over: true}, nil
 	}
 	if waits, err := r.earlier(ctx, sc, when, change); err != nil || waits != "" {
-		return false, waits, err
+		return State{Says: waits}, err
 	}
 	for _, o := range pool.Spec.Operations {
 		if o.When != when {
@@ -71,7 +82,7 @@ func (r Runner) Over(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1
 		}
 		name, err := nameOf(sc, o, change)
 		if err != nil {
-			return false, "", err
+			return State{}, err
 		}
 		if i := recorded(sc, name); i >= 0 && over(sc.Status.PoolOperations[i].Result) {
 			continue
@@ -79,19 +90,66 @@ func (r Runner) Over(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1
 		is := v1beta1.SpokeClusterPoolOperation{Operation: name, When: when, For: change, Template: o.Template}
 		going, err := r.look(ctx, pool, sc, o, &is)
 		if err != nil {
-			return false, "", err
+			return State{}, err
 		}
 		if going {
-			return true, "", nil
+			return State{Over: true}, nil
 		}
 		if err := r.record(ctx, sc, is); err != nil {
-			return false, "", err
+			return State{}, err
 		}
 		if !over(is.Result) {
-			return false, says(is), nil
+			return State{Failed: is.Result == v1beta1.PoolOperationFailed, Says: says(is)}, nil
 		}
 	}
-	return true, "", nil
+	return State{Over: true}, nil
+}
+
+// BeforeUpdate runs what pool has for sc before it is changed in place to what to tells from others.
+func (r Runner) BeforeUpdate(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1.SpokeCluster, to string) (State, error) {
+	if !Has(pool, v1beta1.PoolBeforeUpdate) {
+		return State{Over: true}, nil
+	}
+	since, is, _ := strings.Cut(sc.Annotations[v1beta1.AnnotationPoolMemberUpdating], " ")
+	if since == "" || is != to {
+		since = time.Now().UTC().Format(time.RFC3339Nano)
+		if err := clusterpool.Annotate(ctx, r.Client, sc, v1beta1.AnnotationPoolMemberUpdating, since+" "+to); err != nil {
+			return State{}, err
+		}
+	}
+	return r.Over(ctx, pool, sc, v1beta1.PoolBeforeUpdate, since)
+}
+
+// Updated notes in sc, for the caller to write with the change or ahead of it, that it is changed in place.
+func Updated(pool *v1beta1.ClusterPool, sc *v1beta1.SpokeCluster) {
+	delete(sc.Annotations, v1beta1.AnnotationPoolMemberUpdated)
+	if Has(pool, v1beta1.PoolAfterUpdate) {
+		metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberUpdated, time.Now().UTC().Format(time.RFC3339Nano))
+	}
+}
+
+// AfterUpdate runs what pool has for sc, which is healthy, since it was changed in place.
+func (r Runner) AfterUpdate(ctx context.Context, pool *v1beta1.ClusterPool, sc *v1beta1.SpokeCluster) (State, error) {
+	since := sc.Annotations[v1beta1.AnnotationPoolMemberUpdated]
+	if since == "" {
+		return State{Over: true}, nil
+	}
+	is, err := r.Over(ctx, pool, sc, v1beta1.PoolAfterUpdate, since)
+	if err != nil || !is.Over {
+		return is, err
+	}
+	return is, r.Forget(ctx, sc)
+}
+
+// Forget has sc wait for nothing that is run before or after an update.
+func (r Runner) Forget(ctx context.Context, sc *v1beta1.SpokeCluster) error {
+	was := sc.DeepCopy()
+	delete(sc.Annotations, v1beta1.AnnotationPoolMemberUpdating)
+	delete(sc.Annotations, v1beta1.AnnotationPoolMemberUpdated)
+	if len(sc.Annotations) == len(was.Annotations) {
+		return nil
+	}
+	return client.IgnoreNotFound(clusterrequires.Patch(ctx, r.Client, sc, was, false))
 }
 
 // earlier says what of an earlier change still runs. One that failed is not waited for.

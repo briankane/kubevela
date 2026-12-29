@@ -35,6 +35,11 @@ const (
 	// AnnotationPoolMemberGoing says when a member was picked to go that stays, open to Applications, until what the pool runs
 	// before that is over.
 	AnnotationPoolMemberGoing = "clusterpool.core.oam.dev/going-at"
+	// AnnotationPoolMemberUpdating says when a member was picked to be changed in place, and to what, while it waits for what the
+	// pool runs before that.
+	AnnotationPoolMemberUpdating = "clusterpool.core.oam.dev/updating-at"
+	// AnnotationPoolMemberUpdated says when a member was changed in place that has what the pool runs after that to come.
+	AnnotationPoolMemberUpdated = "clusterpool.core.oam.dev/updated-at"
 	// AnnotationPoolMemberDrained says when Applications had left a member that goes, or had had their time to.
 	AnnotationPoolMemberDrained = "clusterpool.core.oam.dev/drained-at"
 	// AnnotationPoolMemberTemplate marks a member with the template it was made from.
