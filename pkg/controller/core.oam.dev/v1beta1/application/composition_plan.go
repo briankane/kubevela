@@ -92,6 +92,11 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	if err != nil {
 		return nil, err
 	}
+	// A preview's reads count against the same APIs, so its process holds
+	// to the same limits.
+	if err := limitCompositionHosts(ctx, cli); err != nil {
+		return nil, err
+	}
 	ctx = velaconfig.WithConsumerNamespace(ctx, app.Namespace)
 	var out []ComponentPlan
 	kept := map[string]bool{}

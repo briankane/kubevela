@@ -21,7 +21,7 @@ template: {
 			// +usage=The window the corrections are counted in, a duration such as 1h. 1h when unset.
 			window?: string & =~"^([0-9]+(ns|us|ms|s|m|h))+$"
 		}
-		// +usage=How many requests a second compositions on this controller may send each host, so Applications sharing an API stay inside its rate limit. A host not listed is not limited.
+		// +usage=How many requests a second compositions may send each host, so Applications sharing an API stay inside its rate limit. Each process sending them (a controller replica, the API server or CLI previewing) holds to it on its own. A host not listed is not limited.
 		rateLimits: *[] | [...{
 			// +usage=The host name, such as api.github.com
 			host: string & =~"^[A-Za-z0-9]([-.A-Za-z0-9]*[A-Za-z0-9])?$"
