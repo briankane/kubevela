@@ -37,13 +37,15 @@ import (
 )
 
 // things is an API of named things: PUT makes or changes one, GET reads it,
-// DELETE removes it. failDelete answers every DELETE with 500.
+// DELETE removes it. failDelete answers every DELETE with 500; down drops
+// every connection unanswered.
 type things struct {
 	mu         sync.Mutex
 	items      map[string]string
 	calls      []string
 	failDelete bool
 	failPut    bool
+	down       bool
 }
 
 func (a *things) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +53,9 @@ func (a *things) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	name := strings.TrimPrefix(r.URL.Path, "/things/")
 	a.calls = append(a.calls, r.Method+" "+name)
+	if a.down {
+		panic(http.ErrAbortHandler)
+	}
 	switch r.Method {
 	case http.MethodPut:
 		if a.failPut {
