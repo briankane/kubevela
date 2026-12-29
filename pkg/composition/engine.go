@@ -160,6 +160,10 @@ type Engine struct {
 	// Unsaved keeps records Store refused until the next reconcile; nil
 	// keeps none.
 	Unsaved *UnsavedRecords
+	// RunScope, when set, is given the context of every #apply, #read and
+	// #delete with the definition it runs, so the calls it makes are
+	// checked against what that definition may use.
+	RunScope func(ctx context.Context, def *Definition) context.Context
 
 	// secret is the values written to Secrets, which nothing else this
 	// engine records or returns may hold.

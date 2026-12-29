@@ -137,3 +137,14 @@ func TestAPlanStopsAtWhatTheCreateReturns(t *testing.T) {
 	require.Equal(t, ActionCreate, p.Changes[0].Action)
 	require.Equal(t, []string{"x: what follows needs the API's answer to the change, known after apply"}, p.Waiting)
 }
+
+// A part whose calls fail is named with why, rather than planned as though
+// nothing would change.
+func TestAPlanNamesWhatItCouldNotRun(t *testing.T) {
+	f, props := planFixture(t)
+	props["base"] = "nope://refused"
+	p := f.plan(t, props)
+	require.Empty(t, p.Changes)
+	require.Len(t, p.Waiting, 1)
+	require.Contains(t, p.Waiting[0], "nope://refused")
+}

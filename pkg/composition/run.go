@@ -282,6 +282,9 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 			ctx = callmode.With(ctx, callmode.Mode{ReadOnly: adoptOnly})
 		}
 	}
+	if e.RunScope != nil {
+		ctx = e.RunScope(ctx, def)
+	}
 	v, err := e.Compiler.CompileString(ctx, src)
 	if err != nil {
 		return cue.Value{}, err

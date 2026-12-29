@@ -79,6 +79,11 @@ type compositionRuns struct {
 // tracker write lost is kept by the next one.
 var unsavedCompositionRecords = composition.NewUnsavedRecords()
 
+// CompositionRunScope is given every composition run's context with the
+// definition it runs (composition.Engine's RunScope), for the controller and
+// for plans; nil leaves the context as it is.
+var CompositionRunScope func(ctx context.Context, def *composition.Definition) context.Context
+
 // compositions returns this reconcile's engine, made on first use. The
 // renderer for plain inner parts is set once a render has an Appfile.
 func (h *AppHandler) compositions() *compositionRuns {
@@ -97,6 +102,7 @@ func (h *AppHandler) compositions() *compositionRuns {
 				ReadInterval: common2.CompositionReadInterval,
 				Secrets:      compositionSecrets{cli: h.Client},
 				Unsaved:      unsavedCompositionRecords,
+				RunScope:     CompositionRunScope,
 			},
 		}
 	}

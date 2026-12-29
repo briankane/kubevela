@@ -156,3 +156,24 @@ func TestCallModeHoldsBackChangingCalls(t *testing.T) {
 	require.Equal(t, []callmode.Call{{Method: "POST", URL: srv.URL + "/x"}}, plan.Calls())
 	require.Equal(t, []string{"GET"}, methods, "only the read reached the server")
 }
+
+func TestDoPrefersTheResolverTheContextCarries(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, r.Header.Get("Authorization"))
+	}))
+	defer server.Close()
+	withResolver(t, fakeResolver{"github": {Scheme: httpauth.Bearer, Identity: "hub", Values: map[string]any{"token": "hub"}}})
+	ctx := WithCredentialResolver(context.Background(),
+		fakeResolver{"github": {Scheme: httpauth.Bearer, Identity: "project", Values: map[string]any{"token": "project"}}})
+
+	out, err := Do(ctx, authed(server.URL, "github"))
+	require.NoError(t, err)
+	require.Equal(t, "Bearer project", out.Returns.Body)
+
+	out, err = Do(context.Background(), authed(server.URL, "github"))
+	require.NoError(t, err)
+	require.Equal(t, "Bearer hub", out.Returns.Body)
+
+	_, err = Do(WithCredentialResolver(context.Background(), fakeResolver{}), authed(server.URL, "github"))
+	require.ErrorContains(t, err, `credentials from config "github": not found`)
+}
