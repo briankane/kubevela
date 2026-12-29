@@ -57,8 +57,10 @@ var BuiltinEffects = map[string]map[string]string{
 	"vela/config":     merged(effect(cuexruntime.EffectRead, "#ReadConfig"), effect(cuexruntime.EffectList, "#ListConfig")),
 	"vela/velaconfig": effect(cuexruntime.EffectRead, "#Read"),
 	"vela/registry":   effect(cuexruntime.EffectRead, "#ReadFile"),
-	"vela/terraform":  effect(cuexruntime.EffectRead, "#GetConnectionStatus"),
-	"vela/metrics":    effect(cuexruntime.EffectRead, "#PromCheck"),
+	// What a composition does within its own component; the type of a part it asks for is checked as it is found.
+	"vela/composition": effect(cuexruntime.EffectNone, "#Diff", "#Record", "#Forget", "#Claim", "#Component", "#Wait"),
+	"vela/terraform":   effect(cuexruntime.EffectRead, "#GetConnectionStatus"),
+	"vela/metrics":     effect(cuexruntime.EffectRead, "#PromCheck"),
 	"vela/multicluster": merged(effect(cuexruntime.EffectRead, "#GetPlacementsFromTopologyPolicies"),
 		effect(cuexruntime.EffectList, "#ListClusters")),
 	"vela/oam": effect(cuexruntime.EffectRead, "#LoadComponets", "#LoadComponetsInOrder", "#LoadPolicies", "#RenderComponent"),
@@ -86,7 +88,7 @@ func declared(path string, fn cuexruntime.Function) cuexruntime.Function {
 
 // groupsByFunction are what the built-in packages' functions work with, by name, since vela/op repeats the others'.
 var groupsByFunction = map[string]string{
-	"#Get": "objects", "#Read": "objects", "#List": "objects", "#Apply": "objects", "#ApplyInParallel": "objects", "#Patch": "objects", "#Delete": "objects",
+	"#Get": "objects", "#Read": "objects", "#List": "objects", "#Apply": "objects", "#ApplyInParallel": "objects", "#Patch": "objects", "#Delete": "objects", "#WriteSecret": "objects",
 	"#ReadConfig": "configs", "#ListConfig": "configs", "#CreateConfig": "configs", "#DeleteConfig": "configs",
 	"#Do": "network", "#HTTPDo": "network", "#SendEmail": "notifications",
 	"#ApplyComponent": "applications", "#RenderComponent": "applications", "#LoadComponets": "applications", "#LoadComponetsInOrder": "applications",
