@@ -3953,7 +3953,7 @@ components:
 
 ##### Traffic to a Pool's Clusters
 
-> **Status:** proposed. The shape below is agreed, and nothing of it is built.
+> **Status:** proposed. The shape below is agreed. The hub's own load balancer has been tried as a prototype; the rest isn't built.
 
 KubeVela places Applications on a pool's clusters, and doesn't send visitors to them. A pool needs an address in front of it that takes in a cluster once the component is healthy there, and stops sending to it before it is drained. KubeVela keeps the list of clusters for that, and stays out of the way of the traffic itself.
 
@@ -3983,13 +3983,31 @@ A pool can have a public cloud load balancer and an internal one, one for each r
 
 - When the hub is down or being upgraded, nobody reaches the Application through it, though the Application still runs on every cluster.
 - All of its traffic goes through the hub's nodes.
-- It knows a cluster is unwell only when KubeVela does. A cloud load balancer checks for itself, every few seconds.
+- KubeVela checks the clusters for it, so while KubeVela is down a cluster that stops answering stays on the list. A cloud load balancer checks for itself.
+- Requests already on their way to a cluster that dies wait until they time out.
 - The clusters see the hub's address rather than the visitor's.
 - A cluster has to have an IP address, and AWS gives its load balancers names. Those need a proxy on the hub, such as Envoy, or a cloud load balancer in front.
 
+**What the prototype showed**, on k3d with two clusters behind the hub's Service and 50 requests a second:
+
+| What happened | Requests that failed | How long |
+| --- | --- | --- |
+| A cluster joins the pool | 0 | On the list 5s after its component was applied |
+| A cluster leaves the pool | 0 | Off the list in 2s, its component removed 10s later |
+| The component moves to the other cluster (`moveOff`) | 0 | 8s, start to finish |
+| KubeVela is down for 75s | 0 | Nothing to notice |
+| A cluster drops off the network | 203 of 850 | Off the list in 9s |
+| The only cluster it is on hangs, `startElsewhereAfter: 1m` | All, until it runs on the other | 1m51s: 40s to notice, 71s to wait and start |
+| A cluster hangs, with another beside it | About half, until it is off the list | Off the list in about 5s, or 7s after KubeVela starts if it was down too |
+
+Two things it settled:
+
+- **The check has to be a real request.** A machine that hangs still accepts connections, so a check that only connects never takes it off. HTTP Services are asked for a page, by default `/`.
+- **Removing waits for the list.** What a component leaves behind on a cluster is kept while the cluster is on the list, and for 10 seconds after, so requests under way can finish.
+
 Use an external load balancer for anything that needs high availability, spans regions, or that people outside the company depend on.
 
-To settle: how a pool names what is in front of it (a load balancer that is [shared infrastructure](#shared-infrastructure) outlives the pool, which is what an address needs), how long to wait after taking a cluster off the list before draining it, and who may use which hostname.
+To settle: how a pool names what is in front of it (a load balancer that is [shared infrastructure](#shared-infrastructure) outlives the pool, which is what an address needs), how a cloud load balancer reads the list, and who may use which hostname.
 
 ### Fleet Scale Controls
 
