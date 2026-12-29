@@ -239,7 +239,7 @@ A proof of concept was built on this design. Each section says what was proved, 
 | Pools: scaling, replacement, held by minimums and by data | Built, proved on k3d. Autoscaling was not tried on the present engine |
 | VelaUX pages and the [CLI](#as-built) | Built |
 | [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
-| [Placement by component](#which-clusters-each-component-goes-to) | Built, VelaUX included, and in part proved on k3d. A k3d run of the rest is left |
+| [Placement by component](#which-clusters-each-component-goes-to) | Built and proved on k3d, VelaUX included |
 | [Operations a pool waits for](#operations-a-pool-waits-for), [failovers](#failovers), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
 | [Losing a region](#losing-a-region) with a database in it | Proposed. The database's part was tried by hand on k3d |
 | [Several regions at once](#several-regions-at-once) | Later |
@@ -3431,7 +3431,7 @@ A `ClusterPool` keeps a number of clusters made from one template. Each member i
 | Which goes when there are too many | Sets up the planes of its blueprint, and says how it is |
 | When a member is drained, and deleted | Takes down its planes, then the real cluster |
 
-> **Status:** built in the POC and proved on k3d with vClusters: members that make themselves, scaling, replacement, `properties` changed on the members with none replaced, a rollout that has the pool replace them, and members with data kept while the pool shrinks or is deleted. Not tried: autoscaling on this engine.
+> **Status:** built in the POC and proved on k3d with vClusters: members that make themselves, scaling, replacement, `properties` changed on the members with none replaced, a rollout that has the pool replace them, and members with data or that a minimum needs kept while the pool shrinks, is rolled or is deleted. Not tried: autoscaling on this engine.
 
 ```yaml
 apiVersion: core.oam.dev/v1beta1
@@ -3623,7 +3623,11 @@ Any change to the template replaces members, with two exceptions. `namePrefix` i
 
 The database was upgraded by hand, not through a rollout or a pool. A short wait is left at each switch of the primary, so clients have to retry.
 
-**Moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. [An Operation could do that](#operations-a-pool-waits-for).
+**Moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. A rollout passes it over, names the claims and updates the rest of the pool. Once the data is gone, another rollout replaces it. [An Operation could move it](#operations-a-pool-waits-for).
+
+![A finished rollout in VelaUX, with one of three clusters skipped](../resources/cluster-infrastructure/rollout-skipped.png)
+
+*Two of a pool's three vClusters were replaced. The third is skipped for the claim on it. From the k3d run.*
 
 ##### Operations a Pool Waits For
 
@@ -4553,7 +4557,7 @@ flowchart LR
 
 ##### Which Clusters Each Component Goes To
 
-> **Status:** agreed and built. `maxClusters`, moving, `placements()`, starting elsewhere and being placed again are proved on k3d clusters. Matching labels, `with`, planes for each component and pools held at a minimum are tested in code, not yet run on a cluster.
+> **Status:** agreed and built. All of it is proved on k3d clusters, pools held at a minimum included.
 A topology policy sends every component to every cluster it matches. It can also say how many clusters each component needs, how many it may have, and which of the matching ones suit it:
 
 ```yaml
