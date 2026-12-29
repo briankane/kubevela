@@ -94,6 +94,20 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 	return res, nil
 }
 
+// knownAfterApply is why a plan stops at a part it did plan.
+const knownAfterApply = "what follows needs the API's answer to the change, known after apply"
+
+// Unplanned are the parts of Waiting nothing could be planned for, which leaves out those a planned change will answer.
+func (p *PlanResult) Unplanned() []string {
+	var out []string
+	for _, w := range p.Waiting {
+		if !strings.HasSuffix(w, ": "+knownAfterApply) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 // waiting names where the plan stopped: each unsettled part none of whose
 // parts is unsettled too. One that made a planned call stopped on what the
 // call returns, which only the apply learns: an identity the server assigns,
@@ -119,7 +133,7 @@ func (e *Engine) waiting(plan *callmode.Plan) []string {
 		}
 		switch {
 		case planned[partKey(entry.Path, entry.Cluster)]:
-			out = append(out, entry.Path+": what follows needs the API's answer to the change, known after apply")
+			out = append(out, entry.Path+": "+knownAfterApply)
 		case entry.Message != "":
 			out = append(out, entry.Path+": "+entry.Message)
 		}
@@ -304,8 +318,11 @@ func TerraformJSON(app string, plans ...*PlanResult) ([]byte, error) {
 	out := struct {
 		FormatVersion   string `json:"format_version"`
 		ResourceChanges []rc   `json:"resource_changes"`
-	}{FormatVersion: "1.2", ResourceChanges: []rc{}}
+		// Complete is false where the plan could not see everything, as Terraform has it: more may change.
+		Complete bool `json:"complete"`
+	}{FormatVersion: "1.2", ResourceChanges: []rc{}, Complete: true}
 	for _, p := range plans {
+		out.Complete = out.Complete && len(p.Waiting) == 0
 		for i := range p.Changes {
 			c := p.Changes[i]
 			out.ResourceChanges = append(out.ResourceChanges, rc{Address: Address(app, c), Mode: "managed", Type: c.Type,

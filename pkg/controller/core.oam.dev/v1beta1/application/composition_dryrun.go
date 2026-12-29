@@ -69,13 +69,14 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 	for _, p := range plans {
 		byComponent[p.Component] = append(byComponent[p.Component], p)
 	}
-	counts := map[string]int{}
+	counts, unplanned := map[string]int{}, 0
 	section := func(title string, plans []ComponentPlan) {
 		_, _ = fmt.Fprintf(w, "---\n# Application(%s) -- %s\n---\n\n", app, title)
 		changed := false
 		for _, p := range plans {
 			WriteChanges(w, "# ", app, p.Plan, counts)
-			changed = changed || len(p.Plan.Changes) > 0
+			unplanned += len(p.Plan.Unplanned())
+			changed = changed || len(p.Plan.Changes) > 0 || len(p.Plan.Waiting) > 0
 		}
 		if !changed {
 			_, _ = fmt.Fprintln(w, "#   No changes.")
@@ -90,6 +91,13 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 	}
 	_, _ = fmt.Fprintf(w, "# Compositions: %d to create, %d to update, %d to delete, %d to forget.\n",
 		counts[composition.ActionCreate], counts[composition.ActionUpdate], counts[composition.ActionDelete], counts[composition.ActionForget])
+	if unplanned > 0 {
+		parts := "parts"
+		if unplanned == 1 {
+			parts = "part"
+		}
+		_, _ = fmt.Fprintf(w, "# Incomplete: %d %s could not be planned, so more may change.\n", unplanned, parts)
+	}
 }
 
 // WriteChanges writes one plan's changes, its calls under each, and what it
