@@ -93,6 +93,8 @@ type ClusterStatus struct {
 	Requirements       []v1beta1.SpokeClusterRequirement `json:"requirements,omitempty"`
 	Triggers           []v1beta1.SpokeClusterTrigger     `json:"triggers,omitempty"`
 	Shared             []v1beta1.SharedInfrastructureUse `json:"shared,omitempty"`
+	// PoolOperations are what its pool ran on it, for the last change of each kind.
+	PoolOperations []v1beta1.SpokeClusterPoolOperation `json:"poolOperations,omitempty"`
 	// NeedsReplacement is why it takes a new cluster to have what it is set to.
 	NeedsReplacement string `json:"needsReplacement,omitempty"`
 }
@@ -221,7 +223,7 @@ func (f *Fleet) ShowCluster(sc *v1beta1.SpokeCluster, alias string) *Cluster {
 		Status: ClusterStatus{
 			Connection: st.Connection, Conditions: st.Conditions, LastProbeTime: st.LastProbeTime, Cloud: st.Cloud,
 			AssignedBlueprint: st.AssignedBlueprint, DispatchedRevision: st.DispatchedRevision, Health: st.Health,
-			Planes: withoutRuns(st.Planes), Rollout: st.Rollout, Requirements: st.Requirements, Triggers: st.Triggers,
+			Planes: withoutRuns(st.Planes), Rollout: st.Rollout, Requirements: st.Requirements, Triggers: st.Triggers, PoolOperations: st.PoolOperations,
 			Shared: st.Shared, NeedsReplacement: st.NeedsReplacement,
 		},
 		Alias: alias,

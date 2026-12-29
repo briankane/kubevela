@@ -322,7 +322,12 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 			wrong.Rows = append(wrong.Rows, []string{x.Type, x.Reason, x.Message})
 		}
 	}
-	return r.sections([]section{{"Planes", planes}, {"Requires", requirementRows(st.Requirements)}, {"Shared infrastructure", sharedRows(c.Spec.Shared, st.Shared)}, {"Not met", wrong}})
+	runs, failed := poolRuns(map[string][]v1beta1.SpokeClusterPoolOperation{c.Metadata.Name: st.PoolOperations}, false)
+	if err := r.sections([]section{{"Planes", planes}, {"What its pool ran", runs}, {"Requires", requirementRows(st.Requirements)}, {"Shared infrastructure", sharedRows(c.Spec.Shared, st.Shared)}, {"Not met", wrong}}); err != nil {
+		return err
+	}
+	r.sayFailed(failed)
+	return nil
 }
 
 func requirementRows(all []v1beta1.SpokeClusterRequirement) ui.Table {
