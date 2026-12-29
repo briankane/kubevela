@@ -57,9 +57,11 @@ template: {
 			startElsewhereAfter?: string
 		}]
 		// +usage=Ignore empty cluster error
+		// +ui:label=Allow Empty
 		// +ui:advanced
 		allowEmpty?: bool
 		// +usage=Deprecated: Use clusterLabelSelector instead.
+		// +ui:label=Cluster Selector
 		// +ui:advanced
 		clusterSelector?: [string]: string
 		// +usage=The namespace by its raw name, where no environment is given; the Application's own by default
