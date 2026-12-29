@@ -947,7 +947,8 @@ A composition's calls go through the guarded `vela/http`, which keeps them insid
 - **Per-host limits.** `composition-settings`' `rateLimits` sets the requests a second compositions on a
   controller may send each host (`{host: api.github.com, perSecond: 5, burst: 10}`), so Applications sharing an
   API stay inside its limit. A call waits up to a second; a longer wait is the part's, as a 429's is, so no
-  reconcile blocks on it. The limit is per replica.
+  reconcile blocks on it. The limit is per process: each replica holds to it, and so does an API server or
+  CLI previewing, whose reads count against the same API.
 - **Reads ask whether anything changed.** A GET that carried an `ETag` is kept, per replica, under the
   credentials' identity, the URL and its `Accept` header, at most 1,024 of them and none over 1 MiB or marked
   `no-store`. The next read sends `If-None-Match`, and a 304 is answered with what was kept. On GitHub a 304 does
