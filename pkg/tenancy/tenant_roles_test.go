@@ -17,7 +17,9 @@ limitations under the License.
 package tenancy
 
 import (
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +113,29 @@ func TestTenantDefinitionsAreWrittenByItsAdminsAndTenantAuthors(t *testing.T) {
 	if b := bindingsIn(p, "vela-tenant-acme")[RoleAuthorPrefix+"component"]; slices.Contains(b, "payments-leads") {
 		t.Error("nothing in the Tenant above")
 	}
+}
+
+// An author's role names a resource the hub serves, or it lets nobody write anything.
+func TestAuthorsMayWriteEachKindTheyAreGiven(t *testing.T) {
+	served := map[string]bool{}
+	crds, err := filepath.Glob("../../charts/vela-core/crds/core.oam.dev_*.yaml")
+	require.NoError(t, err)
+	for _, f := range crds {
+		served[strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "core.oam.dev_"), ".yaml")] = true
+	}
+	authors := 0
+	for _, cr := range ShippedRoles() {
+		if !strings.HasPrefix(cr.Name, RoleAuthorPrefix) {
+			continue
+		}
+		authors++
+		for _, rule := range cr.Rules {
+			for _, resource := range rule.Resources {
+				require.True(t, served[resource], "%s names %s", cr.Name, resource)
+			}
+		}
+	}
+	require.Equal(t, len(AllLocalDefinitionKinds), authors)
 }
 
 // Someone approving from outside a project opens the Operation they were asked about and answers it, and no more.
