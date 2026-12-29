@@ -242,6 +242,8 @@ An object behind an API can go without KubeVela asking: deleted by hand, lost by
 service. The engine makes it again and carries the new identity to everything that read the old one.
 
 - **A read that finds it gone unsettles the part.** `#read`'s `exists: false` sends the next reconcile to `#apply`.
+  Only a 404 says an object is gone: `#Observe` reports any other answer as a read that failed (`errs`), which
+  leaves the part as its last read found it.
 - **A create after a 404 replaces the kind's records.** `#Resource` creates with `replaces: {kind}` (no id), so
   the new object's record takes the place of every record of that kind the part held; a part keeps one object per
   kind. An accepted asynchronous create (`202`) does the same with its operation record, so the next run polls it
@@ -887,6 +889,7 @@ and fails naming the Config and the cause, never a value.
 | `oauth2-client-credentials` | `tokenURL`, `clientID`, `clientSecret`, optional `scopes` | the client-credentials grant; the token cached until a minute before it expires |
 | `aws-sigv4` | `region`, `service`, `accessKeyID`, `secretAccessKey`, optional `sessionToken`, `roleARN` and `externalID` | signs every request and its body (Signature V4), assuming `roleARN` first where set, the role's keys cached the same way |
 | `gcp-service-account` | `key`, the service account's JSON key file; optional `scopes` (`cloud-platform` when unset) | a JWT signed with the key exchanged for an access token, cached the same way |
+| `http-header` | `header`, the name the API reads its key from (`X-API-Key`), and `value` | `<header>: <value>`; a header that says how a request is carried (`Host`, `Content-Length`, `Transfer-Encoding`) is refused |
 
 - **A ConfigTemplate per scheme**, shipped in the chart: sensitive, so the values are usable by `vela/http` and
   never readable back (`velaconfig.#Read`, `config.#ReadConfig`, VelaUX), and system-scoped, so every namespace
@@ -894,9 +897,11 @@ and fails naming the Config and the cause, never a value.
 - **Keys only.** A cloud Config must carry keys; none falls back to the controller's own cloud identity (IRSA,
   workload identity), since every such call would act as the controller.
 - **The cache** is per controller replica, keyed by the Config's UID and resourceVersion and its properties
-  Secret's, so a rotated secret never reuses what the old one minted. It holds at most 1,024 entries.
+  Secret's, so a rotated secret never reuses what the old one minted. It holds at most 1,024 entries, and calls
+  needing a token at once share one grant. Shards mint their own: sharing would put live tokens in Secrets.
 - **After the guard.** The guarded client checks the URL first, and a token grant or an STS call goes through the
-  same checks. A redirect to another host drops the token; a signature is never carried to another request.
+  same checks. A redirect to another host drops the token or keyed header; a signature is never carried to another
+  request.
 - **Sources too.** A SourceDefinition's calls resolve credentials the same way.
 - **Two repos.** pkg's `vela/http` takes a typed `request.auth`, and its `util/httpauth` applies the schemes and
   caches; pkg's own provider resolves no Configs, so it refuses a call naming one. kubevela's guarded wrapper
@@ -930,6 +935,23 @@ sequenceDiagram
   API-->>G: response
   G-->>T: status, body (no header, no secret)
 ```
+
+### Calling an API
+
+A composition's calls go through the guarded `vela/http`, which keeps them inside what the API allows.
+
+- **An API that asks to wait is waited for.** A 429 or 503 inside a composition run fails the call, so no
+  template reads it as a missing object, and the part is held as long as `Retry-After` asks: 30s when it names
+  none, an hour at most. A part held by a `#read` keeps what its last read found, healthy or not; nothing is
+  sent until the hold ends, even when a parent runs again. A preview counts the part as not previewed.
+- **Per-host limits.** `composition-settings`' `rateLimits` sets the requests a second compositions on a
+  controller may send each host (`{host: api.github.com, perSecond: 5, burst: 10}`), so Applications sharing an
+  API stay inside its limit. A call waits up to a second; a longer wait is the part's, as a 429's is, so no
+  reconcile blocks on it. The limit is per replica.
+- **Reads ask whether anything changed.** A GET that carried an `ETag` is kept, per replica, under the
+  credentials' identity, the URL and its `Accept` header, at most 1,024 of them and none over 1 MiB or marked
+  `no-store`. The next read sends `If-None-Match`, and a 304 is answered with what was kept. On GitHub a 304 does
+  not count against the rate limit.
 
 ### Drift
 
@@ -1387,15 +1409,16 @@ compositions, health for a composition's traits, and moving `at` when an object 
 - **Other bodies.** Stripe takes `application/x-www-form-urlencoded`; Swagger 2.0 documents need converting first
   (kin-openapi has `openapi2conv`).
 - **Clashing names in `--suggest`.** GitHub has hooks under organisations and under repositories; the first wins.
-- **The scheme's ConfigTemplate** named in `auth.scheme` is checked against the five schemes at generation, not
-  against the cluster; a custom header scheme (`X-API-Key`) still needs `auth.value` and a readable Config.
+- **The scheme's ConfigTemplate** named in `auth.scheme` is checked against the schemes at generation, not
+  against the cluster. `auth.value` builds a header from a readable Config, so a token there is readable too;
+  `http-header` covers the same APIs from a sensitive one.
 - **Regeneration.** A newer document emits a new Package version and new DefinitionRevisions; KEP-2.27's
   compatibility check flags breaking changes before they ship, and a crate (KEP-2.32) ships the Package and its
   components together.
 - **Tests from `examples`.** Generated tests build their objects from the schemas; the document's own `examples`
   and the async lifecycle are next.
-- **Conditional reads.** Keep each response's `ETag` and send `If-None-Match`; a 304 extends a source's TTL or
-  confirms an observation with no body, and on GitHub does not count against the rate limit.
+- **Conditional reads for sources.** A composition's reads are conditional (see [Calling an API](#calling-an-api));
+  a source's are not yet, where a 304 would extend its TTL.
 - **Sources in `--suggest`.** Every GET outside a resource is a candidate, around 600 on GitHub, so suggestions are
   for picking from.
 - **Paged sources.** A list source follows `Link` headers to a configured cap, and refuses rather than truncating.
@@ -1732,8 +1755,6 @@ and the generator. The rest of each phase is listed there as not built.
   reaches `maxCorrections` and is held. Should such a definition default to the `report` mode instead?
 - A keyless cloud Config is refused today. If one may later use the controller's own cloud identity (IRSA, EKS pod
   identity, GKE workload identity), who may, given every such call acts as the controller's role?
-- The token cache is per replica. A sharded controller mints once per shard: acceptable, or shared?
-- An API keyed by a custom header (`X-API-Key`) has no scheme: add an `http-header` template naming the header?
 - A part declared behind `if x.healthy` with no `#Wait` holding its composition open is never declared: the
   composition settles once `x` is healthy and does not run again. Should the engine or the generated tests catch it?
 - A record made again keeps the old record's `at` (the new database's record reads at `db-1`'s URL), because the
