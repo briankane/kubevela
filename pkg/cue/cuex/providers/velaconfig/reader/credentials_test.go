@@ -116,6 +116,7 @@ func TestEveryCredentialsSchemeHasAChartTemplate(t *testing.T) {
 		httpauth.AWSSigV4: {"region": "eu-west-1", "service": "s3", "accessKeyID": "AKID", "secretAccessKey": "s",
 			"roleARN": "arn:aws:iam::123456789012:role/vela"},
 		httpauth.GCPServiceAccount: {"key": `{"client_email":"a@b","private_key":"k","token_uri":"https://oauth2.googleapis.com/token"}`},
+		httpauth.Header:            {"header": "X-API-Key", "value": "k3y"},
 	}
 	invalid := map[string]map[string]interface{}{
 		httpauth.Bearer:                  {"token": ""},
@@ -123,6 +124,7 @@ func TestEveryCredentialsSchemeHasAChartTemplate(t *testing.T) {
 		httpauth.OAuth2ClientCredentials: {"tokenURL": "idp.example.com", "clientID": "id", "clientSecret": "s"},
 		httpauth.AWSSigV4:                {"region": "eu-west-1", "service": "s3", "accessKeyID": "AKID", "secretAccessKey": "s", "roleARN": "vela"},
 		httpauth.GCPServiceAccount:       {"key": "not json"},
+		httpauth.Header:                  {"header": "X API Key", "value": "k3y"},
 	}
 	ctx := context.Background()
 	factory := config.NewConfigFactory(fake.NewClientBuilder().WithScheme(common.Scheme).Build())

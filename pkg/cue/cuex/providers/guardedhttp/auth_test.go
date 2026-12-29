@@ -117,6 +117,27 @@ func TestDoDropsTheTokenOnARedirectToAnotherHost(t *testing.T) {
 	require.Empty(t, <-got)
 }
 
+func TestDoSendsAKeyedHeaderToItsOwnHostOnly(t *testing.T) {
+	got := make(chan string, 2)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("X-API-Key")
+	}))
+	defer other.Close()
+	otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("X-API-Key")
+		http.Redirect(w, r, otherURL, http.StatusFound)
+	}))
+	defer first.Close()
+	withResolver(t, fakeResolver{"api": {Scheme: httpauth.Header, Identity: "1",
+		Values: map[string]any{"header": "X-API-Key", "value": "k3y"}}})
+
+	_, err := Do(context.Background(), authed(first.URL, "api"))
+	require.NoError(t, err)
+	require.Equal(t, "k3y", <-got)
+	require.Empty(t, <-got, "dropped on the redirect to another host")
+}
+
 func TestSourcesUseCredentialsToo(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, r.Header.Get("Authorization"))

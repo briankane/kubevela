@@ -111,7 +111,7 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	// The transport is built for this request, so release its idle
 	// connections when the request ends.
 	defer transport.CloseIdleConnections()
-	var scheme string
+	var creds *httpauth.Credentials
 	client := &http.Client{
 		// A token grant is sent from inside Authorize, so the host check runs
 		// on every request this client sends, not only on the one checked above.
@@ -125,14 +125,14 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 			if len(via) >= maxRedirects {
 				return fmt.Errorf("stopped after %d redirects", maxRedirects)
 			}
-			if scheme != "" {
-				httpauth.StripOnRedirect(req, via, scheme)
+			if creds != nil {
+				httpauth.StripOnRedirect(req, via, *creds)
 			}
 			return policy.BlockedHost(req.URL.Host)
 		},
 	}
 	if ref := params.Request.Auth; ref != nil {
-		if scheme, err = authorize(ctx, client, req, ref.Config); err != nil {
+		if creds, err = authorize(ctx, client, req, ref.Config); err != nil {
 			return nil, err
 		}
 	}
@@ -191,20 +191,20 @@ func planned(plan *callmode.Plan, part string, params kvhttp.RequestVars) *kvhtt
 const PlannedHeader = "X-Vela-Planned"
 
 // authorize adds the credentials the named Config holds to req and returns
-// their scheme. Nothing it read is returned to CUE.
-func authorize(ctx context.Context, client *http.Client, req *http.Request, config string) (string, error) {
+// them, for the redirect check. Nothing it read is returned to CUE.
+func authorize(ctx context.Context, client *http.Client, req *http.Request, config string) (*httpauth.Credentials, error) {
 	resolver, ok := resolverFor(ctx)
 	if !ok {
-		return "", fmt.Errorf("credentials from config %q cannot be resolved here: no Config resolver is registered", config)
+		return nil, fmt.Errorf("credentials from config %q cannot be resolved here: no Config resolver is registered", config)
 	}
 	creds, err := resolver.Resolve(ctx, config)
 	if err != nil {
-		return "", fmt.Errorf("credentials from config %q: %w", config, err)
+		return nil, fmt.Errorf("credentials from config %q: %w", config, err)
 	}
 	if err := authenticator.Authorize(ctx, client, req, creds); err != nil {
-		return "", fmt.Errorf("credentials from config %q: %w", config, err)
+		return nil, fmt.Errorf("credentials from config %q: %w", config, err)
 	}
-	return creds.Scheme, nil
+	return &creds, nil
 }
 
 // hostChecked refuses a request to a host the deny policy names before
