@@ -335,4 +335,4 @@ replace (
 	sigs.k8s.io/apiserver-network-proxy/konnectivity-client => sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.0.36
 )
 
-replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261220041250-f5673850d046
+replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261229183050-c0f5b1988314
