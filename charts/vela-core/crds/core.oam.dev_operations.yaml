@@ -124,6 +124,38 @@ spec:
                   schema.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
+              pool:
+                description: Pool is the ClusterPool that waits for the Operation.
+                  Only KubeVela writes it, for one of the pool's operations.
+                properties:
+                  cluster:
+                    description: Cluster is the SpokeCluster of the pool that it is
+                      for.
+                    minLength: 1
+                    type: string
+                  name:
+                    description: Name of the ClusterPool.
+                    minLength: 1
+                    type: string
+                  timeout:
+                    description: |-
+                      Timeout is how long the Operation has to succeed, from when it is created. It is ended then, and the pool waits for
+                      somebody to restart or skip it. Left out, it has as long as it takes.
+                    type: string
+                  when:
+                    description: When is the point in the cluster's life that waits,
+                      as in the pool's spec.operations.
+                    enum:
+                    - join
+                    - beforeUpdate
+                    - afterUpdate
+                    - beforeRemove
+                    type: string
+                required:
+                - cluster
+                - name
+                - when
+                type: object
               removal:
                 description: Removal is what goes when the target Tenant, Project
                   or addon does, as it was when it was deleted. Only KubeVela writes

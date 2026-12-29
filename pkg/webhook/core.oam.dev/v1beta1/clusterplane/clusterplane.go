@@ -84,20 +84,34 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 
 // Triggers refuses those of triggers, which are at path, that whoever made req may not have.
 func (v *Validator) Triggers(ctx context.Context, req admission.Request, path *field.Path, triggers []v1beta1.ClusterPlaneTrigger) admission.Response {
+	runs := make([]Run, len(triggers))
+	for i, t := range triggers {
+		runs[i] = Run{At: path.Index(i).Child("operation"), Template: t.Operation.Template, ServiceAccountName: t.Operation.ServiceAccountName}
+	}
+	return v.Runs(ctx, req, runs)
+}
+
+// Run is a template that KubeVela is to run as a ServiceAccount, and where that is said.
+type Run struct {
+	At                           *field.Path
+	Template, ServiceAccountName string
+}
+
+// Runs refuses those of runs that whoever made req may not have.
+func (v *Validator) Runs(ctx context.Context, req admission.Request, runs []Run) admission.Response {
 	var errs field.ErrorList
 	var warnings []string
-	for i, t := range triggers {
-		at := path.Index(i).Child("operation")
+	for _, run := range runs {
 		ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{
-			Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: req.Namespace, Name: t.Operation.ServiceAccountName})
+			Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: req.Namespace, Name: run.ServiceAccountName})
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(at.Child("serviceAccountName"),
-				fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", req.UserInfo.Username, req.Namespace, t.Operation.ServiceAccountName)))
+			errs = append(errs, field.Forbidden(run.At.Child("serviceAccountName"),
+				fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", req.UserInfo.Username, req.Namespace, run.ServiceAccountName)))
 		}
-		refused, err := v.template(ctx, req, at.Child("template"), t.Operation.Template)
+		refused, err := v.template(ctx, req, run.At.Child("template"), run.Template)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
@@ -146,7 +160,7 @@ func (v *Validator) changed(ctx context.Context, req admission.Request) ([]v1bet
 	return next.Spec.Triggers, nil
 }
 
-// template is why whoever made req may not have a trigger start name, or why no trigger can.
+// template is why whoever made req may not have name run for a cluster, or why nobody can.
 func (v *Validator) template(ctx context.Context, req admission.Request, at *field.Path, name string) (*field.Error, error) {
 	tmpl, err := oamoperation.FindTemplate(ctx, v.Client, req.Namespace, name)
 	if apierrors.IsNotFound(err) {
@@ -170,7 +184,7 @@ func (v *Validator) template(ctx context.Context, req admission.Request, at *fie
 		return field.Forbidden(at, fmt.Sprintf("%s may not invoke OperationTemplate %s/%s", req.UserInfo.Username, tmpl.Namespace, tmpl.Name)), nil
 	}
 	if tmpl.Spec.Attach.Hook != nil || oamoperation.Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeNone {
-		return field.Invalid(at, name, "a trigger has no target: its template needs attach.scope None, and no hook"), nil
+		return field.Invalid(at, name, "what is run for a cluster has no target: its template needs attach.scope None, and no hook"), nil
 	}
 	return nil, nil
 }

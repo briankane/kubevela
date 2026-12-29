@@ -351,7 +351,7 @@ webhooks:
   - apiGroups: ["core.oam.dev"]
     apiVersions: ["v1beta1"]
     resources: ["clusterpools", "clusterpools/scale"]
-    operations: ["UPDATE", "DELETE"]
+    operations: ["CREATE", "UPDATE", "DELETE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail

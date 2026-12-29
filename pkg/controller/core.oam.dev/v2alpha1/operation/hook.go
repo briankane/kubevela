@@ -36,6 +36,9 @@ func (r *Reconciler) hookOf(ctx context.Context, op *v2alpha1.Operation) (*v2alp
 	if !op.Hooked() {
 		return nil, nil
 	}
+	if op.Spec.Pool != nil {
+		return &v2alpha1.OperationHook{Timeout: op.Spec.Pool.Timeout}, nil
+	}
 	if op.Status.Template != nil {
 		return op.Status.Template.Spec.Attach.Hook, nil
 	}

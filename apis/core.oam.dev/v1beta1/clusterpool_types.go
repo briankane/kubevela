@@ -18,6 +18,7 @@ package v1beta1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
@@ -76,8 +77,49 @@ type ClusterPoolSpec struct {
 	// UpdateStrategy is how a changed template reaches the members there are.
 	// +optional
 	UpdateStrategy *ClusterPoolUpdateStrategy `json:"updateStrategy,omitempty"`
+	// Operations are run on a member at a point in its life, which waits for them. Those of one point run one after another,
+	// in this order.
+	// +optional
+	Operations []ClusterPoolOperation `json:"operations,omitempty"`
 	// Template is what each member is made from. A member is never changed to a new one: updateStrategy has it replaced.
 	Template ClusterPoolTemplate `json:"template"`
+}
+
+// ClusterPoolOperationWhen is a point in the life of a member.
+// +kubebuilder:validation:Enum=join;beforeUpdate;afterUpdate;beforeRemove
+type ClusterPoolOperationWhen string
+
+const (
+	// PoolJoin is when a member is connected and its blueprint healthy. It is not opened to Applications until it is over.
+	PoolJoin ClusterPoolOperationWhen = "join"
+	// PoolBeforeUpdate is when a member is about to be changed in place. It is not changed until it is over.
+	PoolBeforeUpdate ClusterPoolOperationWhen = "beforeUpdate"
+	// PoolAfterUpdate is when a member was changed in place, and is healthy. The next member waits until it is over.
+	PoolAfterUpdate ClusterPoolOperationWhen = "afterUpdate"
+	// PoolBeforeRemove is when a member is to go. It stays, open to Applications, until it is over.
+	PoolBeforeRemove ClusterPoolOperationWhen = "beforeRemove"
+)
+
+// ClusterPoolOperation is an Operation run on a member.
+type ClusterPoolOperation struct {
+	// When is the point that waits for it.
+	When ClusterPoolOperationWhen `json:"when"`
+	// Template is an OperationTemplate with attach.scope None and no hook, in the pool's namespace or vela-system.
+	// +kubebuilder:validation:MinLength=1
+	Template string `json:"template"`
+	// ServiceAccountName is the ServiceAccount, in the pool's namespace, that creates the Operation and is its invoker. It
+	// needs what a person doing so would. Whoever sets it has to hold use on it, and invoke on the template.
+	// +kubebuilder:validation:MinLength=1
+	ServiceAccountName string `json:"serviceAccountName"`
+	// Parameters are the template's. They may read context.cluster (name, index, labels) and context.pool.name.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	Parameters *runtime.RawExtension `json:"parameters,omitempty"`
+	// Timeout is how long the Operation has to succeed. It is ended then, and the member waits for somebody to restart or
+	// skip it. Left out, it has as long as it takes.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="must be longer than 0s"
+	Timeout *metav1.Duration `json:"timeout,omitempty"`
 }
 
 // ClusterPoolUpdateStrategyType is what a changed template does to the members made from another.

@@ -33,6 +33,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/poolops"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -127,7 +128,7 @@ func (r *Reconciler) requirements(ctx context.Context, pool *v1beta1.ClusterPool
 		return nil, "", nil
 	}
 	follows := v1beta1.BlueprintReference{}
-	if err := evaluate(*ref, reads(pool, given{}, "", nil), &follows); err != nil {
+	if err := poolops.Evaluate(*ref, reads(pool, given{}, "", nil), &follows); err != nil {
 		if len(paths) > 0 {
 			return nil, "the template: blueprintRef has to be the same for every member: " + err.Error(), nil
 		}
@@ -233,7 +234,7 @@ func evaluateButOwn(given any, over map[string]any, out any) error {
 		return err
 	}
 	var worked any
-	if err := evaluate(is, over, &worked); err != nil {
+	if err := poolops.Evaluate(is, over, &worked); err != nil {
 		return err
 	}
 	if worked, err = leaves(worked, func(s string) (string, error) {

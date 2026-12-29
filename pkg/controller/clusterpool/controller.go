@@ -20,7 +20,6 @@ package clusterpool
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -47,14 +46,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	celengine "github.com/kubevela/pkg/cel"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
-	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
-	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
@@ -62,6 +58,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
+	"github.com/oam-dev/kubevela/pkg/oam/poolops"
 )
 
 const (
@@ -703,7 +700,7 @@ const prefixLength = 40
 func memberName(pool *v1beta1.ClusterPool, index int32) (string, error) {
 	prefix := pool.Name
 	if from := pool.Spec.Template.NamePrefix; from != "" {
-		if err := evaluate(from, reads(pool, given{}, "", &index), &prefix); err != nil {
+		if err := poolops.Evaluate(from, reads(pool, given{}, "", &index), &prefix); err != nil {
 			return "", fmt.Errorf("the template: namePrefix: %w", err)
 		}
 	}
@@ -735,36 +732,11 @@ func reads(pool *v1beta1.ClusterPool, has given, name string, index *int32) map[
 	return out
 }
 
-// evaluate works out the expressions in what is given, over context, into out.
-func evaluate(given any, over map[string]any, out any) error {
-	raw, err := json.Marshal(given)
-	if err != nil {
-		return err
-	}
-	plan, err := celexpr.Vela.PlanJSON(raw)
-	if err != nil {
-		return err
-	}
-	for _, root := range celexpr.Roots {
-		if root.Name != propexpr.ContextIdent && len(plan.Reads(root.Name)) > 0 {
-			return fmt.Errorf("an expression reads %s, and only context is there to be read", root.Name)
-		}
-	}
-	is, err := plan.Eval(context.Background(), map[string]celengine.Resolver{propexpr.ContextIdent: celengine.Static(over)}, celengine.TreeOptions{})
-	if err != nil {
-		return err
-	}
-	if raw, err = json.Marshal(is); err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, out)
-}
-
 // resolved is the template's spec with its expressions worked out for a member, but for those that the member works out.
 func resolved(pool *v1beta1.ClusterPool, has given, name string, index *int32) (is v1beta1.SpokeClusterSpec, err error) {
 	over, from := reads(pool, has, name, index), pool.Spec.Template.Spec
 	from.Properties, from.Credential = nil, v1beta1.CredentialSpec{}
-	if err := evaluate(from, over, &is); err != nil {
+	if err := poolops.Evaluate(from, over, &is); err != nil {
 		return is, fmt.Errorf("the template: %w", err)
 	}
 	if from := pool.Spec.Template.Spec.Properties; from != nil {

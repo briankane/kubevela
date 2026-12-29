@@ -102,6 +102,9 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if err := json.Unmarshal(req.Object.Raw, op); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
+	if op.Spec.Pool != nil && (op.Spec.Migration != nil || op.Spec.Removal != nil || oamoperation.IsChild(op)) {
+		return admission.Denied("spec.pool: Forbidden: one that migrates, removes or was dispatched by another is not for a pool")
+	}
 	if op.Spec.Migration != nil && op.Spec.Removal == nil {
 		return v.migration(ctx, req, op)
 	}
@@ -151,6 +154,13 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 		warnings = append(warnings, told...)
+	}
+	if len(refusals) == 0 && op.Spec.Pool != nil {
+		if why, err := v.pool(ctx, req, op); err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		} else if why != "" {
+			refusals = field.ErrorList{field.Forbidden(field.NewPath("spec", "pool"), why)}
+		}
 	}
 	if len(refusals) > 0 {
 		return denied(refusals, causes).WithWarnings(warnings...)

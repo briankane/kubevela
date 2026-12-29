@@ -391,6 +391,7 @@ clusters as far as whoever this records may. */}}
         apiVersions:
           - v1beta1
         operations:
+          - CREATE
           - UPDATE
           - DELETE
         resources:

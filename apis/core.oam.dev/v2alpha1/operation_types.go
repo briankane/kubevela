@@ -157,6 +157,10 @@ type OperationSpec struct {
 	// +optional
 	Removal *OperationRemoved `json:"removal,omitempty"`
 
+	// Pool is the ClusterPool that waits for the Operation. Only KubeVela writes it, for one of the pool's operations.
+	// +optional
+	Pool *OperationPool `json:"pool,omitempty"`
+
 	// Retention is how long the finished Operation is kept.
 	// +optional
 	Retention *OperationRetention `json:"retention,omitempty"`
@@ -176,6 +180,23 @@ type OperationMove struct {
 	// ChangedBy is who changed it, who may not approve the Operation. It is empty where nobody is on record.
 	// +optional
 	ChangedBy string `json:"changedBy,omitempty"`
+}
+
+// OperationPool is the ClusterPool, in the Operation's namespace, that waits for it, and for what.
+type OperationPool struct {
+	// Name of the ClusterPool.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Cluster is the SpokeCluster of the pool that it is for.
+	// +kubebuilder:validation:MinLength=1
+	Cluster string `json:"cluster"`
+	// When is the point in the cluster's life that waits, as in the pool's spec.operations.
+	// +kubebuilder:validation:Enum=join;beforeUpdate;afterUpdate;beforeRemove
+	When string `json:"when"`
+	// Timeout is how long the Operation has to succeed, from when it is created. It is ended then, and the pool waits for
+	// somebody to restart or skip it. Left out, it has as long as it takes.
+	// +optional
+	Timeout *metav1.Duration `json:"timeout,omitempty"`
 }
 
 // OperationRemoved is a Tenant, a Project or an addon that is being removed, with what the steps read of it in
@@ -836,7 +857,7 @@ type OperationList struct {
 
 // Hooked reports whether o is for a change that waits for it.
 func (o *Operation) Hooked() bool {
-	return o.Spec.Migration != nil || o.Spec.Removal != nil
+	return o.Spec.Migration != nil || o.Spec.Removal != nil || o.Spec.Pool != nil
 }
 
 // LetsGo reports whether the change that waits for o may go on.

@@ -917,3 +917,14 @@ func TestARemovalThatSucceededIsNotRunAgain(t *testing.T) {
 	op.Status.Phase = v2alpha1.OperationPhaseFailed
 	require.NoError(t, Check(op, force, nil))
 }
+
+func TestWhatAPoolWaitsForIsSkippedAndNotRunAgain(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Name: "export"}}
+	op.Spec.Pool = &v2alpha1.OperationPool{Name: "web", Cluster: "web-0", When: "beforeRemove"}
+	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	restart := &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Force: true}
+	require.NoError(t, Check(op, restart, nil))
+	require.NoError(t, Check(op, &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip, By: "ann"}, nil))
+	op.Status.Phase = v2alpha1.OperationPhaseSucceeded
+	require.ErrorContains(t, Check(op, restart, nil), "operation export has Succeeded, and pool web has gone on")
+}
