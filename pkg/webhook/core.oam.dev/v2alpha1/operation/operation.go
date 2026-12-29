@@ -130,7 +130,7 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if err != nil && !errors.As(err, &broken) {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	refusals, err := v.refusals(ctx, req, op, tmpl, reached)
+	refusals, err := v.mayRun(ctx, req, op, tmpl, reached)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
@@ -171,6 +171,19 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 		warnings = append(warnings, fmt.Sprintf(says, strings.Join(held, ", "), needed, req.UserInfo.Username))
 	}
 	return admission.Allowed("").WithWarnings(warnings...)
+}
+
+// mayRun is what refusals says, or, to somebody it refuses nothing, that tmpl is not to be run by anybody.
+func (v *Validator) mayRun(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
+	refusals, err := v.refusals(ctx, req, op, tmpl, reached)
+	if err != nil || len(refusals) > 0 {
+		return refusals, err
+	}
+	why, err := oamoperation.TakenAway(ctx, v.Client, tmpl)
+	if err != nil || why == "" {
+		return nil, err
+	}
+	return field.ErrorList{field.Forbidden(field.NewPath("spec", "template"), why)}, nil
 }
 
 // denied refuses a request for refusals, with what they come down to in status.details.causes.

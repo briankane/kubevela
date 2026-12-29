@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
@@ -167,6 +168,13 @@ func (r *Reconciler) takeTemplates(ctx context.Context, op *v2alpha1.Operation) 
 		tmpl, err := opoperation.TemplateOf(ctx, r.Client, op.Namespace, op)
 		if err != nil {
 			return nil, nil, nil, errors.Wrapf(err, "resolve operation template %q", op.Spec.Template)
+		}
+		if access.AccessMode == access.ModeEnforce {
+			if why, err := opoperation.TakenAway(ctx, r.Client, tmpl); err != nil {
+				return nil, nil, nil, err
+			} else if why != "" {
+				return nil, nil, nil, errors.New(why)
+			}
 		}
 		taken, below, err := opoperation.Take(ctx, r.Client, tmpl)
 		if err != nil {

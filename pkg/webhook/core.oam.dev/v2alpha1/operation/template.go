@@ -85,6 +85,9 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return admission.Allowed("")
 	}
+	if msg := tenancy.LocalDefinitionRefusal(ctx, v.Client, req, oamoperation.DefinitionKind); msg != "" {
+		return admission.Denied(msg)
+	}
 	tmpl := &v2alpha1.OperationTemplate{}
 	if err := json.Unmarshal(req.Object.Raw, tmpl); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
