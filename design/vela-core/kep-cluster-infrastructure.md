@@ -47,9 +47,7 @@
     - [ClusterRolloutStrategy](#5-clusterrolloutstrategy)
     - [ClusterPool](#6-clusterpool)
       - [Operations a Pool Waits For](#operations-a-pool-waits-for)
-      - [Failovers](#failovers)
       - [Several Regions at Once](#several-regions-at-once)
-      - [Losing a Region](#losing-a-region)
       - [Looking Up a Pool's Clusters](#looking-up-a-pools-clusters)
       - [Traffic to a Pool's Clusters](#traffic-to-a-pools-clusters)
     - [Maintenance Window Enforcement](#maintenance-window-enforcement)
@@ -240,8 +238,8 @@ A proof of concept was built on this design. Each section says what was proved, 
 | VelaUX pages and the [CLI](#as-built) | Built |
 | [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
 | [Placement by component](#which-clusters-each-component-goes-to) | Built and proved on k3d, VelaUX included |
-| [Operations a pool waits for](#operations-a-pool-waits-for), [failovers](#failovers), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
-| [Losing a region](#losing-a-region) with a database in it | Proposed. The database's part was tried by hand on k3d |
+| [Operations a pool waits for](#operations-a-pool-waits-for), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
+| Failing over to another region, and a database whose copy takes over | Not part of this KEP: [KEP-2.43](keps/2.43-failover/README.md) |
 | [Several regions at once](#several-regions-at-once) | Later |
 | The spoke-side `Cluster`, adopting, drift reports, maintenance windows, observability providers | Deferred |
 
@@ -3623,7 +3621,7 @@ Any change to the template replaces members, with two exceptions. `namePrefix` i
 
 The database was upgraded by hand, not through a rollout or a pool. A short wait is left at each switch of the primary, so clients have to retry.
 
-**Moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. A rollout passes it over, names the claims and updates the rest of the pool. Once the data is gone, another rollout replaces it. [An Operation could move it](#operations-a-pool-waits-for).
+**Moving data.** Volumes do not follow an Application to another cluster, so a member [with data on it](#6-clusterpool) is not replaced until somebody has moved the data, by replication or by a backup and a restore. A rollout passes it over, names the claims and updates the rest of the pool. Once the data is gone, another rollout replaces it. [KEP-2.43](keps/2.43-failover/README.md) is about moving it.
 
 ![A finished rollout in VelaUX, with one of three clusters skipped](../resources/cluster-infrastructure/rollout-skipped.png)
 
@@ -3649,7 +3647,7 @@ spec:
 flowchart LR
     subgraph rem["A member goes"]
         direction LR
-        C1["Picked"] --> C2[["beforeRemove"]] --> C4[["move, of each<br/>component with one"]] --> C5{"Does data or<br/>a minimum hold it?"}
+        C1["Picked"] --> C2[["beforeRemove"]] --> C5{"Does data or<br/>a minimum hold it?"}
         C5 -->|no| C6["Drained and deleted"]
         C5 -->|yes| C7["Stays"]
     end
@@ -3672,45 +3670,15 @@ flowchart LR
 
 Each creates one Operation beside the `SpokeCluster`, with `spec.clusters` set to it, as a plane's trigger does and under the same rules for who it runs as and who may name it. Several for one point run in the order they are listed.
 
-**A component brings its own move.** A pool can't know how a Postgres database gets to another cluster, and shouldn't have to. Its crate does, and ships a template for it, as it would for a [migration to another type](keps/2.15-operations/README.md): `attach.hook.move`, for components of that type. Before a member goes, KubeVela looks at which components have to leave it, and runs the template of each that has one, with the cluster it is on and the one [chosen for it](#which-clusters-each-component-goes-to). For Postgres that is:
-
-1. Start a copy in the new cluster that follows the old one, and wait until it has caught up.
-2. Hold writes, and let the copy take over.
-3. Send readers to it, and let writes go on.
-4. Remove the old one.
-
-```mermaid
-sequenceDiagram
-    participant K as KubeVela
-    participant O as Operation
-    participant A as Old primary
-    participant B as New copy
-    participant C as Clients
-    K->>O: move db from web-1 to web-4
-    O->>B: start a copy that follows the old one
-    A-->>B: catches up
-    C->>A: read and write
-    O->>C: hold writes
-    A-->>B: the last writes arrive
-    O->>B: take over
-    O->>C: point at the new one, let writes go on
-    C->>B: read and write
-    O->>A: remove
-    O-->>K: succeeded
-    K->>K: is anything left that holds web-1?
-```
-
-Any other component moves as it does today: started on the new cluster, then taken off the old.
+**Moving a component's data is not among them.** A pool can't know how a Postgres database gets to another cluster. [KEP-2.43](keps/2.43-failover/README.md) has the component keep a copy there, which then takes over.
 
 | | How it works |
 | --- | --- |
 | **It fails, or is refused** | The member stays as it is, `status.message` names the Operation, and nothing is removed. Somebody restarts it, or skips it with `vela op skip`, as with [any hook](keps/2.15-operations/README.md) |
-| **It succeeds, or is skipped** | What holds a member is looked at all the same. An Operation that says it moved the data and left a volume claim behind has not freed the member |
+| **It succeeds, or is skipped** | What holds a member is looked at all the same. An Operation that says it exported the data and left a volume claim behind has not freed the member |
 | **It needs an approval** | The pool waits for it. `drainTimeout` counts from when the Operations are over |
 | **How many at once** | As many as members that may go or change at once, by `updateStrategy` |
-| **A cluster is lost** | Nothing can be run on it, so no Operation is started. What was there comes back from a backup, or from a copy that was elsewhere already |
-
-A move was tried by hand with cloudnative-pg, from one cluster to a new one on a later Kubernetes: no acknowledged write was lost, and writes stood still twice, for 9 and 15 seconds. It takes a network between the two clusters, and an address for the database that belongs to neither.
+| **A cluster is lost** | Nothing can be run on it, so no Operation is started |
 
 *Why the pool, and not a rollout's strategy.* A strategy says how a version reaches the fleet. A pool also shrinks and replaces members when there is no rollout.
 
@@ -3718,7 +3686,6 @@ A move was tried by hand with cloudnative-pg, from one cluster to a new one on a
 
 - Whether a `SpokeCluster` in no pool has `operations` too.
 - Whether a deletion of the whole pool runs `beforeRemove`, or only says what is lost, as now.
-- Whether the time an Operation takes to move data counts towards the pool's size, since both clusters are paid for meanwhile.
 
 ![The Operations tab of a pool in VelaUX, with a result for each cluster](../resources/cluster-infrastructure/pool-operations.png)
 
@@ -3750,85 +3717,6 @@ The pool makes and replaces none while something it names is missing or unhealth
 
 Naming another one, or a changed output, makes the members whose Provision planes read it outdated. They are replaced as `updateStrategy` says, unless the plane that takes the value [can change it in place](#in-place-or-a-new-cluster). Where only Deploy planes read it, no member is replaced.
 
-##### Failovers
-
-> **Status:** proposed, not built. It comes after [placement by component](#which-clusters-each-component-goes-to). Losing a region with a database in it [was tried by hand](#losing-a-region).
-
-A pool runs in one place. `failovers` lists the places it can go to when that one is lost, in order of preference:
-
-```yaml
-kind: ClusterPool
-metadata: { name: web, namespace: vela-system }
-spec:
-  autoscaling: { minReplicas: 3, maxReplicas: 10, metrics: [ ... ] }
-  template:
-    placementLabels: { pool: web, region: eu-west-1 }
-    spec:
-      blueprintRef: { name: web }
-      provision: { properties: { region: eu-west-1, nodes: 3 } }
-  failovers:
-    - name: us-east
-      replicas: 1
-      template:
-        placementLabels: { region: us-east-1 }
-        spec:
-          provision: { properties: { region: us-east-1 } }
-```
-
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `failovers[].name` | required | What it is called in a failover, and in the names of its clusters. `primary` is taken: it is the pool's own `template` |
-| `failovers[].replicas` | 0 | Clusters kept ready there while it is a standby. With 0 they are made when needed |
-| `failovers[].template` | the pool's own | Only what differs. The rest comes from the pool's `template`, so a change to that reaches both, and a standby can't fall behind |
-| `status.active` | `primary` | Where the pool runs now |
-
-```mermaid
-flowchart TD
-    P["ClusterPool web<br/>active: primary"]
-    P --> A
-    P --> B
-    subgraph A["primary: eu-west-1, as many as the load needs"]
-        A1["web-1"]
-        A2["web-2"]
-        A3["web-3"]
-    end
-    subgraph B["failover us-east: us-east-1, replicas 1"]
-        B1["web-us-east-1<br/>blueprint only"]
-    end
-    T["Applications"] -->|placed here| A
-    T -.->|"only components that ask<br/>to be on a standby"| B
-```
-
-- **A standby is a cluster with its blueprint and nothing else on it.** Applications aren't placed there. A component may ask to be, as the copy of a database has to.
-- **After a failover it has the pool's own size.** `replicas` or `autoscaling` then apply to it, and it grows from what it had.
-- **It can be somewhere else altogether.** With a `blueprintRef` and a `credential` of its own it is on another cloud.
-- **It is updated with the pool.** A `ClusterRollout` includes the standby clusters, and a strategy can take them first by their labels: nobody is using them.
-
-```mermaid
-stateDiagram-v2
-    [*] --> Primary
-    Primary: On primary
-    Growing: Growing the failover
-    Failover: On the failover
-    Back: Growing primary again
-    Primary --> Growing: failover --to us-east
-    Growing --> Failover: ready, and Applications placed
-    Failover --> Back: failover --to primary
-    Back --> Primary: ready, and Applications placed
-    note right of Failover
-        Clusters of primary that
-        still answer are drained.
-        The rest are kept until
-        somebody says they are gone
-    end note
-```
-
-**A person starts it**, with `vela cluster pool failover web --to us-east`, or on the pool's page. From the hub, a region that is lost looks the same as one it can't reach, and failing over in the second case leaves the pool running in both. For Applications that may safely run twice, a pool can say so and do it by itself: `failover: { after: 15m }`.
-
-A failover may [run an Operation](#operations-a-pool-waits-for), such as the one that has a database take over.
-
-*Why not a pool for each place, and a pool over them.* That was drafted here before, with a weight, a minimum and a "make up the number" for each pool. Two pools with the same `placementLabels` already give Applications the clusters of both. A pool over them would add an exact split, one limit for all and growing ahead of the load, for much more to understand. It is worth another look if several clouds are to serve at once.
-
 ##### Several Regions at Once
 
 > **Status:** a later option. Neither part is built.
@@ -3854,86 +3742,6 @@ spec:
 It is a preference: with one region left, the component runs there, and the status says "website: 2 clusters in 1 region". A region that comes back moves nothing by itself.
 
 A component without data on a cluster that doesn't answer [starts on another](#which-clusters-each-component-goes-to), in whichever region that is.
-
-##### Losing a Region
-
-> **Status:** proposed. The database's part was tried by hand on two k3d clusters. Nothing in KubeVela does it yet.
-
-[Failovers](#failovers) bring the clusters, which is enough for components without data once traffic follows. A database has to be there already. It does the copying itself: KubeVela would set up both sides, and say which one is in charge.
-
-```mermaid
-flowchart LR
-    C(["Clients"]) --> LB["One address"]
-    LB -->|now| P
-    LB -.->|after a failover| S
-    subgraph EU["primary: eu"]
-        P[("Postgres<br/>primary")]
-    end
-    subgraph US["failover: us"]
-        S[("Postgres<br/>copy")]
-    end
-    B[/"Bucket, in neither region"/]
-    P -->|"changes, every few minutes"| B --> S
-    P -.->|"or directly, as they happen"| S
-```
-
-**What was tried.** Postgres 18 under CloudNativePG 1.31, one instance on each side, with a client outside both writing about 40 rows a second. The primary's cluster was killed outright, and the copy was told to take over without anything from the old side:
-
-| How the copy follows | Writes lost | Clients could write again after |
-| --- | --- | --- |
-| Through a bucket, sent every 5 minutes (the default) | The last 4 min 33 s, 12,241 rows | 3.8 s |
-| Through a bucket, sent every 30 seconds | The last 27 s, 1,253 rows | 2.2 s |
-| Directly | None | 3.0 s |
-
-Each is one run, and both bucket runs were stopped just before the next send, which is the worst moment. The times start at the kill and leave out what takes longest in practice, which is somebody deciding. Both clusters were on one machine, so copying directly had no distance to cover: between regions, the last moments of writes would be lost.
-
-**What it showed:**
-
-| # | Found | So |
-| --- | --- | --- |
-| 1 | The old primary takes writes again when its region returns. In one run it did so 20 s after the return, and stopped 4 s after it was told that it is a copy, which we held back until 35 s. Left alone it doesn't stop | There are two primaries until the hub gets through. Clients must have one address, which stops pointing at the old side before the copy takes over |
-| 2 | The old side can't rejoin, even when nothing was lost: it writes a little as it starts, and its history then parts from the new primary's | It is always made again as a copy, which took about 20 s for a small database |
-| 3 | CloudNativePG calls the old side "in healthy state" while its Postgres is stopped, or runs and follows nothing | A component's health has to come from whether the copy follows, and how far behind it is |
-| 4 | A copy made again can't use its old folder in the bucket: "Expected empty archive" | Each time it needs a new folder, and the other side has to be told its name |
-| 5 | The writes that were lost are still on the old side's disk, until it is made again | Making it again deletes data, so it [needs the same leave](#6-clusterpool) as removing a cluster with data on it |
-| 6 | The copy sets the application's password from its own Secret when it takes over. For copying directly, it also needs new keys each time the other side is made again | The component hands both sides the same credentials, and renews the keys |
-
-```mermaid
-sequenceDiagram
-    participant A as Somebody
-    participant K as KubeVela
-    participant L as One address
-    participant E as eu
-    participant U as us
-    Note over E: The region is lost
-    A->>K: fail over to us-east
-    K->>L: stop sending to eu
-    K->>U: take over, without eu
-    U-->>K: takes writes
-    K->>L: send to us
-    K->>U: grow to the pool's size
-    Note over E: The region returns, as a primary
-    K->>E: you are a copy now
-    Note over E: Takes no more writes, but can't follow
-    A->>K: what is only on eu may go
-    K->>E: made again, as a copy of us
-    Note over E,U: Going back is a planned move,<br/>and loses nothing
-```
-
-**Still missing:**
-
-| # | Missing | What it is for |
-| --- | --- | --- |
-| 1 | [Traffic](#traffic-to-a-pools-clusters) | The one address. Without it, finding 1 stands |
-| 2 | A hub that outlives the region | Clusters go on without the hub, but nothing here can be done without it. It has to be in neither region, or be restored elsewhere |
-| 3 | A database component that has a copy | Which side is in charge, the bucket and its folders, the keys, and health as in finding 3 |
-| 4 | An Operation for the failover | The steps above, with `eu` not answering. [A move](#operations-a-pool-waits-for) needs both clusters, so it doesn't cover this |
-
-Through a bucket is the better start: it needs no network between the regions, and the bucket is a backup as well. Which loss is acceptable is for whoever owns the database to say.
-
-Two pools that fail over together, such as one with the databases and one with what uses them, are one Operation that does the databases first.
-
-A failover that was never tried can't be relied on, so it should be possible to do one on purpose, with both regions there.
 
 ##### Looking Up a Pool's Clusters
 
@@ -3963,7 +3771,7 @@ components:
 - **`sameLabels`** picks the cluster that has the same value as the one the component is on, so that each region uses its own database.
 - **Addresses and the names of Secrets only**, never what is in them.
 - **It checks who asks.** A pool says which projects may look it up, and none may unless it does.
-- **It only looks.** It doesn't keep a cluster from going, and what it found may be up to 15 minutes old. After a failover that is too long, so a database should be reached by an address that stays the same.
+- **It only looks.** It doesn't keep a cluster from going, and what it found may be up to 15 minutes old. For a database that may move that is too long, so it should be reached by an address that stays the same.
 
 ##### Traffic to a Pool's Clusters
 
@@ -3988,7 +3796,7 @@ flowchart LR
 | In front | Good for | Know that |
 | --- | --- | --- |
 | **A cloud load balancer** | Anything users depend on. The advice for production | It costs money, and a plane has to set it up |
-| **One per region, with DNS or a global load balancer over them** | Pools over several regions, and [failovers](#failovers) | DNS takes as long as its records live to move visitors |
+| **One per region, with DNS or a global load balancer over them** | Pools over several regions, and [failing over](keps/2.43-failover/README.md) | DNS takes as long as its records live to move visitors |
 | **The hub's own** | Internal routing, demos, small tools in one region | See below |
 
 A pool can have a public cloud load balancer and an internal one, one for each region, or the hub's and a cloud one side by side while it moves from the first to the second.
