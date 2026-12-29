@@ -198,3 +198,42 @@ func TestDoPrefersTheResolverTheContextCarries(t *testing.T) {
 	_, err = Do(WithCredentialResolver(context.Background(), fakeResolver{}), authed(server.URL, "github"))
 	require.ErrorContains(t, err, `credentials from config "github": not found`)
 }
+
+func TestAReadUnchangedSinceTheLastIsAnsweredFromIt(t *testing.T) {
+	var conditional []string
+	body, tag := `{"size":"s"}`, `"v1"`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conditional = append(conditional, r.Header.Get("If-None-Match"))
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", tag)
+		_, _ = fmt.Fprint(w, body)
+	}))
+	defer server.Close()
+	withResolver(t, fakeResolver{
+		"a": {Scheme: httpauth.Bearer, Identity: "a/1", Values: map[string]any{"token": "a"}},
+		"b": {Scheme: httpauth.Bearer, Identity: "b/1", Values: map[string]any{"token": "b"}}})
+	ctx := callmode.WithBackoff(context.Background(), &callmode.Backoff{})
+	read := func(ctx context.Context, config string) *kvhttp.DoReturns {
+		out, err := Do(ctx, authed(server.URL+"/x", config))
+		require.NoError(t, err)
+		return out
+	}
+
+	require.Equal(t, body, read(ctx, "a").Returns.Body)
+	again := read(ctx, "a")
+	require.Equal(t, http.StatusOK, again.Returns.StatusCode)
+	require.Equal(t, body, again.Returns.Body, "the 304 answered with what was kept")
+	require.Equal(t, `"v1"`, conditional[1])
+
+	read(ctx, "b")
+	require.Empty(t, conditional[2], "another Config's read is its own")
+
+	body, tag = `{"size":"m"}`, `"v2"`
+	require.Equal(t, body, read(ctx, "a").Returns.Body, "changed: the new body")
+
+	read(context.Background(), "a")
+	require.Empty(t, conditional[len(conditional)-1], "only a composition's reads are conditional")
+}
