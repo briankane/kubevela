@@ -62,5 +62,12 @@ func TestWriteCompositionPlans(t *testing.T) {
 #   ! shop.old (dbaas-database): the drift policy keeps it, only its record goes
 
 # Compositions: 1 to create, 1 to update, 0 to delete, 1 to forget.
+# Incomplete: 1 part could not be planned, so more may change.
 `, b.String())
+
+	b.Reset()
+	WriteCompositionPlans(&b, "shop", []string{"db"}, []ComponentPlan{{Component: "db", Cluster: "local",
+		Plan: &composition.PlanResult{Waiting: []string{"db: the API did not answer", "db/user: waiting for db"}}}})
+	require.NotContains(t, b.String(), "No changes", "a plan that could not be worked out does not read as safe")
+	require.Contains(t, b.String(), "# Incomplete: 2 parts could not be planned, so more may change.")
 }

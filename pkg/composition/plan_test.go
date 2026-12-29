@@ -116,12 +116,18 @@ func TestAPlanAsTerraformJSON(t *testing.T) {
 	f, props := planFixture(t)
 	b, err := TerraformJSON("shop", f.plan(t, props))
 	require.NoError(t, err)
+	require.Contains(t, string(b), `"complete": false`, "what follows the create is known after it")
 	var got map[string]any
 	require.NoError(t, json.Unmarshal(b, &got))
 	rc := got["resource_changes"].([]any)[0].(map[string]any)
 	require.Equal(t, "shop.x", rc["address"])
 	require.Equal(t, "res", rc["type"])
 	require.Equal(t, map[string]any{"actions": []any{"create"}}, rc["change"])
+
+	f.reconcile(t, "x", "res", props, local)
+	b, err = TerraformJSON("shop", f.plan(t, props))
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"complete": true`)
 }
 
 // assigned is res with an identity only the API's answer holds.
@@ -136,6 +142,7 @@ func TestAPlanStopsAtWhatTheCreateReturns(t *testing.T) {
 	require.Len(t, p.Changes, 1)
 	require.Equal(t, ActionCreate, p.Changes[0].Action)
 	require.Equal(t, []string{"x: what follows needs the API's answer to the change, known after apply"}, p.Waiting)
+	require.Empty(t, p.Unplanned())
 }
 
 // A part whose calls fail is named with why, rather than planned as though
@@ -147,4 +154,9 @@ func TestAPlanNamesWhatItCouldNotRun(t *testing.T) {
 	require.Empty(t, p.Changes)
 	require.Len(t, p.Waiting, 1)
 	require.Contains(t, p.Waiting[0], "nope://refused")
+	require.Equal(t, p.Waiting, p.Unplanned())
+
+	b, err := TerraformJSON("shop", p)
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"complete": false`, "a policy check is told it has not seen everything")
 }
