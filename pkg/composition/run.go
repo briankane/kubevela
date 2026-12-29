@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
@@ -53,8 +54,24 @@ type run struct {
 	waiting     bool
 	waitMessage string
 	conflicts   []Conflict
+	// backoff collects the waits APIs asked this run's calls for.
+	backoff callmode.Backoff
 	// err is a Store failure inside a call, which fails the reconcile.
 	err error
+}
+
+// rateLimited is how long the part waits for the API that asked its run to,
+// and why, with ok false when none asked.
+func (r *run) rateLimited() (wait time.Duration, message string, ok bool) {
+	host, wait, ok := r.backoff.Asked()
+	if !ok {
+		return 0, "", false
+	}
+	if wait <= 0 {
+		wait = DefaultRateLimitWait
+	}
+	wait = min(wait, MaxRateLimitWait)
+	return wait, fmt.Sprintf("rate limited by %s, trying again in %s", host, wait), true
 }
 
 func newRun(e *Engine, entry *v1beta1.CompositionEntry, p Placement) *run {
@@ -270,6 +287,7 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 	}
 	src := fmt.Sprintf("%s\ncontext: %s\nparameter: %s\nrun: %s\n", def.Template, cj, pj, fn)
 	ctx = compprovider.WithIgnore(compprovider.WithEngine(ctx, r), e.Drift.Ignore)
+	ctx = callmode.WithBackoff(ctx, &r.backoff)
 	if fn != "#read" {
 		// A plan counts what #apply and #delete would change; #read changes nothing.
 		ctx = callmode.WithPart(ctx, partKey(entry.Path, entry.Cluster))

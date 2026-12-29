@@ -26,7 +26,9 @@ import (
 	"fmt"
 	"net/http"
 	neturl "net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	kvhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -111,7 +113,7 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	// The transport is built for this request, so release its idle
 	// connections when the request ends.
 	defer transport.CloseIdleConnections()
-	var scheme string
+	var creds *httpauth.Credentials
 	client := &http.Client{
 		// A token grant is sent from inside Authorize, so the host check runs
 		// on every request this client sends, not only on the one checked above.
@@ -125,14 +127,40 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 			if len(via) >= maxRedirects {
 				return fmt.Errorf("stopped after %d redirects", maxRedirects)
 			}
-			if scheme != "" {
-				httpauth.StripOnRedirect(req, via, scheme)
+			if creds != nil {
+				httpauth.StripOnRedirect(req, via, *creds)
 			}
 			return policy.BlockedHost(req.URL.Host)
 		},
 	}
-	if ref := params.Request.Auth; ref != nil {
-		if scheme, err = authorize(ctx, client, req, ref.Config); err != nil {
+	ref := params.Request.Auth
+	if ref != nil {
+		if creds, err = resolve(ctx, ref.Config); err != nil {
+			return nil, err
+		}
+	}
+	// A composition's read asks only whether what it last read changed, set
+	// before the credentials apply so a signature covers it.
+	backoff := callmode.BackoffFrom(ctx)
+	var kept *keptRead
+	var keptKey string
+	if backoff != nil && req.Method == http.MethodGet {
+		identity := ""
+		if creds != nil {
+			identity = creds.Identity
+		}
+		keptKey = readKey(req, identity)
+		if kept = lastRead(keptKey); kept != nil {
+			req.Header.Set("If-None-Match", kept.tag)
+		}
+	}
+	if creds != nil {
+		if err := authenticator.Authorize(ctx, client, req, *creds); err != nil {
+			return nil, fmt.Errorf("credentials from config %q: %w", ref.Config, err)
+		}
+	}
+	if backoff != nil {
+		if err := waitForHost(ctx, backoff, req.URL.Hostname()); err != nil {
 			return nil, err
 		}
 	}
@@ -143,22 +171,36 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	defer func() {
 		_ = resp.Body.Close()
 	}()
+	if backoff != nil && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
+		// An answer asking to wait says nothing about the object, so it fails
+		// the call rather than reaching a template that might read it as gone.
+		backoff.Note(req.URL.Hostname(), retryAfter(resp.Header.Get("Retry-After"), time.Now()))
+		return nil, fmt.Errorf("rate limited by %s: %s", req.URL.Hostname(), resp.Status)
+	}
 	b, err := httpguard.ReadResponseBody(resp.Body)
 	if err != nil {
 		return nil, err
 	}
+	status, header := resp.StatusCode, resp.Header
+	switch {
+	case keptKey == "":
+	case status == http.StatusNotModified && kept != nil:
+		status, header, b = http.StatusOK, kept.header.Clone(), kept.body
+	case status == http.StatusOK:
+		keepRead(keptKey, resp, b)
+	}
 	// Charged before CUE is handed the response: parsing it costs many times its size, and a
 	// caller that bounds that cost (a source resolution) refuses it here instead. The headers
 	// and trailers are returned to CUE with the body, so they are charged with it.
-	if err := readbudget.Reserve(ctx, int64(len(b))+headerBytes(resp.Header)+headerBytes(resp.Trailer)); err != nil {
+	if err := readbudget.Reserve(ctx, int64(len(b))+headerBytes(header)+headerBytes(resp.Trailer)); err != nil {
 		return nil, err
 	}
 	return &kvhttp.DoReturns{
 		Returns: kvhttp.ResponseVars{
 			Body:       string(b),
-			Header:     resp.Header,
+			Header:     header,
 			Trailer:    resp.Trailer,
-			StatusCode: resp.StatusCode,
+			StatusCode: status,
 		},
 	}, nil
 }
@@ -190,21 +232,34 @@ func planned(plan *callmode.Plan, part string, params kvhttp.RequestVars) *kvhtt
 // PlannedHeader marks an answer a plan made up rather than received.
 const PlannedHeader = "X-Vela-Planned"
 
-// authorize adds the credentials the named Config holds to req and returns
-// their scheme. Nothing it read is returned to CUE.
-func authorize(ctx context.Context, client *http.Client, req *http.Request, config string) (string, error) {
+// resolve reads the credentials the named Config holds. Nothing it read is
+// returned to CUE.
+func resolve(ctx context.Context, config string) (*httpauth.Credentials, error) {
 	resolver, ok := resolverFor(ctx)
 	if !ok {
-		return "", fmt.Errorf("credentials from config %q cannot be resolved here: no Config resolver is registered", config)
+		return nil, fmt.Errorf("credentials from config %q cannot be resolved here: no Config resolver is registered", config)
 	}
 	creds, err := resolver.Resolve(ctx, config)
 	if err != nil {
-		return "", fmt.Errorf("credentials from config %q: %w", config, err)
+		return nil, fmt.Errorf("credentials from config %q: %w", config, err)
 	}
-	if err := authenticator.Authorize(ctx, client, req, creds); err != nil {
-		return "", fmt.Errorf("credentials from config %q: %w", config, err)
+	return &creds, nil
+}
+
+// retryAfter is the wait a Retry-After header asks for, in seconds or as a
+// date, zero when it names none.
+func retryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
 	}
-	return creds.Scheme, nil
+	if secs, err := strconv.Atoi(v); err == nil {
+		return max(time.Duration(secs)*time.Second, 0)
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return max(at.Sub(now), 0)
+	}
+	return 0
 }
 
 // hostChecked refuses a request to a host the deny policy names before

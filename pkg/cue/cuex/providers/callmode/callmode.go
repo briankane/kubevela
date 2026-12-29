@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Mode is how changing calls are treated. The zero Mode sends them.
@@ -119,4 +120,46 @@ func Changes(method string) bool {
 		return false
 	}
 	return true
+}
+
+// Backoff collects the waits APIs asked a run's calls for, with a 429 or a
+// 503, so the engine runs the part again once they are over rather than
+// failing it.
+type Backoff struct {
+	mu    sync.Mutex
+	host  string
+	after time.Duration
+	asked bool
+}
+
+// Note records that host asked to be called again after wait, zero when it
+// named none. The longest wait asked for is kept.
+func (b *Backoff) Note(host string, wait time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.asked || wait > b.after {
+		b.host, b.after = host, wait
+	}
+	b.asked = true
+}
+
+// Asked is the host that asked for the longest wait and that wait, with ok
+// false when none asked.
+func (b *Backoff) Asked() (host string, wait time.Duration, ok bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.host, b.after, b.asked
+}
+
+type backoffKey struct{}
+
+// WithBackoff returns ctx collecting waits into b.
+func WithBackoff(ctx context.Context, b *Backoff) context.Context {
+	return context.WithValue(ctx, backoffKey{}, b)
+}
+
+// BackoffFrom is the Backoff ctx carries, nil when none.
+func BackoffFrom(ctx context.Context) *Backoff {
+	b, _ := ctx.Value(backoffKey{}).(*Backoff)
+	return b
 }

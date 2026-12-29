@@ -50,6 +50,11 @@ const (
 	DefaultReadInterval = 5 * time.Minute
 	// DefaultRecheck is how soon an unsettled or unhealthy part runs again.
 	DefaultRecheck = 15 * time.Second
+	// DefaultRateLimitWait is how long a part waits on an API that asked it
+	// to (a 429 or 503) without saying for how long.
+	DefaultRateLimitWait = 30 * time.Second
+	// MaxRateLimitWait is the longest a part waits on an API's Retry-After.
+	MaxRateLimitWait = time.Hour
 	// DefaultMaxCorrections within DefaultCorrectionWindow stop drift
 	// correction when neither the drift policy nor composition-settings say.
 	DefaultMaxCorrections   = 5
@@ -168,8 +173,9 @@ type Engine struct {
 	// secret is the values written to Secrets, which nothing else this
 	// engine records or returns may hold.
 	secret *sensitive
-	// readFailed, when set, is told of every #read that could not finish.
-	readFailed func(path, cluster, message string)
+	// unanswered, when set, is told of every #read that could not finish and
+	// every run an API asked to wait.
+	unanswered func(path, cluster, message string)
 	// readAlways runs every #read, however recently it last ran.
 	readAlways bool
 }
@@ -402,6 +408,11 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	if entry.InputHash != hash {
 		entry.Corrections, entry.DriftHold = nil, nil
 	}
+	// A hold with no conflicts is an API's wait: it ends with its time or
+	// its inputs, and a preview, which reads afresh, does not keep it.
+	if h := entry.Hold; h != nil && len(h.Conflicts) == 0 && (e.readAlways || h.InputHash != hash || !e.now().Before(h.Until.Time)) {
+		entry.Hold = nil
+	}
 	if h := entry.Hold; h != nil && h.InputHash == hash && e.now().Before(h.Until.Time) {
 		return e.waitOutHold(entry), nil
 	}
@@ -425,9 +436,12 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		children = r.results
 		entry.Properties = rawOf(properties)
 		var errs []string
-		if runErr != nil {
+		limit, limitMessage, limited := r.rateLimited()
+		switch {
+		case limited:
+		case runErr != nil:
 			errs = []string{runErr.Error()}
-		} else {
+		default:
 			errs = decodeErrs(v)
 		}
 		if adopt != nil && runErr == nil && !hasKind(entry.Records, adopt.Kind) {
@@ -448,6 +462,11 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		}
 		e.hold(entry, hash, len(r.conflicts) > 0, out.Conflicts)
 		switch {
+		case limited:
+			entry.Settled = false
+			base = limitMessage
+			entry.Children = mergeChildren(entry.Children, r.children)
+			e.waitFor(entry, hash, limit, limitMessage)
 		case len(r.conflicts) > 0:
 			entry.Settled = false
 			msgs := make([]string, 0, len(r.conflicts))
@@ -596,6 +615,16 @@ func (e *Engine) hold(entry *v1beta1.CompositionEntry, hash string, held bool, c
 		Until: metav1.NewTime(e.now().Add(wait)), Conflicts: kept}
 }
 
+// waitFor holds entry at inputs hash for wait, as an API asked, and tells a
+// preview, for which the call went unanswered.
+func (e *Engine) waitFor(entry *v1beta1.CompositionEntry, hash string, wait time.Duration, message string) {
+	entry.Hold = &v1beta1.CompositionHold{InputHash: hash, Backoff: metav1.Duration{Duration: wait},
+		Until: metav1.NewTime(e.now().Add(wait))}
+	if e.unanswered != nil {
+		e.unanswered(entry.Path, entry.Cluster, message)
+	}
+}
+
 // waitOutHold is a held part's result while its hold has not ended: what it
 // was held for, and to run again when the hold ends. Nothing is called.
 func (e *Engine) waitOutHold(entry *v1beta1.CompositionEntry) *nodeResult {
@@ -638,8 +667,16 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 		if r.err != nil {
 			return false, false, "", 0, r.err
 		}
+		if wait, msg, limited := r.rateLimited(); limited {
+			// Nothing was learned, so the part stands as its last read left it.
+			e.waitFor(entry, entry.InputHash, wait, msg)
+			return entry.Healthy, entry.Failed, msg, wait, nil
+		}
 		if runErr != nil {
 			return e.readFailure(entry, "#read: "+runErr.Error())
+		}
+		if errs := decodeErrs(v); len(errs) > 0 {
+			return e.readFailure(entry, "#read: "+strings.Join(errs, "; "))
 		}
 		observed = map[string]any{"observedAt": e.now().UTC().Format(time.RFC3339)}
 		for _, f := range []string{"exists", "drift", "keep"} {
@@ -686,8 +723,8 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 
 // readFailure is observe's result for a #read that could not finish.
 func (e *Engine) readFailure(entry *v1beta1.CompositionEntry, message string) (healthy, failed bool, msg string, next time.Duration, err error) {
-	if e.readFailed != nil {
-		e.readFailed(entry.Path, entry.Cluster, message)
+	if e.unanswered != nil {
+		e.unanswered(entry.Path, entry.Cluster, message)
 	}
 	return false, false, message, e.recheck(), nil
 }

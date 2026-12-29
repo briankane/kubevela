@@ -48,6 +48,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/composition"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -156,6 +157,9 @@ func (h *AppHandler) reconcileComposition(ctx context.Context, appParser *appfil
 			return nil, err
 		}
 		runs.drift = &settings
+		if err := limitCompositionHosts(ctx, h.Client); err != nil {
+			return nil, err
+		}
 	}
 	engine := *runs.engine
 	engine.Plain = &plainParts{h: h, appParser: appParser, af: af}
@@ -572,6 +576,39 @@ type compositionSettingsProps struct {
 		MaxCorrections int    `json:"maxCorrections"`
 		Window         string `json:"window"`
 	} `json:"drift"`
+	RateLimits []struct {
+		Host      string  `json:"host"`
+		PerSecond float64 `json:"perSecond"`
+		Burst     int     `json:"burst"`
+	} `json:"rateLimits"`
+}
+
+// hostLimits are the rateLimits, by host.
+func (p *compositionSettingsProps) hostLimits() (map[string]guardedhttp.HostLimit, error) {
+	limits := map[string]guardedhttp.HostLimit{}
+	for _, l := range p.RateLimits {
+		host := strings.ToLower(l.Host)
+		if _, twice := limits[host]; twice {
+			return nil, fmt.Errorf("rateLimits names %s twice", host)
+		}
+		limits[host] = guardedhttp.HostLimit{PerSecond: l.PerSecond, Burst: max(l.Burst, 1)}
+	}
+	return limits, nil
+}
+
+// limitCompositionHosts holds compositions' calls to the rateLimits the
+// composition-settings Config sets.
+func limitCompositionHosts(ctx context.Context, cli client.Client) error {
+	props, err := compositionSettings(ctx, cli)
+	if err != nil {
+		return err
+	}
+	limits, err := props.hostLimits()
+	if err != nil {
+		return fmt.Errorf("the Config %s/%s: %w", oam.SystemDefinitionNamespace, CompositionSettingsName, err)
+	}
+	guardedhttp.SetHostLimits(limits)
+	return nil
 }
 
 // compositionSettings reads the composition-settings Config in vela-system,

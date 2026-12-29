@@ -117,6 +117,27 @@ func TestDoDropsTheTokenOnARedirectToAnotherHost(t *testing.T) {
 	require.Empty(t, <-got)
 }
 
+func TestDoSendsAKeyedHeaderToItsOwnHostOnly(t *testing.T) {
+	got := make(chan string, 2)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("X-API-Key")
+	}))
+	defer other.Close()
+	otherURL := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("X-API-Key")
+		http.Redirect(w, r, otherURL, http.StatusFound)
+	}))
+	defer first.Close()
+	withResolver(t, fakeResolver{"api": {Scheme: httpauth.Header, Identity: "1",
+		Values: map[string]any{"header": "X-API-Key", "value": "k3y"}}})
+
+	_, err := Do(context.Background(), authed(first.URL, "api"))
+	require.NoError(t, err)
+	require.Equal(t, "k3y", <-got)
+	require.Empty(t, <-got, "dropped on the redirect to another host")
+}
+
 func TestSourcesUseCredentialsToo(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprint(w, r.Header.Get("Authorization"))
@@ -176,4 +197,43 @@ func TestDoPrefersTheResolverTheContextCarries(t *testing.T) {
 
 	_, err = Do(WithCredentialResolver(context.Background(), fakeResolver{}), authed(server.URL, "github"))
 	require.ErrorContains(t, err, `credentials from config "github": not found`)
+}
+
+func TestAReadUnchangedSinceTheLastIsAnsweredFromIt(t *testing.T) {
+	var conditional []string
+	body, tag := `{"size":"s"}`, `"v1"`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conditional = append(conditional, r.Header.Get("If-None-Match"))
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", tag)
+		_, _ = fmt.Fprint(w, body)
+	}))
+	defer server.Close()
+	withResolver(t, fakeResolver{
+		"a": {Scheme: httpauth.Bearer, Identity: "a/1", Values: map[string]any{"token": "a"}},
+		"b": {Scheme: httpauth.Bearer, Identity: "b/1", Values: map[string]any{"token": "b"}}})
+	ctx := callmode.WithBackoff(context.Background(), &callmode.Backoff{})
+	read := func(ctx context.Context, config string) *kvhttp.DoReturns {
+		out, err := Do(ctx, authed(server.URL+"/x", config))
+		require.NoError(t, err)
+		return out
+	}
+
+	require.Equal(t, body, read(ctx, "a").Returns.Body)
+	again := read(ctx, "a")
+	require.Equal(t, http.StatusOK, again.Returns.StatusCode)
+	require.Equal(t, body, again.Returns.Body, "the 304 answered with what was kept")
+	require.Equal(t, `"v1"`, conditional[1])
+
+	read(ctx, "b")
+	require.Empty(t, conditional[2], "another Config's read is its own")
+
+	body, tag = `{"size":"m"}`, `"v2"`
+	require.Equal(t, body, read(ctx, "a").Returns.Body, "changed: the new body")
+
+	read(context.Background(), "a")
+	require.Empty(t, conditional[len(conditional)-1], "only a composition's reads are conditional")
 }
