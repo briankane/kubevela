@@ -94,6 +94,21 @@ func TestAMemberWithDataIsNotReplaced(t *testing.T) {
 	require.Contains(t, w.pool().Status.Message, "can't remove clusters with data on them")
 }
 
+// Data that turns up once there is another for its member keeps that one, and no other.
+func TestAMemberWithDataHoldsUpNoOther(t *testing.T) {
+	w := growing(t, strategy("1", "0"))
+	was := names(w.spokes())
+	require.Len(t, was, 2)
+	w.data = map[string]bool{was[0]: true}
+	for _, n := range was {
+		w.wants(n, func(in *v1beta1.SpokeClusterRollout) { in.Replace = true })
+		w.turn(20)
+	}
+	require.Contains(t, w.names(), was[0])
+	require.NotContains(t, w.names(), was[1])
+	require.Contains(t, w.pool().Status.Message, was[0]+" (team/pg-1)")
+}
+
 // However a member was marked to go, what is on it stays with it, and so do Applications.
 func TestAMemberThatIsToGoStaysWithItsData(t *testing.T) {
 	for name, going := range map[string]func(w *world, sc *v1beta1.SpokeCluster){
