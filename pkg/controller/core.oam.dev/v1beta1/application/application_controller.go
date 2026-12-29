@@ -294,6 +294,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	}
 
 	appFile, err := r.generateAppFile(logCtx, appParser, app, handler)
+	if err == nil {
+		if err = appvalidation.LocalDefinitionsRefused(logCtx, r.Client, app); err != nil {
+			lost, lostErr := appvalidation.WithdrawnAccess(logCtx, r.Client, appvalidation.RulesInForce(), app)
+			r.recordWithdrawnAccess(app, lost, lostErr)
+		}
+	}
 	if err != nil {
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition("Parsed", err), common.ApplicationRendering)

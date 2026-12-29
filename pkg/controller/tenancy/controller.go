@@ -35,6 +35,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -51,11 +52,13 @@ import (
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/onclusters"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -69,6 +72,8 @@ type Reconciler struct {
 	Exempt []string
 	// Spokes writes env bindings on joined clusters through the gateway.
 	Spokes bool
+	// Operations watches KEP-2.15 OperationTemplates; off where their CRD is absent.
+	Operations bool
 	// Config is the access-roles Config, shared with vela-access; parity when nil.
 	Config *velaaccess.ConfigSource
 
@@ -164,7 +169,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := unread[multicluster.ClusterLocalName]; err != nil {
 		return reconcile.Result{}, err
 	}
-	state := tenancy.State{Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, SharedNamespaces: shared, Config: cfg,
+	definitions, err := tenancy.LocalDefinitions(ctx, r.Client)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	state := tenancy.State{LocalDefinitions: definitions, Tenants: st.tenants, Projects: planned, Clusters: st.clusters, Roles: st.lookup, Bound: bound, SharedNamespaces: shared, Config: cfg,
 		AccessRoles: st.accessRoles, NamespaceLabels: nsLabels, Connections: connections, PlatformRules: platformRules, ClusterScopedRules: clusterScoped, Kinds: kinds, Names: r.names(ctx)}
 	if len(moving) > 0 {
 		moving = st.fitting(state, moving, final)
@@ -1240,7 +1249,23 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ours := builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 		return o.GetLabels()[tenancy.LabelManaged] == "true"
 	}))
-	return ctrl.NewControllerManagedBy(mgr).Named("tenancy").
+	b := ctrl.NewControllerManagedBy(mgr).Named("tenancy")
+	// A definition is listed by its name alone, so only its coming and going matter.
+	comesAndGoes := builder.WithPredicates(predicate.Funcs{
+		CreateFunc: func(e event.CreateEvent) bool { return e.Object.GetNamespace() != oam.SystemDefinitionNamespace },
+		DeleteFunc: func(e event.DeleteEvent) bool { return e.Object.GetNamespace() != oam.SystemDefinitionNamespace },
+		UpdateFunc: func(event.UpdateEvent) bool { return false },
+	})
+	for _, o := range []client.Object{&v1beta1.ComponentDefinition{}, &v1beta1.TraitDefinition{}, &v1beta1.PolicyDefinition{},
+		&v1beta1.WorkflowStepDefinition{}, &v1beta1.SourceDefinition{}} {
+		b = b.Watches(o, all, comesAndGoes)
+	}
+	if r.Operations {
+		tmpl := &unstructured.Unstructured{}
+		tmpl.SetGroupVersionKind(velaaccess.OperationTemplateGVK)
+		b = b.Watches(tmpl, all, comesAndGoes)
+	}
+	return b.
 		Watches(&v1alpha1.Tenant{}, all, notJustSetUp).
 		Watches(&v1alpha1.Project{}, all, notJustSetUp).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {

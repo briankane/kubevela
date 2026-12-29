@@ -18,6 +18,7 @@ package tenancy
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,33 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/features"
 )
+
+// What a project wrote before a kind was taken from it is named to it and to its Tenant (KEP-2.36, Narrowing keeps what
+// exists).
+func TestDefinitionsOfAKindTakenAwayAreListed(t *testing.T) {
+	s := kepState()
+	s.LocalDefinitions = map[string][]LocalDefinition{
+		"payments-api": {{Kind: "component", Name: "checkout"}, {Kind: "trait", Name: "sidecar"}},
+		"scoring":      {{Kind: "component", Name: "model"}},
+	}
+	p := Compute(s)
+	want := v1alpha1.ObjectProblem{Kind: "ComponentDefinition", Name: "checkout",
+		Reason: "project payments/api may not author component definitions, so its own checkout is not used; it may author [trait policy]"}
+	if got := p.Projects["payments-api"].Problems; !slices.Contains(got, want) || slices.ContainsFunc(got, func(o v1alpha1.ObjectProblem) bool { return o.Name == "sidecar" }) {
+		t.Errorf("payments/api: %+v", got)
+	}
+	if got := p.Tenants["payments"].OutsideCeiling; !slices.Contains(got, v1alpha1.ObjectProblem{Kind: "Project", Name: "api", Reason: want.Reason}) {
+		t.Errorf("payments: %+v", got)
+	}
+	if got := p.Projects["scoring"].Problems; len(got) > 0 {
+		t.Errorf("risk narrows nothing: %+v", got)
+	}
+	// Those in a namespace the project shares with its Tenant are the Tenant's.
+	s.SharedNamespaces = map[string]string{"payments": "payments-api"}
+	if got := Compute(s).Projects["payments-api"].Problems; slices.Contains(got, want) {
+		t.Errorf("the Tenant's own: %+v", got)
+	}
+}
 
 func TestLocalDefinitionRefusal(t *testing.T) {
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableTenants, true)

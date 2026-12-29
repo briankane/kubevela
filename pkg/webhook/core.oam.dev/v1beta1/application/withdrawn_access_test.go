@@ -91,6 +91,27 @@ func TestWithdrawnAccess(t *testing.T) {
 	require.Empty(t, lost(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "a"}}, rules), "the Platform's own")
 }
 
+func TestADefinitionOfAKindTakenAwayDoesNotRender(t *testing.T) {
+	modes(t, access.ModeEnforce, tenancy.ProjectModeEnforceWhereDefined)
+	ctx, hub := context.Background(), accessHub(t)
+	refused := func(app *v1beta1.Application) error { return LocalDefinitionsRefused(ctx, hub, app) }
+	trait := accessApp("payments-api", []string{"webservice"}, []string{"my-trait"})
+
+	require.ErrorContains(t, refused(trait), "project payments/api may not author trait definitions, so its own my-trait is not used")
+	require.NoError(t, refused(accessApp("payments-api", []string{"webservice"}, nil, v1beta1.AppPolicy{Name: "mine", Type: "my-policy"})), "a kind it may author")
+	require.NoError(t, refused(accessApp("payments-api", []string{"k8s-objects"}, nil)), "a grant taken away is reported, and what runs goes on")
+	require.NoError(t, refused(accessApp("elsewhere", []string{"webservice"}, []string{"my-trait"})), "a namespace that is no project's")
+
+	access.AccessMode = access.ModeAudit
+	require.NoError(t, refused(trait), "audit refuses nothing")
+	access.AccessMode = access.ModeEnforce
+	tenant := &v1alpha1.Tenant{}
+	require.NoError(t, hub.Get(ctx, client.ObjectKey{Name: "payments"}, tenant))
+	tenant.Spec.LocalDefinitions = nil
+	require.NoError(t, hub.Update(ctx, tenant))
+	require.NoError(t, refused(trait), "given back")
+}
+
 func TestLostPlace(t *testing.T) {
 	modes(t, access.ModeEnforce, tenancy.ProjectModeEnforceWhereDefined)
 	ctx, hub := context.Background(), accessHub(t)
