@@ -208,6 +208,17 @@ func (r *fleetRun) showPreview(out io.Writer, does *fleet.Preview) error {
 	if err := to.section("Would lose the version they require", breaks); err != nil {
 		return err
 	}
+	kept := ui.Table{Columns: []string{"CLUSTER", "DATA"}}
+	for _, d := range does.Data {
+		what := strings.Join(d.Claims, ", ")
+		if d.Unknown != "" {
+			what = "can't tell: " + d.Unknown
+		}
+		kept.Rows = append(kept.Rows, []string{d.Cluster, what})
+	}
+	if err := to.section("Stay until their data is moved or deleted", kept); err != nil {
+		return err
+	}
 	losses := ui.Table{Columns: []string{"APPLICATION", "NAMESPACE", "PLANES", "CLUSTERS"}}
 	for _, l := range does.Losses {
 		losses.Rows = append(losses.Rows, []string{l.Name, l.Namespace, strings.Join(l.Planes, ", "), strings.Join(l.Clusters, ", ")})
@@ -236,6 +247,26 @@ func (r *fleetRun) showPreview(out io.Writer, does *fleet.Preview) error {
 	return nil
 }
 
+// ofData is what becomes of the data on the clusters that does replaces.
+func ofData(does *fleet.Preview) string {
+	var lost, kept bool
+	for _, c := range does.Changes {
+		if c.What == fleet.Replaces {
+			lost, kept = lost || c.DeletesData, kept || !c.DeletesData
+		}
+	}
+	switch {
+	case lost && kept:
+		return " Data on those whose pool deletes it will be lost."
+	case lost:
+		return " Data on them will be lost."
+	case len(does.Data) > 0:
+		return " Those with data on them stay until it is moved or deleted."
+	default:
+		return ""
+	}
+}
+
 // begun says how a rollout that was previewed as does stands once it is created.
 func begun(does *fleet.Preview) string {
 	if len(does.WaitsFor) == 0 {
@@ -261,7 +292,7 @@ func changes(does *fleet.Preview) string {
 		out = append(out, count(n, "updated", "updated"))
 	}
 	if n := does.Moves(fleet.Replaces); n > 0 {
-		out = append(out, count(n, "replaced by a new one", "replaced by new ones")+" Data on them will be lost.")
+		out = append(out, count(n, "replaced by a new one", "replaced by new ones")+ofData(does))
 	}
 	if n := does.Moves(fleet.Waits); n > 0 {
 		out = append(out, count(n, "held until what it needs is there", "held until what they need is there"))

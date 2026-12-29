@@ -125,6 +125,31 @@ func (f *Fleet) DataOf(ctx context.Context, cli client.Reader, pool *v1beta1.Clu
 	return clusterdata.Kept(ctx, cli, clusterdata.AtStake(f.Members(pool)))
 }
 
+// ClusterData is what is on a cluster that may not go with it.
+type ClusterData struct {
+	Cluster string `json:"cluster"`
+	// Claims are the bound volume claims, as <namespace>/<name>.
+	Claims []string `json:"claims,omitempty"`
+	// Unknown is why nobody can tell, which counts as there being data.
+	Unknown string `json:"unknown,omitempty"`
+}
+
+// ShowData is what is shown of all.
+func ShowData(all []*clusterdata.Data) []ClusterData {
+	var out []ClusterData
+	for _, d := range all {
+		on := ClusterData{Cluster: d.Cluster}
+		for _, c := range d.Claims {
+			on.Claims = append(on.Claims, c.String())
+		}
+		if d.Err != nil {
+			on.Unknown = d.Err.Error()
+		}
+		out = append(out, on)
+	}
+	return out
+}
+
 // StartsOn is the version of its blueprint that a cluster made by pool now starts on, or nil.
 func (f *Fleet) StartsOn(pool *v1beta1.ClusterPool) *v1beta1.ClusterBlueprintRevision {
 	ref := pool.Spec.Template.Spec.BlueprintRef
