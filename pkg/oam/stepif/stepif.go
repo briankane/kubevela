@@ -33,14 +33,19 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/cue/nesting"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 )
 
 const (
 	always     = "always"
 	statusRoot = "status"
+	// filled starts what is filled in before an if is read as CUE.
+	filled = "$("
 )
 
 // facts are what the engine has in the status of each step, with their types.
@@ -54,21 +59,98 @@ var facts = map[string]string{
 // that is not an expression, reads what is not there or the status of a step that has not run by then, or is not true or
 // false. What an if reads of context, inputs and parameter is known only as it runs.
 func Check(at *field.Path, steps []wfv1alpha1.WorkflowStep) field.ErrorList {
-	errs := expressions(at, steps)
-	var ran []string
+	return append(expressions(at, steps), each(at, steps, others{})...)
+}
+
+// CheckFilled is Check for an Application's workflow that KubeVela fills in the $( ) of before it runs, as that of a
+// ClusterPlane. All that is looked at in an if with one is which steps it reads.
+func CheckFilled(at *field.Path, w *v1beta1.Workflow) field.ErrorList {
+	if w == nil {
+		return nil
+	}
+	app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Workflow: w.DeepCopy()}}
+	oamutil.NameWorkflowSteps(app)
+	return each(at.Child("steps"), app.Spec.Workflow.Steps, others{fills: true, dag: w.Mode != nil && w.Mode.Steps == workflowv1alpha1.WorkflowModeDAG})
+}
+
+// each checks the ifs of steps that are CUE, where ran is how they run.
+func each(at *field.Path, steps []wfv1alpha1.WorkflowStep, ran others) (errs field.ErrorList) {
+	// The engine has a status for what each step names in its properties before any has run.
+	for _, step := range steps {
+		ran.apply(step.WorkflowStepBase)
+	}
 	for i, step := range steps {
-		errs = append(errs, check(at.Index(i).Child("if"), step.If, ran)...)
+		before := ran
+		if ran.dag {
+			for j, other := range steps {
+				if j != i {
+					before = before.and(other)
+					before.last = other.Name
+				}
+			}
+		}
+		errs = append(errs, check(at.Index(i).Child("if"), step.If, before)...)
 		// Sub-steps run together, so each may wait for another.
-		names := called(step.WorkflowStepBase)
-		for _, sub := range step.SubSteps {
-			names = append(names, called(sub)...)
-		}
+		inside := before.and(step)
 		for j, sub := range step.SubSteps {
-			errs = append(errs, check(at.Index(i).Child("subSteps").Index(j).Child("if"), sub.If, slices.Concat(ran, names))...)
+			errs = append(errs, check(at.Index(i).Child("subSteps").Index(j).Child("if"), sub.If, inside)...)
 		}
-		ran = append(ran, names...)
+		if !ran.dag {
+			ran = inside
+			ran.last = step.Name
+		}
 	}
 	return errs
+}
+
+// others are the steps whose status an if can read.
+type others struct {
+	names []string
+	// more is whether there may be some whose names are known only as the workflow runs.
+	more bool
+	// last is one that runs before the if, to give as an example.
+	last string
+	// dag is whether any step may run before another.
+	dag bool
+	// fills is whether what is in $( ) is filled in before the workflow runs. Otherwise an if with one is not CUE.
+	fills bool
+}
+
+// and is o with step, and the steps in it.
+func (o others) and(step wfv1alpha1.WorkflowStep) others {
+	o.names = append(slices.Clone(o.names), step.Name)
+	// The items of a loop are steps too.
+	o.more = o.more || step.ForEach != nil
+	for _, sub := range step.SubSteps {
+		o.names = append(o.names, sub.Name)
+		o.apply(sub)
+	}
+	return o
+}
+
+// apply adds what step names in its properties.
+func (o *others) apply(step wfv1alpha1.WorkflowStepBase) {
+	of := struct {
+		Name      string `json:"name"`
+		Component string `json:"component"`
+	}{}
+	if step.Properties == nil || json.Unmarshal(step.Properties.Raw, &of) != nil {
+		return
+	}
+	for _, name := range []string{of.Name, of.Component} {
+		if name != "" {
+			o.names = append(o.names, name)
+			o.more = o.more || strings.Contains(name, filled)
+		}
+	}
+}
+
+// missing says that name is none of them.
+func (o others) missing(name string) string {
+	if o.dag {
+		return "no other step is called " + name
+	}
+	return "no step called " + name + " runs before it"
 }
 
 // expressions refuses what is wrong with each if that is a $( ).
@@ -82,28 +164,8 @@ func expressions(at *field.Path, steps []wfv1alpha1.WorkflowStep) field.ErrorLis
 	return errs
 }
 
-// called are the names that the status of step goes by.
-func called(step wfv1alpha1.WorkflowStepBase) []string {
-	out := []string{step.Name}
-	if step.Properties == nil {
-		return out
-	}
-	of := struct {
-		Name      string `json:"name"`
-		Component string `json:"component"`
-	}{}
-	if json.Unmarshal(step.Properties.Raw, &of) == nil {
-		for _, name := range []string{of.Name, of.Component} {
-			if name != "" {
-				out = append(out, name)
-			}
-		}
-	}
-	return out
-}
-
-func check(at *field.Path, src string, ran []string) field.ErrorList {
-	if src == "" || src == always || wfexpressions.IsCondition(src) || wfexpressions.MisplacedCondition(src) {
+func check(at *field.Path, src string, ran others) field.ErrorList {
+	if src == "" || src == always || !ran.fills && (wfexpressions.IsCondition(src) || wfexpressions.MisplacedCondition(src)) {
 		return nil
 	}
 	if err := nesting.Check(src, nesting.MaxDepth); err != nil {
@@ -116,9 +178,15 @@ func check(at *field.Path, src string, ran []string) field.ErrorList {
 	return nil
 }
 
-// wrong is why src can never be worked out after the steps in ran, if it can't.
-func wrong(src string, ran []string) string {
+// wrong is why src can never be worked out from the status of the steps in ran, if it can't.
+func wrong(src string, ran others) string {
 	expr, err := parser.ParseExpr("if", src)
+	if ran.fills && strings.Contains(src, filled) {
+		if err != nil {
+			return ""
+		}
+		return statuses(expr, ran)
+	}
 	if err != nil {
 		return "is not a CUE expression: " + reason(err)
 	}
@@ -141,29 +209,33 @@ func wrong(src string, ran []string) string {
 }
 
 // known is the status of the steps in ran, as CUE.
-func known(ran []string) string {
+func known(ran others) string {
 	var of strings.Builder
 	for fact, kind := range facts {
 		fmt.Fprintf(&of, "%s: %s, ", fact, kind)
 	}
 	var out strings.Builder
-	for _, name := range ran {
+	for _, name := range ran.names {
 		fmt.Fprintf(&out, "%s: {%s}, ", literal.String.Quote(name), of.String())
 	}
 	return out.String()
 }
 
 // statuses is what is wrong with the first read of a step's status in expr.
-func statuses(expr ast.Expr, ran []string) string {
+func statuses(expr ast.Expr, ran others) string {
 	why := ""
 	ast.Walk(expr, func(n ast.Node) bool {
 		path := chain(n)
 		if why != "" || len(path) < 2 || path[0] != statusRoot {
 			return why == ""
 		}
-		if !slices.Contains(ran, path[1]) {
-			why = fmt.Sprintf("no step called %s runs before it%s", path[1], hint(ran))
-		} else if len(path) > 2 {
+		// What has a $ in it is filled in later.
+		unsure := func(name string) bool { return ran.fills && strings.Contains(name, "$") }
+		if !slices.Contains(ran.names, path[1]) {
+			if !ran.more && !unsure(path[1]) {
+				why = ran.missing(path[1]) + hint(ran)
+			}
+		} else if len(path) > 2 && !unsure(path[2]) {
 			if _, ok := facts[path[2]]; !ok {
 				why = fmt.Sprintf("the status of a step has no %s%s", path[2], hint(ran))
 			}
@@ -197,13 +269,13 @@ func chain(n ast.Node) []string {
 	return nil
 }
 
-func hint(ran []string) string {
-	if len(ran) == 0 {
-		return ": nothing runs before it"
+func hint(ran others) string {
+	if ran.last == "" {
+		return ": an if can read the status of steps that ran before it"
 	}
-	last := "." + ran[len(ran)-1]
-	if !ast.IsValidIdent(last[1:]) {
-		last = fmt.Sprintf("[%q]", last[1:])
+	last := "." + ran.last
+	if !ast.IsValidIdent(ran.last) {
+		last = fmt.Sprintf("[%q]", ran.last)
 	}
 	return fmt.Sprintf(": write %s%s.failed for whether that step failed, or always", statusRoot, last)
 }

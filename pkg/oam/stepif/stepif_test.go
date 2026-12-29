@@ -29,6 +29,8 @@ import (
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	"github.com/kubevela/workflow/pkg/tasks/custom"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
 func steps(t *testing.T, src string) (out []wfv1alpha1.WorkflowStep) {
@@ -143,4 +145,57 @@ func TestAStepMayBeReadByTheNameInItsProperties(t *testing.T) {
 	require.Empty(t, Check(field.NewPath("steps"), steps(t, `
 - {name: first, type: apply-component, properties: {component: web}}
 - {name: then, type: notify, if: status.web.succeeded}`)))
+}
+
+// The engine has a status for what each step names in its properties before any has run.
+func TestWhatALaterStepAppliesMayBeRead(t *testing.T) {
+	require.Empty(t, Check(field.NewPath("steps"), steps(t, `
+- {name: tell, type: notify, if: status.web.failed}
+- {name: then, type: apply-component, properties: {component: web}}`)))
+}
+
+func TestANameKnownOnlyAsItRunsIsLetThrough(t *testing.T) {
+	for name, first := range map[string]string{
+		"from an expression": `{name: first, type: apply-component, properties: {component: $(context.name)}}`,
+		"of a loop's item":   `{name: first, type: notify, forEach: {items: [a, b]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, Check(field.NewPath("steps"), steps(t, `[`+first+`, {name: then, type: notify, if: 'status["first-a"].failed'}]`)))
+			require.Len(t, Check(field.NewPath("steps"), steps(t, `[`+first+`, {name: then, type: notify, if: status.first.fialed}]`)), 1)
+		})
+	}
+}
+
+func TestThePlaneIsFilledInBeforeItRuns(t *testing.T) {
+	at := func(mode wfv1alpha1.WorkflowMode, cond string) field.ErrorList {
+		w := &v1beta1.Workflow{Steps: undo(cond)}
+		if mode != "" {
+			w.Mode = &wfv1alpha1.WorkflowExecuteMode{Steps: mode}
+		}
+		return CheckFilled(field.NewPath("workflow"), w)
+	}
+	for _, cond := range append([]string{"", `"$(context.cluster.labels.environment)" == "production"`, "$(parameter.enabled)", "$(parameter.replicas) > 3",
+		`status.canary.failed && "$(parameter.tier)" == "gold"`, `status["$(parameter.step)"].failed`, "$(steps.canary.failed)", "status.canary.$(parameter.fact)"}, fine...) {
+		require.Empty(t, at("", cond), cond)
+	}
+	for cond := range wrongs {
+		require.Len(t, at("", cond), 1, cond)
+	}
+	errs := at("", `status.gone.failed || "$(parameter.tier)" == "gold"`)
+	require.Len(t, errs, 1)
+	require.Equal(t, "workflow.steps[2].if", errs[0].Field)
+	require.Contains(t, errs[0].Error(), "no step called gone runs before it")
+
+	require.Len(t, at("StepByStep", "status.after.failed"), 1)
+	require.Empty(t, at("DAG", "status.after.failed"), "it may run first")
+	for _, cond := range []string{"status.undo.failed", "status.gone.failed"} {
+		errs := at("DAG", cond)
+		require.Len(t, errs, 1, cond)
+		require.Contains(t, errs[0].Error(), "no other step is called ")
+	}
+	require.Empty(t, CheckFilled(field.NewPath("workflow"), nil))
+
+	w := &v1beta1.Workflow{Steps: steps(t, `[{type: notify}, {type: notify, if: 'status["step-0"].failed'}]`)}
+	require.Empty(t, CheckFilled(field.NewPath("workflow"), w), "KubeVela names a step that has no name")
+	require.Empty(t, w.Steps[0].Name)
 }

@@ -14,7 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package sharedinfrastructure refuses to take a SharedInfrastructure, or what it gives, from those that use it.
+// Package sharedinfrastructure refuses to take a SharedInfrastructure, or what it gives, from those that use it, and a
+// workflow in one with a step that would always be skipped.
 package sharedinfrastructure
 
 import (
@@ -32,6 +33,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/stepif"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
 )
 
@@ -72,6 +74,11 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 		next = nil
 	default:
 		return admission.Allowed("")
+	}
+	if next != nil && (was == nil || !equality.Semantic.DeepEqual(was.Spec.Plane.Workflow, next.Spec.Plane.Workflow)) {
+		if err := stepif.CheckFilled(field.NewPath("spec", "plane", "workflow"), next.Spec.Plane.Workflow).ToAggregate(); err != nil {
+			return admission.Denied(err.Error())
+		}
 	}
 	warnings, err := clusterrequires.AdmitShared(ctx, h.Reader, was, next)
 	if err != nil {
