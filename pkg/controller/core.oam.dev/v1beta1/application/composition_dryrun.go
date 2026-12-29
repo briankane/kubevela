@@ -62,8 +62,8 @@ var planSigns = map[string]string{
 
 // WriteCompositionPlans writes the plans as YAML comments, one section per
 // composition in names, so the output still applies as manifests: one line
-// per change with its calls, the annotation pinning the composition to it,
-// then a section for compositions no longer asked for and a summary.
+// per change with its calls, then a section for compositions no longer
+// asked for and a summary.
 func WriteCompositionPlans(w io.Writer, app string, names []string, plans []ComponentPlan) {
 	byComponent := map[string][]ComponentPlan{}
 	for _, p := range plans {

@@ -43,9 +43,26 @@ import (
 
 // CredentialResolver resolves the Config a request names into the credentials
 // it holds. It is declared here and implemented beside the Config reader,
-// which pkg/cue/cuex cannot import; cmd/core/app/bootstrap.go registers it.
+// which pkg/cue/cuex cannot import; cmd/core/app/bootstrap.go registers it,
+// and WithCredentialResolver sets one for a single request.
 type CredentialResolver interface {
 	Resolve(ctx context.Context, config string) (httpauth.Credentials, error)
+}
+
+type resolverKey struct{}
+
+// WithCredentialResolver makes r resolve the Configs requests made with ctx
+// name, in place of the registered resolver: a server answering several
+// callers resolves each one's Configs with that caller's access.
+func WithCredentialResolver(ctx context.Context, r CredentialResolver) context.Context {
+	return context.WithValue(ctx, resolverKey{}, r)
+}
+
+func resolverFor(ctx context.Context) (CredentialResolver, bool) {
+	if r, ok := ctx.Value(resolverKey{}).(CredentialResolver); ok {
+		return r, true
+	}
+	return di.Get[CredentialResolver]()
 }
 
 // authenticator caches the tokens and assumed-role keys minted for requests,
@@ -176,7 +193,7 @@ const PlannedHeader = "X-Vela-Planned"
 // authorize adds the credentials the named Config holds to req and returns
 // their scheme. Nothing it read is returned to CUE.
 func authorize(ctx context.Context, client *http.Client, req *http.Request, config string) (string, error) {
-	resolver, ok := di.Get[CredentialResolver]()
+	resolver, ok := resolverFor(ctx)
 	if !ok {
 		return "", fmt.Errorf("credentials from config %q cannot be resolved here: no Config resolver is registered", config)
 	}

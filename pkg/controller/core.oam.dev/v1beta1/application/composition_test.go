@@ -18,6 +18,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	ctrl "sigs.k8s.io/controller-runtime"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -569,6 +571,14 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(plans).To(HaveLen(1))
 		Expect(plans[0].Plan.Changes).To(BeEmpty())
 
+		By("acting as someone who may not read trackers, the trackers read with the reader given")
+		_, err = PlanApplication(ctx, noTrackers{k8sClient}, app, nil)
+		Expect(err).To(MatchError(ContainSubstring("is forbidden: not granted")))
+		plans, err = PlanApplication(ctx, noTrackers{k8sClient}, app, nil, PlanOptions{Trackers: k8sClient})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(plans).To(HaveLen(1))
+		Expect(plans[0].Plan.Changes).To(BeEmpty())
+
 		By("without the component, its delete")
 		app.Spec.Components = nil
 		plans, err = PlanApplication(ctx, k8sClient, app, nil)
@@ -659,3 +669,21 @@ var _ = Describe("Compositions", Ordered, func() {
 			"the trait's object is in the new revision's tracker, so its GC keeps it")
 	})
 })
+
+// noTrackers refuses every read of a ResourceTracker, as a project member's
+// client does.
+type noTrackers struct{ client.Client }
+
+func (n noTrackers) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*v1beta1.ResourceTracker); ok {
+		return apierrors.NewForbidden(v1beta1.SchemeGroupVersion.WithResource("resourcetrackers").GroupResource(), key.Name, errors.New("not granted"))
+	}
+	return n.Client.Get(ctx, key, obj, opts...)
+}
+
+func (n noTrackers) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := list.(*v1beta1.ResourceTrackerList); ok {
+		return apierrors.NewForbidden(v1beta1.SchemeGroupVersion.WithResource("resourcetrackers").GroupResource(), "", errors.New("not granted"))
+	}
+	return n.Client.List(ctx, list, opts...)
+}

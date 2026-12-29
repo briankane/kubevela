@@ -34,6 +34,14 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
+// PlanOptions are PlanApplication's options.
+type PlanOptions struct {
+	// Trackers reads the Application's ResourceTrackers, for a cli acting as
+	// someone who may not read them; cli when nil. It is used for that
+	// Application's own trackers only.
+	Trackers client.Client
+}
+
 // ComponentPlan is what applying app would do to one composition component
 // at one cluster.
 type ComponentPlan struct {
@@ -48,7 +56,15 @@ type ComponentPlan struct {
 // not yet run), then what removing the components app no longer has would
 // do. It changes nothing. compiler, nil for the controller's, must hold the
 // guarded vela/http.
-func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Application, compiler *cuex.Compiler) ([]ComponentPlan, error) {
+func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Application, compiler *cuex.Compiler, opts ...PlanOptions) ([]ComponentPlan, error) {
+	var o PlanOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	trackers := o.Trackers
+	if trackers == nil {
+		trackers = cli
+	}
 	if compiler == nil {
 		compiler = velacuex.CompositionCompiler.Get()
 	}
@@ -56,7 +72,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	live := &v1beta1.Application{}
 	switch err := cli.Get(ctx, client.ObjectKeyFromObject(app), live); {
 	case err == nil:
-		root, _, _, _, err := appkeeper.ListApplicationResourceTrackers(ctx, cli, live)
+		root, _, _, _, err := appkeeper.ListApplicationResourceTrackers(ctx, trackers, live)
 		if err != nil {
 			return nil, err
 		}
@@ -96,7 +112,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
-			ReadInterval: composition.DefaultReadInterval}
+			ReadInterval: composition.DefaultReadInterval, RunScope: CompositionRunScope}
 		for _, cluster := range clustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
 			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
@@ -108,7 +124,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 	}
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
-		App: composition.App{Name: app.Name, Namespace: app.Namespace}}
+		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: CompositionRunScope}
 	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
 		return kept[rootOf(e.Path)+"@"+e.Cluster]
 	})
