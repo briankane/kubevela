@@ -148,6 +148,7 @@ func TestChosenClusters(t *testing.T) {
 		before  *before
 		topo    string
 		off     []MoveOff
+		follows bool
 		reads   []apicommon.ComponentDependency
 		cluster func(name string, change func(*corev1.Secret))
 	}
@@ -167,10 +168,13 @@ func TestChosenClusters(t *testing.T) {
 		}
 		return w
 	}
-	place := func(w *world) (map[string][]string, error) {
-		got, err := PlaceComponents(ctx, w.cli, "shop", true, Step{App: "bookshop", Before: w.before, MoveOff: w.off, Dependencies: w.reads,
+	placed := func(w *world) (*Placed, error) {
+		return PlaceComponents(ctx, w.cli, "shop", true, Step{App: "bookshop", Before: w.before, MoveOff: w.off, Dependencies: w.reads, Follows: w.follows,
 			Policies:   []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(w.topo)}}},
 			Components: []apicommon.ApplicationComponent{{Name: "db"}, {Name: "web"}, {Name: "all"}}})
+	}
+	place := func(w *world) (map[string][]string, error) {
+		got, err := placed(w)
 		if err != nil {
 			return nil, err
 		}
@@ -396,5 +400,28 @@ func TestChosenClusters(t *testing.T) {
 		at := must(t, w)
 		require.Equal(t, []string{"b"}, at["db"])
 		require.Equal(t, []string{"b"}, at["web"])
+	})
+	t.Run("the Application follows its topologies", func(t *testing.T) {
+		w := setUp(t)
+		w.topo = `{"clusterLabelSelector":{"env":"prod"}}`
+		w.follows = true
+		got, err := placed(w)
+		require.NoError(t, err)
+		require.Equal(t, []apicommon.TopologyPlaces{{Name: "prod", Places: []string{"a", "b", "c", "d"}}}, got.Came)
+		require.Len(t, got.Recorded, 3, "each component, though it goes everywhere")
+		require.Empty(t, got.Recorded[0].Suitable)
+		w.before.was = got.Recorded
+
+		require.NoError(t, w.cli.Create(ctx, claim("shop")))
+		w.cluster("a", unlabel("env"))
+		got, err = placed(w)
+		require.ErrorContains(t, err, "component db is on cluster a, which no longer suits it, and moving it could lose data")
+		require.Equal(t, []string{"b", "c", "d"}, got.Came[0].Places, "a deploy that was refused has seen the change")
+
+		w.topo = `{"clusters":["a"]}`
+		got, err = placed(w)
+		require.NoError(t, err)
+		require.Empty(t, got.Came, "clusters that it names itself don't change")
+		require.Empty(t, got.Recorded)
 	})
 }

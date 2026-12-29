@@ -787,7 +787,8 @@ spec:
                         type: array
                       placements:
                         description: Placements are the clusters of each component
-                          that a topology policy counts the clusters of.
+                          that a topology policy counts the clusters of, or finds
+                          by itself.
                         items:
                           description: ComponentPlacement is where a topology policy
                             last had a component go.
@@ -1215,6 +1216,27 @@ spec:
                         description: ApplicationPhase is a label for the condition
                           of an application at the current time
                         type: string
+                      topologies:
+                        description: |-
+                          Topologies are where the topology policies that find clusters by themselves came to when a step last deployed by them.
+                          The Application is placed again once they come to others.
+                        items:
+                          description: TopologyPlaces is where a topology policy comes
+                            to.
+                          properties:
+                            name:
+                              description: Name is the policy's.
+                              type: string
+                            places:
+                              description: Places are clusters, or <cluster>/<namespace>
+                                where the policy finds the namespace as well.
+                              items:
+                                type: string
+                              type: array
+                          required:
+                          - name
+                          type: object
+                        type: array
                       workflow:
                         description: Workflow record the status of workflow
                         properties:

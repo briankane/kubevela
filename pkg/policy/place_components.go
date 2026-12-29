@@ -65,6 +65,8 @@ type Step struct {
 	Needs map[string][]planeneeds.Need
 	// Before may be nil, for what was never placed.
 	Before Before
+	// Follows has the Application placed again when its topologies come to other clusters, which takes a record of them.
+	Follows bool
 	// MoveOff are the clusters that components don't go to in this step, whatever their topologies say.
 	MoveOff []MoveOff
 }
@@ -83,6 +85,8 @@ type Placed struct {
 	At map[string][]v1alpha1.PlacementDecision
 	// Topologies are the names of the step's topologies.
 	Topologies []string
+	// Came is where those of the Application's topologies come to that find clusters by themselves, where it follows them.
+	Came []common.TopologyPlaces
 	// Recorded is where components go that a topology says something about, or that don't go everywhere.
 	Recorded []common.ComponentPlacement
 }
@@ -96,7 +100,8 @@ func (p *Placed) All() []v1alpha1.PlacementDecision {
 	return out
 }
 
-// PlaceComponents decides which of the placements that a step's topologies come to each of its components has.
+// PlaceComponents decides which of the placements that a step's topologies come to each of its components has. With an error
+// after it has found them, it still returns what Came.
 func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allowCrossNamespace bool, step Step) (*Placed, error) {
 	p := &placer{ctx: ctx, hub: multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName),
 		cli: cli, appNs: appNs, step: step, done: map[placing]*choice{}, busy: map[placing]bool{}}
@@ -115,7 +120,7 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 		if err := CheckClusterCounts(&t.spec); err != nil {
 			return nil, fmt.Errorf("topology policy %s: %w", policy.Name, err)
 		}
-		if strings.HasPrefix(policy.Name, "inline-") && choosesByComponent(&t.spec) {
+		if strings.HasPrefix(policy.Name, inlinePrefix) && choosesByComponent(&t.spec) {
 			return nil, fmt.Errorf("a topology written into a step can't have minClusters, maxClusters or components: put it in the Application's policies, and name it in the step")
 		}
 		p.topologies = append(p.topologies, t)
@@ -143,11 +148,15 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 		if t.name != "" {
 			out.Topologies = append(out.Topologies, t.name)
 		}
+		if p.follows(t) {
+			out.Came = append(out.Came, common.TopologyPlaces{Name: t.name, Places: placesOf(t.at)})
+		}
 	}
+	came := &Placed{Came: out.Came}
 	for _, c := range step.Components {
 		at, err := p.everywhere(c.Name)
 		if err != nil {
-			return nil, err
+			return came, err
 		}
 		out.At[c.Name] = at
 	}
@@ -155,11 +164,11 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 		for _, c := range step.Components {
 			got, err := p.place(t, c.Name)
 			if err != nil {
-				return nil, err
+				return came, err
 			}
 			lead := t.leader(c.Name)
 			least := minClusters(&t.spec, lead)
-			if t.name == "" || least == 0 && maxClusters(&t.spec, lead) == 0 && lead == c.Name && len(entryOf(&t.spec, lead).ClusterLabelSelector) == 0 && len(got.at) == len(t.at) {
+			if t.name == "" || !p.follows(t) && least == 0 && maxClusters(&t.spec, lead) == 0 && lead == c.Name && len(entryOf(&t.spec, lead).ClusterLabelSelector) == 0 && len(got.at) == len(t.at) {
 				continue
 			}
 			on := clustersOf(got.at)
@@ -178,10 +187,42 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 	return out, nil
 }
 
+// inlinePrefix is what the names of the topologies begin with that are written into a step.
+const inlinePrefix = "inline-"
+
 type topology struct {
 	name string
 	spec v1alpha1.TopologyPolicySpec
 	at   []v1alpha1.PlacementDecision
+}
+
+// Finds says whether spec finds its clusters by itself, so that they can change under an Application.
+func Finds(spec *v1alpha1.TopologyPolicySpec) bool {
+	return spec.Clusters == nil && (spec.Environment != "" || spec.Targets != nil || GetClusterLabelSelectorInTopology(spec) != nil)
+}
+
+func (p *placer) follows(t *topology) bool {
+	return p.step.Follows && t.name != "" && !strings.HasPrefix(t.name, inlinePrefix) && Finds(&t.spec)
+}
+
+// placesOf are placements as TopologyPlaces has them, sorted.
+func placesOf(at []v1alpha1.PlacementDecision) []string {
+	out := make([]string, 0, len(at))
+	for _, d := range at {
+		place := d.Cluster
+		if d.Namespace != "" {
+			place += "/" + d.Namespace
+		}
+		out = append(out, place)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// ComesTo is where the topology policy t comes to now for an Application in appNs, as TopologyPlaces has it.
+func ComesTo(ctx context.Context, cli client.Client, appNs string, t v1beta1.AppPolicy) ([]string, error) {
+	at, err := GetPlacementsFromTopologyPolicies(ctx, cli, appNs, []v1beta1.AppPolicy{t}, true)
+	return placesOf(at), err
 }
 
 // leader is whose clusters component shares, which is itself where it goes with no other.

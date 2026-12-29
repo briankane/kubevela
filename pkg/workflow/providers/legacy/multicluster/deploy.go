@@ -113,11 +113,15 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 		step.Before = executor.placements
 	}
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		step.Follows = true
 		if step.Needs, err = executor.renderer.PlaneNeeds(ctx, components); err != nil {
 			return false, "", err
 		}
 	}
 	placed, err := pkgpolicy.PlaceComponents(ctx, executor.cli, executor.af.Namespace, resourcekeeper.AllowCrossNamespaceResource, step)
+	if executor.placements != nil && placed != nil {
+		executor.placements.Came(placed.Came)
+	}
 	if err != nil {
 		return false, "", err
 	}

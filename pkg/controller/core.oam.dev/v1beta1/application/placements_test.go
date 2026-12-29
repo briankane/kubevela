@@ -84,6 +84,26 @@ func TestPlacementsAreReported(t *testing.T) {
 	require.Nil(t, status.Placements)
 }
 
+func TestWhereTopologiesCameToIsReported(t *testing.T) {
+	topology := func(name string) v1beta1.AppPolicy { return v1beta1.AppPolicy{Name: name, Type: "topology"} }
+	af := &appfile.Appfile{Policies: []v1beta1.AppPolicy{topology("prod"), topology("dev")}}
+	status := &common.AppStatus{}
+	report := func(came ...common.TopologyPlaces) []common.TopologyPlaces {
+		h := &AppHandler{}
+		applicationPlacements{h}.Came(came)
+		h.reportPlacements(af, status)
+		return status.Topologies
+	}
+	prod, dev := common.TopologyPlaces{Name: "prod", Places: []string{"a", "b"}}, common.TopologyPlaces{Name: "dev", Places: []string{"d"}}
+	require.Empty(t, report())
+	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(prod, dev))
+	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(), "a reconcile with no deploy step keeps what is there")
+	prod.Places = []string{"a"}
+	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(prod))
+	af.Policies = af.Policies[:1]
+	require.Equal(t, []common.TopologyPlaces{prod}, report())
+}
+
 // leavingKeeper has what it is given, and deletes it from cli.
 type leavingKeeper struct {
 	resourcekeeper.ResourceKeeper

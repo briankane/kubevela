@@ -422,7 +422,7 @@ func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if err != nil {
 		return false, err
 	}
-	if err := placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool { return placeagain.Selects(app, record.Labels) }); err != nil {
+	if err := placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool { return placeagain.Selects(ctx, r.Client, app, record) }); err != nil {
 		return false, err
 	}
 	return true, r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberPlaced, metav1.Now().UTC().Format(time.RFC3339))

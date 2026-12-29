@@ -25,15 +25,21 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	velacommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 func names(l []v1beta1.SpokeCluster) (out []string) {
@@ -359,6 +365,38 @@ func TestAnApplicationThatIsPlacedAtOnce(t *testing.T) {
 			w.edit(version("2"))
 			w.watch(40, func() bool { return !slices.Contains(w.versions(), "1") })
 			require.LessOrEqual(t, w.runs["shop"]-was, tc.runs)
+		})
+	}
+}
+
+func TestAReplacementWaitsForProjectsToTakeItIn(t *testing.T) {
+	multicluster.ClusterGatewaySecretNamespace = types.DefaultKubeVelaNS
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		opened time.Duration
+		at     []string
+		want   bool
+		why    string
+	}{
+		"the project doesn't have it yet":    {opened: time.Second, why: "may be scheduled yet, once its project has the cluster"},
+		"it never comes to it":               {opened: time.Minute, want: true},
+		"it has it, and it isn't placed":     {opened: time.Minute, at: []string{"web-2/shop"}, why: "is not scheduled yet"},
+		"it has it at once, and isn't there": {opened: time.Second, at: []string{"web-2/shop"}, why: "is not scheduled yet"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "web-2",
+				Annotations: map[string]string{annotationOpened: time.Now().Add(-tc.opened).UTC().Format(time.RFC3339)}}}
+			app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "website"},
+				Spec:   v1beta1.ApplicationSpec{Policies: []v1beta1.AppPolicy{{Name: "where", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(`{"environment":"prod"}`)}}}},
+				Status: common.AppStatus{Workflow: &common.WorkflowStatus{Finished: true, StartTime: metav1.NewTime(time.Now().Add(-time.Hour))}}}
+			cli := fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithStatusSubresource(app).WithObjects(sc, app,
+				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: types.DefaultKubeVelaNS, Name: "web-2"}},
+				&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "shop"}, Status: v1alpha1.ProjectStatus{Phase: v1alpha1.NamespaceReady, Namespace: "shop",
+					Environments: []v1alpha1.EnvironmentStatus{{Name: "prod", Phase: v1alpha1.NamespaceReady, Destinations: append([]string{"web-1/shop"}, tc.at...)}}}}).Build()
+			got, why, err := (&Reconciler{Client: cli}).available(ctx, &member{name: "web-2", spoke: sc, phase: v1beta1.PoolMemberReady})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+			require.Contains(t, why, tc.why)
 		})
 	}
 }

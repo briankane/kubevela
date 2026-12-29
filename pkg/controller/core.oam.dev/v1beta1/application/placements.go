@@ -20,6 +20,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -60,6 +61,7 @@ const leavingRequeue = 15 * time.Second
 type recordedPlacements struct {
 	mu   sync.Mutex
 	runs []recordedPlacement
+	came []common.TopologyPlaces
 	// going is every place that they have each component go.
 	going map[string][]common.ComponentPlace
 }
@@ -105,6 +107,14 @@ func (a applicationPlacements) Record(topologies, components []string, at []comm
 	a.h.placements.record(topologies, components, at)
 }
 
+// Came implements types.Placements.
+func (a applicationPlacements) Came(at []common.TopologyPlaces) {
+	r := &a.h.placements
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.came = append(r.came, at...)
+}
+
 // Going implements types.Placements.
 func (a applicationPlacements) Going(at map[string][]v1alpha1.PlacementDecision) {
 	r := &a.h.placements
@@ -143,9 +153,26 @@ func (h *AppHandler) reportPlacements(af *appfile.Appfile, status *common.AppSta
 		all = nil
 	}
 	status.Placements = all
+	status.Topologies = h.placements.topologies(status.Topologies, af.Policies)
 
 	setUnless(status, enoughClustersCondition, "Enough", "BelowMinimum", pkgpolicy.BelowMinimum(all))
 	setUnless(status, clustersSuitCondition, "Suit", "LabelsGone", pkgpolicy.Staying(all))
+}
+
+// topologies are was with where those came to that this reconcile deployed by, for as long as they are among policies. The
+// caller holds the lock.
+func (r *recordedPlacements) topologies(was []common.TopologyPlaces, policies []v1beta1.AppPolicy) []common.TopologyPlaces {
+	by := map[string]common.TopologyPlaces{}
+	for _, t := range slices.Concat(was, r.came) {
+		by[t.Name] = t
+	}
+	var out []common.TopologyPlaces
+	for _, name := range slices.Sorted(maps.Keys(by)) {
+		if slices.ContainsFunc(policies, func(p v1beta1.AppPolicy) bool { return p.Name == name && p.Type == v1alpha1.TopologyPolicyType }) {
+			out = append(out, by[name])
+		}
+	}
+	return out
 }
 
 // setUnless has the condition typ False while wrong says something. Until it first does, there is no such condition.

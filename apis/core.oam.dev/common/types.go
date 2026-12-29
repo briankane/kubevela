@@ -491,9 +491,14 @@ type AppStatus struct {
 	// +optional
 	Dependencies []ComponentDependency `json:"dependencies,omitempty"`
 
-	// Placements are the clusters of each component that a topology policy counts the clusters of.
+	// Placements are the clusters of each component that a topology policy counts the clusters of, or finds by itself.
 	// +optional
 	Placements []ComponentPlacement `json:"placements,omitempty"`
+
+	// Topologies are where the topology policies that find clusters by themselves came to when a step last deployed by them.
+	// The Application is placed again once they come to others.
+	// +optional
+	Topologies []TopologyPlaces `json:"topologies,omitempty"`
 
 	// ReadPlaces are the places of each component that another reads in every place: those where it has been healthy.
 	// +optional
@@ -520,6 +525,15 @@ type ComponentPlaces struct {
 type ComponentPlace struct {
 	Cluster   string `json:"cluster"`
 	Namespace string `json:"namespace"`
+}
+
+// TopologyPlaces is where a topology policy comes to.
+type TopologyPlaces struct {
+	// Name is the policy's.
+	Name string `json:"name"`
+	// Places are clusters, or <cluster>/<namespace> where the policy finds the namespace as well.
+	// +optional
+	Places []string `json:"places,omitempty"`
 }
 
 // ComponentPlacement is where a topology policy last had a component go.

@@ -173,6 +173,9 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 	return update{add: max(min(size-current, size+surge-len(members)), 0), says: says}, nil
 }
 
+// projectsFollow is how long projects have to take in a cluster that was opened to Applications.
+const projectsFollow = 15 * time.Second
+
 // available says whether m may take the place of another: it is ready, and the Applications that select it have been healthy
 // on it.
 func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, error) {
@@ -197,7 +200,10 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 	var waits []string
 	for i := range apps.Items {
 		app := &apps.Items[i]
-		if app.DeletionTimestamp != nil || !placeagain.Selects(app, record.Labels) {
+		if app.DeletionTimestamp != nil || !placeagain.Selects(ctx, r.Client, app, record) {
+			if app.DeletionTimestamp == nil && placeagain.AsksProject(app) && time.Since(opened) < projectsFollow {
+				waits = append(waits, "Application "+app.Namespace+"/"+app.Name+" may be scheduled yet, once its project has the cluster")
+			}
 			continue
 		}
 		if why := healthyOn(app, m.name, opened); why != "" {
@@ -208,7 +214,7 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 		slices.Sort(waits)
 		// A run from the second in which m was opened may not have found it.
 		return false, strings.Join(waits, ", "), placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool {
-			return placeagain.Selects(app, record.Labels) && !on(app, m.name)
+			return placeagain.Selects(ctx, r.Client, app, record) && !on(app, m.name)
 		})
 	}
 	_, err = r.stamp(ctx, m, annotationAvailable)

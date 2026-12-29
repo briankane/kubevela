@@ -57,6 +57,7 @@ func (p *placements) MayLeave(string, string) bool     { return false }
 func (p *placements) Record(_, components []string, at []common.ComponentPlacement) {
 	p.names, p.was = components, at
 }
+func (p *placements) Came([]common.TopologyPlaces)                     {}
 func (p *placements) Going(at map[string][]v1alpha1.PlacementDecision) { p.going = at }
 
 // step is what a step in the workflow of an Application calls with.

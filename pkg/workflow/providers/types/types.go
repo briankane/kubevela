@@ -162,6 +162,8 @@ type Placements interface {
 	// Record records where a deploy step has the components go that its topologies say something about. For the topologies
 	// and components it is about, it takes the place of what was recorded.
 	Record(topologies, components []string, at []common.ComponentPlacement)
+	// Came is told where the topologies of a deploy step come to that find clusters by themselves.
+	Came(at []common.TopologyPlaces)
 	// Going is told every place that a deploy step has its components go, before it applies them.
 	Going(at map[string][]v1alpha1.PlacementDecision)
 }
