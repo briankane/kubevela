@@ -114,7 +114,7 @@ func TestOperationTemplatesAreThoseThePersonMayInvoke(t *testing.T) {
 func TestOneOperationTemplateIsDescribedInFull(t *testing.T) {
 	ctx, c, two := context.Background(), hub(), int32(2)
 	is := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "failover"}, Spec: v2alpha1.OperationTemplateSpec{
-		Approval: &v2alpha1.OperationApproval{Count: &two, Before: "promote"}, StartSuspended: true, StartDelay: &metav1.Duration{Duration: 90 * time.Second},
+		Approval: &v2alpha1.OperationApproval{Count: &two, Before: "promote"}, StartSuspended: true, SuspendTargetReconciliation: true, StartDelay: &metav1.Duration{Duration: 90 * time.Second},
 		RunAs:      &v2alpha1.OperationRunAs{ServiceAccountName: "op-failover", Requires: []v2alpha1.OperationAccess{{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"get"}}}},
 		Parameters: &v2alpha1.OperationTemplateParameters{CUE: "parameter: {\n\t// +usage=Where to\n\tto: *\"eu\" | \"us\"\n}"},
 		Workflow: v2alpha1.OperationWorkflow{Steps: []oamv1alpha1.WorkflowStep{
@@ -137,6 +137,7 @@ func TestOneOperationTemplateIsDescribedInFull(t *testing.T) {
 	listed := all[0].Spec
 	require.JSONEq(t, `{"count":2,"before":"promote"}`, string(listed.Approval.Raw))
 	require.True(t, listed.StartSuspended)
+	require.True(t, listed.SuspendTargetReconciliation)
 	require.Equal(t, "1m30s", listed.StartDelay)
 	require.Nil(t, listed.Schema)
 	require.Nil(t, listed.RunAs)

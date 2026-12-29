@@ -1474,6 +1474,13 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref common.Referen
 							Format:      "",
 						},
 					},
+					"suspendTargetReconciliation": {
+						SchemaProps: spec.SchemaProps{
+							Description: "SuspendTargetReconciliation is whether the Application leaves the target as the steps make it until a run is over.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
 					"runAs": {
 						SchemaProps: spec.SchemaProps{
 							Description: "RunAs is the template's own spec.runAs: whose permissions the steps run with and what they need, on get only.",

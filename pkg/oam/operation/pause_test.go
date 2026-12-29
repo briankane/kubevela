@@ -50,10 +50,10 @@ func TestWhereARunPausesItsTarget(t *testing.T) {
 		change func(*v2alpha1.Operation)
 		in     []string
 	}{
-		"where its step runs, and not where none has yet": {in: []string{"a"}},
-		"not without the setting":                         {change: func(op *v2alpha1.Operation) { op.Status.Template.Spec.SuspendTargetReconciliation = false }},
-		"not before it has read its template":             {change: func(op *v2alpha1.Operation) { op.Status.Template = nil }},
-		"from just before its first step": {in: []string{"b"}, change: func(op *v2alpha1.Operation) {
+		"in every cluster it is for, once a step runs in one": {in: []string{"a", "b"}},
+		"not without the setting":                             {change: func(op *v2alpha1.Operation) { op.Status.Template.Spec.SuspendTargetReconciliation = false }},
+		"not before it has read its template":                 {change: func(op *v2alpha1.Operation) { op.Status.Template = nil }},
+		"from just before its first step": {in: []string{"a", "b"}, change: func(op *v2alpha1.Operation) {
 			op.Status.FirstStepTime, op.Status.Workflows[0].Steps = nil, nil
 			op.Status.Starting = []v2alpha1.OperationStepRef{{Cluster: "b", Step: "stop"}}
 		}},
@@ -66,13 +66,16 @@ func TestWhereARunPausesItsTarget(t *testing.T) {
 		"not for a step that is skipped": {change: func(op *v2alpha1.Operation) {
 			op.Status.Workflows[0].Steps = stepAt(workflowv1alpha1.WorkflowStepPhaseSkipped)
 		}},
-		"while it is suspended half way": {in: []string{"a"}, change: func(op *v2alpha1.Operation) {
+		"while it is suspended half way": {in: []string{"a", "b"}, change: func(op *v2alpha1.Operation) {
 			op.Status.Phase, op.Status.Workflows[0].Phase = v2alpha1.OperationPhaseSuspended, workflowv1alpha1.WorkflowStateSuspending
 			op.Status.Workflows[0].Steps = stepAt(workflowv1alpha1.WorkflowStepPhaseSucceeded)
 		}},
 		"no longer in a cluster it is over in": {in: []string{"b"}, change: func(op *v2alpha1.Operation) {
 			op.Status.Workflows[0].Phase = workflowv1alpha1.WorkflowStateFailed
 			op.Status.Workflows[1].Steps = stepAt(workflowv1alpha1.WorkflowStepPhaseRunning)
+		}},
+		"in a cluster it has yet to reach, though it is over in the first": {in: []string{"b"}, change: func(op *v2alpha1.Operation) {
+			op.Status.Workflows[0].Phase, op.Status.Workflows[0].Steps = workflowv1alpha1.WorkflowStateSucceeded, stepAt(workflowv1alpha1.WorkflowStepPhaseSucceeded)
 		}},
 		"no longer once it is over":      {change: func(op *v2alpha1.Operation) { op.Status.Phase = v2alpha1.OperationPhaseFailed }},
 		"no longer once it is cancelled": {change: func(op *v2alpha1.Operation) { op.Status.Phase = v2alpha1.OperationPhaseCancelled }},
@@ -85,7 +88,8 @@ func TestWhereARunPausesItsTarget(t *testing.T) {
 func TestWhatARunPauses(t *testing.T) {
 	op := pausing(nil)
 	require.True(t, Pauses(op, "db", "a"))
-	require.False(t, Pauses(op, "db", "b"))
+	require.True(t, Pauses(op, "db", "b"), "it is about to run there")
+	require.False(t, Pauses(op, "db", "c"), "it does not run there")
 	require.False(t, Pauses(op, "cache", "a"), "another component")
 	require.False(t, Pauses(op, "", "a"), "what is no component's")
 	whole := pausing(func(op *v2alpha1.Operation) {
@@ -93,9 +97,9 @@ func TestWhatARunPauses(t *testing.T) {
 	})
 	require.True(t, Pauses(whole, "cache", "a"))
 	require.True(t, Pauses(whole, "", "a"))
-	require.False(t, Pauses(whole, "cache", "b"))
+	require.False(t, Pauses(whole, "cache", "c"))
 	whole.Status.Template.Spec.Attach.RunOnce = true
-	require.True(t, Pauses(whole, "cache", "b"), "it runs once for every cluster")
+	require.True(t, Pauses(whole, "cache", "c"), "it runs once for every cluster")
 }
 
 func TestWhichRunsMayPauseAnApplication(t *testing.T) {

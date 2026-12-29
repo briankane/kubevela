@@ -108,7 +108,8 @@ func OperationTemplate(t *v2alpha1.OperationTemplate, ns string) (*views.Operati
 		}
 		out.Spec.Approval = &runtime.RawExtension{Raw: approval}
 	}
-	if out.Spec.StartSuspended = t.Spec.StartSuspended; t.Spec.StartDelay != nil {
+	out.Spec.StartSuspended, out.Spec.SuspendTargetReconciliation = t.Spec.StartSuspended, t.Spec.SuspendTargetReconciliation
+	if t.Spec.StartDelay != nil {
 		out.Spec.StartDelay = t.Spec.StartDelay.Duration.String()
 	}
 	// Admission refuses a schema that can't be read, so one that is there anyway is told of without its parameters.

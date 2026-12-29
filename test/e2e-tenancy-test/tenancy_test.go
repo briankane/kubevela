@@ -24,6 +24,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1011,6 +1012,84 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		By("but for one that takes a grant of its own, which is asked before anything starts")
 		Expect(dev.Create(ctx, whole("careful", "e2e-backup-careful"))).
 			Should(MatchError(ContainSubstring("it dispatches OperationTemplate vela-system/e2e-backup-guarded, which takes a grant of its own")))
+	})
+
+	It("has an Application leave all of its components alone in each cluster while an Operation on it goes on", func() {
+		applyFile("testdata/operation-pause.yaml")
+		DeferCleanup(func() {
+			for _, obj := range readFile("testdata/operation-pause.yaml") {
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+			}
+		})
+		clusters := map[string]client.Client{"local": hub, spokeName: spoke}
+		ledger := app(webNS, "ledger-paused", "e2e-mode", named("environment", "default"))
+		ledger.Spec.Components = []common.ApplicationComponent{{Name: "ledger-web", Type: "e2e-mode"}, {Name: "ledger-worker", Type: "e2e-mode"}}
+		Eventually(func() error { return hub.Create(ctx, ledger) }, time.Minute, time.Second).Should(Succeed(), "once the project may use the new type")
+		DeferCleanup(func() { Expect(client.IgnoreNotFound(hub.Delete(ctx, ledger))).Should(Succeed()) })
+		modes := func() map[string]string {
+			out := map[string]string{}
+			for name, c := range clusters {
+				for _, comp := range ledger.Spec.Components {
+					cm := &corev1.ConfigMap{}
+					if err := c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: comp.Name}, cm); err != nil {
+						out[comp.Name+" in "+name] = err.Error()
+						continue
+					}
+					out[comp.Name+" in "+name] = cm.Data["mode"]
+				}
+			}
+			return out
+		}
+		everywhere := func(mode string) map[string]string {
+			out := map[string]string{}
+			for name := range clusters {
+				out["ledger-web in "+name], out["ledger-worker in "+name] = mode, mode
+			}
+			return out
+		}
+		look := func() {
+			at := []byte(`{"metadata":{"annotations":{"e2e.oam.dev/look":"` + strconv.FormatInt(time.Now().UnixNano(), 10) + `"}}}`)
+			Expect(hub.Patch(ctx, ledger.DeepCopy(), client.RawPatch(types.MergePatchType, at))).Should(Succeed())
+		}
+		paused := func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(ledger), ledger)).Should(Succeed())
+			return ledger.Status.GetCondition(oamoperation.ConditionTargetPaused).Message
+		}
+		Eventually(modes, 2*time.Minute, time.Second).Should(Equal(everywhere("normal")))
+
+		By("a change by hand being put back in both, with nothing running")
+		for _, c := range clusters {
+			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "ledger-web"}}
+			Expect(c.Patch(ctx, cm, client.RawPatch(types.MergePatchType, []byte(`{"data":{"mode":"by hand"}}`)))).Should(Succeed())
+		}
+		look()
+		Eventually(modes, time.Minute, time.Second).Should(Equal(everywhere("normal")))
+
+		By("an Operation on the Application that changes both components")
+		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
+		op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "restore"}, Spec: v2alpha1.OperationSpec{Template: "e2e-restore",
+			Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "ledger-paused"}}}
+		Eventually(func() error { return dev.Create(ctx, op) }, time.Minute).Should(Succeed())
+		phase := func(want v2alpha1.OperationPhase) {
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+				raw, _ := json.Marshal(op.Status.Workflows)
+				g.Expect(op.Status.Phase).Should(Equal(want), "%s %s", op.Status.Message, raw)
+			}, 2*time.Minute).Should(Succeed())
+		}
+		Eventually(modes, time.Minute, time.Second).Should(Equal(everywhere("stopped")))
+		phase(v2alpha1.OperationPhaseSuspended)
+		for range 3 {
+			look()
+			Consistently(modes, 3*time.Second, 500*time.Millisecond).Should(Equal(everywhere("stopped")))
+		}
+		Eventually(paused, time.Minute, time.Second).Should(And(ContainSubstring("the Application"), ContainSubstring("Operation restore")))
+
+		By("both put back once it is over")
+		Expect(veloperation.Ask(ctx, dev, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionResume})).Should(Succeed())
+		phase(v2alpha1.OperationPhaseSucceeded)
+		Eventually(modes, time.Minute, time.Second).Should(Equal(everywhere("normal")))
+		Eventually(paused, time.Minute, time.Second).Should(BeEmpty())
 	})
 
 	It("runs an Operation on a component as an override policy has it in each cluster", func() {

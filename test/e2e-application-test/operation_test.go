@@ -44,6 +44,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
@@ -803,8 +804,8 @@ parameter: {}
 		def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "mode"}}
 		def.Spec.Workload.Definition = commontypes.WorkloadGVK{APIVersion: "v1", Kind: "ConfigMap"}
 		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: `
-output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: mode: "normal"}
-parameter: {}
+output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: {mode: "normal", size: parameter.size}}
+parameter: size: *"small" | string
 `}}
 		Expect(k8sClient.Create(ctx, def)).Should(Succeed())
 		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "shop"}}
@@ -815,15 +816,16 @@ parameter: {}
 			g.Expect(app.Status.Phase).Should(Equal(commontypes.ApplicationRunning))
 		}, time.Minute, time.Second).Should(Succeed())
 
-		mode := func(name string) func() string {
+		field := func(name, key string) func() string {
 			return func() string {
 				cm := &corev1.ConfigMap{}
 				if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: namespaceName, Name: name}, cm); err != nil {
 					return err.Error()
 				}
-				return cm.Data["mode"]
+				return cm.Data[key]
 			}
 		}
+		mode := func(name string) func() string { return field(name, "mode") }
 		// corrected changes cache by hand, and has the Application look at everything it deployed.
 		corrected := func() {
 			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "cache"}}
@@ -890,6 +892,28 @@ parameter: {}
 		waitForOperationPhase(ctx, kept, v2alpha1.OperationPhaseSucceeded)
 		Eventually(mode("db"), 30*time.Second, time.Second).Should(Equal("normal"), "put back once it is over, with nobody asking")
 		Eventually(paused, 30*time.Second, time.Second).Should(BeEmpty())
+
+		By("a new deployment going ahead while one has it paused, to what it left alone too")
+		during := run("during", true)
+		corrected()
+		Expect(mode("db")()).Should(Equal("maintenance"))
+		Expect(retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app); err != nil {
+				return err
+			}
+			for i := range app.Spec.Components {
+				app.Spec.Components[i].Properties = &runtime.RawExtension{Raw: []byte(`{"size":"large"}`)}
+			}
+			return k8sClient.Update(ctx, app)
+		})).Should(Succeed())
+		for _, name := range []string{"cache", "db"} {
+			Eventually(field(name, "size"), 30*time.Second, 200*time.Millisecond).Should(Equal("large"), name)
+		}
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(during), during)).Should(Succeed())
+		Expect(during.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSuspended), "it deployed with the run still going on")
+		askOperation(ctx, during, v2alpha1.OperationActionResume, "", false)
+		waitForOperationPhase(ctx, during, v2alpha1.OperationPhaseSucceeded)
+		Eventually(mode("db"), 30*time.Second, time.Second).Should(Equal("normal"))
 
 		By("one deleted half way letting go too")
 		gone := run("gone", true)

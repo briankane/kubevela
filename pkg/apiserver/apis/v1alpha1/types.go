@@ -220,6 +220,8 @@ type OperationTemplateSpec struct {
 	StartSuspended bool `json:"startSuspended,omitempty"`
 	// StartDelay is how long a run waits before its first step, such as 30s.
 	StartDelay string `json:"startDelay,omitempty"`
+	// SuspendTargetReconciliation is whether the Application leaves the target as the steps make it until a run is over.
+	SuspendTargetReconciliation bool `json:"suspendTargetReconciliation,omitempty"`
 	// RunAs is the template's own spec.runAs: whose permissions the steps run with and what they need, on get only.
 	RunAs *runtime.RawExtension `json:"runAs,omitempty"`
 	// Schema is the parameter schema as OpenAPI v3 JSON, on get only.

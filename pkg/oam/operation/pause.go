@@ -34,17 +34,24 @@ func MayPause(op *v2alpha1.Operation, app *v1beta1.Application) bool {
 		(op.Status.Template == nil || op.Status.Template.Spec.SuspendTargetReconciliation)
 }
 
-// PausedIn are the clusters where op's target is left as it is: those where a step has started, and the run is not over.
-// A run that waits before its first step, for approval or to be resumed, leaves the Application to it.
+// PausedIn are the clusters where op's target is left as it is: from the first step in any of them, all those the run is
+// not over in. One it has yet to reach is among them, since its first step there doesn't wait for a correction that is
+// under way. A run that waits before its first step, for approval or to be resumed, leaves the Application to it.
 func PausedIn(op *v2alpha1.Operation) []string {
 	if op.IsTerminal() || op.Status.Template == nil || !op.Status.Template.Spec.SuspendTargetReconciliation || !op.Spec.Target.OfApplication() {
 		return nil
 	}
 	var in []string
+	begun := false
 	for i := range op.Status.Workflows {
-		if ws := &op.Status.Workflows[i]; !WorkflowOver(ws) && begunIn(op, ws) {
+		ws := &op.Status.Workflows[i]
+		begun = begun || begunIn(op, ws)
+		if !WorkflowOver(ws) {
 			in = append(in, ws.Cluster)
 		}
+	}
+	if !begun {
+		return nil
 	}
 	return in
 }
