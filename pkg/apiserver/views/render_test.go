@@ -18,6 +18,7 @@ package views_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,7 +40,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	api "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/apiserver/views"
+	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/legacy"
+	"github.com/oam-dev/kubevela/pkg/registry"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -96,4 +101,60 @@ func TestARenderPlansItsCompositions(t *testing.T) {
 	b, err := json.Marshal(out.Status)
 	require.NoError(t, err)
 	require.NotContains(t, string(b), "HUNTER2", "what a call would send is not in it")
+}
+
+// configReader answers for every Config, and records which namespace each read was for.
+type configReader struct{ reads []string }
+
+func (r *configReader) ReadConfig(ctx context.Context, namespace, name string) (*velaconfig.ReadResult, error) {
+	ns, ok := velaconfig.ConsumerNamespaceFrom(ctx)
+	r.reads = append(r.reads, fmt.Sprintf("%s/%s for %s %v", namespace, name, ns, ok))
+	return &velaconfig.ReadResult{Properties: map[string]interface{}{"url": "db"}}, nil
+}
+
+// What a render reads of a Config is read for its Application, so the Config's own rules answer: a read for nobody is
+// the hub's, which may read them all.
+func TestARenderReadsConfigsForItsProject(t *testing.T) {
+	external, legacyReads := cuex.EnableExternalPackageForDefaultCompiler, velacuex.LegacyWorkloadReadProviders
+	cuex.EnableExternalPackageForDefaultCompiler, velacuex.LegacyWorkloadReadProviders = false, legacy.On
+	before, reader := registry.Snapshot(), &configReader{}
+	registry.RegisterAs[velaconfig.Reader](reader)
+	t.Cleanup(func() {
+		cuex.EnableExternalPackageForDefaultCompiler, velacuex.LegacyWorkloadReadProviders = external, legacyReads
+		registry.Restore(before)
+	})
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableCompositions, true)
+	def := func(name string, typ v1beta1.ComponentType, template string) *v1beta1.ComponentDefinition {
+		return &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: name},
+			Spec: v1beta1.ComponentDefinitionSpec{Type: typ, Schematic: &apicommon.Schematic{CUE: &apicommon.CUE{Template: template}}}}
+	}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		def("plain", "", `
+import "vela/velaconfig"
+got: velaconfig.#Read & {$params: {name: "platform", namespace: "vela-system"}}
+output: {apiVersion: "v1", kind: "ConfigMap", data: url: got.$returns.properties.url}
+parameter: {}`),
+		def("domain", v1beta1.ComponentTypeComposition, `
+import "vela/config"
+parameter: {}
+#apply: {
+	got: config.#ReadConfig & {$params: {name: "domains", namespace: context.namespace}}
+	errs: []
+}`),
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Status: v1alpha1.ProjectStatus{Namespace: "payments-api", Phase: v1alpha1.NamespaceReady}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
+	).Build()
+	rr := &views.Renderer{Client: c, Config: &rest.Config{}}
+	for typ, want := range map[string]string{"plain": "vela-system/platform for payments-api true", "domain": "payments-api/domains for payments-api true"} {
+		reader.reads = nil
+		spec, err := json.Marshal(v1beta1.ApplicationSpec{Components: []apicommon.ApplicationComponent{{Name: "front", Type: typ}}})
+		require.NoError(t, err)
+		_, err = rr.Render(context.Background(), "payments-api", &api.Render{ObjectMeta: metav1.ObjectMeta{Name: "shop"}, Spec: runtime.RawExtension{Raw: spec}})
+		require.NoError(t, err, typ)
+		require.NotEmpty(t, reader.reads, typ)
+		for _, got := range reader.reads {
+			require.Equal(t, want, got, typ)
+		}
+	}
 }

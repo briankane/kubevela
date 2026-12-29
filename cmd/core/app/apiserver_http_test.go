@@ -27,6 +27,11 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/registry"
 )
 
 // A render makes the calls a reconcile makes, so the API server denies the addresses the controller does, and follows
@@ -50,6 +55,24 @@ func TestTheAPIServerDeniesTheAddressesTheControllerDoes(t *testing.T) {
 	bad := denyConfigMap("later", "not-a-cidr")
 	require.NoError(t, c.Update(ctx, bad))
 	require.Never(t, func() bool { return !deniesCIDR("10.8.8.0/24") }, 200*time.Millisecond, 10*time.Millisecond)
+}
+
+// A composition or a source that reads a Config, or a file from a registry, does so in a render as on a reconcile.
+func TestTheAPIServerHasTheReadersTheControllerHas(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	before := registry.Snapshot()
+	t.Cleanup(func() {
+		cancel()
+		registry.Restore(before)
+		httpguard.SetEnhancer(func(p httpguard.Policy) httpguard.Policy { return p })
+		httpguard.SetDenyFragment(httpguard.Policy{})
+	})
+	registry.Restore(registry.RegistrySnapshot{})
+	require.NoError(t, prepareRenders(ctx, fake.NewClientBuilder().Build(), "vela-core-http-deny"))
+	_, configs := registry.Get[velaconfig.Reader]()
+	_, credentials := registry.Get[guardedhttp.CredentialResolver]()
+	_, files := registry.Get[cuexregistry.FileReader]()
+	require.Equal(t, []bool{true, true, true}, []bool{configs, credentials, files}, "Configs, credentials and registry files")
 }
 
 func TestTheChartGivesTheAPIServerTheControllersHTTPSettings(t *testing.T) {

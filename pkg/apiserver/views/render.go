@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	velaconfigreader "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig/reader"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
@@ -75,7 +76,8 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 	if len(as.Errs) > 0 {
 		return nil, apierrors.NewForbidden(renderResource, app.Name, as.Errs.ToAggregate())
 	}
-	rctx := renderscope.WithAppNamespace(hub(ctx), ns)
+	// A Config is read for the project, held to what is shared with it: a read for nobody is the hub's own.
+	rctx := velaconfig.WithConsumerNamespace(renderscope.WithAppNamespace(hub(ctx), ns), ns)
 	if m, err := tenancy.Lookup(rctx, rr.Client, ns); err == nil && m.IsProject() {
 		rctx = tenancyctx.With(rctx, m.Info())
 	}

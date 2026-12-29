@@ -17,6 +17,7 @@ limitations under the License.
 package app
 
 import (
+	"context"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -52,7 +53,7 @@ func newAPIServerCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := guardOutboundHTTP(ctx, cli, workflow.HTTPDenyConfigTemplateName, resolveControllerNamespace(""), 30*time.Second); err != nil {
+			if err := prepareRenders(ctx, cli, workflow.HTTPDenyConfigTemplateName); err != nil {
 				return err
 			}
 			return apiserver.Run(ctx, o)
@@ -65,4 +66,11 @@ func newAPIServerCommand() *cobra.Command {
 	controller.AddAdmissionFlags(cmd.Flags())
 	utilfeature.DefaultMutableFeatureGate.AddFlag(cmd.Flags())
 	return cmd
+}
+
+// prepareRenders gives a render what a reconcile has: what reads Configs and registries for a definition, and the bounds
+// on what it may call.
+func prepareRenders(ctx context.Context, cli client.Reader, denyTemplate string) error {
+	bootstrapProviderRegistry()
+	return guardOutboundHTTP(ctx, cli, denyTemplate, resolveControllerNamespace(""), 30*time.Second)
 }
