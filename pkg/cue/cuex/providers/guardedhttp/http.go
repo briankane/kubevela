@@ -26,7 +26,9 @@ import (
 	"fmt"
 	"net/http"
 	neturl "net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	kvhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
@@ -143,6 +145,12 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	defer func() {
 		_ = resp.Body.Close()
 	}()
+	if b := callmode.BackoffFrom(ctx); b != nil && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
+		// An answer asking to wait says nothing about the object, so it fails
+		// the call rather than reaching a template that might read it as gone.
+		b.Note(req.URL.Host, retryAfter(resp.Header.Get("Retry-After"), time.Now()))
+		return nil, fmt.Errorf("rate limited by %s: %s", req.URL.Host, resp.Status)
+	}
 	b, err := httpguard.ReadResponseBody(resp.Body)
 	if err != nil {
 		return nil, err
@@ -205,6 +213,22 @@ func authorize(ctx context.Context, client *http.Client, req *http.Request, conf
 		return nil, fmt.Errorf("credentials from config %q: %w", config, err)
 	}
 	return &creds, nil
+}
+
+// retryAfter is the wait a Retry-After header asks for, in seconds or as a
+// date, zero when it names none.
+func retryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(v); err == nil {
+		return max(time.Duration(secs)*time.Second, 0)
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return max(at.Sub(now), 0)
+	}
+	return 0
 }
 
 // hostChecked refuses a request to a host the deny policy names before

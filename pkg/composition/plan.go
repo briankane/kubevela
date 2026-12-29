@@ -79,8 +79,8 @@ func partKey(path, cluster string) string { return path + "@" + cluster }
 func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*PlanResult, error) {
 	p.Cluster = Cluster(p.Cluster)
 	pe, before, plan := e.planner()
-	failedReads := map[string]string{}
-	pe.readFailed = func(path, _, message string) { failedReads[path] = message }
+	unanswered := map[string]string{}
+	pe.unanswered = func(path, _, message string) { unanswered[path] = message }
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
 	r, err := pe.Reconcile(ctx, name, typ, properties, p)
 	if err != nil {
@@ -99,12 +99,12 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 		res.Waiting = []string{r.Message}
 	}
 	res.Errors = pe.failures(name, p.Cluster, r.Errs, plan)
-	// A settled part whose read failed is not known to be unchanged.
-	for _, path := range slices.Sorted(maps.Keys(failedReads)) {
+	// A part whose call went unanswered is not known to be unchanged.
+	for _, path := range slices.Sorted(maps.Keys(unanswered)) {
 		if plannedUnder(plan, p.Cluster, path) {
 			continue
 		}
-		line := path + ": " + failedReads[path]
+		line := path + ": " + unanswered[path]
 		if !slices.Contains(res.Waiting, line) {
 			res.Waiting = append(res.Waiting, line)
 		}

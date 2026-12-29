@@ -242,6 +242,9 @@ package composition
 
 	current: {if known {#get}}
 	exists: [if known {current.status == 200}, false][0]
+	// errs is a read that found neither the object nor its absence, which
+	// says nothing about whether it is there.
+	errs: [if known if current.status != 200 if current.status != 404 {"\(current.$params.method) \(current.$params.url) returned \(current.status)"}]
 	live: [if exists {current.response}, {...}][0]
 	diff: {if exists {#Diff & {$params: {"desired": desired, "live": live, "sets": sets}}}}
 	drift: [if exists {diff.$returns.fields}, []][0]
