@@ -119,10 +119,15 @@ func Load(ctx context.Context, apps, clusters client.Reader) (*Fleet, error) {
 	return f, nil
 }
 
-// Ready is whether sc counts as a cluster to run on.
+// Ready is whether sc counts as a cluster to run on: it is connected, and healthy where it has a blueprint to be healthy by.
 func Ready(sc *v1beta1.SpokeCluster) bool {
-	h := sc.Status.Health
-	return !clusterpool.Leaving(sc) && sc.Status.Connection == v1beta1.ConnectionStateConnected && h != nil && h.Status == v1beta1.SpokeHealthy
+	if clusterpool.Leaving(sc) || sc.Status.Connection != v1beta1.ConnectionStateConnected {
+		return false
+	}
+	if h := sc.Status.Health; h != nil {
+		return h.Status == v1beta1.SpokeHealthy
+	}
+	return sc.Spec.BlueprintRef == nil && sc.Status.AssignedBlueprint == nil
 }
 
 // Gone counts cluster no more.

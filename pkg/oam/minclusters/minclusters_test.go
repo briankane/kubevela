@@ -92,3 +92,19 @@ func TestKeep(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, warns, 1)
 }
+
+func TestReady(t *testing.T) {
+	sc := func(change func(*v1beta1.SpokeCluster)) *v1beta1.SpokeCluster {
+		out := &v1beta1.SpokeCluster{Status: v1beta1.SpokeClusterStatus{Connection: v1beta1.ConnectionStateConnected}}
+		change(out)
+		return out
+	}
+	ref := &v1beta1.BlueprintReference{Name: "web"}
+	require.True(t, Ready(sc(func(*v1beta1.SpokeCluster) {})), "without a blueprint, there is only the connection to go by")
+	require.False(t, Ready(sc(func(c *v1beta1.SpokeCluster) { c.Status.Connection = v1beta1.ConnectionStateDisconnected })))
+	require.False(t, Ready(sc(func(c *v1beta1.SpokeCluster) { c.Spec.BlueprintRef = ref })), "its blueprint isn't on it yet")
+	require.False(t, Ready(sc(func(c *v1beta1.SpokeCluster) { c.Status.AssignedBlueprint = ref })))
+	require.True(t, Ready(sc(func(c *v1beta1.SpokeCluster) {
+		c.Spec.BlueprintRef, c.Status.Health = ref, &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+	})))
+}
