@@ -192,6 +192,36 @@ func TestAViewReadsAProjectsGrantsOnce(t *testing.T) {
 	require.Equal(t, 1, lists)
 }
 
+// A project uses its Tenants' definitions as its own, but for a privileged one, so it is told of them.
+func TestAProjectIsToldOfItsTenantsDefinitions(t *testing.T) {
+	prev := access.AccessMode
+	t.Cleanup(func() { access.AccessMode = prev })
+	access.AccessMode = access.ModeEnforce
+	c, ctx := hub(), context.Background()
+	comp := func(ns, name string, labels map[string]string) *v1beta1.ComponentDefinition {
+		return &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels}}
+	}
+	tenant := &v1alpha1.Tenant{}
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Name: "payments"}, tenant))
+	tenant.Spec.Parent = "acme"
+	require.NoError(t, c.Update(ctx, tenant))
+	for _, o := range []client.Object{
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "other"}},
+		comp("vela-tenant-payments", "ledger", nil), comp("vela-tenant-acme", "queue", nil), comp("vela-tenant-other", "secret", nil),
+		comp("vela-tenant-payments", "raw", map[string]string{roles.LabelPrivileged: "true"}),
+	} {
+		require.NoError(t, c.Create(ctx, o))
+	}
+	v := &views.Views{Client: c, Decider: access.Local{Reader: c}, Packages: pkgs}
+	defs, err := v.Definitions(ctx, "payments-api")
+	require.NoError(t, err)
+	require.Equal(t, []string{"payments-api.checkout", "vela-system.webservice", "vela-tenant-acme.queue", "vela-tenant-payments.ledger"},
+		names(defs, func(d struct2) string { return d.Name }))
+	require.Equal(t, "Tenant acme's", defs[2].Spec.Granted)
+	require.Equal(t, "Tenant payments's", defs[3].Spec.Granted)
+	require.Equal(t, "vela-tenant-payments", defs[3].Spec.Home)
+}
+
 // A listing needs what a definition is called and what it is for; its code stays with whoever may read the CRD.
 func TestADefinitionsViewSaysWhatItIsAndNeverItsCode(t *testing.T) {
 	prev := access.AccessMode
