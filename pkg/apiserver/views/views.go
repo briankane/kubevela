@@ -124,15 +124,25 @@ var definitionLists = []func() client.ObjectList{
 	func() client.ObjectList { return &v1beta1.SourceDefinitionList{} },
 }
 
-// Definitions are the definitions the project in ns may use: hub ones it holds use on, and its own of the kinds
-// its Tenant lets it author.
+// Definitions are the definitions the project in ns may use: hub ones it holds use on, those of the Tenants above it that
+// are not privileged or it holds use on, and its own of the kinds its Tenant lets it author.
 func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition, error) {
 	s, err := v.scope(ctx, ns)
 	if err != nil || s.nothing {
 		return nil, err
 	}
 	homes := []string{oam.SystemDefinitionNamespace}
-	if ns != oam.SystemDefinitionNamespace {
+	above, err := access.TenantsAbove(hub(ctx), v.Client, ns)
+	if err != nil {
+		return nil, err
+	}
+	tenants := map[string]string{}
+	for _, t := range above {
+		homes = append(homes, t.Namespace)
+		tenants[t.Namespace] = t.Tenant
+	}
+	// A namespace the project shares with its Tenant holds the Tenant's.
+	if ns != oam.SystemDefinitionNamespace && tenants[ns] == "" {
 		homes = append(homes, ns)
 	}
 	var out []views.Definition
@@ -152,7 +162,9 @@ func (v *Views) Definitions(ctx context.Context, ns string) ([]views.Definition,
 					continue
 				}
 				granted := ""
-				if home == ns && home != oam.SystemDefinitionNamespace {
+				if tenants[home] != "" && o.GetLabels()[roles.LabelPrivileged] != "true" {
+					granted = "Tenant " + tenants[home] + "'s"
+				} else if home == ns && home != oam.SystemDefinitionNamespace && tenants[home] == "" {
 					if s.authorize != nil && !s.authorize[short] {
 						continue
 					}

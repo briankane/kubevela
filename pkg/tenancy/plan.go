@@ -19,6 +19,7 @@ package tenancy
 import (
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -71,6 +72,8 @@ type State struct {
 	Kinds func(cluster string) []ClusterKind
 	// Names lists the objects of group/resource in a namespace, to resolve a sharing rule's globs; nil lists none.
 	Names func(namespace, group, resource string) []string
+	// LocalDefinitions are the definitions in each namespace but vela-system.
+	LocalDefinitions map[string][]LocalDefinition
 }
 
 // Plan is everything the Tenant controller holds.
@@ -469,6 +472,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 			held = append(held, e.Namespace)
 		}
 	}
+	pl.localDefinitions(p, held, chain, problem)
 	selected := map[string]bool{}
 	for _, at := range held {
 		for _, g := range SelectorGrants(chain, at, pl.s.NamespaceLabels[at]) {
@@ -735,6 +739,23 @@ func (pl *planner) members(sel metav1.LabelSelector, chain []*v1alpha1.Tenant) [
 		}
 	}
 	return out
+}
+
+// localDefinitions names what is in the namespaces p holds of a kind it may no longer author. Those in a namespace it
+// shares with a Tenant are the Tenant's.
+func (pl *planner) localDefinitions(p *v1alpha1.Project, held []string, chain []*v1alpha1.Tenant, problem func(kind, name, reason string)) {
+	shared := slices.Collect(maps.Values(pl.s.SharedNamespaces))
+	allowed := LocalDefinitionKinds(chain, p)
+	for _, ns := range held {
+		if slices.Contains(shared, ns) {
+			continue
+		}
+		for _, d := range pl.s.LocalDefinitions[ns] {
+			if !slices.Contains(allowed, d.Kind) {
+				problem(localDefinitionObjects[d.Kind], d.Name, fmt.Sprintf("%s; it may author %v", NotAuthorable(p, d.Kind, d.Name), allowed))
+			}
+		}
+	}
 }
 
 // LocalDefinitionKinds is what a project's authors may write: every kind, narrowed by each tenant in the chain

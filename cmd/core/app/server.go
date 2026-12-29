@@ -1060,7 +1060,7 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		application.CheckCompositions(check)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
 		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
-		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Config: rolesConfig}
+		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Operations: opsErr == nil, Config: rolesConfig}
 		if err := tenants.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")
 			return err

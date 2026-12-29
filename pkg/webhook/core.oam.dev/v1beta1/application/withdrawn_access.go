@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -143,11 +144,10 @@ func LostPlace(ctx context.Context, cli client.Client, app *v1beta1.Application,
 }
 
 func withdrawnDefinitions(ctx context.Context, cli client.Client, m tenancy.Membership, app *v1beta1.Application) ([]string, error) {
-	held, err := access.Local{Reader: cli}.Holding(ctx, m.Subject(), tenancy.ProjectNamespace(m.Project))
+	refusals, err := refusalsNow(ctx, cli, m, app)
 	if err != nil {
 		return nil, err
 	}
-	refusals, _ := (&ValidatingHandler{Client: cli}).definitionRefusals(ctx, app, m, access.Checker{Decider: held})
 	var out []string
 	for _, r := range refusals {
 		if r.failed {
@@ -219,4 +219,43 @@ func withdrawnPlaces(ctx context.Context, cli client.Client, rules AppliedRules,
 		}
 	}
 	return append(objects, places...), nil
+}
+
+// refusalsNow are what admission would refuse of app's definitions today.
+func refusalsNow(ctx context.Context, cli client.Client, m tenancy.Membership, app *v1beta1.Application) ([]accessRefusal, error) {
+	held, err := access.Local{Reader: cli}.Holding(ctx, m.Subject(), tenancy.ProjectNamespace(m.Project))
+	if err != nil {
+		return nil, err
+	}
+	refusals, _ := (&ValidatingHandler{Client: cli}).definitionRefusals(ctx, app, m, access.Checker{Decider: held})
+	return refusals, nil
+}
+
+// LocalDefinitionsRefused is why app does not render: it uses definitions of its project's own, of kinds the project may
+// no longer author (KEP-2.36, Local definitions). A grant taken away stops nothing running (WithdrawnAccess); this does,
+// as the definition is the project's own to replace.
+func LocalDefinitionsRefused(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || access.AccessMode != access.ModeEnforce {
+		return nil
+	}
+	// Asked as KubeVela on the hub, whomever the Application runs as.
+	ctx = multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+	m, err := tenancy.Lookup(ctx, cli, app.Namespace)
+	if err != nil {
+		return err
+	}
+	if !m.IsProject() || len(tenancy.LocalDefinitionKinds(m.Chain, m.Project)) == len(tenancy.AllLocalDefinitionKinds) {
+		return nil
+	}
+	refusals, err := refusalsNow(ctx, cli, m, app)
+	if err != nil {
+		return err
+	}
+	var errs field.ErrorList
+	for _, r := range refusals {
+		if r.own {
+			errs = append(errs, r.err)
+		}
+	}
+	return errs.ToAggregate()
 }
