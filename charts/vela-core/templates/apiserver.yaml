@@ -27,6 +27,11 @@ spec:
             - "--project-mode={{ .Values.tenancy.projectMode }}"
             - "--feature-gates=EnableTenants=true"
             - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
+            {{- if .Values.featureGates.enableCompositions }}
+            - "--feature-gates=EnableCompositions=true"
+            {{- end }}
+            - "--enable-external-package-for-default-compiler={{ .Values.workflow.enableExternalPackageForDefaultCompiler }}"
+            - "--enable-external-package-watch-for-default-compiler={{ or .Values.workflow.enableExternalPackageWatchForDefaultCompiler .Values.featureGates.enableCompositions }}"
             - "--max-workflow-http-timeout={{ .Values.workflow.http.maxTimeout }}"
             - "--max-workflow-http-response-bytes={{ .Values.workflow.http.maxResponseBytes | int64 }}"
             - "--workflow-http-deny-config-template-name={{ .Values.workflow.httpDeny.configTemplateName | default "" }}"

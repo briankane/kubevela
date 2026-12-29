@@ -33,6 +33,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTracker":     schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTracker(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerList": schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerSpec": schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.CompositionPlan":                schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Config":                         schema_pkg_apiserver_apis_v1alpha1_Config(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec":                     schema_pkg_apiserver_apis_v1alpha1_ConfigSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplate":                 schema_pkg_apiserver_apis_v1alpha1_ConfigTemplate(ref),
@@ -55,6 +56,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package":                        schema_pkg_apiserver_apis_v1alpha1_Package(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageList":                    schema_pkg_apiserver_apis_v1alpha1_PackageList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec":                    schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall":                    schema_pkg_apiserver_apis_v1alpha1_PlannedCall(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange":                  schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership":              schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Render":                         schema_pkg_apiserver_apis_v1alpha1_Render(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus":                   schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
@@ -280,6 +283,59 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref commo
 		},
 		Dependencies: []string{
 			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "CompositionPlan is what a composition would do at a cluster, or, with no component, what removing those the Application no longer has would. Only its reads were sent.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"component": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"changes": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange"),
+									},
+								},
+							},
+						},
+					},
+					"waiting": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Waiting names the parts the plan could not see past, and why.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange"},
 	}
 }
 
@@ -1392,6 +1448,104 @@ func schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref common.ReferenceCallback
 	}
 }
 
+func schema_pkg_apiserver_apis_v1alpha1_PlannedCall(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PlannedCall is a call a part would make, without what it would send.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"method": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"url": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"method", "url"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PlannedChange is what one part would do.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"action": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Action is create, update, delete or forget.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"fields": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Fields name the parameters an update changes.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"calls": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall"),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"path", "type", "action"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall"},
+	}
+}
+
 func schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -1573,6 +1727,19 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref common.ReferenceCallbac
 							},
 						},
 					},
+					"compositions": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Compositions are what each composition would do at each cluster, one with no changes included.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.CompositionPlan"),
+									},
+								},
+							},
+						},
+					},
 					"warnings": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Warnings are what --access-mode=enforce would refuse, under audit.",
@@ -1591,7 +1758,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref common.ReferenceCallbac
 			},
 		},
 		Dependencies: []string{
-			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject"},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.CompositionPlan", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject"},
 	}
 }
 

@@ -57,7 +57,7 @@ func TestTheChartGivesTheAPIServerTheControllersHTTPSettings(t *testing.T) {
 	require.NoError(t, err)
 	vals, err := chartutil.ToRenderValues(chart, map[string]interface{}{
 		"tenancy":      map[string]interface{}{"enabled": true},
-		"featureGates": map[string]interface{}{"blockPrivateHTTPAddresses": true},
+		"featureGates": map[string]interface{}{"blockPrivateHTTPAddresses": true, "enableCompositions": true},
 		"workflow": map[string]interface{}{"http": map[string]interface{}{"maxTimeout": "7s", "maxResponseBytes": 2048},
 			"httpDeny": map[string]interface{}{"configTemplateName": "ours"}},
 	}, chartutil.ReleaseOptions{Name: "kubevela", Namespace: "vela-system", IsInstall: true}, chartutil.DefaultCapabilities)
@@ -66,7 +66,8 @@ func TestTheChartGivesTheAPIServerTheControllersHTTPSettings(t *testing.T) {
 	require.NoError(t, err)
 	controller, server := out["vela-core/templates/kubevela-controller.yaml"], out["vela-core/templates/apiserver.yaml"]
 	for _, arg := range []string{`--max-workflow-http-timeout=7s`, `--max-workflow-http-response-bytes=2048`,
-		`--workflow-http-deny-config-template-name=ours`, `--feature-gates=BlockPrivateHTTPAddresses=true`} {
+		`--workflow-http-deny-config-template-name=ours`, `--feature-gates=BlockPrivateHTTPAddresses=true`,
+		`--feature-gates=EnableCompositions=true`, `--enable-external-package-watch-for-default-compiler=true`} {
 		require.Contains(t, controller, arg)
 		require.Contains(t, server, arg)
 	}

@@ -324,8 +324,38 @@ type Render struct {
 // RenderStatus is what the render produced.
 type RenderStatus struct {
 	Objects []RenderedObject `json:"objects,omitempty"`
+	// Compositions are what each composition would do at each cluster, one with no changes included.
+	Compositions []CompositionPlan `json:"compositions,omitempty"`
 	// Warnings are what --access-mode=enforce would refuse, under audit.
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// CompositionPlan is what a composition would do at a cluster, or, with no component, what removing those the
+// Application no longer has would. Only its reads were sent.
+type CompositionPlan struct {
+	Component string          `json:"component,omitempty"`
+	Cluster   string          `json:"cluster,omitempty"`
+	Changes   []PlannedChange `json:"changes,omitempty"`
+	// Waiting names the parts the plan could not see past, and why.
+	Waiting []string `json:"waiting,omitempty"`
+}
+
+// PlannedChange is what one part would do.
+type PlannedChange struct {
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	Type    string `json:"type"`
+	// Action is create, update, delete or forget.
+	Action string `json:"action"`
+	// Fields name the parameters an update changes.
+	Fields []string      `json:"fields,omitempty"`
+	Calls  []PlannedCall `json:"calls,omitempty"`
+}
+
+// PlannedCall is a call a part would make, without what it would send.
+type PlannedCall struct {
+	Method string `json:"method"`
+	URL    string `json:"url"`
 }
 
 // RenderedObject is one object a component, trait or policy rendered.

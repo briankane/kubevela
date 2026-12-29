@@ -35,7 +35,7 @@ import (
 // not follow the controller's restarts or leader changes (KEP-2.38).
 func newAPIServerCommand() *cobra.Command {
 	o := apiserver.NewOptions()
-	workflow := config.NewWorkflowConfig()
+	workflow, cue := config.NewWorkflowConfig(), config.NewCUEConfig()
 	cmd := &cobra.Command{
 		Use:          "apiserver",
 		Short:        "Serve vela.oam.dev, what each project may use and renders as the project, as an aggregated API",
@@ -43,6 +43,7 @@ func newAPIServerCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := server.SetupSignalContext()
 			workflow.SyncToWorkflowGlobals()
+			cue.SyncToCUEGlobals(ctx)
 			restCfg, err := ctrl.GetConfig()
 			if err != nil {
 				return err
@@ -60,6 +61,7 @@ func newAPIServerCommand() *cobra.Command {
 	o.AddFlags(cmd.Flags())
 	// A render makes the calls a reconcile would, within the same bounds.
 	workflow.AddFlags(cmd.Flags())
+	cue.AddFlags(cmd.Flags())
 	controller.AddAdmissionFlags(cmd.Flags())
 	utilfeature.DefaultMutableFeatureGate.AddFlag(cmd.Flags())
 	return cmd

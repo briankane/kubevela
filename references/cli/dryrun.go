@@ -155,7 +155,7 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 
 // mayRenderOnHub is whether the options leave the render to the hub: nothing local goes into it.
 func (o *DryRunCmdOptions) mayRenderOnHub() bool {
-	return !o.OfflineMode && !o.LocalMode && !o.PlanJSON && o.DefinitionFile == ""
+	return !o.OfflineMode && !o.LocalMode && o.DefinitionFile == ""
 }
 
 // rendersOnHub is whether the hub will render: the options leave it to, and it can.
@@ -259,11 +259,13 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		dc, err := openViews(c)
 		switch {
 		case err == nil:
-			return buff, renderOnHub(ctx, dc, oamutil.GetDefinitionNamespaceWithCtx(ctx), app, &buff)
+			return buff, renderOnHub(ctx, dc, oamutil.GetDefinitionNamespaceWithCtx(ctx), app, &buff, cmdOption.PlanJSON)
 		case !errors.Is(err, errViewsNotServed):
 			return buff, err
 		}
-		buff.WriteString("# This hub does not render as the project; rendering here with your own access.\n")
+		if !cmdOption.PlanJSON {
+			buff.WriteString("# This hub does not render as the project; rendering here with your own access.\n")
+		}
 	}
 	// Compositions are planned against the cluster; offline, each is only named.
 	var planOut *bytes.Buffer

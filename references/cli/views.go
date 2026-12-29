@@ -19,7 +19,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -34,6 +36,8 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -60,8 +64,9 @@ func viewsClient(cfg *rest.Config) (dynamic.Interface, error) {
 	return dynamic.NewForConfig(cfg)
 }
 
-// renderOnHub renders app in ns as its project, through the hub, and writes it as dry-run writes a local render.
-func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1beta1.Application, buff *bytes.Buffer) error {
+// renderOnHub renders app in ns as its project, through the hub, and writes it as dry-run writes a local render, or
+// with planJSON only what its compositions would change.
+func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1beta1.Application, buff *bytes.Buffer, planJSON bool) error {
 	spec, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&app.Spec)
 	if err != nil {
 		return err
@@ -74,6 +79,22 @@ func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1be
 	out, err := dc.Resource(viewsGroupVersion.WithResource("renders")).Namespace(ns).Create(ctx, in, metav1.CreateOptions{})
 	if err != nil {
 		return err
+	}
+	names, plans, err := compositionPlans(out)
+	if err != nil {
+		return err
+	}
+	if planJSON {
+		results := make([]*composition.PlanResult, 0, len(plans))
+		for _, p := range plans {
+			results = append(results, p.Plan)
+		}
+		b, err := composition.TerraformJSON(app.Name, results...)
+		if err != nil {
+			return err
+		}
+		buff.Write(append(b, '\n'))
+		return nil
 	}
 	warnings, _, _ := unstructured.NestedStringSlice(out.Object, "status", "warnings")
 	for _, w := range warnings {
@@ -100,7 +121,37 @@ func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1be
 		buff.Write(b)
 		buff.WriteString("\n---\n")
 	}
+	if len(plans) > 0 {
+		application.WriteCompositionPlans(buff, app.Name, names, plans)
+	}
 	return nil
+}
+
+// compositionPlans is what the hub planned for the compositions of a Render, and their components' names in order.
+func compositionPlans(render *unstructured.Unstructured) ([]string, []application.ComponentPlan, error) {
+	status, _, _ := unstructured.NestedMap(render.Object, "status")
+	b, err := json.Marshal(status["compositions"])
+	if err != nil {
+		return nil, nil, err
+	}
+	var planned []struct {
+		Component string `json:"component"`
+		Cluster   string `json:"cluster"`
+		composition.PlanResult
+	}
+	if err := json.Unmarshal(b, &planned); err != nil {
+		return nil, nil, fmt.Errorf("reading what the hub planned: %w", err)
+	}
+	var names []string
+	plans := make([]application.ComponentPlan, 0, len(planned))
+	for i := range planned {
+		p := &planned[i]
+		if p.Component != "" && !slices.Contains(names, p.Component) {
+			names = append(names, p.Component)
+		}
+		plans = append(plans, application.ComponentPlan{Component: p.Component, Cluster: p.Cluster, Plan: &p.PlanResult})
+	}
+	return names, plans, nil
 }
 
 // newProjectViewCommands are `vela project definitions|packages|destinations`: what the current project may use.

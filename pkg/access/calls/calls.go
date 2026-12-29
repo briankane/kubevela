@@ -223,6 +223,11 @@ func ReadOnly(ctx context.Context) context.Context {
 	return context.WithValue(ctx, readOnlyKey{}, true)
 }
 
+// Planning lifts ReadOnly for a composition's plan, which records the calls that would change something and sends none.
+func Planning(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readOnlyKey{}, false)
+}
+
 func readOnly(ctx context.Context) bool { return ctx.Value(readOnlyKey{}) == true }
 
 // Home is the definition whose template is making a call: the one a render is for, else the running workflow step's,

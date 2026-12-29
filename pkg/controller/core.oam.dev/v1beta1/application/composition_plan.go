@@ -97,6 +97,9 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	kept := map[string]bool{}
 	for _, comp := range app.Spec.Components {
 		def, err := defs.Get(ctx, comp.Type)
+		if errors.Is(err, errNotHonoured) {
+			return nil, err
+		}
 		if err != nil || !def.Composition {
 			continue
 		}
