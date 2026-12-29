@@ -86,7 +86,7 @@ type Delivery struct {
 	Namespace string
 	Spec      v1beta1.ApplicationSpec
 	Outputs   []v1beta1.ClusterPlaneOutput
-	// Sensitive are the components that read what a source marks sensitive.
+	// Sensitive are the components that may hold what a source marks sensitive.
 	Sensitive map[string]bool
 	// Expressions has the expressions left in Spec worked out as it is deployed.
 	Expressions bool

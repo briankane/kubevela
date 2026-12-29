@@ -493,10 +493,10 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, rev 
 	}
 	vars, at := readable(sc, spec.StageOf(), params, reads, from)
 	d := Delivery{Plane: p.Name, Revision: rev.Name, Cluster: at, Namespace: spec.Namespace, Outputs: spec.Outputs}
-	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, forCluster); err != nil {
+	if d.Spec, err = fillIn(v1beta1.ApplicationSpec{Components: forCluster, Policies: spec.Policies, Workflow: spec.Workflow}, vars); err != nil {
 		return Delivery{}, err
 	}
-	if d.Spec, err = fillIn(v1beta1.ApplicationSpec{Components: forCluster, Policies: spec.Policies, Workflow: spec.Workflow}, vars); err != nil {
+	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, d.Spec.Components); err != nil {
 		return Delivery{}, err
 	}
 	if d.Spec.Sources, err = applicationSources(rev, vars); err != nil {
