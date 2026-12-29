@@ -447,7 +447,7 @@ The fields beyond `attach`, `parameters`, `sources` and `workflow`:
 | `startDelay` | none | How long a run waits before its first step, such as `30s`, so that one started by mistake can be terminated first. See [Starting later](#starting-later-suspended-or-after-a-delay). |
 | `runAs` | the platform's account | The identity the steps run under. See [Choosing the identity](#choosing-the-identity-per-template). |
 | `requireDirectGrant` | `false` | Refuses to be dispatched on a parent's grant alone. See [Requiring a direct grant](#requiring-a-direct-grant-instead). |
-| `suspendTargetReconciliation` | `false` | **[Not built yet](#what-is-built).** Pauses drift correction on the target while the operation runs. See [Drift Correction](#drift-correction-during-an-operation). |
+| `suspendTargetReconciliation` | `false` | Has the Application leave the target as the steps make it until the run is over. See [Drift Correction](#drift-correction-during-an-operation). |
 
 The step definitions read the target Component's live state directly, the same way that component's own `healthPolicy` would. That is not a figure of speech: it is the same context map, built by the same call.
 
@@ -3609,9 +3609,7 @@ It bites for the operations that mutate what the Application manages. Promoting 
 
 ### Not automatic
 
-Auto-suspending reconciliation while an operation runs is the tempting answer and the wrong one, for three reasons.
-
-It is too coarse. Reconciliation is an Application-level concern, so pausing it for an operation targeting one component stops drift correction for every other component in that Application, for the duration.
+Auto-suspending reconciliation while an operation runs is the tempting answer and the wrong one, for two reasons.
 
 It is usually unnecessary, as above, and a default that is wrong most of the time trains people to ignore it.
 
@@ -3619,7 +3617,7 @@ And it removes self-healing at the moment risk is highest. An operation is a del
 
 ### Declared on the template, not stepped in the workflow
 
-**This is the design, and it is [not built yet](#what-is-built)**: today an Application corrects drift while an operation runs. Where an operation needs it not to, the template would say so:
+Where an operation needs drift left alone, the template says so:
 
 ```yaml
 spec:
@@ -3634,23 +3632,55 @@ sequenceDiagram
     participant O as Operation, promote-replica
     participant A as Application controller
     participant D as The database
-    O->>A: stop correcting drift
+    Note over O: waits for approval. Drift is still corrected
+    O->>O: write down that the first step starts
     O->>D: promote the replica
-    Note over A,D: the change is left alone
+    A->>O: is anything of mine being worked on?
+    Note over A,D: the database is left alone,<br/>the other components are not
     O->>O: over, or deleted half way
-    O->>A: correct drift again
-    Note over A,D: anything the Application doesn't agree with is put back now
+    A->>D: put back what the Application doesn't agree with
 ```
+
+**It covers the target and nothing else.** An operation on one component leaves the rest of the Application corrected as always. One on the Application covers all of it.
+
+| | Is drift in the target corrected? |
+|---|---|
+| Before the first step: waiting for an approval, a delay, a resume or another run | yes |
+| From just before the first step in a cluster until the run is over there, a suspend or an approval half way included | no |
+| In a cluster the run has yet to reach, or has finished in | yes |
+| Once it has `Succeeded`, `Failed`, been `Cancelled` or been deleted | yes, at once |
+| After a restart | not from its first step on |
+
+A template with [`runOnce`](#running-once-for-the-whole-application) works for every cluster from the hub, so it covers the Application in all of them.
+
+**The end puts things back.** Whatever the Application doesn't agree with by then is undone, after a failure as after a success. A step whose change is to last changes the Application too, or is one the Application has no opinion on, as a promoted replica often is.
+
+**A deployment still goes ahead.** Somebody who changes the Application half way through a run means to, so its rollout applies the target like any other component. What is held is KubeVela re-applying what was deployed before: drift correction, and a refresh for a source or a policy whose value has changed.
+
+**The Application says so while it lasts**, in a condition that goes when the run is over:
+
+```yaml
+status:
+  conditions:
+    - type: TargetReconciliationSuspended
+      status: "True"
+      reason: OperationRunning
+      message: component db in eu-west-1 is left as it is until Operation promote-replica-x7k2 is over
+```
+
+It is for scope `Component` or `Application`, and refused on a template of any other.
+
+#### Why it is not a pair of steps
 
 A `suspend-reconciliation` / `resume-reconciliation` step pair would be more flexible and is the wrong shape, because it can leak. If the workflow dies between the two, or the controller restarts, or a step panics, reconciliation stays off with nothing left running to turn it back on. `if: always` narrows that window without closing it.
 
-Declaring it on the template lets the controller own the lifecycle: acquired before the first step, released when the operation reaches a terminal phase, and released by the [finalizer](#deletion) if the `Operation` is deleted mid-flight. The same guarantee that releases the [concurrency lease](#concurrency) releases this.
+Declaring it on the template leaves nothing to turn back on. No mark is put on the Application: each time it is about to correct drift it reads which Operations have a step under way on it, past its cache, and leaves what they work on. An `Operation` that is over, or gone, holds nothing. Where they can't be read, nothing is corrected until they can.
 
 ## Deletion
 
 Deleting an `Operation` deletes what it created *as records*, and does not undo what it did.
 
-**A finalizer orders the teardown.** `operation.oam.dev/finalizer` on the `Operation` holds deletion until, in order: running workflows are terminated, child `Operation`s are deleted and confirmed gone, the lease is released, and any [reconciliation suspension](#drift-correction-during-an-operation), once that is built, is lifted. Children have the same finalizer, so a tree tears down depth-first without the parent's record vanishing while its children are still running.
+**A finalizer orders the teardown.** `operation.oam.dev/finalizer` on the `Operation` holds deletion until, in order: running workflows are terminated, child `Operation`s are deleted and confirmed gone, and the lease is released. An Application that [left the target alone](#drift-correction-during-an-operation) corrects it again from when the run ends. Children have the same finalizer, so a tree tears down depth-first without the parent's record vanishing while its children are still running.
 
 ```mermaid
 flowchart LR
@@ -4465,7 +4495,6 @@ A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but fo
 
 | | What happens today |
 |---|---|
-| [`suspendTargetReconciliation`](#drift-correction-during-an-operation) | The field doesn't exist. The Application goes on correcting drift while an ordinary Operation runs. A [migration](#a-handover-not-a-replacement) and a held [removal](#removing-a-tenant-or-a-project) or [upgrade](#upgrading-an-addon) do hold it off |
 | [Kubernetes Events](#attempts) for a run's progress | None are sent. The record has it all |
 | The [step scope](#workflowstepdefinition-scope) check on an Application | Only the Operation's side of it: a template can't use a step meant for Applications, and nothing yet stops an Application naming one meant for Operations |
 | The [`vela def vet` warning](#open-questions) for a step that reads `context.output` outside its crate | No warning |
@@ -4498,6 +4527,7 @@ All three gates are alpha, and off by default.
 | **Sources** | KubeVela reads them [with its own access](#source-resolution), confined to the Operation's namespace. A value read before access to it was withdrawn is served from the shared cache until it expires |
 | **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
 | **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
+| **A correction already on its way** | An Application in the middle of correcting drift when the first step starts can still finish, and undo what that step does. It takes the two happening within moments of each other |
 | **What an attempt records** | not whether it was forced, and a step's attempt has a start and no end |
 | **`runAs.requires`** | 100 single accesses at most, counting each group, resource, name and verb |
 
@@ -4511,7 +4541,7 @@ All three gates are alpha, and off by default.
    - **Parameters are declared in CUE only**, as a `parameter: {}` block under `parameters.cue`, the spelling every X-Definition uses. OpenAPI for discovery and forms is derived from it, and a declared `openAPIV3` form is deferred. See [Parameters](#parameters).
    - **Parameters reach expressions as `context.operationParams`**, through the operation surfaces in KEP-2.16's context registry, so no new expression root is needed. That surface work is tracked as work, not as an open question.
 
-2. **Whether reconciliation pausing needs finer granularity than an Application.** See [Drift Correction During an Operation](#drift-correction-during-an-operation). Pausing is an Application-level concern today, so `suspendTargetReconciliation` on an operation against one component also stops drift correction for every other component in that Application. A pause scoped to the target component would be the right granularity and does not exist. The question is whether that granularity is worth building, and whether it belongs here or in the Application controller, since nothing about the need is specific to Operations.
+2. **Whether reconciliation pausing needs finer granularity than an Application.** Resolved: it has it. [`suspendTargetReconciliation`](#drift-correction-during-an-operation) covers the target component, in the clusters where a run is under way, and the rest of the Application is corrected as always.
 
 3. **How a [component migration](#component-migrations) behaves when only some clusters succeed.** Resolved: [each cluster has its own Operation](#across-clusters), and leftovers go or stay when the rollout finishes, so none go while a cluster is still to be migrated. A component can be on different types in different clusters while the rollout is part way, as it can with any staged rollout, and the Operations say which cluster is where.
 
