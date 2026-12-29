@@ -1874,7 +1874,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				}
 			}
 			for _, c := range clusters {
-				for _, name := range []string{"hold-backup", "backup-orders", "backup-till", "farewell-orders", "farewell-till"} {
+				for _, name := range []string{"hold-backup", "backup-bookings", "backup-kiosk", "farewell-bookings", "farewell-kiosk"} {
 					Expect(client.IgnoreNotFound(c.Delete(ctx, left(name)))).Should(Succeed())
 				}
 			}
@@ -1887,7 +1887,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			if keep {
 				a.Labels = map[string]string{"e2e.oam.dev/keep": "orders"}
 			}
-			Eventually(func() error { return client.IgnoreAlreadyExists(hub.Create(ctx, a)) }, time.Minute).Should(Succeed())
+			Eventually(func() error { return hub.Create(ctx, a) }, time.Minute).Should(Succeed())
 			for in, c := range clusters {
 				cm := left(name)
 				Eventually(func() error { return c.Get(ctx, client.ObjectKeyFromObject(cm), cm) }, 2*time.Minute).Should(Succeed(), in)
@@ -1931,13 +1931,13 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 
 		By("holding all of it where the backup fails in one cluster")
 		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
-		orders, uid := deployed("orders", true)
+		orders, uid := deployed("bookings", true)
 		id := orders.UID
 		Expect(spoke.Create(ctx, left("hold-backup"))).Should(Succeed())
 		Expect(dev.Delete(ctx, orders.DeepCopy())).Should(Succeed())
 		heldFor(orders, tenancy.RemovalOperationFailed)
 		for in, c := range clusters {
-			cm := left("orders")
+			cm := left("bookings")
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(cm), cm)).Should(Succeed(), in)
 			Expect(string(cm.UID)).Should(Equal(uid[in]), in)
 		}
@@ -1963,29 +1963,29 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s %s", op.Status.Message, steps)
 		}, 2*time.Minute).Should(Succeed())
 		for in, c := range clusters {
-			cm := left("backup-orders")
+			cm := left("backup-bookings")
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(cm), cm)).Should(Succeed(), in)
 			Expect(cm.Data).Should(Equal(map[string]string{"of": uid[in], "cluster": in}))
 		}
-		told := left("farewell-orders")
+		told := left("farewell-bookings")
 		Expect(hub.Get(ctx, client.ObjectKeyFromObject(told), told)).Should(Succeed())
-		Expect(told.Data).Should(Equal(map[string]string{"component": "orders e2e-db", "clusters": "local " + spokeName}))
+		Expect(told.Data).Should(Equal(map[string]string{"component": "bookings e2e-db", "clusters": "local " + spokeName}))
 
 		By("letting it go for whoever may skip the template")
-		till, _ := deployed("till", true)
-		id = till.UID
+		kiosk, _ := deployed("kiosk", true)
+		id = kiosk.UID
 		Expect(spoke.Create(ctx, left("hold-backup"))).Should(Succeed())
-		Expect(dev.Delete(ctx, till.DeepCopy())).Should(Succeed())
-		heldFor(till, tenancy.RemovalOperationFailed)
+		Expect(dev.Delete(ctx, kiosk.DeepCopy())).Should(Succeed())
+		heldFor(kiosk, tenancy.RemovalOperationFailed)
 		op = removalOf(id)
 		skip := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip}
 		Expect(veloperation.Ask(ctx, dev, op.DeepCopy(), skip)).Should(MatchError(ContainSubstring("skip")))
-		Expect(hub.Get(ctx, client.ObjectKeyFromObject(till), till)).Should(Succeed())
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(kiosk), kiosk)).Should(Succeed())
 		Expect(veloperation.Ask(ctx, hub, op.DeepCopy(), skip)).Should(Succeed())
-		gone(till)
+		gone(kiosk)
 
 		By("deleting one it is not for as ever")
-		plain, _ := deployed("plain", false)
+		plain, _ := deployed("leaflet", false)
 		id = plain.UID
 		Expect(dev.Delete(ctx, plain.DeepCopy())).Should(Succeed())
 		gone(plain)
