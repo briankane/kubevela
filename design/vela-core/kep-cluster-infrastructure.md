@@ -239,7 +239,7 @@ A proof of concept was built on this design. Each section says what was proved, 
 | Pools: scaling, replacement, held by minimums and by data | Built, proved on k3d. Autoscaling was not tried on the present engine |
 | VelaUX pages and the [CLI](#as-built) | Built |
 | [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
-| [Placement by component](#which-clusters-each-component-goes-to) | Built and tested in code. Clusters outside pools, VelaUX and a run on k3d are left |
+| [Placement by component](#which-clusters-each-component-goes-to) | Built, and in part proved on k3d. VelaUX and a k3d run of the rest are left |
 | [Operations a pool waits for](#operations-a-pool-waits-for), [failovers](#failovers), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
 | [Losing a region](#losing-a-region) with a database in it | Proposed. The database's part was tried by hand on k3d |
 | [Several regions at once](#several-regions-at-once) | Later |
@@ -4543,7 +4543,7 @@ flowchart LR
 
 ##### Which Clusters Each Component Goes To
 
-> **Status:** agreed and being built. Minimums, and pools held by them, are built. Matching labels, `with`, planes for each component, `maxClusters`, moving, `placements()` and starting elsewhere are built and tested in code, not yet run on a cluster. Not built: `placements()`, placing again on clusters outside pools and for environments and targets, and VelaUX.
+> **Status:** agreed and built, but for VelaUX. `maxClusters`, moving, `placements()`, starting elsewhere and being placed again are proved on k3d clusters. Matching labels, `with`, planes for each component and pools held at a minimum are tested in code, not yet run on a cluster.
 A topology policy sends every component to every cluster it matches. It can also say how many clusters each component needs, how many it may have, and which of the matching ones suit it:
 
 ```yaml
@@ -4641,6 +4641,51 @@ flowchart TD
 ```
 
 Any volume claim in the namespace counts, since KubeVela can't tell whose it is. A component that moves along with the one it reads is not looked at for data of its own.
+
+###### When the Clusters Themselves Change
+
+> **Status:** built in the POC and proved on k3d clusters, by labels, environments and targets.
+
+An Application that names its clusters stays on those. One that has them found is placed again when what it finds changes, in a pool or not:
+
+| Its topology goes by | It is placed again when |
+| --- | --- |
+| `clusterLabelSelector` | A cluster with those labels is ready, one loses or gets them, or one is detached |
+| `environment` | The project's environment comes to other clusters |
+| `targets` | The target does |
+
+Each deploy step records what its topologies came to in the Application's status:
+
+```yaml
+status:
+  topologies:
+    - name: prod
+      places: [prod-1/shop-web-prod, prod-2/shop-web-prod]   # <cluster>/<namespace>, or the cluster alone by labels
+```
+
+Once they come to something else, the workflow runs again.
+
+```mermaid
+flowchart TD
+    A["A cluster, environment<br/>or target changed"] --> B{"Same clusters as<br/>last deployed to?"}
+    B -->|yes| S["Nothing runs"]
+    B -->|no| C{"Any cluster left?"}
+    C -->|no| S2["Stays where it is"]
+    C -->|yes| D{"Workflow over?"}
+    D -->|no| W["Looked at again<br/>once it is"]
+    D -->|yes| E["The workflow runs again"]
+    E --> F["New clusters get it. Those it left are<br/>cleaned up, unless there is data"]
+```
+
+| | How it works |
+| --- | --- |
+| **The whole workflow runs** | Its approvals, notifications and other steps too, as when a pool opens a member. An Application that shouldn't move by itself names its clusters |
+| **Data on a cluster it leaves** | The deploy stops and names the volume claims, until the move is allowed with `app.oam.dev/move-off`. Any claim in the namespace counts, so a website beside a database is held as well |
+| **A cluster in a pool** | The pool opens and empties its members for topologies that go by labels. Environments and targets are followed all the same |
+| **It comes to no cluster** | It stays where it is. Taking the last cluster from an environment doesn't remove what runs there |
+| **A detached cluster** | What runs there is left running, as the hub can't reach it any more |
+| **KubeVela restarts or is upgraded** | Nothing runs again. An Application deployed before there was a record is followed from its next deploy |
+| **Not followed** | A topology in a `Policy` object of its own, or written into a step |
 
 ###### When a Cluster Doesn't Answer
 
