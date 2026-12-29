@@ -78,8 +78,8 @@ func poolOperationTable(all []fleet.PoolOperation) ui.Table {
 	return out
 }
 
-// poolRuns are the Operations that a pool ran on each cluster, named if there may be several, and those that hold one.
-func poolRuns(ran map[string][]v1beta1.SpokeClusterPoolOperation, named bool) (out ui.Table, failed []string) {
+// poolRuns are the Operations that a pool ran on each cluster, named if there may be several, and those that failed and one waits for.
+func poolRuns(ran map[string][]fleet.PoolRun, named bool) (out ui.Table, failed []string) {
 	out.Columns = []string{"WHEN", "OPERATION", "RESULT", "MESSAGE"}
 	if named {
 		out.Columns = append([]string{"CLUSTER"}, out.Columns...)
@@ -91,7 +91,7 @@ func poolRuns(ran map[string][]v1beta1.SpokeClusterPoolOperation, named bool) (o
 				row = append([]string{cluster}, row...)
 			}
 			out.Rows = append(out.Rows, row)
-			if o.Result == v1beta1.PoolOperationFailed {
+			if o.Waits && o.Result == v1beta1.PoolOperationFailed {
 				failed = append(failed, o.Operation)
 			}
 		}

@@ -508,6 +508,9 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 		}
 		cmd.Printf("Target: %s %s%s\n", t.Kind, in, t.Name)
 	}
+	if p := op.Spec.Pool; p != nil {
+		cmd.Printf("Pool: %s, %s of %s\n", p.Name, p.When, p.Cluster)
+	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {
 		cmd.Printf("Message: %s\n", op.Status.Message)

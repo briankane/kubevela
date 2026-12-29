@@ -20,6 +20,7 @@ package clusterpool
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -58,4 +59,31 @@ func Index(o client.Object) *int32 {
 		return nil
 	}
 	return ptr.To(int32(i))
+}
+
+// WaitsFor is the Operation of its pool that a member waits for, or nil. One that failed for a change that was called off, or
+// that the pool has another in place of, is not waited for.
+func WaitsFor(sc *v1beta1.SpokeCluster) *v1beta1.SpokeClusterPoolOperation {
+	if Leaving(sc) {
+		return nil
+	}
+	updating, _, _ := strings.Cut(sc.Annotations[v1beta1.AnnotationPoolMemberUpdating], " ")
+	change := map[v1beta1.ClusterPoolOperationWhen]string{v1beta1.PoolBeforeUpdate: updating,
+		v1beta1.PoolAfterUpdate: sc.Annotations[v1beta1.AnnotationPoolMemberUpdated], v1beta1.PoolBeforeRemove: sc.Annotations[v1beta1.AnnotationPoolMemberGoing]}
+	if sc.Annotations[v1beta1.AnnotationPoolMemberPlaced] == "" {
+		change[v1beta1.PoolJoin] = string(v1beta1.PoolJoin)
+	}
+	seen := map[v1beta1.ClusterPoolOperationWhen]bool{}
+	for i := len(sc.Status.PoolOperations) - 1; i >= 0; i-- {
+		o := &sc.Status.PoolOperations[i]
+		// Those of one point run one after another, so only the last can be waited for.
+		if seen[o.When] {
+			continue
+		}
+		seen[o.When] = true
+		if o.Result != v1beta1.PoolOperationSucceeded && o.Result != v1beta1.PoolOperationSkipped && o.For != "" && o.For == change[o.When] {
+			return o
+		}
+	}
+	return nil
 }

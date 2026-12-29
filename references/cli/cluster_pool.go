@@ -177,7 +177,7 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Held by applications", held}, {"Clusters with data", data}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
 		{"Placement labels", labelText(t.PlacementLabels)}, {"Message", p.Status.Message}})
 	members := ui.Table{Columns: []string{"CLUSTER", "STATUS", "VERSION", "TEMPLATE", "MESSAGE"}}
-	ran := map[string][]v1beta1.SpokeClusterPoolOperation{}
+	ran := map[string][]fleet.PoolRun{}
 	for _, m := range p.Status.Members {
 		template := "current"
 		if m.Outdated {

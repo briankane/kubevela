@@ -48,9 +48,11 @@ func TestWhatAPoolRunsIsShown(t *testing.T) {
 	require.Contains(t, out, `"token"`)
 
 	sc := h.spoke(t, "gpus-b")
+	metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberPlaced, "1")
+	metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberGoing, "2")
 	sc.Status.PoolOperations = []v1beta1.SpokeClusterPoolOperation{
-		{Operation: "gpus-b-join-1", When: v1beta1.PoolJoin, Template: "smoke", Result: v1beta1.PoolOperationSucceeded},
-		{Operation: "gpus-b-remove-1", When: v1beta1.PoolBeforeRemove, Template: "backup", Result: v1beta1.PoolOperationFailed, Message: "no space"}}
+		{Operation: "gpus-b-join-1", When: v1beta1.PoolJoin, For: "join", Template: "smoke", Result: v1beta1.PoolOperationSucceeded},
+		{Operation: "gpus-b-remove-1", When: v1beta1.PoolBeforeRemove, For: "2", Template: "backup", Result: v1beta1.PoolOperationFailed, Message: "no space"}}
 	require.NoError(t, h.Client.Update(context.Background(), sc))
 	out, says, err := onPool(t, h, "show", "gpus")
 	require.NoError(t, err)
@@ -64,6 +66,13 @@ func TestWhatAPoolRunsIsShown(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, squeeze(out), "WHEN|OPERATION|RESULT|MESSAGE\njoin|gpus-b-join-1|Succeeded|-\n")
 	require.Contains(t, says, "vela operation skip gpus-b-remove-1 -n vela-system")
+
+	sc = h.spoke(t, "gpus-b")
+	delete(sc.Annotations, v1beta1.AnnotationPoolMemberGoing)
+	require.NoError(t, h.Client.Update(context.Background(), sc))
+	_, says, err = onPool(t, h, "show", "gpus")
+	require.NoError(t, err)
+	require.NotContains(t, says, "skip", "nothing waits once it is to stay")
 }
 
 func TestAPoolIsHadToRunAnOperation(t *testing.T) {

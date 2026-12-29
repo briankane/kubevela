@@ -30,6 +30,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 )
 
 // Pool is what is shown of a ClusterPool. How its clusters are signed in to, and what its template sets, are left out.
@@ -110,7 +111,24 @@ type PoolMember struct {
 
 	Revision string `json:"revision,omitempty"`
 	// Operations are what the pool ran on it, for the last change of each kind.
-	Operations []v1beta1.SpokeClusterPoolOperation `json:"operations,omitempty"`
+	Operations []PoolRun `json:"operations,omitempty"`
+}
+
+// PoolRun is an Operation that a pool ran on a cluster.
+type PoolRun struct {
+	v1beta1.SpokeClusterPoolOperation
+
+	// Waits is whether the cluster waits for it.
+	Waits bool `json:"waits,omitempty"`
+}
+
+func poolRuns(sc *v1beta1.SpokeCluster) []PoolRun {
+	var out []PoolRun
+	waits := clusterpool.WaitsFor(sc)
+	for _, o := range sc.Status.PoolOperations {
+		out = append(out, PoolRun{SpokeClusterPoolOperation: o, Waits: waits != nil && waits.Operation == o.Operation})
+	}
+	return out
 }
 
 // ShowPools is every pool, by name.
@@ -208,7 +226,7 @@ func (f *Fleet) ShowPool(p *v1beta1.ClusterPool) *Pool {
 	for _, m := range st.Members {
 		member := PoolMember{ClusterPoolMember: m}
 		if i := slices.IndexFunc(f.Spokes, func(sc v1beta1.SpokeCluster) bool { return sc.Namespace == p.Namespace && sc.Name == m.Name }); i >= 0 {
-			member.Revision, member.Operations = On(&f.Spokes[i]), f.Spokes[i].Status.PoolOperations
+			member.Revision, member.Operations = On(&f.Spokes[i]), poolRuns(&f.Spokes[i])
 		}
 		out.Status.Members = append(out.Status.Members, member)
 	}
