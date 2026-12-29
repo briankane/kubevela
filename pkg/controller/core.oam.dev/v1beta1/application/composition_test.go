@@ -550,6 +550,15 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(cond.Message).To(ContainSubstring("f at local keeps drifting (description)"))
 	})
 
+	It("refuses to plan a composition from a namespace it is not honoured in", func() {
+		cd := compositionDef("comp-local", compThingTemplate, true)
+		cd.Namespace = namespace
+		Expect(k8sClient.Create(ctx, cd)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		app := compositionApp("planned-local", namespace, compositionComponent("r", "comp-local", srv.URL))
+		_, err := PlanApplication(ctx, k8sClient, app, nil)
+		Expect(err).To(MatchError(ContainSubstring("composition definitions are honoured only from vela-system")))
+	})
+
 	It("plans an Application against what its tracker recorded, sending nothing", func() {
 		key := types.NamespacedName{Namespace: namespace, Name: "planned"}
 		app := compositionApp(key.Name, namespace, compositionComponent("r", "comp-thing", srv.URL))
