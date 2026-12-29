@@ -46,6 +46,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
+	"github.com/oam-dev/kubevela/pkg/cue/nesting"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -84,6 +85,10 @@ type TemplateValidator struct {
 func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
 	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return admission.Allowed("")
+	}
+	// CUE's parser recurses once per level of nesting, and overflowing the stack takes the process down.
+	if err := nesting.CheckJSONStrings(req.Object.Raw, nesting.MaxDepth); err != nil {
+		return admission.Denied(err.Error())
 	}
 	if msg := tenancy.LocalDefinitionRefusal(ctx, v.Client, req, oamoperation.DefinitionKind); msg != "" {
 		return admission.Denied(msg)
@@ -353,6 +358,7 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	}
 	errs = append(errs, sourceErrs...)
 	errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateOperationSteps(ctx, app, oamoperation.StepContext(&tmpl.Spec))...)
+	errs = append(errs, oamoperation.CheckConditions(&tmpl.Spec)...)
 	if approval := tmpl.Spec.Approval; approval != nil {
 		errs = append(errs, checkBefore(approval.Before, tmpl.Spec.Workflow.Steps)...)
 		errs = append(errs, (&application.ValidatingHandler{Client: reader}).ValidateApprovalRules(ctx, approval.Rules, oamoperation.StepContext(&tmpl.Spec))...)
