@@ -170,6 +170,8 @@ type Engine struct {
 	secret *sensitive
 	// readFailed, when set, is told of every #read that could not finish.
 	readFailed func(path, cluster, message string)
+	// readAlways runs every #read, however recently it last ran.
+	readAlways bool
 }
 
 // DriftPolicy is how drift is treated: corrected unless Mode is
@@ -621,11 +623,11 @@ func (e *Engine) intervalOf(entry *v1beta1.CompositionEntry) time.Duration {
 
 // observe runs #read when it is due and judges health from what it kept:
 // due on the first reconcile, on every one while unhealthy or correcting
-// drift, and on its interval once healthy.
+// drift, and on its interval once healthy, or always with readAlways.
 func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, properties map[string]any, p Placement) (healthy, failed bool, message string, next time.Duration, err error) {
 	observed := mapOf(entry.Observed)
 	interval := e.intervalOf(entry)
-	due := observed == nil || !entry.Healthy
+	due := e.readAlways || observed == nil || !entry.Healthy
 	if !due {
 		at, perr := time.Parse(time.RFC3339, fmt.Sprint(observed["observedAt"]))
 		due = perr != nil || e.now().Sub(at) >= interval || correctedSince(entry, at)

@@ -210,3 +210,16 @@ func TestAPreviewOfAnUnchangedPartNamesAFailedRead(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(b), `"complete": false`)
 }
+
+// A preview reads afresh, however recently the controller read.
+func TestAPreviewReadsAfresh(t *testing.T) {
+	f, props := planFixture(t)
+	f.reconcile(t, "x", "res", props, local)
+	f.api.take()
+
+	require.Empty(t, f.plan(t, props).Waiting)
+	require.Equal(t, []string{"GET x"}, f.api.take(), "read within the interval")
+
+	f.api.down = true
+	require.NotEmpty(t, f.plan(t, props).Unplanned(), "an API that stopped answering since the last read")
+}

@@ -70,8 +70,8 @@ func partKey(path, cluster string) string { return path + "@" + cluster }
 
 // Plan reports what reconciling a component at a placement would change,
 // changing nothing: calls that would change something are recorded rather
-// than sent and answered as the API would on success, reads are sent, and
-// the engine's state is a copy. A part waiting on what only an apply makes
+// than sent and answered as the API would on success, every #read is sent
+// whenever it last ran, and the engine's state is a copy. A part waiting on what only an apply makes
 // is named in Waiting, and what follows it is not planned.
 //
 // The engine's compiler must hold the guarded vela/http, which is what
@@ -217,6 +217,7 @@ func (e *Engine) planner() (*Engine, map[string]v1beta1.CompositionEntry, *callm
 	}
 	pe := *e
 	pe.Store, pe.Secrets, pe.secret = store, planSecrets{}, nil
+	pe.readAlways = true
 	pp := &planPlain{inner: e.Plain}
 	pe.Plain = pp
 	return &pe, before, &callmode.Plan{}
