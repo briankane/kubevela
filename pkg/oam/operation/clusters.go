@@ -159,7 +159,7 @@ func SelectClusters(ctx context.Context, cli client.Client, selector *metav1.Lab
 // template's clusterSelector allows, or the hub when it has no target or the template runs once. app is the target's Application, or nil.
 func DefaultClusters(ctx context.Context, cli client.Client, app *v1beta1.Application, target *v2alpha1.OperationTarget, spec *v2alpha1.OperationTemplateSpec) (allowed, excluded []string, err error) {
 	clusters := []string{multicluster.ClusterLocalName}
-	if target != nil && !spec.Attach.RunOnce {
+	if target != nil && !spec.Attach.Once() {
 		placements, err := Placements(ctx, cli, app, target)
 		if err != nil {
 			return nil, nil, err

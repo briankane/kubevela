@@ -251,6 +251,29 @@ func TestAStepStartsAnOperationForEachComponent(t *testing.T) {
 	require.Equal(t, "succeeded: 2 of 2 Operations succeeded", stepOn(op, "save"))
 }
 
+// deletes has somebody delete the Application store, which stays for as long as a finalizer keeps it.
+func (s *store) deletes(t *testing.T) *v1beta1.Application {
+	t.Helper()
+	ctx, app := context.Background(), &v1beta1.Application{}
+	require.NoError(t, s.Client.Get(ctx, client.ObjectKey{Namespace: "team", Name: "store"}, app))
+	app.Finalizers = []string{oam.FinalizerResourceTracker}
+	require.NoError(t, s.Client.Update(ctx, app))
+	require.NoError(t, s.Client.Delete(ctx, app))
+	require.NoError(t, s.Client.Get(ctx, client.ObjectKeyFromObject(app), app))
+	require.NotNil(t, app.DeletionTimestamp)
+	return app
+}
+
+func TestChildrenRunOnAnApplicationThatIsBeingDeleted(t *testing.T) {
+	s := newStore(t, nil, dispatchStep("save", saveDatabases))
+	s.deletes(t)
+	op := s.begin(t)
+	s.round(t, op, 5)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, "%s %+v", op.Status.Message, op.Status.Workflows)
+	require.Equal(t, 1, s.wrote("saved-orders"))
+	require.Equal(t, 1, s.wrote("saved-users"))
+}
+
 func TestAChildRunsTheTemplateItsParentTook(t *testing.T) {
 	s := newStore(t, nil, dispatchStep("save", saveDatabases))
 	op := s.begin(t)

@@ -63,10 +63,10 @@ func TemplateReference(tmpl *v2alpha1.OperationTemplate) string {
 	return tmpl.Name
 }
 
-// TemplateOf reads the OperationTemplate op, in namespace, runs. A migration's is vela-system's, whatever the namespace has
+// TemplateOf reads the OperationTemplate op, in namespace, runs. That of a change is vela-system's, whatever the namespace has
 // of that name.
 func TemplateOf(ctx context.Context, c client.Reader, namespace string, op *v2alpha1.Operation) (*v2alpha1.OperationTemplate, error) {
-	if op.Spec.Migration != nil {
+	if OfAChange(op) {
 		namespace = oam.SystemDefinitionNamespace
 	}
 	return FindTemplate(ctx, c, namespace, op.Spec.Template)

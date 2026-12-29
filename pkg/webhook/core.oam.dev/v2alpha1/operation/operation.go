@@ -70,7 +70,7 @@ func RegisterValidatingHandler(mgr manager.Manager, noRevisions bool) {
 // or not the hub has Tenants, and under --access-mode=off too: only audit turns those refusals into warnings.
 //
 // One that another Operation dispatches is checked against that one instead (child), one that migrates a Component
-// against its Application (migration), one that removes a Tenant, a Project or an addon against that (removal), and one
+// against its Application (migration), one that removes a Tenant, a Project, an addon or an Application against that (removal), and one
 // that upgrades an addon against its Application (upgrade).
 type Validator struct {
 	Client client.Client
@@ -283,7 +283,7 @@ func (v *Validator) misfits(ctx context.Context, ns string, op *v2alpha1.Operati
 func (v *Validator) misplaced(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, app *v1beta1.Application) (field.ErrorList, []string, error) {
 	at, target, selector := field.NewPath("spec", "clusters"), op.Spec.Target, tmpl.Spec.Attach.ClusterSelector
 	var placements []oamoperation.Placement
-	what, once := "OperationTemplate "+tmpl.Name, tmpl.Spec.Attach.RunOnce
+	what, once := "OperationTemplate "+tmpl.Name, tmpl.Spec.Attach.Once()
 	if once && len(op.Spec.Clusters) > 0 {
 		if !slices.Equal(op.Spec.Clusters, []string{multicluster.ClusterLocalName}) {
 			return field.ErrorList{field.Forbidden(at, what+" runs once, in the hub, for the whole Application: leave clusters out")}, nil, nil
@@ -394,10 +394,10 @@ func (v *Validator) answererRefusals(ctx context.Context, req admission.Request,
 // refusals are the checks of KEP-2.37 the invoker fails, for op and for all it may dispatch, which reached is. Whoever is
 // told a template is not there is told nothing else.
 //
-// Of a migration only the Application and the clusters are asked about: its template is granted to nobody, and whoever may
-// change the component's type sets off as much.
+// Of a migration, or the removal of an Application, only the Application and the clusters are asked about: its template is
+// granted to nobody, and whoever may change the component's type, or delete the Application, sets off as much.
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
-	if op.Spec.Removal != nil {
+	if op.Spec.Removal != nil && op.Spec.Removal.Application == nil {
 		return v.changerRefusals(ctx, req, op, "delete")
 	}
 	if op.Spec.Upgrade != nil {
@@ -409,8 +409,8 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		return nil, err
 	}
 	var errs field.ErrorList
-	migrates := op.Spec.Migration != nil
-	if !migrates {
+	hook := oamoperation.OfAChange(op)
+	if !hook {
 		refusal, err := v.mayUse(ctx, req, ask, access.VerbInvoke, op, tmpl)
 		switch {
 		case err != nil:
@@ -426,7 +426,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 		for _, t := range append([]*v2alpha1.OperationTemplate{tmpl}, reached...) {
 			if worst, err := irreversible(t); err != nil {
 				return nil, err
-			} else if worst && !migrates {
+			} else if worst && !hook {
 				verb = access.VerbOperateIrreversible
 			}
 		}
@@ -448,7 +448,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			errs = append(errs, field.Forbidden(spec.Child("clusters").Index(i), oamoperation.NotOnCluster(who, c, ns)))
 		}
 	}
-	if tmpl.Spec.Attach.RunOnce && op.Spec.Target != nil {
+	if tmpl.Spec.Attach.Once() && op.Spec.Target != nil {
 		away, err := v.unasked(ctx, ns, op)
 		if err != nil {
 			return nil, err
@@ -464,7 +464,7 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 			}
 		}
 	}
-	if migrates {
+	if hook {
 		return errs, nil
 	}
 	below, err := childRefusals(ask, ns, who, op, tmpl, reached)

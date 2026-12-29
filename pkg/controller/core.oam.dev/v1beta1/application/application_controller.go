@@ -1053,7 +1053,7 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 				metrics.AppReconcileStageDurationHistogram.WithLabelValues("remove-finalizer").Observe(v)
 			}))
 			defer subCtx.Commit("finish remove finalizers")
-			hold, err := r.holdAddon(ctx, app)
+			hold, err := r.holdRemoval(ctx, app)
 			if err != nil {
 				return r.result(err).end(true)
 			}

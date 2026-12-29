@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -169,4 +170,124 @@ func TestAnAddonMayShipTheStepsOfItsRemoval(t *testing.T) {
 	h.look(t, op, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.NotNil(t, noted(t, h, "after"), "those that follow it too")
+}
+
+func TestAnApplicationsRemovalBacksItUpAndOutlivesIt(t *testing.T) {
+	ctx := context.Background()
+	say := func(name string) wfv1alpha1.WorkflowStep {
+		return wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: name, Type: "tell",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"text":"$(context.appName) had $(context.removal.components.map(c, c.name + ' ' + c.type).join(', '))"}`)}}}
+	}
+	s := newStore(t, func(run, _ *v2alpha1.OperationTemplate) {
+		run.Spec.Attach.Hook = &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}
+	}, say("before"), dispatchStep("save", saveDatabases), wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: opoperation.RemoveStepType}}, say("after"))
+	for _, o := range append(shippedStep(t, opoperation.RemoveStepType), installed("vela-system", "tell", `
+import "vela/kube"
+apply: kube.#Apply & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: context.stepName, namespace: context.namespace}, data: text: parameter.text}}
+parameter: text: string
+`)...) {
+		require.NoError(t, s.Client.Create(ctx, o))
+	}
+	app := s.deletes(t)
+	op := opoperation.NewRemoval("run", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "store"}, v2alpha1.OperationRemoved{UID: app.UID, Namespace: "team",
+		Application: &v2alpha1.OperationRemovedApplication{Clusters: []string{"local"}, Components: []v2alpha1.OperationRemovedComponent{{Name: "orders", Type: "db"}, {Name: "media", Type: "bucket"}}}})
+	op.Spec.Invoker = &v2alpha1.OperationInvoker{User: "KubeVela"}
+	require.NoError(t, s.Client.Create(ctx, op))
+	said := func(name string) string {
+		cm := &corev1.ConfigMap{}
+		require.NoError(t, client.IgnoreNotFound(s.Client.Get(ctx, client.ObjectKey{Namespace: "team", Name: name}, cm)))
+		return cm.Data["text"]
+	}
+	rounds := func(times int) {
+		for range times {
+			for _, name := range s.children(t) {
+				s.look(t, &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name}}, 1)
+			}
+		}
+		s.look(t, op, 0)
+	}
+	rounds(6)
+	require.Equal(t, v2alpha1.OperationPhaseRunning, op.Status.Phase, op.Status.Message)
+	require.Equal(t, 1, s.wrote("saved-orders"))
+	require.Equal(t, 1, s.wrote("saved-users"))
+	require.True(t, opoperation.Removing(op))
+	require.Contains(t, stepOn(op, "remove"), "waits for Application store to go")
+	require.Empty(t, said("after"))
+
+	// Its trackers and revisions go before it does.
+	require.NoError(t, s.Client.DeleteAllOf(ctx, &v1beta1.ResourceTracker{}))
+	rounds(2)
+	require.Equal(t, v2alpha1.OperationPhaseRunning, op.Status.Phase, op.Status.Message)
+
+	app.Finalizers = nil
+	require.NoError(t, s.Client.Update(ctx, app))
+	rounds(3)
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+	require.Equal(t, "store had orders db, media bucket", said("before"))
+	require.Equal(t, said("before"), said("after"))
+}
+
+// What an Application's removal dispatches is for all of it: in each cluster it is in, and each has to succeed.
+func TestAnApplicationsRemovalDispatchesInEachClusterAndTakesNoFailure(t *testing.T) {
+	const eastOrders, localOrders = "run-save-orders-east", "run-save-orders-local"
+	for name, tt := range map[string]struct {
+		properties string
+		children   []string
+		after      string
+		phase      v2alpha1.OperationPhase
+	}{
+		"as it comes": {properties: saveDatabases, children: []string{eastOrders, localOrders, "run-save-users-local"},
+			after: "2 of 3 Operations succeeded; Operation " + eastOrders + " failed: disk full, and 3 must", phase: v2alpha1.OperationPhaseFailed},
+		"in the cluster it names": {properties: `{"selector":{"componentType":"db"},"template":"save","cluster":"east"}`, children: []string{eastOrders},
+			after: "0 of 1 Operations succeeded; Operation " + eastOrders + " failed: disk full, and 1 must", phase: v2alpha1.OperationPhaseFailed},
+		"told to go on": {properties: `{"selector":{"componentType":"db"},"template":"save","onChildFailure":"continue"}`,
+			children: []string{eastOrders, localOrders, "run-save-users-local"},
+			after:    "2 of 3 Operations succeeded; Operation " + eastOrders + " failed: disk full", phase: v2alpha1.OperationPhaseRunning},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newStore(t, func(run, _ *v2alpha1.OperationTemplate) {
+				run.Spec.Attach.Hook = &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}
+			}, dispatchStep("save", tt.properties), wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: opoperation.RemoveStepType}})
+			for _, o := range shippedStep(t, opoperation.RemoveStepType) {
+				require.NoError(t, s.Client.Create(ctx, o))
+			}
+			require.NoError(t, s.Client.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "east",
+				Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate"}}}))
+			// The orders are in east too, and the users are not.
+			trackers := &v1beta1.ResourceTrackerList{}
+			require.NoError(t, s.Client.List(ctx, trackers))
+			for i := range trackers.Items {
+				mr := *trackers.Items[i].Spec.ManagedResources[0].DeepCopy()
+				mr.Cluster = "east"
+				trackers.Items[i].Spec.ManagedResources = append(trackers.Items[i].Spec.ManagedResources, mr)
+				require.NoError(t, s.Client.Update(ctx, &trackers.Items[i]))
+			}
+			app := s.deletes(t)
+			op := opoperation.NewRemoval("run", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "store"}, v2alpha1.OperationRemoved{UID: app.UID, Namespace: "team",
+				Application: &v2alpha1.OperationRemovedApplication{Clusters: []string{"east", "local"}}})
+			op.Name, op.Spec.Invoker = "run", &v2alpha1.OperationInvoker{User: "KubeVela"}
+			require.NoError(t, s.Client.Create(ctx, op))
+			s.look(t, op, 1)
+			var got []string
+			for _, c := range s.children(t) {
+				if c != "run" {
+					got = append(got, c)
+				}
+			}
+			require.Equal(t, tt.children, got, op.Status.Message)
+			for _, c := range got {
+				require.Equal(t, []string{map[bool]string{true: "east", false: "local"}[c == eastOrders]}, s.child(t, c).Spec.Clusters)
+				if c == eastOrders {
+					s.ends(t, c, v2alpha1.OperationPhaseFailed, "disk full")
+				} else {
+					s.ends(t, c, v2alpha1.OperationPhaseSucceeded, "")
+				}
+			}
+			s.look(t, op, 2)
+			require.Contains(t, stepOn(op, "save"), tt.after)
+			require.Equal(t, tt.phase, op.Status.Phase, op.Status.Message)
+			require.Equal(t, tt.phase == v2alpha1.OperationPhaseRunning, opoperation.Removing(op))
+		})
+	}
 }

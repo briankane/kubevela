@@ -43,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
@@ -183,6 +184,19 @@ func TestAChildIsHeldToWhatItsParentTook(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAChildMayRunOnAnApplicationThatIsBeingDeleted(t *testing.T) {
+	enforced(t)
+	ctx, parent := context.Background(), above("run")
+	hub := childHub(t, parent)
+	app := payments()
+	require.NoError(t, hub.Get(ctx, client.ObjectKeyFromObject(app), app))
+	app.SetFinalizers([]string{oam.FinalizerResourceTracker})
+	require.NoError(t, hub.Update(ctx, app))
+	require.NoError(t, hub.Delete(ctx, app))
+	resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(ctx, created(vela, below(t, parent, "db", "local")))
+	require.True(t, resp.Allowed, resp.Result)
 }
 
 func TestAChildMayNotWaitForItsGrandparent(t *testing.T) {

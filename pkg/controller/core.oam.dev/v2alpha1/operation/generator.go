@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -45,6 +46,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 )
 
@@ -75,7 +77,7 @@ func (t *resolvedTarget) in(cluster string) *opoperation.Placement {
 }
 
 // resolveTarget finds what op runs against and checks that the template attaches to it. It is nil for one with
-// no Application.
+// no Application, or that has let its Application go.
 func (r *Reconciler) resolveTarget(ctx context.Context, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplateSpec) (*resolvedTarget, error) {
 	return r.targetAt(ctx, op, tmpl, before(op))
 }
@@ -86,7 +88,7 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	if err := opoperation.CheckTargetKind(scope, target); err != nil {
 		return nil, err
 	}
-	if !target.OfApplication() {
+	if !target.OfApplication() || opoperation.Outlives(op) {
 		return nil, nil
 	}
 
@@ -98,6 +100,13 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		return nil, err
 	} else if why != "" {
 		return nil, errors.New(why)
+	}
+	if op.Spec.Removal != nil && app.UID != op.Spec.Removal.UID {
+		return nil, fmt.Errorf("application %q is another than the one that was deleted%w", app.Name, opoperation.ErrNoTarget)
+	}
+	if op.Spec.Removal != nil && app.Status.GetCondition(tenancy.ConditionRemovalHeld).Status == corev1.ConditionFalse {
+		// KubeVela is collecting it, and what it was read from may be gone.
+		return nil, nil
 	}
 	resolved := &resolvedTarget{app: app, appParser: appParser, appFile: af, client: r.Client}
 
@@ -228,7 +237,10 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 		OperationParams: params,
 		StartTime:       op.Status.StartTime.Format(time.RFC3339),
 	}
-	if target != nil {
+	if op.Spec.Removal != nil && op.Spec.Removal.Application != nil {
+		// Its steps read the same before the Application goes as after.
+		data.AppName = op.Spec.Target.Name
+	} else if target != nil {
 		target.describe(&data)
 	}
 	pCtx := velaprocess.NewContext(data)

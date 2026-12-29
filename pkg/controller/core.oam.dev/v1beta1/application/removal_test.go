@@ -161,7 +161,7 @@ var _ = Describe("Test the removal of an addon", Serial, func() {
 		now := metav1.Now()
 		app.DeletionTimestamp = &now
 		app.Status.SetConditions(condition.Condition{Type: tenancy.ConditionRemovalHeld, Status: corev1.ConditionFalse, Reason: tenancy.RemovalReleased})
-		hold, err := reconciler.holdAddon(ctx, app)
+		hold, err := reconciler.holdRemoval(ctx, app)
 		Expect(err).Should(BeNil())
 		Expect(hold.Held).Should(BeFalse())
 		ops := &v2alpha1.OperationList{}

@@ -120,7 +120,10 @@ func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.
 			removed.Projects = append(removed.Projects, describeProject(p))
 		}
 		sort.Slice(removed.Projects, func(i, j int) bool { return removed.Projects[i].Name < removed.Projects[j].Name })
-		return removed, strings.Join(first, ", ")
+		if len(first) == 0 {
+			return removed, ""
+		}
+		return removed, "waits for " + strings.Join(first, ", ") + " to go first"
 	})
 }
 
@@ -139,7 +142,8 @@ func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1
 // removal is how the removal of o, which is target, stands with its Operation. describe says what goes with target, and what
 // has to go before it.
 func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, o client.Object, describe func() (*v2alpha1.OperationRemoved, string)) (operation.Hold, error) {
-	return operation.HoldRemoval(ctx, r.Client, target, o.GetUID(), func(op *v2alpha1.Operation) error { return r.restart(ctx, o, op) }, describe)
+	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: target, UID: o.GetUID(), Describe: describe,
+		Asked: func(op *v2alpha1.Operation) error { return r.restart(ctx, o, op) }})
 }
 
 // restart has op, which holds the removal of o, run again for whoever asked that of o, from the step that failed. The mark

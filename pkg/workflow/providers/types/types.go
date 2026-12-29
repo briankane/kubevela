@@ -70,7 +70,7 @@ type WriteStatus func(patch []byte) (Outcome, error)
 // session.
 type MigrateComponent func(session string) Outcome
 
-// RemoveTarget says how the Tenant, Project or addon stands that the running Operation removes.
+// RemoveTarget says how the Tenant, Project, addon or Application stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
 // UpgradeAddon says how the rollout of the new version stands of the addon that the running Operation upgrades.

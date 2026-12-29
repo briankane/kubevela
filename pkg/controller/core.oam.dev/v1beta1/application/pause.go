@@ -116,7 +116,7 @@ func (p pauses) report(status *common.AppStatus) {
 			what = "component " + op.Spec.Target.Name
 		}
 		where := " in " + strings.Join(operation.PausedIn(op), ", ")
-		if op.Status.Template.Spec.Attach.RunOnce {
+		if op.Status.Template.Spec.Attach.Once() {
 			where = ""
 		}
 		says = append(says, fmt.Sprintf("%s%s is left as it is until Operation %s is over", what, where, op.Name))

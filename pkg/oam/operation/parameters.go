@@ -91,6 +91,10 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 		offers = propexpr.OperationComponentContext
 	case v2alpha1.OperationAttachScopeApplication:
 		offers = propexpr.OperationApplicationContext
+		if spec.Attach.Removal() {
+			// It reads the same once the Application is gone, so of that only its name.
+			offers = propexpr.OperationClusterContext.WithField(velaprocess.ContextAppName, cuecontext.New().CompileString("string"))
+		}
 	case v2alpha1.OperationAttachScopeNone, v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject, v2alpha1.OperationAttachScopeAddon:
 		offers = propexpr.OperationClusterContext
 	}

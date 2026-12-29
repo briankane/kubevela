@@ -209,8 +209,11 @@ spec:
                         type: string
                       remove:
                         description: |-
-                          Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
-                          template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+                          Remove is the removal of a Tenant, a Project, an addon or an Application, whichever attach.scope says. All of it stays as
+                          it is until the template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal, and
+                          an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
+                          annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
+                          until only one does.
                         properties:
                           addon:
                             description: Addon is the name of the addon whose removal
@@ -342,10 +345,14 @@ spec:
                     allowedComponentTypes or clusterSelector
                   rule: '!has(self.hook) || !has(self.hook.migrate) || (self.scope
                     == ''Component'' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))'
-                - message: hook.remove goes with scope Tenant, Project or Addon, and
-                    hook.upgrade with Addon, and they with it
-                  rule: (self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook)
-                    && (has(self.hook.remove) || has(self.hook.upgrade)))
+                - message: 'a template of scope Tenant, Project or Addon runs when
+                    one is removed, or an addon upgraded: give hook.remove or hook.upgrade'
+                  rule: '!(self.scope in [''Tenant'', ''Project'', ''Addon'']) ||
+                    (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))'
+                - message: hook.remove applies to scope Application, Tenant, Project
+                    or Addon only
+                  rule: '!has(self.hook) || !has(self.hook.remove) || self.scope in
+                    [''Application'', ''Tenant'', ''Project'', ''Addon'']'
                 - message: hook.upgrade goes with scope Addon
                   rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
                     == ''Addon'''

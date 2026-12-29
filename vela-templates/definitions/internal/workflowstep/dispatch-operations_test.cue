@@ -12,9 +12,8 @@ import "vela/test"
 		phase: "succeeded"
 		calls: "vela/operation": "#Dispatch": [{$params: {
 			selector: componentType: "postgres"
-			template:       "backup"
-			onChildFailure: "continue"
-			onMissing:      "Skip"
+			template:  "backup"
+			onMissing: "Skip"
 			parameters: days: 3
 		}}]
 	}

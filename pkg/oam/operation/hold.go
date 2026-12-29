@@ -29,7 +29,9 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 )
 
 // ConditionUpgradeHeld is the condition of an addon's Application that is True while a new version waits for an Operation, with
@@ -43,11 +45,34 @@ type Hold struct {
 	Reason, Message string
 }
 
-// HoldRemoval is how the removal of target, whose UID is uid, stands with its Operation, which it starts if there is a
-// template for one. asked, which may be nil, passes on what somebody asked of an Operation there is. describe says what
-// goes with target, and what has to go before it.
-func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.OperationTarget, uid types.UID, asked func(*v2alpha1.Operation) error, describe func() (*v2alpha1.OperationRemoved, string)) (Hold, error) {
-	op := NewRemoval("", target, v2alpha1.OperationRemoved{UID: uid})
+// Removal is something that is being removed, for HoldRemoval.
+type Removal struct {
+	Target v2alpha1.OperationTarget
+	UID    types.UID
+	// Application is the target, where that is an Application and no addon's.
+	Application *v1beta1.Application
+	// Asked passes on what somebody asked of the Operation there is. It may be nil.
+	Asked func(*v2alpha1.Operation) error
+	// Describe says what goes with the target, and what it waits for before its Operation is started, such as "waits for
+	// project api to go first", or "".
+	Describe func() (removed *v2alpha1.OperationRemoved, first string)
+}
+
+func (r *Removal) template(ctx context.Context, cli client.Reader) (*v2alpha1.OperationTemplate, error) {
+	if r.Application != nil {
+		return FindApplicationRemoval(ctx, cli, r.Application)
+	}
+	return FindRemoval(ctx, cli, &r.Target)
+}
+
+// HoldRemoval is how the removal r stands with its Operation, which it starts if there is a template for one.
+func HoldRemoval(ctx context.Context, cli client.Client, r Removal) (Hold, error) {
+	target, uid := r.Target, r.UID
+	id := v2alpha1.OperationRemoved{UID: uid}
+	if r.Application != nil {
+		id.Namespace = r.Application.Namespace
+	}
+	op := NewRemoval("", target, id)
 	refused := func(err error) Hold {
 		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}
 	}
@@ -58,29 +83,54 @@ func HoldRemoval(ctx context.Context, cli client.Client, target v2alpha1.Operati
 	case op.Spec.Removal == nil || op.Spec.Removal.UID != uid:
 		return refused(fmt.Errorf("the Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name)), nil
 	default:
-		if asked != nil {
-			if err := asked(op); err != nil {
+		if r.Asked != nil {
+			if err := r.Asked(op); err != nil {
 				return Hold{}, err
 			}
 		}
 		return standing(op), nil
 	}
-	tmpl, err := FindRemoval(ctx, cli, &target)
+	tmpl, err := r.template(ctx, cli)
 	if err != nil {
 		return refused(err), nil
 	}
 	if tmpl == nil {
 		return Hold{Reason: tenancy.RemovalReleased}, nil
 	}
-	removed, first := describe()
+	removed, first := r.Describe()
 	if first != "" {
-		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOthers, Message: "waits for " + first + " to go first"}, nil
+		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOthers, Message: first}, nil
 	}
 	op = NewRemoval(TemplateReference(tmpl), target, *removed)
 	if err := cli.Create(ctx, op); err != nil && !apierrors.IsAlreadyExists(err) {
 		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err)), nil
 	}
 	return standing(op), nil
+}
+
+// HoldersOf are the templates that hold the removal of app: that of its Operation if there is one, or else those for it. There are
+// none once it is let go.
+func HoldersOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) ([]*v2alpha1.OperationTemplate, error) {
+	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app.Name}
+	if app.Namespace == oam.SystemDefinitionNamespace {
+		target = v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: addonutil.AppName2Addon(app.Name)}
+	}
+	op := NewRemoval("", target, v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace})
+	switch err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); {
+	case apierrors.IsNotFound(err) && target.Kind == v2alpha1.OperationTargetAddon:
+		return removals(ctx, cli, v2alpha1.OperationAttachScopeAddon, target.Name)
+	case apierrors.IsNotFound(err):
+		return ApplicationRemovals(ctx, cli, app)
+	case err != nil:
+		return nil, err
+	case RemovalLetGo(op):
+		return nil, nil
+	}
+	tmpl, err := TemplateOf(ctx, cli, op.Namespace, op)
+	if err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	return []*v2alpha1.OperationTemplate{tmpl}, nil
 }
 
 // HoldUpgrade is how up, an upgrade of app, which is the addon target, stands with its Operation, which it starts if there is

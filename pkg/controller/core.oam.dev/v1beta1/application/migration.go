@@ -666,15 +666,15 @@ func (m *migrations) leaves(op *v2alpha1.Operation, rt *v1beta1.ResourceTracker,
 	return there && sameType(typ, from), err
 }
 
-// migratedApplication is the Application whose component o, an Operation, migrates, that which leaves its target to o, or
-// that of the addon it is for.
+// migratedApplication is the Application whose component o, an Operation, migrates, that which leaves its target to o, that
+// which o removes, or that of the addon it is for.
 func migratedApplication(_ context.Context, o client.Object) []reconcile.Request {
 	op, ok := o.(*v2alpha1.Operation)
 	if !ok || op.Spec.Target == nil {
 		return nil
 	}
-	if (op.Spec.Removal != nil || op.Spec.Upgrade != nil) && op.Spec.Target.Kind == v2alpha1.OperationTargetAddon {
-		return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Spec.Target)}}
+	if op.Spec.Upgrade != nil || op.Spec.Removal != nil && (op.Spec.Removal.Addon != nil || op.Spec.Removal.Application != nil) {
+		return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Namespace, op.Spec.Target)}}
 	}
 	if op.Spec.Migration == nil && (op.Status.Template == nil || !op.Status.Template.Spec.SuspendTargetReconciliation) {
 		return nil

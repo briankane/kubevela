@@ -64,7 +64,7 @@ func disabledMessage(ctx context.Context, cli client.Client, name string) string
 	held := ""
 	_ = wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, removalSaid, true, func(ctx context.Context) (bool, error) {
 		app := &v1beta1.Application{}
-		if err := cli.Get(ctx, operation.TargetKey(addonTarget(name)), app); err != nil {
+		if err := cli.Get(ctx, operation.TargetKey("", addonTarget(name)), app); err != nil {
 			return true, client.IgnoreNotFound(err)
 		}
 		held = removalHeld(&app.Status)

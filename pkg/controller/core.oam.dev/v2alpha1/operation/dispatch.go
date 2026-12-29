@@ -87,20 +87,25 @@ func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (
 	if err != nil {
 		return "", false, err
 	}
-	run := runOf(d.op, d.ws.Cluster)
+	run, failure := runOf(d.op, d.ws.Cluster), what.Failure(d.op)
 	if len(d.of(step)) == 0 {
 		chosen, err := d.choose(step, &what, live, run)
 		if err != nil {
 			return "", false, err
 		}
 		if len(chosen) == 0 {
-			missing := fmt.Sprintf("no component of Application %s in cluster %s %s", d.target.app.Name, d.clusterOf(&what), describe(what.Selector))
+			where := what.ClustersIn(d.op, d.ws.Cluster)
+			in := "in cluster "
+			if len(where) > 1 {
+				in = "in clusters "
+			}
+			missing := fmt.Sprintf("no component of Application %s %s%s %s", d.target.app.Name, in, strings.Join(where, ", "), describe(what.Selector))
 			if what.OnMissing == opoperation.OnMissingFail {
 				return "", false, errors.New(missing)
 			}
 			return missing + ": nothing to do", false, nil
 		}
-		if need := what.OnChildFailure.Threshold; need != nil && *need > len(chosen) {
+		if need := failure.Threshold; need != nil && *need > len(chosen) {
 			return "", false, fmt.Errorf("%d must succeed, and there are only %d to start", *need, len(chosen))
 		}
 		d.ws.Children = append(d.ws.Children, chosen...)
@@ -121,11 +126,11 @@ func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (
 				held = fmt.Errorf("start Operation %s: %w", c.Name, err)
 			}
 		}
-		if what.OnChildFailure.FailFast && c.Over() && c.Phase != v2alpha1.OperationPhaseSucceeded {
+		if failure.FailFast && c.Over() && c.Phase != v2alpha1.OperationPhaseSucceeded {
 			return "", false, errors.New(ended(c))
 		}
 	}
-	return d.outcome(step, what.OnChildFailure, held)
+	return d.outcome(step, failure, held)
 }
 
 // cutOff ends c, whose step's timeout has passed. One that is over by then keeps how it ended.
@@ -261,30 +266,20 @@ func describe(s opoperation.ComponentSelector) string {
 	return strings.Join(out, " and ")
 }
 
-func (d *dispatcher) clusterOf(what *opoperation.DispatchProperties) string {
-	if what.Cluster != "" {
-		return what.Cluster
-	}
-	return d.ws.Cluster
-}
-
 // names are what the child of step for component in cluster is called, and called instead when that name is taken. Two
 // workflows of one Operation may each act on the same cluster, when the step names it.
 func (d *dispatcher) names(step, component, cluster string) (name, otherwise string) {
-	if cluster != d.ws.Cluster {
+	if cluster != d.ws.Cluster && d.op.Spec.Removal == nil {
 		cluster += "-from-" + d.ws.Cluster
 	}
 	return opoperation.ChildNames(d.op.Name, step, component, cluster)
 }
 
-// choose are the children step is to have, none started: one for each component selected, and those this same run of the
-// step started before KubeVela stopped, without having it on record.
+// choose are the children step is to have, none started: one for each component selected in each cluster it is for, and
+// those this same run of the step started before KubeVela stopped, without having it on record.
 func (d *dispatcher) choose(step string, what *opoperation.DispatchProperties, live map[string]*v2alpha1.Operation, run string) ([]v2alpha1.OperationChild, error) {
-	cluster := d.clusterOf(what)
-	if cluster != d.ws.Cluster {
-		if _, err := multicluster.GetVirtualCluster(d.ctx, d.Client, cluster); err != nil {
-			return nil, fmt.Errorf("cluster %s: %w", cluster, err)
-		}
+	if d.target == nil {
+		return nil, fmt.Errorf("Application %s is gone, and has no components to dispatch to", d.op.Spec.Target.Name)
 	}
 	taken := map[string]bool{}
 	for _, ws := range d.op.Status.Workflows {
@@ -293,14 +288,31 @@ func (d *dispatcher) choose(step string, what *opoperation.DispatchProperties, l
 		}
 	}
 	var out []v2alpha1.OperationChild
-	add := func(component string) {
-		name, otherwise := d.names(step, component, cluster)
-		if taken[name] {
-			name = otherwise
+	for _, cluster := range what.ClustersIn(d.op, d.ws.Cluster) {
+		components, err := d.chosenIn(cluster, step, what, live, run)
+		if err != nil {
+			return nil, err
 		}
-		taken[name] = true
-		out = append(out, v2alpha1.OperationChild{Name: name, Step: step, Template: what.Template, Component: component, Cluster: cluster})
+		for _, component := range components {
+			name, otherwise := d.names(step, component, cluster)
+			if taken[name] {
+				name = otherwise
+			}
+			taken[name] = true
+			out = append(out, v2alpha1.OperationChild{Name: name, Step: step, Template: what.Template, Component: component, Cluster: cluster})
+		}
 	}
+	return out, nil
+}
+
+// chosenIn are the components choose has a child for in cluster.
+func (d *dispatcher) chosenIn(cluster, step string, what *opoperation.DispatchProperties, live map[string]*v2alpha1.Operation, run string) ([]string, error) {
+	if cluster != d.ws.Cluster {
+		if _, err := multicluster.GetVirtualCluster(d.ctx, d.Client, cluster); err != nil {
+			return nil, fmt.Errorf("cluster %s: %w", cluster, err)
+		}
+	}
+	var out []string
 	for _, component := range d.target.app.Spec.Components {
 		if want := what.Selector.ComponentType; want != "" && !opoperation.SameType(want, component.Type) {
 			continue
@@ -323,22 +335,19 @@ func (d *dispatcher) choose(step string, what *opoperation.DispatchProperties, l
 				continue
 			}
 		}
-		add(component.Name)
+		out = append(out, component.Name)
 	}
 	var started []string
 	for _, child := range live {
 		if component := child.Spec.Target.Name; child.Annotations[v2alpha1.AnnotationOperationStep] == step && ranFor(child, run) && slices.Contains(child.Spec.Clusters, cluster) &&
-			!slices.ContainsFunc(out, func(c v2alpha1.OperationChild) bool { return c.Component == component }) {
+			!slices.Contains(out, component) {
 			if name, otherwise := d.names(step, component, cluster); child.Name == name || child.Name == otherwise {
 				started = append(started, component)
 			}
 		}
 	}
 	slices.Sort(started)
-	for _, component := range started {
-		add(component)
-	}
-	return out, nil
+	return append(out, started...), nil
 }
 
 // labelsOf are the labels of the main object of component where p says it is.

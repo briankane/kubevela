@@ -19,6 +19,7 @@ package operation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,7 +29,9 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/multicluster"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -42,15 +45,18 @@ import (
 // RemoveStepType is the step of a removal in which the target goes.
 const RemoveStepType = "remove-target"
 
-// Removable reports whether scope is one of what can be removed.
-func Removable(scope v2alpha1.OperationAttachScope) bool {
+// HookOnly reports whether scope is of what Operations run against only as it is removed or upgraded.
+func HookOnly(scope v2alpha1.OperationAttachScope) bool {
 	return scope == v2alpha1.OperationAttachScopeTenant || scope == v2alpha1.OperationAttachScopeProject || scope == v2alpha1.OperationAttachScopeAddon
 }
 
-// removalOf is what the removal tmpl is for is called: a Tenant, a Project, or an addon by name.
+// removalOf is what the removal tmpl is for is called: a Tenant, a Project, an Application, or an addon by name.
 func removalOf(scope v2alpha1.OperationAttachScope, addon string) string {
-	if scope == v2alpha1.OperationAttachScopeAddon {
+	switch scope { //nolint:exhaustive // the rest take no name and no "an"
+	case v2alpha1.OperationAttachScopeAddon:
 		return "addon " + addon
+	case v2alpha1.OperationAttachScopeApplication:
+		return "an Application it matches"
 	}
 	return "a " + string(scope)
 }
@@ -71,14 +77,15 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 			}
 			return field.ErrorList{field.Forbidden(at, "a template of scope Addon runs when one is removed or upgraded: give attach.hook.remove or attach.hook.upgrade")}
 		}
-		if Removable(scope) {
+		if HookOnly(scope) {
 			return field.ErrorList{field.Forbidden(at, fmt.Sprintf("a template of scope %s runs when one is removed: give attach.hook.remove", scope))}
 		}
 		return nil
 	}
 	var errs field.ErrorList
-	if !Removable(scope) {
-		errs = append(errs, field.Forbidden(at, "attach.hook.remove is for scope Tenant, Project or Addon"))
+	ofApplication := scope == v2alpha1.OperationAttachScopeApplication
+	if !HookOnly(scope) && !ofApplication {
+		errs = append(errs, field.Forbidden(at, "attach.hook.remove is for scope Application, Tenant, Project or Addon"))
 	} else if named := tmpl.Spec.Attach.Hook.Remove.Addon != ""; named != (scope == v2alpha1.OperationAttachScopeAddon) {
 		addon := spec.Child("attach", "hook", "remove", "addon")
 		if named {
@@ -87,13 +94,71 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 			errs = append(errs, field.Required(addon, "say which addon's removal it is"))
 		}
 	}
-	if r := tmpl.Spec.RunAs; r == nil || r.ServiceAccountName == "" {
+	if r := tmpl.Spec.RunAs; !ofApplication && (r == nil || r.ServiceAccountName == "") {
 		errs = append(errs, field.Required(spec.Child("runAs", "serviceAccountName"), "a removal runs in no project, so it has none to run as"))
+	}
+	if ofApplication {
+		errs = append(errs, checkNoneAfter(tmpl)...)
 	}
 	return errs
 }
 
-// FindRemoval is the template that runs when target is removed, or nil.
+// checkNoneAfter refuses a dispatch step that comes after the remove-target step of tmpl, when no component is left.
+func checkNoneAfter(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
+	var errs field.ErrorList
+	gone := false
+	for i, s := range tmpl.Spec.Workflow.Steps {
+		at := field.NewPath("spec", "workflow", "steps").Index(i)
+		for j, sub := range s.SubSteps {
+			if gone && sub.Type == DispatchStepType {
+				errs = append(errs, field.Forbidden(at.Child("subSteps").Index(j), goneBy))
+			}
+		}
+		if gone && s.Type == DispatchStepType {
+			errs = append(errs, field.Forbidden(at, goneBy))
+		}
+		gone = gone || s.Type == RemoveStepType || slices.ContainsFunc(s.SubSteps, func(sub oamv1alpha1.WorkflowStepBase) bool { return sub.Type == RemoveStepType })
+	}
+	return errs
+}
+
+const goneBy = "the Application is gone after its " + RemoveStepType + " step, and has no components to dispatch to"
+
+// FindApplicationRemoval is the template that runs when app, which is no addon, is removed, or nil.
+func FindApplicationRemoval(ctx context.Context, cli client.Reader, app *v1beta1.Application) (*v2alpha1.OperationTemplate, error) {
+	found, err := ApplicationRemovals(ctx, cli, app)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	if len(found) > 1 {
+		return nil, severalFor(found, "Application "+app.Name)
+	}
+	return found[0], nil
+}
+
+// ApplicationRemovals are the templates that match app, which is no addon, for its removal. What is in vela-system is the
+// platform's own, and none is for it.
+func ApplicationRemovals(ctx context.Context, cli client.Reader, app *v1beta1.Application) ([]*v2alpha1.OperationTemplate, error) {
+	if app.Namespace == oam.SystemDefinitionNamespace {
+		return nil, nil
+	}
+	found, err := removals(ctx, cli, v2alpha1.OperationAttachScopeApplication, "")
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(found, func(t *v2alpha1.OperationTemplate) bool { return MatchesApplication(app, &t.Spec.Attach) != nil }), nil
+}
+
+func severalFor(found []*v2alpha1.OperationTemplate, what string) error {
+	names := make([]string, 0, len(found))
+	for _, t := range found {
+		names = append(names, t.Name)
+	}
+	slices.Sort(names)
+	return fmt.Errorf("more than one OperationTemplate in %s is for the removal of %s: %s", oam.SystemDefinitionNamespace, what, strings.Join(names, ", "))
+}
+
+// FindRemoval is the template that runs when target, a Tenant, a Project or an addon, is removed, or nil.
 func FindRemoval(ctx context.Context, cli client.Reader, target *v2alpha1.OperationTarget) (*v2alpha1.OperationTemplate, error) {
 	scope, addon := v2alpha1.OperationAttachScope(target.Kind), ""
 	if target.Kind == v2alpha1.OperationTargetAddon {
@@ -104,11 +169,7 @@ func FindRemoval(ctx context.Context, cli client.Reader, target *v2alpha1.Operat
 		return nil, err
 	}
 	if len(found) > 1 {
-		names := make([]string, 0, len(found))
-		for _, t := range found {
-			names = append(names, t.Name)
-		}
-		return nil, fmt.Errorf("more than one OperationTemplate in %s is for the removal of %s: %s", oam.SystemDefinitionNamespace, removalOf(scope, addon), strings.Join(names, ", "))
+		return nil, severalFor(found, removalOf(scope, addon))
 	}
 	return found[0], nil
 }
@@ -119,17 +180,33 @@ func Removes(attach *v2alpha1.OperationAttach, target *v2alpha1.OperationTarget)
 		(target.Kind != v2alpha1.OperationTargetAddon || attach.Hook.Remove.Addon == target.Name)
 }
 
-// RemovesAlso is the name of another template for the removal tmpl is for, or "".
+// RemovesAlso is the name of another template for the removal tmpl is for, or "". Of two that are for Applications, both may
+// match only some, so that is for whoever deletes one to be told: see RemovesAnyAlso.
 func RemovesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
-	if !tmpl.Spec.Attach.Removal() {
+	if !tmpl.Spec.Attach.Removal() || Scope(&tmpl.Spec.Attach) == v2alpha1.OperationAttachScopeApplication {
 		return "", nil
 	}
+	return alsoFor(ctx, cli, tmpl, func(*v2alpha1.OperationAttach) bool { return true })
+}
+
+// RemovesAnyAlso is the name of another template that, as tmpl is, is for the removal of every Application, or "".
+func RemovesAnyAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
+	any := func(a *v2alpha1.OperationAttach) bool {
+		return a.Selector == nil && len(a.Annotations) == 0 && len(a.RequiredComponentTypes) == 0
+	}
+	if a := &tmpl.Spec.Attach; !a.Removal() || Scope(a) != v2alpha1.OperationAttachScopeApplication || !any(a) {
+		return "", nil
+	}
+	return alsoFor(ctx, cli, tmpl, any)
+}
+
+func alsoFor(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate, is func(*v2alpha1.OperationAttach) bool) (string, error) {
 	found, err := removals(ctx, cli, Scope(&tmpl.Spec.Attach), tmpl.Spec.Attach.Hook.Remove.Addon)
 	if err != nil {
 		return "", err
 	}
 	for _, t := range found {
-		if t.Name != tmpl.Name {
+		if t.Name != tmpl.Name && is(&t.Spec.Attach) {
 			return t.Name, nil
 		}
 	}
@@ -151,14 +228,19 @@ func removals(ctx context.Context, cli client.Reader, scope v2alpha1.OperationAt
 }
 
 // NewRemoval is the Operation that removes target, which removed says more of, with the OperationTemplate called template.
-// It is in vela-system, which outlives the target. Another target of the same name has another Operation.
+// It is in vela-system, which outlives the target, or in the Application's own namespace, whose people it is for. Another
+// target of the same name has another Operation.
 func NewRemoval(template string, target v2alpha1.OperationTarget, removed v2alpha1.OperationRemoved) *v2alpha1.Operation {
 	on := target.Name
 	if target.Tenant != "" {
 		on = target.Tenant + "-" + target.Name
 	}
+	namespace := oam.SystemDefinitionNamespace
+	if target.Kind == v2alpha1.OperationTargetApplication {
+		namespace = removed.Namespace
+	}
 	return &v2alpha1.Operation{
-		ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: shorten("remove-"+on, string(target.Kind)+"/"+string(removed.UID))},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: shorten("remove-"+on, string(target.Kind)+"/"+string(removed.UID))},
 		Spec: v2alpha1.OperationSpec{
 			Template: template,
 			Target:   &target,
@@ -170,36 +252,39 @@ func NewRemoval(template string, target v2alpha1.OperationTarget, removed v2alph
 	}
 }
 
-// TargetKey is where the Tenant, the Project or the addon's Application that target names is.
-func TargetKey(target *v2alpha1.OperationTarget) client.ObjectKey {
+// TargetKey is where the Tenant, the Project, the Application or the addon's that target, of an Operation in namespace,
+// names is.
+func TargetKey(namespace string, target *v2alpha1.OperationTarget) client.ObjectKey {
 	switch target.Kind { //nolint:exhaustive // the rest are removed by nobody
 	case v2alpha1.OperationTargetProject:
 		return client.ObjectKey{Namespace: tenancy.TenantNamespace(target.Tenant), Name: target.Name}
 	case v2alpha1.OperationTargetAddon:
 		return client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: addonutil.Addon2AppName(target.Name)}
+	case v2alpha1.OperationTargetApplication:
+		return client.ObjectKey{Namespace: namespace, Name: target.Name}
 	}
 	return client.ObjectKey{Name: target.Name}
 }
 
-// TargetResource is the resource that the Tenant, the Project or the addon's Application that target names is one of.
+// TargetResource is the resource that the Tenant, the Project, the Application or the addon's that target names is one of.
 func TargetResource(target *v2alpha1.OperationTarget) schema.GroupVersionResource {
 	switch target.Kind { //nolint:exhaustive // the rest are removed by nobody
 	case v2alpha1.OperationTargetProject:
 		return v1alpha1.SchemeGroupVersion.WithResource("projects")
-	case v2alpha1.OperationTargetAddon:
+	case v2alpha1.OperationTargetAddon, v2alpha1.OperationTargetApplication:
 		return v1beta1.SchemeGroupVersion.WithResource("applications")
 	}
 	return v1alpha1.SchemeGroupVersion.WithResource("tenants")
 }
 
-// ReadTarget reads what target names, or gives nil where it is not there, or is another that only has its name.
-func ReadTarget(ctx context.Context, cli client.Reader, target *v2alpha1.OperationTarget, uid types.UID) (*metav1.PartialObjectMetadata, error) {
+// ReadTarget reads what target, of an Operation in namespace, names, or gives nil where it is not there, or is another that only has its name.
+func ReadTarget(ctx context.Context, cli client.Reader, namespace string, target *v2alpha1.OperationTarget, uid types.UID) (*metav1.PartialObjectMetadata, error) {
 	live := &metav1.PartialObjectMetadata{}
 	live.SetGroupVersionKind(v1alpha1.SchemeGroupVersion.WithKind(string(target.Kind)))
-	if target.Kind == v2alpha1.OperationTargetAddon {
+	if target.Kind == v2alpha1.OperationTargetAddon || target.Kind == v2alpha1.OperationTargetApplication {
 		live.SetGroupVersionKind(v1beta1.ApplicationKindVersionKind)
 	}
-	if err := cli.Get(ctx, TargetKey(target), live); err != nil {
+	if err := cli.Get(ctx, TargetKey(namespace, target), live); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
 	if live.UID != uid {
@@ -211,7 +296,7 @@ func ReadTarget(ctx context.Context, cli client.Reader, target *v2alpha1.Operati
 // AddonTarget is the addon that app is, as the target of its removal, or nil for any other Application.
 func AddonTarget(app client.Object) *v2alpha1.OperationTarget {
 	target := &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: app.GetLabels()[oam.LabelAddonName]}
-	if client.ObjectKeyFromObject(app) != TargetKey(target) {
+	if client.ObjectKeyFromObject(app) != TargetKey("", target) {
 		return nil
 	}
 	return target
@@ -220,6 +305,33 @@ func AddonTarget(app client.Object) *v2alpha1.OperationTarget {
 // Removing reports whether op has got to its remove-target step, which waits for the target to go.
 func Removing(op *v2alpha1.Operation) bool {
 	return waitingStep(op, RemoveStepType) != ""
+}
+
+// Outlives reports whether op removes an Application and has let it go, so that it goes on without one.
+func Outlives(op *v2alpha1.Operation) bool {
+	return op.Spec.Removal != nil && op.Spec.Removal.Application != nil && slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
+		return slices.ContainsFunc(stepsOfType(&ws, RemoveStepType), func(s workflowv1alpha1.StepStatus) bool {
+			return s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
+		})
+	})
+}
+
+// RunningOn are the Operations that app, which is being deleted, waits for: those that have it or a component of it for their
+// target and are not over, but for its own removal. Those another dispatched are part of that one.
+func RunningOn(ctx context.Context, cli client.Reader, app *v1beta1.Application) ([]*v2alpha1.Operation, error) {
+	list := &v2alpha1.OperationList{}
+	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the Operations in %s: %w", app.Namespace, err)
+	}
+	var out []*v2alpha1.Operation
+	for i := range list.Items {
+		op := &list.Items[i]
+		if op.Spec.Target.OfApplication() && op.Spec.Target.ApplicationName() == app.Name && op.Spec.Removal == nil && !op.IsTerminal() && !IsChild(op) {
+			out = append(out, op)
+		}
+	}
+	slices.SortFunc(out, func(a, b *v2alpha1.Operation) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }
 
 // RemovedInfo is what the steps of a removal read as context.tenant and context.project. A Tenant's has no one project.
@@ -245,6 +357,9 @@ func RemovalContextSchema(scope v2alpha1.OperationAttachScope) string {
 	if scope == v2alpha1.OperationAttachScopeAddon {
 		return `close({namespace: string, addon: string, version: string, clusters: [...string]})`
 	}
+	if scope == v2alpha1.OperationAttachScopeApplication {
+		return `close({namespace: string, components: [...close({name: string, type: string})], clusters: [...string]})`
+	}
 	return tenancyRemovalSchema
 }
 
@@ -260,12 +375,22 @@ const tenancyRemovalSchema = `close({
 
 // RemovalContext is what the steps of a removal read as context.removal. Every field is there, so that no step has to ask.
 func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemoved) map[string]interface{} {
-	if r.Addon != nil {
-		clusters := make([]interface{}, 0, len(r.Addon.Clusters))
-		for _, c := range r.Addon.Clusters {
-			clusters = append(clusters, c)
+	list := func(names []string) []interface{} {
+		out := make([]interface{}, 0, len(names))
+		for _, n := range names {
+			out = append(out, n)
 		}
-		return map[string]interface{}{"namespace": r.Namespace, "addon": target.Name, "version": r.Addon.Version, "clusters": clusters}
+		return out
+	}
+	if r.Addon != nil {
+		return map[string]interface{}{"namespace": r.Namespace, "addon": target.Name, "version": r.Addon.Version, "clusters": list(r.Addon.Clusters)}
+	}
+	if r.Application != nil {
+		components := make([]interface{}, 0, len(r.Application.Components))
+		for _, c := range r.Application.Components {
+			components = append(components, map[string]interface{}{"name": c.Name, "type": c.Type})
+		}
+		return map[string]interface{}{"namespace": r.Namespace, "components": components, "clusters": list(r.Application.Clusters)}
 	}
 	projects := make([]interface{}, 0, len(r.Projects))
 	for _, p := range r.Projects {
@@ -274,11 +399,7 @@ func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemov
 			attributes[k] = v
 		}
 		for name, e := range p.Environments {
-			clusters := make([]interface{}, 0, len(e.Clusters))
-			for _, c := range e.Clusters {
-				clusters = append(clusters, c)
-			}
-			environments[name] = map[string]interface{}{"namespace": e.Namespace, "clusters": clusters}
+			environments[name] = map[string]interface{}{"namespace": e.Namespace, "clusters": list(e.Clusters)}
 		}
 		projects = append(projects, map[string]interface{}{"name": p.Name, "namespace": p.Namespace, "attributes": attributes, "environments": environments})
 	}

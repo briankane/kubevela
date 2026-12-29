@@ -64,7 +64,7 @@ func Pauses(op *v2alpha1.Operation, component, cluster string) bool {
 		return false
 	}
 	// A template that runs once does so in the hub, for every cluster the Application is in.
-	return op.Status.Template.Spec.Attach.RunOnce || slices.Contains(in, cluster)
+	return op.Status.Template.Spec.Attach.Once() || slices.Contains(in, cluster)
 }
 
 // begunIn reports whether a step of ws has started since op was last restarted. KubeVela writes that one starts before it does.

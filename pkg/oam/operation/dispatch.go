@@ -83,13 +83,15 @@ type ComponentSelector struct {
 type ChildFailure struct {
 	// FailFast fails the step at the first of them.
 	FailFast bool
+	// All has every one of them succeed, once all are over.
+	All bool
 	// Threshold is how many must succeed, once all are over: one, if nil.
 	Threshold *int
 }
 
 // Needs is how many of n children must succeed.
 func (f ChildFailure) Needs(n int) int {
-	if f.FailFast {
+	if f.FailFast || f.All {
 		return n
 	}
 	return ptr.Deref(f.Threshold, 1)
@@ -130,9 +132,30 @@ type DispatchProperties struct {
 	Cluster           string                       `json:"cluster,omitempty"`
 	Parameters        map[string]interface{}       `json:"parameters,omitempty"`
 	InheritParameters []string                     `json:"inheritParameters,omitempty"`
-	OnChildFailure    ChildFailure                 `json:"onChildFailure,omitempty"`
+	OnChildFailure    *ChildFailure                `json:"onChildFailure,omitempty"`
 	OnMissing         string                       `json:"onMissing,omitempty"`
 	Retention         *v2alpha1.OperationRetention `json:"retention,omitempty"`
+}
+
+// Failure is what children that did not succeed do to the step in op: what it says, or that one is enough. All of them must
+// where an Application is removed, since what they were to keep goes next.
+func (p *DispatchProperties) Failure(op *v2alpha1.Operation) ChildFailure {
+	if p.OnChildFailure != nil {
+		return *p.OnChildFailure
+	}
+	return ChildFailure{All: op.Spec.Removal != nil}
+}
+
+// ClustersIn are the clusters the step dispatches in, for the workflow of op in cluster: the one it names, or that one. The
+// removal of an Application has one workflow for all the clusters it is in, so it is each of those.
+func (p *DispatchProperties) ClustersIn(op *v2alpha1.Operation, cluster string) []string {
+	switch r := op.Spec.Removal; {
+	case p.Cluster != "":
+		return []string{p.Cluster}
+	case r != nil && r.Application != nil && len(r.Application.Clusters) > 0:
+		return r.Application.Clusters
+	}
+	return []string{cluster}
 }
 
 // Dispatch is a dispatch step of a template: the Index-th, or the Sub-th inside that where Sub is not -1.
@@ -199,7 +222,7 @@ func CheckDispatches(spec *v2alpha1.OperationTemplateSpec) error {
 		switch {
 		case Scope(&spec.Attach) == v2alpha1.OperationAttachScopeNone:
 			return wrong("a template of scope None has no components to dispatch to")
-		case Removable(Scope(&spec.Attach)):
+		case HookOnly(Scope(&spec.Attach)):
 			return wrong("a removal or an addon's upgrade is of no component, and has none to dispatch to")
 		case d.Template == "":
 			return wrong("template must be written in the step, since its author is asked about it")

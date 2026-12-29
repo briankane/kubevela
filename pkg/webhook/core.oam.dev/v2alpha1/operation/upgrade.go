@@ -55,7 +55,7 @@ func (v *Validator) upgrade(ctx context.Context, req admission.Request, op *v2al
 	if !slices.Equal(op.Spec.Clusters, []string{multicluster.Local}) {
 		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "an addon's upgrade runs in the hub"))
 	}
-	live, err := oamoperation.ReadTarget(ctx, v.Live, target, up.UID)
+	live, err := oamoperation.ReadTarget(ctx, v.Live, req.Namespace, target, up.UID)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}

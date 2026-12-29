@@ -148,6 +148,10 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	} else if other != "" {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "remove"), fmt.Sprintf("OperationTemplate %s runs when %s is removed", other, oamoperation.RemovalOf(&tmpl.Spec.Attach))))
 	}
+	anyAlso, err := oamoperation.RemovesAnyAlso(ctx, v.Client, tmpl)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
 	if tmpl.Spec.Attach.Upgrade() != nil && v.NoRevisions {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "upgrade"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what version an addon had"))
 	}
@@ -170,6 +174,9 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	warnings = append(warnings, told...)
+	if anyAlso != "" {
+		warnings = append(warnings, fmt.Sprintf("OperationTemplate %s is for the removal of every Application too, so each one that is deleted is held until one of the two is gone or says which it is for", anyAlso))
+	}
 	if errs = append(append(errs, stepErrs...), dispatchErrs...); len(errs) > 0 {
 		return admission.Denied(errs.ToAggregate().Error())
 	}

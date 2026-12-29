@@ -1860,6 +1860,165 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(op.Status.Attempts[0].Step).Should(Equal("archive"))
 	})
 
+	It("has an Application that is deleted wait for its Operation, which backs it up in each cluster", func() {
+		applyFile("testdata/operation-clusters.yaml")
+		applyFile("testdata/operation-app-removal.yaml")
+		clusters := map[string]client.Client{"local": hub, spokeName: spoke}
+		left := func(name string) *corev1.ConfigMap {
+			return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}}
+		}
+		DeferCleanup(func() {
+			for _, f := range []string{"testdata/operation-app-removal.yaml", "testdata/operation-clusters.yaml"} {
+				for _, obj := range readFile(f) {
+					Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+				}
+			}
+			for _, c := range clusters {
+				for _, name := range []string{"hold-backup", "backup-orders", "backup-till", "farewell-orders", "farewell-till"} {
+					Expect(client.IgnoreNotFound(c.Delete(ctx, left(name)))).Should(Succeed())
+				}
+			}
+			Expect(hub.DeleteAllOf(ctx, &v2alpha1.Operation{}, client.InNamespace(webNS))).Should(Succeed())
+		})
+		// deployed has an Application of one database in both clusters, whose orders are kept if keep is.
+		deployed := func(name string, keep bool) (*v1beta1.Application, map[string]string) {
+			GinkgoHelper()
+			a, uid := app(webNS, name, "e2e-db", named("environment", "default")), map[string]string{}
+			if keep {
+				a.Labels = map[string]string{"e2e.oam.dev/keep": "orders"}
+			}
+			Eventually(func() error { return client.IgnoreAlreadyExists(hub.Create(ctx, a)) }, time.Minute).Should(Succeed())
+			for in, c := range clusters {
+				cm := left(name)
+				Eventually(func() error { return c.Get(ctx, client.ObjectKeyFromObject(cm), cm) }, 2*time.Minute).Should(Succeed(), in)
+				uid[in] = string(cm.UID)
+			}
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(a), a)).Should(Succeed())
+				g.Expect(a.Status.Phase).Should(Equal(common.ApplicationRunning))
+			}, 2*time.Minute).Should(Succeed())
+			return a, uid
+		}
+		gone := func(a *v1beta1.Application) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				err := hub.Get(ctx, client.ObjectKeyFromObject(a), a)
+				g.Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%s %v", a.Status.Phase, a.Status.Conditions)
+				for in, c := range clusters {
+					g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Namespace: webNS, Name: a.Name}, &corev1.ConfigMap{}))).Should(BeTrue(), in)
+				}
+			}, 2*time.Minute).Should(Succeed())
+		}
+		removalOf := func(uid types.UID) *v2alpha1.Operation {
+			list := &v2alpha1.OperationList{}
+			Expect(hub.List(ctx, list, client.InNamespace(webNS))).Should(Succeed())
+			for i := range list.Items {
+				if r := list.Items[i].Spec.Removal; r != nil && r.UID == uid {
+					return &list.Items[i]
+				}
+			}
+			return nil
+		}
+		heldFor := func(a *v1beta1.Application, reason string) {
+			GinkgoHelper()
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(a), a)).Should(Succeed())
+				c := a.Status.GetCondition(tenancy.ConditionRemovalHeld)
+				g.Expect(c.Status).Should(Equal(corev1.ConditionTrue), c.Message)
+				g.Expect(string(c.Reason)).Should(Equal(reason), c.Message)
+			}, 2*time.Minute, time.Second).Should(Succeed())
+		}
+
+		By("holding all of it where the backup fails in one cluster")
+		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
+		orders, uid := deployed("orders", true)
+		id := orders.UID
+		Expect(spoke.Create(ctx, left("hold-backup"))).Should(Succeed())
+		Expect(dev.Delete(ctx, orders.DeepCopy())).Should(Succeed())
+		heldFor(orders, tenancy.RemovalOperationFailed)
+		for in, c := range clusters {
+			cm := left("orders")
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(cm), cm)).Should(Succeed(), in)
+			Expect(string(cm.UID)).Should(Equal(uid[in]), in)
+		}
+		op := removalOf(id)
+		Expect(op).ShouldNot(BeNil())
+		Expect(op.Spec.Template).Should(Equal("e2e-last-backup"))
+		Expect(op.OwnerReferences).Should(BeEmpty(), "it outlives the Application")
+		Expect(op.Status.Resolved.RunAs).Should(Equal("system:serviceaccount:" + webNS + ":vela-project"))
+		Expect(op.Spec.Removal.Application.Clusters).Should(Equal([]string{"local", spokeName}))
+
+		By("keeping its finalizer, whoever would take it off")
+		stripped := orders.DeepCopy()
+		stripped.Finalizers = nil
+		Expect(dev.Patch(ctx, stripped, client.MergeFrom(orders))).Should(MatchError(ContainSubstring("e2e-last-backup")))
+
+		By("finishing once it is restarted")
+		Expect(spoke.Delete(ctx, left("hold-backup"))).Should(Succeed())
+		Expect(veloperation.Ask(ctx, dev, op.DeepCopy(), v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart})).Should(Succeed())
+		gone(orders)
+		Eventually(func(g Gomega) {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed())
+			steps, _ := json.Marshal(op.Status.Workflows)
+			g.Expect(op.Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "%s %s", op.Status.Message, steps)
+		}, 2*time.Minute).Should(Succeed())
+		for in, c := range clusters {
+			cm := left("backup-orders")
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(cm), cm)).Should(Succeed(), in)
+			Expect(cm.Data).Should(Equal(map[string]string{"of": uid[in], "cluster": in}))
+		}
+		told := left("farewell-orders")
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(told), told)).Should(Succeed())
+		Expect(told.Data).Should(Equal(map[string]string{"component": "orders e2e-db", "clusters": "local " + spokeName}))
+
+		By("letting it go for whoever may skip the template")
+		till, _ := deployed("till", true)
+		id = till.UID
+		Expect(spoke.Create(ctx, left("hold-backup"))).Should(Succeed())
+		Expect(dev.Delete(ctx, till.DeepCopy())).Should(Succeed())
+		heldFor(till, tenancy.RemovalOperationFailed)
+		op = removalOf(id)
+		skip := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionSkip}
+		Expect(veloperation.Ask(ctx, dev, op.DeepCopy(), skip)).Should(MatchError(ContainSubstring("skip")))
+		Expect(hub.Get(ctx, client.ObjectKeyFromObject(till), till)).Should(Succeed())
+		Expect(veloperation.Ask(ctx, hub, op.DeepCopy(), skip)).Should(Succeed())
+		gone(till)
+
+		By("deleting one it is not for as ever")
+		plain, _ := deployed("plain", false)
+		id = plain.UID
+		Expect(dev.Delete(ctx, plain.DeepCopy())).Should(Succeed())
+		gone(plain)
+		Expect(removalOf(id)).Should(BeNil())
+	})
+
+	It("deletes an Application with its namespace, whatever its removal would run", func() {
+		applyFile("testdata/operation-clusters.yaml")
+		applyFile("testdata/operation-app-removal.yaml")
+		going := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "e2e-going"}}
+		DeferCleanup(func() {
+			for _, f := range []string{"testdata/operation-app-removal.yaml", "testdata/operation-clusters.yaml"} {
+				for _, obj := range readFile(f) {
+					Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+				}
+			}
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, going))).Should(Succeed())
+		})
+		Expect(hub.Create(ctx, going)).Should(Succeed())
+		a := app(going.Name, "ledger", "e2e-db")
+		a.Labels = map[string]string{"e2e.oam.dev/keep": "orders"}
+		Eventually(func() error { return hub.Create(ctx, a) }, time.Minute).Should(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(a), a)).Should(Succeed())
+			g.Expect(a.Status.Phase).Should(Equal(common.ApplicationRunning))
+		}, 2*time.Minute).Should(Succeed())
+		Expect(hub.Delete(ctx, going.DeepCopy())).Should(Succeed())
+		Eventually(func(g Gomega) {
+			err := hub.Get(ctx, client.ObjectKeyFromObject(going), &corev1.Namespace{})
+			g.Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%v", err)
+		}, 2*time.Minute).Should(Succeed())
+	})
+
 	It("controls an Application's workflow once, whichever clusters it is in", func() {
 		step := func(name, typ, properties string) workflowv1alpha1.WorkflowStep {
 			return workflowv1alpha1.WorkflowStep{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: name, Type: typ, Properties: &runtime.RawExtension{Raw: []byte(properties)}}}

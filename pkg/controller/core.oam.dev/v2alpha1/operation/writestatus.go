@@ -39,7 +39,7 @@ func (r *Reconciler) statusWriter(own context.Context, op *v2alpha1.Operation, c
 		if target.Kind == v2alpha1.OperationTargetComponent {
 			component = target.Name
 		}
-		if op.Status.Template.Spec.Attach.RunOnce {
+		if op.Status.Template.Spec.Attach.Once() {
 			cluster = ""
 		}
 		err := workflowoperation.RecordStatus(own, r.APIReader, r.Client,

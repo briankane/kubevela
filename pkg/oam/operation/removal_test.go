@@ -20,6 +20,8 @@ import (
 	"context"
 	"testing"
 
+	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/cuecontext"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -28,6 +30,7 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	velacommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -68,10 +71,18 @@ func TestWhatARemovalMaySay(t *testing.T) {
 		change  func(*v2alpha1.OperationTemplate)
 		refused string
 	}{
-		"of a Tenant":  {func(*v2alpha1.OperationTemplate) {}, ""},
-		"of a Project": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeProject }, ""},
-		"of an Application": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication },
-			"attach.hook.remove is for scope Tenant, Project or Addon"},
+		"of a Tenant":       {func(*v2alpha1.OperationTemplate) {}, ""},
+		"of a Project":      {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeProject }, ""},
+		"of an Application": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication }, ""},
+		"of an Application, with no account": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Scope, o.Spec.RunAs = v2alpha1.OperationAttachScopeApplication, nil
+		}, ""},
+		"of an Application, dispatching once it is gone": {func(o *v2alpha1.OperationTemplate) {
+			o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication
+			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, plain(DispatchStepType))
+		}, "spec.workflow.steps[2]: Forbidden: the Application is gone"},
+		"of a component": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeComponent },
+			"attach.hook.remove is for scope Application, Tenant, Project or Addon"},
 		"scope of a Tenant with no hook": {func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.Hook, o.Spec.Workflow.Steps = nil, o.Spec.Workflow.Steps[:1]
 		}, "give attach.hook.remove"},
@@ -244,14 +255,14 @@ func TestTheTargetIsReadWhereItIs(t *testing.T) {
 	).Build()
 	project := &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"}
 	for uid, target := range map[types.UID]*v2alpha1.OperationTarget{"a": addonKafka, "t": tenantAcme, "p": project} {
-		live, err := ReadTarget(ctx, c, target, uid)
+		live, err := ReadTarget(ctx, c, "vela-system", target, uid)
 		require.NoError(t, err)
 		require.NotNil(t, live, target.Kind)
-		live, err = ReadTarget(ctx, c, target, "older")
+		live, err = ReadTarget(ctx, c, "vela-system", target, "older")
 		require.NoError(t, err)
 		require.Nil(t, live, "another of the name")
 	}
-	live, err := ReadTarget(ctx, c, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "redis"}, "a")
+	live, err := ReadTarget(ctx, c, "vela-system", &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: "redis"}, "a")
 	require.NoError(t, err)
 	require.Nil(t, live)
 	require.Equal(t, "applications", TargetResource(addonKafka).Resource)
@@ -268,4 +279,131 @@ func TestWhatTheStepsOfAnAddonsRemovalRead(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, schema.Unify(schema.Context().Encode(bare)).Err())
 	require.Error(t, schema.Unify(schema.Context().Encode(RemovalContext(tenantAcme, &v2alpha1.OperationRemoved{}))).Err(), "it has no projects")
+}
+
+// shop is an Application of a database and a web server in namespace, deleted by somebody.
+func shop(namespace string) *v1beta1.Application {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "shop", UID: "1", Labels: map[string]string{"tier": "production"}}}
+	app.Spec.Components = []velacommon.ApplicationComponent{{Name: "db", Type: "postgres"}, {Name: "web", Type: "webservice"}}
+	return app
+}
+
+func applicationRemoval(name string, change func(*v2alpha1.OperationAttach)) *v2alpha1.OperationTemplate {
+	t := removalNamed(name, v2alpha1.OperationAttachScopeApplication)
+	t.Spec.RunAs = nil
+	if change != nil {
+		change(&t.Spec.Attach)
+	}
+	return t
+}
+
+func TestWhichTemplateIsForAnApplicationsRemoval(t *testing.T) {
+	ctx := context.Background()
+	tier := func(is string) func(*v2alpha1.OperationAttach) {
+		return func(a *v2alpha1.OperationAttach) {
+			a.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"tier": is}}
+		}
+	}
+	databases := func(a *v2alpha1.OperationAttach) { a.RequiredComponentTypes = []string{"postgres"} }
+	mine := applicationRemoval("mine", nil)
+	mine.Namespace = "team"
+	ordinary := applicationRemoval("ordinary", nil)
+	ordinary.Spec.Attach.Hook = nil
+	for name, tc := range map[string]struct {
+		templates []client.Object
+		namespace string
+		want, err string
+	}{
+		"none":                           {},
+		"one for every Application":      {templates: []client.Object{applicationRemoval("all", nil)}, want: "all"},
+		"the one that matches":           {templates: []client.Object{applicationRemoval("prod", tier("production")), applicationRemoval("dev", tier("dev"))}, want: "prod"},
+		"one for what it is made of":     {templates: []client.Object{applicationRemoval("backup", databases)}, want: "backup"},
+		"one that is no hook":            {templates: []client.Object{ordinary}},
+		"one that is not the platform's": {templates: []client.Object{mine}},
+		"one for other things":           {templates: []client.Object{removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant), addonRemoval("drain", "shop")}},
+		"two": {templates: []client.Object{applicationRemoval("prod", tier("production")), applicationRemoval("backup", databases)},
+			err: "more than one OperationTemplate in vela-system is for the removal of Application shop: backup, prod"},
+		"the platform's own": {templates: []client.Object{applicationRemoval("all", nil)}, namespace: "vela-system"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.namespace == "" {
+				tc.namespace = "team"
+			}
+			c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(tc.templates...).Build()
+			got, err := FindApplicationRemoval(ctx, c, shop(tc.namespace))
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			if tc.want == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.Equal(t, tc.want, got.Name)
+		})
+	}
+	all, prod := applicationRemoval("all", nil), applicationRemoval("prod", tier("production"))
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(all, prod).Build()
+	for tmpl, want := range map[*v2alpha1.OperationTemplate]string{all: "", prod: "", applicationRemoval("each", nil): "all"} {
+		also, err := RemovesAnyAlso(ctx, c, tmpl)
+		require.NoError(t, err)
+		require.Equal(t, want, also, tmpl.Name)
+		also, err = RemovesAlso(ctx, c, tmpl)
+		require.NoError(t, err)
+		require.Empty(t, also, "two may match only some Applications")
+	}
+}
+
+func TestTheOperationOfAnApplicationsRemoval(t *testing.T) {
+	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "shop"}
+	op := NewRemoval("backup", target, v2alpha1.OperationRemoved{UID: "1", Namespace: "team", Application: &v2alpha1.OperationRemovedApplication{
+		Components: []v2alpha1.OperationRemovedComponent{{Name: "db", Type: "postgres"}}, Clusters: []string{"local", "prod-eu"}}})
+	require.Equal(t, "team", op.Namespace, "where its people see it")
+	require.Empty(t, op.OwnerReferences, "Kubernetes would delete it with the Application")
+	require.Equal(t, []string{"local"}, op.Spec.Clusters)
+	require.Equal(t, client.ObjectKey{Namespace: "team", Name: "shop"}, TargetKey(op.Namespace, op.Spec.Target))
+	read := RemovalContext(op.Spec.Target, op.Spec.Removal)
+	require.Equal(t, map[string]interface{}{"namespace": "team", "clusters": []interface{}{"local", "prod-eu"},
+		"components": []interface{}{map[string]interface{}{"name": "db", "type": "postgres"}}}, read)
+	schema := cuecontext.New().CompileString(RemovalContextSchema(v2alpha1.OperationAttachScopeApplication))
+	require.NoError(t, schema.Unify(schema.Context().Encode(read)).Validate(cue.Concrete(true)))
+	in, err := ClustersOfChange(context.Background(), nil, op)
+	require.NoError(t, err)
+	require.Equal(t, []string{"local", "prod-eu"}, in)
+
+	require.False(t, Outlives(op))
+	op.Status.Workflows = []v2alpha1.OperationWorkflowStatus{{Steps: []v2alpha1.OperationWorkflowStepStatus{{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{
+		StepStatus: workflowv1alpha1.StepStatus{Type: RemoveStepType, Phase: workflowv1alpha1.WorkflowStepPhaseRunning}}}}}}
+	require.True(t, Outlives(op))
+}
+
+func TestWhatAnApplicationWaitsForBeforeItsRemoval(t *testing.T) {
+	op := func(name string, change func(*v2alpha1.Operation)) client.Object {
+		o := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name}}
+		o.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "db"}
+		o.Status.Phase = v2alpha1.OperationPhaseRunning
+		if change != nil {
+			change(o)
+		}
+		return o
+	}
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(op("restore", nil),
+		op("failover", func(o *v2alpha1.Operation) {
+			o.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "shop"}
+			o.Status.Phase = v2alpha1.OperationPhaseSuspended
+		}),
+		op("over", func(o *v2alpha1.Operation) { o.Status.Phase = v2alpha1.OperationPhaseFailed }),
+		op("elsewhere", func(o *v2alpha1.Operation) { o.Spec.Target.Application = "store" }),
+		op("of-none", func(o *v2alpha1.Operation) { o.Spec.Target = nil }),
+		op("part-of-restore", func(o *v2alpha1.Operation) { o.Labels = map[string]string{v2alpha1.LabelOperationParent: "restore"} }),
+		op("remove-shop", func(o *v2alpha1.Operation) { o.Spec.Removal = &v2alpha1.OperationRemoved{UID: "1", Namespace: "team"} }),
+	).Build()
+	running, err := RunningOn(context.Background(), c, shop("team"))
+	require.NoError(t, err)
+	var names []string
+	for _, o := range running {
+		names = append(names, o.Name)
+	}
+	require.Equal(t, []string{"failover", "restore"}, names)
 }

@@ -32,7 +32,7 @@ const (
 	// single Component.
 	OperationAttachScopeComponent OperationAttachScope = "Component"
 	// OperationAttachScopeApplication means the template is invoked against
-	// an Application as a whole, selected by label.
+	// an Application as a whole, selected by label. With hook.remove, it is one that is being removed.
 	OperationAttachScopeApplication OperationAttachScope = "Application"
 	// OperationAttachScopeNone means the template has no OAM target at
 	// all -- no placement resolution, no OAM context. Parity with
@@ -55,7 +55,8 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Component' || !has(self.allowedComponentTypes)",message="allowedComponentTypes applies to scope Component only"
 // +kubebuilder:validation:XValidation:rule="self.scope == 'Application' || (!has(self.selector) && !has(self.annotations) && !has(self.requiredComponentTypes))",message="selector, annotations and requiredComponentTypes apply to scope Application only"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.migrate) || (self.scope == 'Component' && !has(self.allowedComponentTypes) && !has(self.clusterSelector))",message="hook.migrate applies to scope Component only, and not with allowedComponentTypes or clusterSelector"
-// +kubebuilder:validation:XValidation:rule="(self.scope in ['Tenant', 'Project', 'Addon']) == (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))",message="hook.remove goes with scope Tenant, Project or Addon, and hook.upgrade with Addon, and they with it"
+// +kubebuilder:validation:XValidation:rule="!(self.scope in ['Tenant', 'Project', 'Addon']) || (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))",message="a template of scope Tenant, Project or Addon runs when one is removed, or an addon upgraded: give hook.remove or hook.upgrade"
+// +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || self.scope in ['Application', 'Tenant', 'Project', 'Addon']",message="hook.remove applies to scope Application, Tenant, Project or Addon only"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.upgrade) || self.scope == 'Addon'",message="hook.upgrade goes with scope Addon"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || (self.scope == 'Addon') == has(self.hook.remove.addon)",message="hook.remove.addon goes with scope Addon, and is required there"
 type OperationAttach struct {
@@ -113,6 +114,11 @@ func (a *OperationAttach) Removal() bool {
 	return a.Hook != nil && a.Hook.Remove != nil
 }
 
+// Once reports whether the template runs one workflow, in the hub, for its target as a whole.
+func (a *OperationAttach) Once() bool {
+	return a.RunOnce || (a.Removal() && a.Scope == OperationAttachScopeApplication)
+}
+
 // Upgrade is the upgrade of an addon the template is run for, or nil.
 func (a *OperationAttach) Upgrade() *OperationUpgrade {
 	if a.Hook == nil {
@@ -129,8 +135,11 @@ type OperationHook struct {
 	// +optional
 	Migrate *OperationMigration `json:"migrate,omitempty"`
 
-	// Remove is the removal of a Tenant, a Project or an addon, whichever attach.scope says. All of it stays as it is until the
-	// template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal.
+	// Remove is the removal of a Tenant, a Project, an addon or an Application, whichever attach.scope says. All of it stays as
+	// it is until the template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal, and
+	// an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
+	// annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
+	// until only one does.
 	// +optional
 	Remove *OperationRemoval `json:"remove,omitempty"`
 

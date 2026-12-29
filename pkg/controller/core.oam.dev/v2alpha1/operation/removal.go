@@ -34,7 +34,7 @@ func (r *Reconciler) removal(own context.Context, op *v2alpha1.Operation) oampro
 			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation removes nothing"}, nil
 		}
 		target := op.Spec.Target
-		live, err := opoperation.ReadTarget(own, r.APIReader, target, op.Spec.Removal.UID)
+		live, err := opoperation.ReadTarget(own, r.APIReader, op.Namespace, target, op.Spec.Removal.UID)
 		if err != nil {
 			return oamprovidertypes.Outcome{}, fmt.Errorf("look for %s %s: %w", target.Kind, target.Name, err)
 		}

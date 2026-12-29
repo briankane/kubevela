@@ -42,7 +42,7 @@ func (r *Reconciler) upgrade(own context.Context, op *v2alpha1.Operation) oampro
 			return fail("the Operation upgrades nothing")
 		}
 		addon, app := op.Spec.Target.Name, &v1beta1.Application{}
-		err := r.APIReader.Get(own, opoperation.TargetKey(op.Spec.Target), app)
+		err := r.APIReader.Get(own, opoperation.TargetKey(op.Namespace, op.Spec.Target), app)
 		switch {
 		case err != nil && !apierrors.IsNotFound(err):
 			return oamprovidertypes.Outcome{}, fmt.Errorf("look for addon %s: %w", addon, err)
