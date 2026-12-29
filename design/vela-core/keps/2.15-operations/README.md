@@ -2412,6 +2412,12 @@ A composition's own teardown (KEP-2.40) stays what cleans up one component. This
 
 **Nothing goes until `remove-target`.** Its workloads keep running in every cluster, and once it is let go it is never held again. An Application that is being deleted can't be changed, and its drift isn't corrected, so a step may stop `web` without asking for that. Kubernetes has no way to take a delete back: the ways on are to finish, to restart or to [skip](#a-hook-that-doesnt-succeed). A failed backup therefore leaves `shop` running, and costing money, until somebody deals with it, and `hook.timeout` is there for a template that would rather not.
 
+The Application's own page says so, and leads to the Operation:
+
+![An Application being recycled whose Operation failed: everything it runs is still up, with a button to open the Operation](./images/application-removal-held.png)
+
+Once the Application has gone, its Operation is still there to read among the project's.
+
 It differs from the removal of a [Tenant](#removing-a-tenant-or-a-project) or an [addon](#removing-an-addon), because the namespace and its project are staying:
 
 | | A Tenant, project or addon | An Application |
