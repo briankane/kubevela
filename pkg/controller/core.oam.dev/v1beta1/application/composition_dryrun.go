@@ -17,6 +17,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -28,10 +29,10 @@ import (
 )
 
 // DryRunCompositions is a dry-run's hook for compositions (dryrun.Option's
-// Compositions): each is planned against what the cluster recorded for it,
+// Compositions): each is previewed against what the cluster recorded for it,
 // sending reads and showing, not sending, what would change. With asJSON the
-// plans are written as terraform show -json's resource_changes and nothing
-// else. The caller registers how a Config's credentials are resolved.
+// changes are written as WriteCompositionChanges does and nothing else. The
+// caller registers how a Config, and its credentials, are read.
 func DryRunCompositions(ctx context.Context, cli client.Client, asJSON bool) func(io.Writer, *v1beta1.Application, []string) error {
 	return func(w io.Writer, app *v1beta1.Application, names []string) error {
 		plans, err := PlanApplication(ctx, cli, app, nil)
@@ -39,20 +40,38 @@ func DryRunCompositions(ctx context.Context, cli client.Client, asJSON bool) fun
 			return err
 		}
 		if asJSON {
-			results := make([]*composition.PlanResult, 0, len(plans))
-			for _, p := range plans {
-				results = append(results, p.Plan)
-			}
-			b, err := composition.TerraformJSON(app.Name, results...)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(w, string(b))
-			return err
+			return WriteCompositionChanges(w, app.Name, plans)
 		}
 		WriteCompositionPlans(w, app.Name, names, plans)
 		return nil
 	}
+}
+
+// ErrPreviewIncomplete says a part failed, so what it would do is not known.
+var ErrPreviewIncomplete = errors.New("the preview is incomplete")
+
+// WriteCompositionChanges writes what plans would change as terraform show
+// -json's resource_changes, for policy checks. It returns ErrPreviewIncomplete,
+// having written what is known, where a part failed: a check that passed on the
+// rest would pass on what nobody saw. A part waiting its turn is no failure.
+func WriteCompositionChanges(w io.Writer, app string, plans []ComponentPlan) error {
+	results := make([]*composition.PlanResult, 0, len(plans))
+	var failed []string
+	for _, p := range plans {
+		results = append(results, p.Plan)
+		failed = append(failed, p.Plan.Errors...)
+	}
+	b, err := composition.TerraformJSON(app, results...)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(w, string(b)); err != nil {
+		return err
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%w: %s", ErrPreviewIncomplete, strings.Join(failed, "; "))
+	}
+	return nil
 }
 
 var planSigns = map[string]string{
@@ -96,7 +115,7 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 		if unplanned == 1 {
 			parts = "part"
 		}
-		_, _ = fmt.Fprintf(w, "# Incomplete: %d %s could not be planned, so more may change.\n", unplanned, parts)
+		_, _ = fmt.Fprintf(w, "# Incomplete: %d %s could not be previewed, so more may change.\n", unplanned, parts)
 	}
 }
 

@@ -143,6 +143,7 @@ func TestAPlanStopsAtWhatTheCreateReturns(t *testing.T) {
 	require.Equal(t, ActionCreate, p.Changes[0].Action)
 	require.Equal(t, []string{"x: what follows needs the API's answer to the change, known after apply"}, p.Waiting)
 	require.Empty(t, p.Unplanned())
+	require.Empty(t, p.Errors)
 }
 
 // A part whose calls fail is named with why, rather than planned as though
@@ -155,8 +156,39 @@ func TestAPlanNamesWhatItCouldNotRun(t *testing.T) {
 	require.Len(t, p.Waiting, 1)
 	require.Contains(t, p.Waiting[0], "nope://refused")
 	require.Equal(t, p.Waiting, p.Unplanned())
+	require.Equal(t, p.Waiting, p.Errors)
 
 	b, err := TerraformJSON("shop", p)
 	require.NoError(t, err)
 	require.Contains(t, string(b), `"complete": false`, "a policy check is told it has not seen everything")
+}
+
+// A part waiting its turn is not a failure, and one that failed inside another is named where it is.
+func TestAPlanTellsAFailureFromAWait(t *testing.T) {
+	f, props := planFixture(t)
+	outer := func(second string) *Definition {
+		return &Definition{Name: "outer", Composition: true, Template: `
+import "vela/composition"
+parameter: {base: string, size: string}
+#apply: {
+	first: composition.#Component & {$params: {name: "first", type: "res", properties: parameter}}
+	` + second + `
+	errs: []
+}`}
+	}
+	plan := func(second string) *PlanResult {
+		f.defs["outer"] = outer(second)
+		p, err := f.e.Plan(context.Background(), "x", "outer", props, local)
+		require.NoError(t, err)
+		require.Len(t, p.Changes, 1)
+		return p
+	}
+	p := plan(`ready: composition.#Wait & {$params: {continue: first.healthy, message: "waiting for first"}}`)
+	require.NotEmpty(t, p.Waiting)
+	require.Empty(t, p.Errors)
+
+	p = plan(`second: composition.#Component & {$params: {name: "second", type: "res", properties: {base: "nope://refused", size: parameter.size}}}`)
+	require.Len(t, p.Errors, 1)
+	require.Contains(t, p.Errors[0], "x/second: ")
+	require.Contains(t, p.Errors[0], "nope://refused")
 }
