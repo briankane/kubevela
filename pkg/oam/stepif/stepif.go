@@ -85,9 +85,9 @@ func each(at *field.Path, steps []wfv1alpha1.WorkflowStep, ran others) (errs fie
 			for j, other := range steps {
 				if j != i {
 					before = before.and(other)
-					before.last = other.Name
 				}
 			}
+			before.last = example(steps, i)
 		}
 		errs = append(errs, check(at.Index(i).Child("if"), step.If, before)...)
 		// Sub-steps run together, so each may wait for another.
@@ -101,6 +101,30 @@ func each(at *field.Path, steps []wfv1alpha1.WorkflowStep, ran others) (errs fie
 		}
 	}
 	return errs
+}
+
+// example is a step that can run before the one at i of steps that run as a DAG: one it waits for, or else one that does not
+// wait for it.
+func example(steps []wfv1alpha1.WorkflowStep, i int) string {
+	if on := steps[i].DependsOn; len(on) > 0 {
+		return on[len(on)-1]
+	}
+	waits := map[string]bool{steps[i].Name: true}
+	for found := true; found; {
+		found = false
+		for _, step := range steps {
+			if !waits[step.Name] && slices.ContainsFunc(step.DependsOn, func(on string) bool { return waits[on] }) {
+				waits[step.Name], found = true, true
+			}
+		}
+	}
+	last := ""
+	for _, step := range steps {
+		if !waits[step.Name] {
+			last = step.Name
+		}
+	}
+	return last
 }
 
 // others are the steps whose status an if can read.

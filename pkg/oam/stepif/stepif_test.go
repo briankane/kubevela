@@ -199,3 +199,23 @@ func TestThePlaneIsFilledInBeforeItRuns(t *testing.T) {
 	require.Empty(t, CheckFilled(field.NewPath("workflow"), w), "KubeVela names a step that has no name")
 	require.Empty(t, w.Steps[0].Name)
 }
+
+func TestTheExampleIsAStepThatCanRunFirst(t *testing.T) {
+	step := func(name, cond string, after ...string) wfv1alpha1.WorkflowStep {
+		return wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: name, Type: "x", If: cond, DependsOn: after}}
+	}
+	for name, c := range map[string]struct {
+		steps []wfv1alpha1.WorkflowStep
+		says  string
+	}{
+		"one it waits for":              {[]wfv1alpha1.WorkflowStep{step("check", ""), step("other", ""), step("approve", "status.x.failed", "check"), step("open", "", "approve")}, "write status.check.failed"},
+		"one that does not wait for it": {[]wfv1alpha1.WorkflowStep{step("other", ""), step("approve", "status.x.failed"), step("open", "", "approve"), step("after", "", "open")}, "write status.other.failed"},
+		"none, where all wait for it":   {[]wfv1alpha1.WorkflowStep{step("approve", "status.x.failed"), step("open", "", "approve")}, "an if can read the status of steps that ran before it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			errs := CheckFilled(field.NewPath("workflow"), &v1beta1.Workflow{Mode: &wfv1alpha1.WorkflowExecuteMode{Steps: "DAG"}, Steps: c.steps})
+			require.Len(t, errs, 1)
+			require.Contains(t, errs[0].Detail, c.says)
+		})
+	}
+}
