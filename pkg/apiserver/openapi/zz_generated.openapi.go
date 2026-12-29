@@ -331,6 +331,20 @@ func schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref common.ReferenceCall
 							},
 						},
 					},
+					"errors": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Errors names the parts that failed, and why, which applying would not answer.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},

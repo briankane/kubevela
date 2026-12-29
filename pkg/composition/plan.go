@@ -59,6 +59,9 @@ type PlanResult struct {
 	// Waiting names what the plan could not see past, because a part waits
 	// on something only the apply makes (a database becoming healthy).
 	Waiting []string `json:"waiting,omitempty"`
+	// Errors names what failed, which no apply of this plan would answer: a
+	// Config that is not there, an API that refused a read.
+	Errors []string `json:"errors,omitempty"`
 }
 
 func partKey(path, cluster string) string { return path + "@" + cluster }
@@ -91,7 +94,37 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 	if len(res.Waiting) == 0 && !r.Settled && r.Message != "" {
 		res.Waiting = []string{r.Message}
 	}
+	res.Errors = pe.failures(name, p.Cluster, r.Errs, plan)
 	return res, nil
+}
+
+// failures are errs, as the root at path reports them, each named by the part
+// it is from. One from a part that made a planned call, or has a part that
+// did, is left out: what it lacks may be what that call returns.
+func (e *Engine) failures(path, cluster string, errs []string, plan *callmode.Plan) []string {
+	planned := func(at string) bool {
+		for _, c := range plan.Calls() {
+			if part := strings.TrimSuffix(c.Part, "@"+cluster); part == at || strings.HasPrefix(part, at+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	for _, msg := range errs {
+		at := path
+		for {
+			child, rest, ok := strings.Cut(msg, ": ")
+			if !ok || e.Store.Get(at+"/"+child, cluster) == nil {
+				break
+			}
+			at, msg = at+"/"+child, rest
+		}
+		if !planned(at) {
+			out = append(out, at+": "+msg)
+		}
+	}
+	return out
 }
 
 // knownAfterApply is why a plan stops at a part it did plan.

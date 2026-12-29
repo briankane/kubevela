@@ -140,7 +140,7 @@ func (rr *Renderer) compositions(ctx context.Context, cli client.Client, app *v1
 	}
 	out := make([]views.CompositionPlan, 0, len(plans))
 	for _, p := range plans {
-		v := views.CompositionPlan{Component: p.Component, Cluster: p.Cluster, Waiting: p.Plan.Waiting}
+		v := views.CompositionPlan{Component: p.Component, Cluster: p.Cluster, Waiting: p.Plan.Waiting, Errors: p.Plan.Errors}
 		for _, c := range p.Plan.Changes {
 			change := views.PlannedChange{Path: c.Path, Cluster: c.Cluster, Type: c.Type, Action: c.Action, Fields: c.Fields}
 			for _, call := range c.Calls {

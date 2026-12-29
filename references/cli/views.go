@@ -65,8 +65,8 @@ func viewsClient(cfg *rest.Config) (dynamic.Interface, error) {
 }
 
 // renderOnHub renders app in ns as its project, through the hub, and writes it as dry-run writes a local render, or
-// with planJSON only what its compositions would change.
-func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1beta1.Application, buff *bytes.Buffer, planJSON bool) error {
+// with changesJSON only what its compositions would change.
+func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1beta1.Application, buff *bytes.Buffer, changesJSON bool) error {
 	spec, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&app.Spec)
 	if err != nil {
 		return err
@@ -84,17 +84,8 @@ func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1be
 	if err != nil {
 		return err
 	}
-	if planJSON {
-		results := make([]*composition.PlanResult, 0, len(plans))
-		for _, p := range plans {
-			results = append(results, p.Plan)
-		}
-		b, err := composition.TerraformJSON(app.Name, results...)
-		if err != nil {
-			return err
-		}
-		buff.Write(append(b, '\n'))
-		return nil
+	if changesJSON {
+		return application.WriteCompositionChanges(buff, app.Name, plans)
 	}
 	warnings, _, _ := unstructured.NestedStringSlice(out.Object, "status", "warnings")
 	for _, w := range warnings {

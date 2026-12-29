@@ -24,13 +24,15 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	velaconfigreader "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig/reader"
 	"github.com/oam-dev/kubevela/pkg/registry"
 )
 
-// planCompositions is dry-run's hook for compositions, reading a Config's
-// credentials from the cluster when a planned read names one.
+// planCompositions is dry-run's hook for compositions, reading a Config, or its
+// credentials, from the cluster when a preview's read names one.
 func planCompositions(ctx context.Context, cli client.Client, asJSON bool) func(io.Writer, *v1beta1.Application, []string) error {
+	registry.RegisterAs[velaconfig.Reader](velaconfigreader.Config{Client: cli})
 	registry.RegisterAs[guardedhttp.CredentialResolver](velaconfigreader.Credentials{Client: cli})
 	return application.DryRunCompositions(ctx, cli, asJSON)
 }

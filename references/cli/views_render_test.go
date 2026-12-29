@@ -28,6 +28,11 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/registry"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
+	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
 func TestDryRunShowsWhatTheHubPlannedForCompositions(t *testing.T) {
@@ -54,4 +59,41 @@ func TestDryRunShowsWhatTheHubPlannedForCompositions(t *testing.T) {
 	require.Contains(t, buff.String(), `"resource_changes"`)
 	require.Contains(t, buff.String(), `"address": "shop.front.name"`)
 	require.NotContains(t, buff.String(), "# ")
+}
+
+// A policy check reads the JSON, or the exit code alone, and neither may pass what could not be worked out.
+func TestChangesJSONFailsWhereAPartCouldNotBePreviewed(t *testing.T) {
+	render := func(waiting string, errs ...interface{}) (string, error) {
+		dc := fake.NewSimpleDynamicClient(runtime.NewScheme())
+		dc.PrependReactor("create", "renders", func(a k8stesting.Action) (bool, runtime.Object, error) {
+			u := a.(k8stesting.CreateAction).GetObject().(*unstructured.Unstructured).DeepCopy()
+			u.Object["status"] = map[string]interface{}{"compositions": []interface{}{
+				map[string]interface{}{"component": "db", "cluster": "local", "waiting": []interface{}{waiting}, "errors": errs}}}
+			return true, u, nil
+		})
+		var buff bytes.Buffer
+		err := renderOnHub(context.Background(), dc, "payments-api", &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}, &buff, true)
+		return buff.String(), err
+	}
+	out, err := render(`db: config "nope" not found`, `db: config "nope" not found`)
+	require.ErrorIs(t, err, application.ErrPreviewIncomplete)
+	require.ErrorContains(t, err, `db: config "nope" not found`)
+	require.Contains(t, out, `"complete": false`, "what is known is written all the same")
+
+	out, err = render("db: waiting for a name")
+	require.NoError(t, err, "a first deploy has parts waiting on others")
+	require.Contains(t, out, `"complete": false`)
+
+	flags := NewDryRunCommand(common.Args{}, "", cmdutil.IOStreams{}).Flags()
+	require.NotNil(t, flags.Lookup("changes-json"))
+	require.Nil(t, flags.Lookup("plan-json"))
+}
+
+func TestALocalPreviewReadsConfigs(t *testing.T) {
+	before := registry.Snapshot()
+	t.Cleanup(func() { registry.Restore(before) })
+	registry.Restore(registry.RegistrySnapshot{})
+	planCompositions(context.Background(), nil, false)
+	_, ok := registry.Get[velaconfig.Reader]()
+	require.True(t, ok)
 }

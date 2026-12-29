@@ -338,6 +338,8 @@ type CompositionPlan struct {
 	Changes   []PlannedChange `json:"changes,omitempty"`
 	// Waiting names the parts the plan could not see past, and why.
 	Waiting []string `json:"waiting,omitempty"`
+	// Errors names the parts that failed, and why, which applying would not answer.
+	Errors []string `json:"errors,omitempty"`
 }
 
 // PlannedChange is what one part would do.
