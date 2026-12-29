@@ -20,8 +20,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -94,12 +96,58 @@ func WithdrawnAccess(ctx context.Context, cli client.Client, rules AppliedRules,
 	return append(out, applied...), err
 }
 
+// reachOf are the <cluster>/<namespace> an Application in the project's hub namespace ns may use, ns itself among them.
+func reachOf(m tenancy.Membership, ns string) map[string]bool {
+	reach := map[string]bool{multicluster.ClusterLocalName + "/" + ns: true}
+	for _, d := range m.Reach(ns) {
+		reach[d] = true
+	}
+	return reach
+}
+
+// What LostPlace says.
+const (
+	LostClusterMessage   = "This project no longer has access to this cluster"
+	LostNamespaceMessage = "This project no longer has access to this namespace"
+)
+
+// LostPlace says, for the person reading app's status, that its project may no longer use namespace on cluster, or ""
+// where it may or projects are not held to their places. An empty namespace is app's own.
+func LostPlace(ctx context.Context, cli client.Client, app *v1beta1.Application, cluster, namespace string) (string, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || tenancy.Mode == tenancy.ProjectModeOff {
+		return "", nil
+	}
+	ctx = multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+	m, err := tenancy.Lookup(ctx, cli, app.Namespace)
+	if err != nil {
+		return "", err
+	}
+	if !m.IsProject() || m.Retired || tenancy.ProjectTenant(m.Project) == tenancy.PlatformTenant() {
+		return "", nil
+	}
+	if cluster == "" {
+		cluster = multicluster.ClusterLocalName
+	}
+	if namespace == "" {
+		namespace = app.Namespace
+	}
+	reach := reachOf(m, app.Namespace)
+	if reach[cluster+"/"+namespace] {
+		return "", nil
+	}
+	for place := range reach {
+		if strings.HasPrefix(place, cluster+"/") {
+			return LostNamespaceMessage, nil
+		}
+	}
+	return LostClusterMessage, nil
+}
+
 func withdrawnDefinitions(ctx context.Context, cli client.Client, m tenancy.Membership, app *v1beta1.Application) ([]string, error) {
-	held, err := access.Local{Reader: cli}.Holding(ctx, m.Subject(), tenancy.ProjectNamespace(m.Project))
+	refusals, err := refusalsNow(ctx, cli, m, app)
 	if err != nil {
 		return nil, err
 	}
-	refusals, _ := (&ValidatingHandler{Client: cli}).definitionRefusals(ctx, app, m, access.Checker{Decider: held})
 	var out []string
 	for _, r := range refusals {
 		if r.failed {
@@ -119,10 +167,7 @@ func withdrawnPlaces(ctx context.Context, cli client.Client, rules AppliedRules,
 			*to = append(*to, s)
 		}
 	}
-	reach := map[string]bool{multicluster.ClusterLocalName + "/" + app.Namespace: true}
-	for _, d := range m.Reach(app.Namespace) {
-		reach[d] = true
-	}
+	reach := reachOf(m, app.Namespace)
 	place := func(cluster, namespace string) string {
 		return fmt.Sprintf("namespace %s on cluster %s", namespace, cluster)
 	}
@@ -174,4 +219,43 @@ func withdrawnPlaces(ctx context.Context, cli client.Client, rules AppliedRules,
 		}
 	}
 	return append(objects, places...), nil
+}
+
+// refusalsNow are what admission would refuse of app's definitions today.
+func refusalsNow(ctx context.Context, cli client.Client, m tenancy.Membership, app *v1beta1.Application) ([]accessRefusal, error) {
+	held, err := access.Local{Reader: cli}.Holding(ctx, m.Subject(), tenancy.ProjectNamespace(m.Project))
+	if err != nil {
+		return nil, err
+	}
+	refusals, _ := (&ValidatingHandler{Client: cli}).definitionRefusals(ctx, app, m, access.Checker{Decider: held})
+	return refusals, nil
+}
+
+// LocalDefinitionsRefused is why app does not render: it uses definitions of its project's own, of kinds the project may
+// no longer author (KEP-2.36, Local definitions). A grant taken away stops nothing running (WithdrawnAccess); this does,
+// as the definition is the project's own to replace.
+func LocalDefinitionsRefused(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) || access.AccessMode != access.ModeEnforce {
+		return nil
+	}
+	// Asked as KubeVela on the hub, whomever the Application runs as.
+	ctx = multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+	m, err := tenancy.Lookup(ctx, cli, app.Namespace)
+	if err != nil {
+		return err
+	}
+	if !m.IsProject() || len(tenancy.LocalDefinitionKinds(m.Chain, m.Project)) == len(tenancy.AllLocalDefinitionKinds) {
+		return nil
+	}
+	refusals, err := refusalsNow(ctx, cli, m, app)
+	if err != nil {
+		return err
+	}
+	var errs field.ErrorList
+	for _, r := range refusals {
+		if r.own {
+			errs = append(errs, r.err)
+		}
+	}
+	return errs.ToAggregate()
 }

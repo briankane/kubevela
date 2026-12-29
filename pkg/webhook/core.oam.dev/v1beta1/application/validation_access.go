@@ -156,6 +156,8 @@ type accessRefusal struct {
 	// be read to judge it by.
 	kind, uses string
 	failed     bool
+	// own is set where it is the project's own, of a kind the project may not author.
+	own bool
 }
 
 // told keeps, of refusals, those a project under a ceiling is told, and logs the rest.
@@ -263,6 +265,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				continue // built-in policy and step types, and missing definitions, which the content checks report
 			}
 			var why, unheld string
+			own := false
 			tenant, err := access.TenantOf(ctx, h.Client, home)
 			if err != nil {
 				for _, p := range paths {
@@ -276,7 +279,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 				// are privileged.
 			case home == app.Namespace:
 				if !authorable[kind.local] {
-					why = fmt.Sprintf("project %s may not author %s definitions, so its own %s is not used", tenancy.ProjectRef(m.Project), kind.local, name)
+					why, own = tenancy.NotAuthorable(m.Project, kind.local, name), true
 				}
 			default:
 				msg, err := checker.Use(ctx, s, tenancy.ProjectNamespace(m.Project), "core.oam.dev", info.GVR.Resource, access.QualifiedName(home, name))
@@ -295,7 +298,7 @@ func (h *ValidatingHandler) definitionRefusals(ctx context.Context, app *v1beta1
 			}
 			if why != "" {
 				for _, p := range paths {
-					errs = append(errs, accessRefusal{err: field.Forbidden(p, why), typ: unheld, kind: kindNames[kind.local], uses: typ})
+					errs = append(errs, accessRefusal{err: field.Forbidden(p, why), typ: unheld, kind: kindNames[kind.local], uses: typ, own: own})
 				}
 			}
 		}

@@ -285,6 +285,47 @@ func TestTenantController(t *testing.T) {
 		}
 	})
 
+	t.Run("definitions of a kind taken away are listed on the project and its Tenant", func(t *testing.T) {
+		tenant := func() *v1alpha1.Tenant {
+			tn := &v1alpha1.Tenant{}
+			if err := e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, tn); err != nil {
+				t.Fatal(err)
+			}
+			return tn
+		}
+		listed := func() bool {
+			e.reconcile()
+			c := findCondition(e.project("payments/api").Status.Conditions, "OutsideCeiling")
+			onProject := c != nil && strings.Contains(c.Message, "its own checkout is not used")
+			onTenant := slices.ContainsFunc(tenant().Status.OutsideCeiling, func(o v1alpha1.ObjectProblem) bool {
+				return o.Name == "api" && strings.Contains(o.Reason, "its own checkout is not used")
+			})
+			if onProject != onTenant {
+				t.Errorf("project says %v, Tenant says %v", onProject, onTenant)
+			}
+			return onTenant
+		}
+		e.create(&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "checkout"}})
+		if listed() {
+			t.Error("every kind is allowed")
+		}
+		narrow := func(kinds ...v1alpha1.LocalDefinitionKind) {
+			tn := tenant()
+			tn.Spec.LocalDefinitions = kinds
+			if err := e.admin.Update(ctx, tn); err != nil {
+				t.Fatal(err)
+			}
+		}
+		narrow("trait")
+		if !listed() {
+			t.Error("components were taken away")
+		}
+		narrow()
+		if listed() {
+			t.Error("and given back")
+		}
+	})
+
 	t.Run("project admins edit description and members only", func(t *testing.T) {
 		projectAdmin := e.as("pat", "api-admins")
 		eventually(t, "project admin edits the description", func() error {

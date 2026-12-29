@@ -156,7 +156,7 @@ var AllLocalDefinitionKinds = []v1alpha1.LocalDefinitionKind{"component", "trait
 
 var definitionResources = map[v1alpha1.LocalDefinitionKind]string{
 	"component": "componentdefinitions", "trait": "traitdefinitions", "policy": "policydefinitions",
-	"workflowstep": "workflowstepdefinitions", "source": "sourcedefinitions", "operation": "operationdefinitions",
+	"workflowstep": "workflowstepdefinitions", "source": "sourcedefinitions", "operation": "operationtemplates",
 }
 
 func shipped(name string, rules ...rbacv1.PolicyRule) rbacv1.ClusterRole {
@@ -271,7 +271,7 @@ func platformRoles() []rbacv1.ClusterRole {
 		r([]string{"delete"}, []string{"core.oam.dev"}, clusterRevisions...),
 		// A plane is resumed or restarted through the status of the cluster it is on.
 		r([]string{"patch"}, []string{"core.oam.dev"}, "spokeclusters/status", "sharedinfrastructures/status"))
-	definitions := []string{"operationtemplates", "crates"}
+	definitions := []string{"crates"}
 	for _, k := range AllLocalDefinitionKinds {
 		definitions = append(definitions, definitionResources[k])
 	}

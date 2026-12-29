@@ -308,6 +308,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	}
 
 	appFile, err := r.generateAppFile(logCtx, appParser, app, handler)
+	if err == nil {
+		if err = appvalidation.LocalDefinitionsRefused(logCtx, r.Client, app); err != nil {
+			lost, lostErr := appvalidation.WithdrawnAccess(logCtx, r.Client, appvalidation.RulesInForce(), app)
+			r.recordWithdrawnAccess(app, lost, lostErr)
+		}
+	}
 	if err != nil {
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition("Parsed", err), common.ApplicationRendering)
@@ -1926,9 +1932,18 @@ func applyComponentHealthToServices(ctx monitorContext.Context, handler *AppHand
 	// Iterate services and lookup matching component from the map
 	for idx, svc := range handler.services {
 		if component, exists := componentMap[svc.Name]; exists {
+			// The check starts from what is kept, and a definition with no message leaves that one, so a lost place's goes first.
+			lost := svc.Message == appvalidation.LostClusterMessage || svc.Message == appvalidation.LostNamespaceMessage
+			if lost {
+				handler.services[idx].Message = ""
+			}
 			_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
+			if lost && (err != nil || status == nil) {
+				handler.services[idx].Message = svc.Message
+			}
 			if err != nil {
 				ctx.Error(err, "Failed to collect health status")
+				handler.markLostPlace(ctx, idx, err)
 			} else if status != nil {
 				handler.services[idx].Healthy = status.Healthy
 				handler.services[idx].Message = status.Message
@@ -1936,6 +1951,23 @@ func applyComponentHealthToServices(ctx monitorContext.Context, handler *AppHand
 				handler.services[idx].Traits = status.Traits
 			}
 		}
+	}
+}
+
+// markLostPlace marks the service at idx unhealthy when its health check was refused because the project may no longer
+// use where it runs. Any other failed check leaves the last answer standing, as it says nothing of the service.
+func (h *AppHandler) markLostPlace(ctx monitorContext.Context, idx int, checkErr error) {
+	if h.lostPlace == nil || findForbidden(checkErr) == nil {
+		return
+	}
+	svc := &h.services[idx]
+	lost, err := h.lostPlace(ctx, svc.Cluster, svc.Namespace)
+	if err != nil {
+		ctx.Error(err, "Failed to check whether the project may still use where the component runs")
+		return
+	}
+	if lost != "" {
+		svc.Healthy, svc.WorkloadHealthy, svc.Message = false, false, lost
 	}
 }
 

@@ -390,6 +390,10 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 		byName[r.Name] = r
 	}
 	st.Roles = func(n string) (rbacv1.ClusterRole, bool) { r, ok := byName[n]; return r, ok }
+	var err error
+	if st.LocalDefinitions, err = tenancy.LocalDefinitions(ctx, c); err != nil {
+		return st, err
+	}
 	st.Config = (&velaaccess.ConfigSource{Client: c, SystemNamespace: oam.SystemDefinitionNamespace}).Get(ctx)
 	return st, nil
 }

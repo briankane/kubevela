@@ -57,6 +57,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/sources"
 	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
+	appvalidation "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 )
 
 // AppHandler handles application reconcile
@@ -90,6 +91,8 @@ type AppHandler struct {
 	// destinationRefusals are the clusters that refused a dispatch as the project (keepDestinationRefusal), reported as
 	// destinationAllowedCondition.
 	destinationRefusals destinationRefusals
+	// lostPlace says that the Application's project may no longer use a place, or nothing where it may.
+	lostPlace func(ctx context.Context, cluster, namespace string) (string, error)
 	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
 	blueprintGates blueprintGates
 	// migrations are the components changing type through an Operation, or nil where there are none.
@@ -175,6 +178,9 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 		app:                         app,
 		resourceKeeper:              resourceHandler,
 		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
+		lostPlace: func(ctx context.Context, cluster, namespace string) (string, error) {
+			return appvalidation.LostPlace(ctx, r.Client, app, cluster, namespace)
+		},
 	}, nil
 }
 
