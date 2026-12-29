@@ -30,14 +30,19 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
+	"github.com/kubevela/workflow/pkg/cue/process"
+	wfprovidertypes "github.com/kubevela/workflow/pkg/providers/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
 
 type params struct {
@@ -210,4 +215,31 @@ package objects
 			require.NotZero(t, made)
 		})
 	}
+}
+
+// The deploy step renders components, and a component's template is its own definition's, not the step's.
+func TestAComponentsCallsAreItsOwnInsideTheDeployStep(t *testing.T) {
+	prev := access.AccessMode
+	access.AccessMode = access.ModeEnforce
+	t.Cleanup(func() { access.AccessMode = prev })
+	c := hub()
+	pCtx := process.NewContext(process.ContextData{Name: "shop", Namespace: "payments-api"})
+	pCtx.PushData("stepName", "deploy")
+	ctx := renderscope.WithAppNamespace(context.Background(), "payments-api")
+	ctx = wfprovidertypes.WithRuntimeParams(ctx, wfprovidertypes.RuntimeParams{ProcessContext: pCtx})
+	ctx = providers.WithStepDefinitions(ctx, providers.NewStepDefinitions([]workflowv1alpha1.WorkflowStep{{WorkflowStepBase: workflowv1alpha1.WorkflowStepBase{Name: "deploy", Type: "deploy"}}},
+		map[string]*v1beta1.WorkflowStepDefinition{"deploy": {ObjectMeta: metav1.ObjectMeta{Name: "deploy", Namespace: "vela-system"}}}))
+	call := func(ctx context.Context) error {
+		var made atomic.Int32
+		compiler := echo(t, &made)
+		compiler.CallCheck = (&calls.Check{Reader: c, Decider: access.Local{Reader: c}}).Call
+		_, err := compiler.CompileString(ctx, "import \"vela/echo\"\nout: echo.#Put & {$params: \"hi\"}\n")
+		return err
+	}
+	require.NoError(t, call(ctx), "the step's own call")
+	for _, kind := range []string{"ComponentDefinition", "TraitDefinition"} {
+		require.ErrorContains(t, call(renderscope.WithDefinition(ctx, renderscope.DefinitionRef{Kind: kind, Name: "shop", Namespace: "vela-tenant-payments"})),
+			kind+" vela-tenant-payments/shop may not call vela/echo.#Put")
+	}
+	require.NoError(t, call(renderscope.WithDefinition(ctx, renderscope.DefinitionRef{Kind: "ComponentDefinition", Name: "web", Namespace: "vela-system"})))
 }

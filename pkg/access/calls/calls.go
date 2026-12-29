@@ -196,17 +196,20 @@ func ReadOnly(ctx context.Context) context.Context {
 
 func readOnly(ctx context.Context) bool { return ctx.Value(readOnlyKey{}) == true }
 
-// Home is the definition whose template is making a call: the running workflow step's, else the one the render
-// is for, with a source's own definition in place of the render it resolves inside. A definition's namespace is
-// its home; one with none is taken to live in the Application's namespace. ok is false outside a render.
+// Home is the definition whose template is making a call: the one a render is for, else the running workflow step's,
+// with a source's own definition in place of the render it resolves inside. A definition's namespace is its home; one
+// with none is taken to live in the Application's namespace. ok is false outside a render.
 func Home(ctx context.Context) (renderscope.DefinitionRef, bool) {
 	s, ok := renderscope.From(ctx)
 	if !ok {
 		return renderscope.DefinitionRef{}, false
 	}
 	def := s.Definition
-	if step, ok := providers.StepDefinition(ctx); ok {
-		def = step
+	// A component, trait or policy the step renders is recorded as the render's definition, and is not the step's.
+	if def == (renderscope.DefinitionRef{}) || def.Kind == v1beta1.WorkflowStepDefinitionKind {
+		if step, ok := providers.StepDefinition(ctx); ok {
+			def = step
+		}
 	}
 	if s.Reader.Kind != "" {
 		def = s.Reader
