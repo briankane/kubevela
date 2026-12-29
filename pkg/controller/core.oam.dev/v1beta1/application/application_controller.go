@@ -529,7 +529,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	}
 
 	handler.reportReadPlaces(appFile, &app.Status, true)
-	handler.lookForData(logCtx, appFile, &app.Status)
+	lookAgain := handler.lookForData(logCtx, appFile, &app.Status)
 	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
 	if err != nil {
 		logCtx.Error(err, "Failed to remove components from clusters they left")
@@ -552,6 +552,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	}
 	if gcErr == nil && stillLeaving && result.RequeueAfter > leavingRequeue {
 		result.RequeueAfter = leavingRequeue
+	}
+	if gcErr == nil && lookAgain > 0 && lookAgain < result.RequeueAfter {
+		result.RequeueAfter = lookAgain
 	}
 	// Nothing else requeues a finished workflow before the resync, so a
 	// PostDispatch trait still waiting on its output is checked sooner.

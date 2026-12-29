@@ -201,11 +201,12 @@ func left(was, now []string) []string {
 const settled = time.Minute
 
 // lookForData brings up to date on which clusters a component that may start elsewhere has no data beside it. One that can't be
-// asked is left as it was.
-func (h *AppHandler) lookForData(ctx context.Context, af *appfile.Appfile, status *common.AppStatus) {
-	if status.Workflow == nil || !status.Workflow.Finished || time.Since(status.Workflow.EndTime.Time) < settled {
-		return
+// asked is left as it was. again is when to look, if it is too soon now.
+func (h *AppHandler) lookForData(ctx context.Context, af *appfile.Appfile, status *common.AppStatus) (again time.Duration) {
+	if status.Workflow == nil || !status.Workflow.Finished {
+		return 0
 	}
+	tooSoon := settled - time.Since(status.Workflow.EndTime.Time)
 	ctx = request.WithUser(ctx, nil)
 	var members planeneeds.Clusters
 	for i := range status.Placements {
@@ -215,10 +216,14 @@ func (h *AppHandler) lookForData(ctx context.Context, af *appfile.Appfile, statu
 			p.WithoutData = nil
 			continue
 		}
+		if tooSoon > 0 {
+			again = tooSoon
+			continue
+		}
 		if members == nil {
 			var err error
 			if members, err = planeneeds.Load(ctx, h.Client); err != nil {
-				return
+				return 0
 			}
 		}
 		var without []string
@@ -244,6 +249,7 @@ func (h *AppHandler) lookForData(ctx context.Context, af *appfile.Appfile, statu
 		}
 		p.WithoutData = without
 	}
+	return again
 }
 
 // both are those of a that b has too.

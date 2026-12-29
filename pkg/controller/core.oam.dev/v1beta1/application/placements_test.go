@@ -179,10 +179,12 @@ func TestWhereAComponentHasNoData(t *testing.T) {
 		ended       time.Duration
 		was, want   []string
 		quiet, data bool
+		again       time.Duration
 	}{
 		"none is there":                 {ended: time.Hour, want: []string{"a"}},
 		"some is":                       {ended: time.Hour, was: []string{"a"}, data: true},
-		"it is too soon to tell":        {ended: time.Second},
+		"it is too soon to tell":        {ended: time.Second, again: settled - time.Second},
+		"too soon, and it stays anyway": {ended: time.Second, topology: `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1,"startElsewhereAfter":"never"}`},
 		"a cluster that doesn't answer": {ended: time.Hour, quiet: true},
 		"the same, seen to have none":   {ended: time.Hour, quiet: true, was: []string{"a"}, want: []string{"a"}},
 		"one that stays anyway":         {ended: time.Hour, was: []string{"a"}, topology: `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1,"startElsewhereAfter":"never"}`},
@@ -204,7 +206,7 @@ func TestWhereAComponentHasNoData(t *testing.T) {
 			// b has no SpokeCluster, so nobody would know if it stopped answering.
 			status := &common.AppStatus{Workflow: &common.WorkflowStatus{Finished: true, EndTime: metav1.NewTime(time.Now().Add(-tc.ended))},
 				Placements: []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a", "b"}, WithoutData: tc.was}}}
-			h.lookForData(ctx, af, status)
+			require.InDelta(t, tc.again, h.lookForData(ctx, af, status), float64(2*time.Second))
 			require.Equal(t, tc.want, status.Placements[0].WithoutData)
 		})
 	}
