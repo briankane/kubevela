@@ -892,7 +892,7 @@ Everything a step can do in an Application workflow it can do here:
 | Field | Notes for Operations |
 |---|---|
 | `name`, `type`, `properties` | as in an Application |
-| `if` | including `always`, which supplies cleanup and compensation |
+| `if` | including `always`, which supplies cleanup and compensation. It is [checked when the template is applied](#a-steps-if-is-checked-too) |
 | `timeout` | per-step bound, including on a `dispatch-operations` step waiting on children, so nothing waits forever unless it was told to |
 | `dependsOn` | explicit ordering independent of list order |
 | `inputs` / `outputs` | step-to-step data passing, a snapshot step emits an identifier the restore step consumes |
@@ -1199,6 +1199,21 @@ It buys admission-time detection of the errors that would otherwise surface mid-
 | `region: '$(context.operationParams.optionalRegion)'` | *may be absent and feeds required … guard it with `has(…) ? … : <fallback>`* |
 
 **A dispatch step's `cluster` is worked out at admission** when it reads nothing but `context.operationParams`, as the [failover's](#worked-example-dr-failover-with-a-human-gate) does. The invoker is asked for `operate` on that cluster before anything runs, rather than being refused half way. One that reads anything else is checked when the child is created.
+
+#### A step's if is checked too
+
+An `if` can be an expression or, as in an Application, plain CUE. The engine skips a step whose CUE it can't read, so a mistake in one would show only when the step was needed: a clean-up that never runs, or a rollback that is quietly passed over. The webhook compiles each `if` as the engine does and refuses the template where one can't be read:
+
+| Written | Refused at admission because |
+|---|---|
+| `status.promot.failed` | there is no step `promot` |
+| `status.promote.fialed` | a step's status has no `fialed` |
+| `context.operationParams.regoin == "eu"` | the template has no parameter `regoin` |
+| `inputs.snapshot == "done"`, in a step with no such input | the step has no input from `snapshot` |
+| `failure()` | nothing of that name exists |
+| `status.promote.message` | it is a string, and has to be true or false |
+
+The passes of a `forEach` are only known once it runs, so any name that starts with the loop's own is let through. An `if` that reads a step which has yet to run when its turn comes is let through as well, and its step is skipped, even where it says `!status.later.failed`. In a `DAG`, `dependsOn` puts the step it reads first.
 
 **What expressions cannot do.** An expression may compare, choose and call CEL's functions, and its type is still known at admission. What it gives is always a value: it can fill a step, and it cannot add one, or emit one step per item in a list. Whether a step runs is its `if`.
 
@@ -2825,7 +2840,7 @@ It is deferred rather than rejected because it needs a role vocabulary agreed ac
 
 ### Hooks for Clusters
 
-Detaching a cluster, or moving what runs on it to another, is as hard to undo as removing a Tenant, and a [hook](#hooks) suits both. They wait for the Cluster KEP, whose objects they would attach to: today a cluster is a Secret or a `ManagedCluster`, and there is nothing to hold.
+Detaching a cluster, or moving what runs on it to another, is as hard to undo as removing a Tenant, and a [hook](#hooks) suits both. They wait for the Cluster KEP, whose objects they would attach to: today a cluster is a Secret or a `ManagedCluster`, and there is nothing to hold. That KEP already says how a cluster joining, updating in or leaving a pool waits for an `Operation`, under "Operations a Pool Waits For".
 
 ### Invoker-Chosen Identity
 
@@ -3774,8 +3789,10 @@ Two paths, checked at two different moments against two different people. [Desig
 
 ```mermaid
 flowchart TD
-    A1(["Author applies a template"]) --> V["Is it sound?"]
-    V --> V1["parameters are valid CUE, selectors parse,<br/>fields fit the scope, runOnce and hook rules hold,<br/>approval.before is a step it has"]
+    A1(["Author applies a template"]) --> L{"in a project that may not<br/>author templates?"}
+    L -->|yes| R
+    L -->|no| V["Is it sound?"]
+    V --> V1["parameters are valid CUE, selectors parse,<br/>fields fit the scope, runOnce and hook rules hold,<br/>approval.before is a step it has,<br/>each step's if can be read"]
     V1 --> H{"a hook?"}
     H -->|yes| H1["in vela-system, its change's step exactly once,<br/>every parameter with a default,<br/>no second template for the same change"]
     H -->|no| S
@@ -3808,7 +3825,9 @@ flowchart TD
     G3 --> Q
     G4 --> Q
     Q -->|no| R
-    Q -->|yes| H{"is the template a hook's?"}
+    Q -->|yes| L{"a project's own, where it may<br/>no longer author templates?"}
+    L -->|yes| R
+    L -->|no| H{"is the template a hook's?"}
     H -->|yes| R
     H -->|no| I{"is there somebody to run it as,<br/>holding what runAs.requires lists?"}
     I -->|no| R
@@ -4115,6 +4134,26 @@ This is the same reasoning as [`use` on the service account](#choosing-the-ident
 An on-call role adds `dr-failover`; a developer role does not have it. Nothing new to learn, and it composes with whatever the cluster already does for definitions.
 
 This also has to bound [discovery](#cli): `vela operation list` should show what the caller may actually run. A list including operations that admission will refuse is worse than not listing them, because it advertises capability that is not there and does so during an incident.
+
+### May the project have templates of its own
+
+A Tenant says which kinds of definition its projects may author, and `operation` is one of them (`localDefinitions`, KEP-2.36). It asks about the project, not the person, so it holds for a cluster admin and a GitOps tool as well:
+
+```yaml
+kind: Tenant
+metadata: {name: payments}
+spec:
+  localDefinitions: [trait, policy]   # its projects run the platform's templates and write none
+```
+
+| | Under `--access-mode=enforce` | Under `audit` |
+|---|---|---|
+| Writing or changing a template in the project's namespace | refused | refused |
+| Starting an `Operation` with one already there | refused, even where `vela-system` has one of the same name | admitted, with a warning |
+| An `Operation` admitted before the kind was taken away, that KubeVela has yet to pick up | ends `Failed`, saying why | runs |
+| One it has picked up, whether running or waiting for an approval, a delay or another run | goes on to its end, and may be restarted, on [the copy it took](#the-template-is-snapshotted-not-referenced) | the same |
+
+Nothing is deleted, and giving the kind back lets the templates run again. The Platform's templates in `vela-system` are never affected. Nor is a template in a namespace the project shares with its Tenant, which is the Tenant's.
 
 ### The template author is checked against its steps, the invoker is not
 
@@ -4458,6 +4497,7 @@ All three gates are alpha, and off by default.
 | **A cluster refused half way** | One that is only known as a step runs is caught by the [client](#a-step-that-leaves-its-own-cluster), so a run can stop with some of its work done |
 | **Sources** | KubeVela reads them [with its own access](#source-resolution), confined to the Operation's namespace. A value read before access to it was withdrawn is served from the shared cache until it expires |
 | **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
+| **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
 | **What an attempt records** | not whether it was forced, and a step's attempt has a start and no end |
 | **`runAs.requires`** | 100 single accesses at most, counting each group, resource, name and verb |
 
