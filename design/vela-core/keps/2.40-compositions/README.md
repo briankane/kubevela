@@ -1332,7 +1332,7 @@ Since then, built and tested in unit and envtest:
 |---|---|
 | creates that may repeat | one key per create kept across reconciles and sent as `Idempotency-Key`, the same after a restart mid-create, cleared once settled; a generated DBaaS backup answering 202 recorded as an operation, polled, then recorded as the backup; a failed operation forgotten and created again with a new key; a type with no lookup and no key annotated and warned about |
 | `vela def test` | `#CompositionRun` creating, reading, planning drift, correcting it and deleting through the real engine with mocked `vela/http`; an observe case adopting with reads only and orphaning on delete; an unmocked call failing the step; tests generated for the DBaaS and GitHub fixtures passing as generated |
-| change control | a plan reporting the create, the update with its fields, a drift correction, a removal as delete or forget, with GETs only sent and the engine's entries untouched; `vela dry-run` printing each composition's calls and `--plan-json` the `resource_changes` shape |
+| change control | a preview reporting the create, the update with its fields, a drift correction, a removal as delete or forget, with GETs only sent and the engine's entries untouched; `vela dry-run` printing each composition's calls and `--changes-json` the `resource_changes` shape |
 | the drift policy | `observe` adopting an existing object with its GETs only, drift reported, never corrected; a missing object reported, not created; a hand-written `PUT` refused at the transport; `deletion: orphan` leaving the object and its Secret with `OrphanedByPolicy`; `ignore` paths not compared; a re-serialised JSON policy and a reordered set not drift, a changed statement and a missing member drift |
 | sensitive values | a generated DBaaS user's password, returned on create only, written to `<app>-<path>` and in no record, output or tracker field; a template putting it in an output, a record id or a plain part's properties (whole or inside a DSN) refused naming the field; a Secret the controller did not write never overwritten; the Secret gone with the part |
 
@@ -1343,14 +1343,14 @@ from `vela def gen-openapi`):
 |---|---|
 | a composition of a database, its user and a backup | the user's password in Secret `shop-orders-user` and in no Application, revision, tracker, event, ConfigMap or controller log line; the backup's 202 recorded as an operation, polled, then recorded as `bk-2`; deleting the Application removed backup, user and database in that order, and the Secret |
 | a controller restart while the backup's operation ran | one `POST` with one `Idempotency-Key`, the key kept in the entry across the restart, the same operation polled by the new process until done, the key cleared once settled |
-| `vela dry-run` against the running Application | nothing changed: no changes; a new size: `~ shop.orders.db: size` with the `PATCH` it would send, no changing call sent, `--plan-json` naming the update; offline, the composition named and nothing sent; VelaUX's dry-run showing the same |
+| `vela dry-run` against the running Application | nothing changed: no changes; a new size: `~ shop.orders.db: size` with the `PATCH` it would send, no changing call sent, `--changes-json` naming the update; offline, the composition named and nothing sent; VelaUX's dry-run showing the same |
 | a workflow `suspend` step before `deploy` | a new composition made nothing until `vela workflow resume`; a size change left the database as it was for a minute while suspended, and went out on resume |
 | `mode: observe` | a user made directly on the API adopted with GETs only and recorded to orphan; a missing one reported, never created; deleting both Applications sent no `DELETE` and the adopted user stayed |
 | `adopt` | a database made on the API adopted by its id with GETs only, then resized with one `PATCH` and deleted with the Application; an inner part (`orders/db`) adopted the same way, its user and backup made on it; an id naming nothing failed the part with no `POST` |
 | generated tests | `vela def test` on the generated output: database and user pass, the async backup parked `@pending` |
 
-It found one bug: planning a create whose identity the server assigns failed on the record's CUE error. A plan now
-names each part it stopped at as known after apply.
+It found one bug: previewing a create whose identity the server assigns failed on the record's CUE error. A preview
+now names each part it stopped at as known after apply.
 
 Then on the shared demo cluster, where every 1.13 feature runs together, and on k3d to prove each fix:
 
@@ -1466,7 +1466,7 @@ Application's spec is what it wants, and the controller reconciles it the way it
 | Approval before a change goes out | a workflow `suspend` step before `deploy`, resumed with `vela workflow resume`, or `publishVersion` |
 | A definition's new revision | `app.oam.dev/autoUpdate`, and version pins on the type |
 | A change made outside KubeVela | the `drift` policy: corrected, or reported only |
-| Policy over the change | `vela dry-run --plan-json` in `terraform show -json`'s `resource_changes` shape, so conftest, checkov and Infracost read it |
+| Policy over the change | `vela dry-run --changes-json` in `terraform show -json`'s `resource_changes` shape, so conftest, checkov and Infracost read it |
 
 There is no plan pinning, held plan or approve command of its own: those would be a second approval mechanism
 beside the workflow's, and an operator would need to know which applies to which component.
@@ -1477,18 +1477,18 @@ the compositions and nothing else, while dry-run showed everything else. Under c
 command is for the change a person makes; what the controller does on its own is governed as for any component:
 `autoUpdate` for a definition upgrade, the `drift` policy for a correction.
 
-**A plan is a reconcile that sends no changes.** Dry-run plans each composition component against what the
+**A preview is a reconcile that sends no changes.** Dry-run previews each composition component against what the
 cluster's copy of the Application recorded in its root tracker, on a copy of those entries. Reads are sent. A
-changing call goes to the guarded `vela/http` in plan mode, which records it against the part that made it and
+changing call goes to the guarded `vela/http` in preview mode, which records it against the part that made it and
 answers as the API would on success, echoing the body with `X-Vela-Planned: true`, so the template carries on and
-what follows it is planned too. Secrets are not written and plain parts are not dispatched. A read that finds
+what follows it is previewed too. Secrets are not written and plain parts are not dispatched. A read that finds
 drift is followed by a second pass, since the correction is the next reconcile's.
 
 ```mermaid
 sequenceDiagram
   participant U as vela dry-run
   participant T as root tracker (copied)
-  participant E as engine, plan mode
+  participant E as engine, preview mode
   participant G as guarded vela/http
   participant API as API
   U->>U: render the other components' manifests
@@ -1498,12 +1498,12 @@ sequenceDiagram
   G->>API: GET, sent
   API-->>G: 200
   E->>G: PATCH /databases/db-2
-  G->>G: not sent, planned against shop.db
+  G->>G: not sent, recorded against shop.db
   G-->>E: 200, the body echoed, X-Vela-Planned true
   E->>G: POST /databases/db-2/users
-  G->>G: not sent, planned against shop.db.user
+  G->>G: not sent, recorded against shop.db.user
   E-->>U: parts: update size, create user, with their calls
-  U->>U: manifests, then the plan as YAML comments
+  U->>U: manifests, then the preview as YAML comments
 ```
 
 Gating a change is the workflow's job, for a composition as for any component:
@@ -1519,7 +1519,7 @@ flowchart LR
   deploy --> read["#read finds it applied, healthy"]
 ```
 
-The plan follows the manifests as YAML comments, so the output still applies with `kubectl apply -f -`:
+The preview follows the manifests as YAML comments, so the output still applies with `kubectl apply -f -`:
 
 ```
 $ vela dry-run -f shop.yaml
@@ -1545,14 +1545,16 @@ $ vela dry-run -f shop.yaml
 With `--offline` nothing can be read, so each composition is named and no calls are shown.
 
 - **Per part:** `create`, `update` with the fields `#Diff` found, `delete`, or `forget` for a part a policy orphans;
-  the calls under each. A component removed from the file is planned as its removal would run.
+  the calls under each. A component removed from the file is previewed as its removal would run.
 - **A part that waits** on what only an apply makes (a database becoming available) is named, and what follows it
-  is planned once it is.
-- **A part that could not be planned** (a read that failed, an external provider's call, which a plan never sends)
-  is named with why, and the plan never reads "No changes": it ends `# Incomplete: N parts could not be planned, so
-  more may change.`, and `--plan-json` carries Terraform's `complete: false`, so a policy check knows it has not
-  seen everything. `complete` is false too while a part waits on what an apply returns.
-- **Only the guarded `vela/http` honours a plan.** It is the one provider in `CompositionCompiler` that sends
+  is previewed once it is.
+- **A part that could not be previewed** (a read that failed, an external provider's call, which a preview never
+  sends) is named with why, even when its inputs are unchanged, and the preview never reads "No changes": it ends
+  `# Incomplete: N parts could not be previewed, so more may change.` `--changes-json` carries Terraform's
+  `complete: false`, so a policy check knows it has not seen everything, and exits 1 after writing what it knows,
+  so a check that reads only the exit code does not pass. `complete` is false too while a part waits on what an
+  apply returns, but that exits 0: a first deploy always waits.
+- **Only the guarded `vela/http` honours a preview.** It is the one provider in `CompositionCompiler` that sends
   changes, which is why compositions may not import another.
 
 ## Operating a composition
@@ -1636,7 +1638,7 @@ A part whose status rules say `failed` is drawn failed, not waiting:
 
 ![A failed dbaas-database part](images/failed-part.png)
 
-VelaUX's dry-run shows the same plan as the CLI's, after the manifests, through the same planner
+VelaUX's dry-run shows the same preview as the CLI's, after the manifests, through the same code
 (`application.DryRunCompositions`).
 
 ## Security
@@ -1680,7 +1682,7 @@ And of its own:
 | connection details (`writeConnectionSecretToRef`) | `#WriteSecret`, refused anywhere else in the reconcile; `outputs` for what is not secret; Configs through KEP-2.34 |
 | declarative only | waits and calls beside the dispatch |
 | one control plane, one cluster | `#Dispatch` to any joined cluster |
-| `terraform plan` and applying a saved plan | `vela dry-run`, `--plan-json` in the same shape, and the workflow's `suspend` step |
+| `terraform plan` and applying a saved plan | `vela dry-run`, `--changes-json` in the same shape, and the workflow's `suspend` step |
 | `lifecycle { ignore_changes, prevent_destroy }`, `DiffSuppressFunc` | the `drift` policy's `ignore`, `deletion: orphan` and `observe`; `#Diff` comparing JSON strings and sets by meaning |
 | Terraform runs once per apply | continuous reconcile: drift found by `#read`, corrected by `#apply`, held when another writer fights it |
 | provider credentials (`ProviderConfig`) | a Config per auth scheme, resolved by `vela/http`: bearer, basic, OAuth2, SigV4, GCP |
