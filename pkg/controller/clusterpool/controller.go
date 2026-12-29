@@ -107,6 +107,8 @@ type member struct {
 	outdated bool
 	// inPlace is what brings it to the template as it is now, or nil where that takes a new cluster.
 	inPlace *change
+	// asked says that it was picked to go in this look.
+	asked bool
 }
 
 // goes says whether m is to be replaced.
@@ -231,6 +233,8 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 		}
 		errs, staying, n = append(errs, u.says...), stay(members), u.add
 	}
+	// short says that more are to go than may.
+	short := false
 	switch {
 	case n > 0:
 		for range n {
@@ -247,12 +251,22 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			failed("", err)
 		}
 		errs = append(errs, held...)
+		short = len(held) > 0
 		for _, m := range picked {
-			if err := r.leave(ctx, m); err != nil {
+			if left, err := r.leave(ctx, pool, m); err != nil {
 				failed(m.name+": ", err)
+				continue
+			} else if !left {
 				continue
 			}
 			staying = slices.DeleteFunc(staying, func(o *member) bool { return o == m })
+		}
+	}
+	for _, m := range staying {
+		if !m.asked && !m.goes() && !short {
+			if err := r.stays(ctx, m); err != nil {
+				failed(m.name+": ", err)
+			}
 		}
 	}
 	if len(staying) >= int(desired) {
@@ -367,7 +381,8 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 		}
 		if !in {
 			// Nothing is on it, and the template it was made from may be why it is not ready.
-			return r.leave(ctx, m)
+			_, err := r.leave(ctx, pool, m)
+			return err
 		}
 	}
 	ok, why := ready(m.spoke)
@@ -381,6 +396,11 @@ func (r *Reconciler) advance(ctx context.Context, pool *v1beta1.ClusterPool, has
 		}
 		if !ok {
 			return nil
+		}
+		over, waits, err := r.operations().Over(ctx, pool, m.spoke, v1beta1.PoolJoin, string(v1beta1.PoolJoin))
+		if err != nil || !over {
+			m.message = waits
+			return err
 		}
 		placed, err := r.place(ctx, pool, m)
 		if err != nil || !placed {
@@ -608,26 +628,64 @@ func (r *Reconciler) annotate(ctx context.Context, o client.Object, key, value s
 	return poolmember.Annotate(ctx, r.Client, o, key, value)
 }
 
-// leave marks m to go.
-func (r *Reconciler) leave(ctx context.Context, m *member) error {
+func (r *Reconciler) operations() poolops.Runner {
+	return poolops.Runner{Client: r.Client, Live: r.APIReader}
+}
+
+// leave marks m to go, once what the pool runs before that is over where m was in use, and says whether it did.
+func (r *Reconciler) leave(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (bool, error) {
+	m.asked = true
+	if m.spoke.Annotations[v1beta1.AnnotationPoolMemberPlaced] != "" && poolops.Has(pool, v1beta1.PoolBeforeRemove) {
+		since := m.spoke.Annotations[v1beta1.AnnotationPoolMemberGoing]
+		if since == "" {
+			since = r.clock().UTC().Format(time.RFC3339Nano)
+			if err := r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberGoing, since); err != nil {
+				return false, err
+			}
+		}
+		over, waits, err := r.operations().Over(ctx, pool, m.spoke, v1beta1.PoolBeforeRemove, since)
+		if err != nil {
+			return false, err
+		}
+		if !over {
+			m.message = "to be removed, but " + waits
+			return false, nil
+		}
+	}
 	m.phase, m.message = v1beta1.PoolMemberLeaving, ""
 	if replaced(m.spoke) {
 		// Its rollout may be about to have it stay after all.
 		was := m.spoke.DeepCopy()
 		metav1.SetMetaDataAnnotation(&m.spoke.ObjectMeta, v1beta1.AnnotationPoolMemberLeaving, metav1.Now().UTC().Format(time.RFC3339))
-		return r.Patch(ctx, m.spoke, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+		return true, r.Patch(ctx, m.spoke, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
 	}
-	return poolmember.Leave(ctx, r.Client, m.spoke)
+	return true, poolmember.Leave(ctx, r.Client, m.spoke)
 }
 
-// pick is which n of the members in from go: those not ready first, then the newest. One in a rollout stays until that is
+// stays forgets that m was to go. What ran on it for that is run again if it is picked another time.
+func (r *Reconciler) stays(ctx context.Context, m *member) error {
+	if m.spoke.Annotations[v1beta1.AnnotationPoolMemberGoing] == "" {
+		return nil
+	}
+	was := m.spoke.DeepCopy()
+	delete(m.spoke.Annotations, v1beta1.AnnotationPoolMemberGoing)
+	return client.IgnoreNotFound(r.Patch(ctx, m.spoke, client.MergeFrom(was)))
+}
+
+// pick is which n of the members in from go: those picked before first, then those not ready, then the newest. One in a rollout stays until that is
 // over, one that another cluster relies on for as long as it does, one that a component needs up to maxHeldReplicas, and
 // one with data on it, unless the whole pool goes. there is how many members the pool has now. Where too few may go, it says why.
 func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from []*member, there, n int, all bool) ([]*member, []string, error) {
 	rank := map[v1beta1.ClusterPoolMemberPhase]int{v1beta1.PoolMemberCreating: 0, v1beta1.PoolMemberJoining: 1, v1beta1.PoolMemberNotReady: 2, v1beta1.PoolMemberReady: 3}
+	picked := func(m *member) int {
+		if m.spoke.Annotations[v1beta1.AnnotationPoolMemberGoing] != "" {
+			return 0
+		}
+		return 1
+	}
 	from = slices.Clone(from)
 	slices.SortStableFunc(from, func(a, b *member) int {
-		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.spoke.CreationTimestamp.Compare(a.spoke.CreationTimestamp.Time))
+		return cmp.Or(cmp.Compare(picked(a), picked(b)), cmp.Compare(rank[a.phase], rank[b.phase]), b.spoke.CreationTimestamp.Compare(a.spoke.CreationTimestamp.Time))
 	})
 	fleet, counts := clusterrequires.Fleet{}, &minclusters.Fleet{}
 	if !all {

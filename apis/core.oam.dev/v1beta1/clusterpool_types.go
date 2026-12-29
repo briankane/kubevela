@@ -32,6 +32,9 @@ const (
 	AnnotationPoolMemberPlaced = "clusterpool.core.oam.dev/placed-at"
 	// AnnotationPoolMemberLeaving says when a member was picked to go. Set by hand, it has the pool replace that member.
 	AnnotationPoolMemberLeaving = "clusterpool.core.oam.dev/leaving-at"
+	// AnnotationPoolMemberGoing says when a member was picked to go that stays, open to Applications, until what the pool runs
+	// before that is over.
+	AnnotationPoolMemberGoing = "clusterpool.core.oam.dev/going-at"
 	// AnnotationPoolMemberDrained says when Applications had left a member that goes, or had had their time to.
 	AnnotationPoolMemberDrained = "clusterpool.core.oam.dev/drained-at"
 	// AnnotationPoolMemberTemplate marks a member with the template it was made from.
