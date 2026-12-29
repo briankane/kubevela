@@ -494,6 +494,12 @@ spec:
                   StartSuspended has a run wait before its first step until somebody resumes it, as whoever started it may. It is for a
                   run started by itself, not for a restart or one that another Operation dispatches.
                 type: boolean
+              suspendTargetReconciliation:
+                description: |-
+                  SuspendTargetReconciliation has the target's Application leave it as the steps make it, in each cluster from the first
+                  step there until the run is over there. What the Application doesn't agree with is put back then. The rest of the
+                  Application is kept as it was deployed throughout, and a new deployment of it still goes ahead.
+                type: boolean
               workflow:
                 description: Workflow is the set of steps run when this template is
                   invoked.

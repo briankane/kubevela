@@ -377,6 +377,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
 	}
 
+	handler.deployed = app.Status.Workflow != nil && app.Status.Workflow.Finished
+	if paused, err := handler.findPauses(logCtx); err != nil {
+		logCtx.Error(err, "Failed to find what Operations have it leave")
+	} else {
+		paused.report(&app.Status)
+	}
+
 	workflowInstance, runners, err := handler.GenerateApplicationSteps(logCtx, app, appParser, appFile)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
@@ -600,7 +607,12 @@ func (r *Reconciler) refreshSourceDrivenComponents(logCtx monitorContext.Context
 // re-applied and judged in full.
 func (r *Reconciler) reapplyComponents(logCtx monitorContext.Context, handler *AppHandler, appParser *appfile.Parser, af *appfile.Appfile, app *v1beta1.Application, compByName map[string]common.ApplicationComponent) bool {
 	complete := true
-	apply := handler.applyComponentFunc(appParser, af)
+	paused, err := handler.findPauses(logCtx)
+	if err != nil {
+		logCtx.Error(err, "failed to refresh components")
+		return false
+	}
+	apply := paused.withholding(handler.applyComponentFunc(appParser, af))
 	rendered, incomplete := renderedForPrune(logCtx, app, compByName, apply,
 		func(comp string, cluster string, err error) {
 			logCtx.Error(err, "failed to refresh component", "component", comp, "cluster", cluster)
@@ -879,7 +891,11 @@ func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandle
 	defer func() {
 		metrics.AppReconcileStageDurationHistogram.WithLabelValues("state-keep").Observe(time.Since(t).Seconds())
 	}()
-	if err := handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has); err != nil {
+	paused, err := handler.findPauses(logCtx)
+	if err == nil {
+		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has)
+	}
+	if err != nil {
 		logCtx.Error(err, "Failed to run prevent-configuration-drift")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedStateKeep, err))
 		app.Status.SetConditions(condition.ErrorCondition("StateKeep", err))

@@ -216,8 +216,11 @@ func waitForOperationPhase(ctx context.Context, op *v2alpha1.Operation, phase v2
 		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op); err != nil {
 			Expect(err).ToNot(HaveOccurred())
 		}
+		if op.IsTerminal() && op.Status.Request == nil && op.Status.Phase != phase {
+			StopTrying("it is over").Attach("phase", op.Status.Phase).Now()
+		}
 		return op.Status.Phase
-	}, 2*time.Minute, 2*time.Second).Should(Equal(phase))
+	}, 2*time.Minute, 2*time.Second).Should(Equal(phase), func() string { return op.Status.Message })
 }
 
 // askOperation asks for action and waits until KubeVela has answered.
@@ -794,6 +797,106 @@ parameter: {}
 			g.Expect(k8sClient.List(ctx, leases, client.InNamespace(namespaceName))).Should(Succeed())
 			g.Expect(leases.Items).Should(BeEmpty())
 		}, 30*time.Second, time.Second).Should(Succeed())
+	})
+
+	It("has the Application leave what a run changes until it is over, where its template says so", func() {
+		def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "mode"}}
+		def.Spec.Workload.Definition = commontypes.WorkloadGVK{APIVersion: "v1", Kind: "ConfigMap"}
+		def.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: `
+output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: mode: "normal"}
+parameter: {}
+`}}
+		Expect(k8sClient.Create(ctx, def)).Should(Succeed())
+		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "shop"}}
+		app.Spec.Components = []commontypes.ApplicationComponent{{Name: "db", Type: "mode"}, {Name: "cache", Type: "mode"}}
+		Eventually(func() error { return k8sClient.Create(ctx, app) }, 30*time.Second, time.Second).Should(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app)).Should(Succeed())
+			g.Expect(app.Status.Phase).Should(Equal(commontypes.ApplicationRunning))
+		}, time.Minute, time.Second).Should(Succeed())
+
+		mode := func(name string) func() string {
+			return func() string {
+				cm := &corev1.ConfigMap{}
+				if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: namespaceName, Name: name}, cm); err != nil {
+					return err.Error()
+				}
+				return cm.Data["mode"]
+			}
+		}
+		// corrected changes cache by hand, and has the Application look at everything it deployed.
+		corrected := func() {
+			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "cache"}}
+			Expect(k8sClient.Patch(ctx, cm, client.RawPatch(types.MergePatchType, []byte(`{"data":{"mode":"by hand"}}`)))).Should(Succeed())
+			look := []byte(`{"metadata":{"annotations":{"e2e.oam.dev/look":"` + strconv.FormatInt(time.Now().UnixNano(), 10) + `"}}}`)
+			Expect(k8sClient.Patch(ctx, app.DeepCopy(), client.RawPatch(types.MergePatchType, look))).Should(Succeed())
+			Eventually(mode("cache"), 30*time.Second, 200*time.Millisecond).Should(Equal("normal"), "the rest of the Application is kept as deployed")
+		}
+
+		step := &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "maintain"}}
+		step.Spec.Schematic = &commontypes.Schematic{CUE: &commontypes.CUE{Template: `
+import "vela/kube"
+patch: kube.#Patch & {$params: {
+	value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: context.componentName, namespace: context.namespace}}
+	patch: data: {
+		// +patchStrategy=retainKeys
+		mode: "maintenance"
+	}
+}}
+parameter: {}
+`}}
+		Expect(k8sClient.Create(ctx, step)).Should(Succeed())
+		Expect(k8sClient.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "keeper"}})).Should(Succeed())
+		Expect(k8sClient.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "keeper"},
+			Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"configmaps"}, Verbs: []string{"get", "patch"}}}})).Should(Succeed())
+		Expect(k8sClient.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: "keeper"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "keeper"},
+			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: namespaceName, Name: "keeper"}}})).Should(Succeed())
+		run := func(name string, suspend bool) *v2alpha1.Operation {
+			tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}}
+			tmpl.Spec.RunAs = &v2alpha1.OperationRunAs{ServiceAccountName: "keeper"}
+			tmpl.Spec.SuspendTargetReconciliation = suspend
+			tmpl.Spec.Workflow.Steps = []oamv1alpha1.WorkflowStep{
+				{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "maintain", Type: "maintain"}},
+				{WorkflowStepBase: oamv1alpha1.WorkflowStepBase{Name: "look", Type: "suspend"}}}
+			createTemplate(ctx, tmpl)
+			op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: namespaceName, Name: name}, Spec: v2alpha1.OperationSpec{Template: name,
+				Target: &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "db"}}}
+			Eventually(func() error { return k8sClient.Create(ctx, op) }, 30*time.Second, time.Second).Should(Succeed())
+			waitForOperationPhase(ctx, op, v2alpha1.OperationPhaseSuspended)
+			return op
+		}
+		paused := func() string {
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), app)).Should(Succeed())
+			return app.Status.GetCondition(operation.ConditionTargetPaused).Message
+		}
+
+		By("a run without it having its change put back while it still goes on")
+		plain := run("plain", false)
+		corrected()
+		Eventually(mode("db"), 30*time.Second, 200*time.Millisecond).Should(Equal("normal"))
+		Expect(paused()).Should(BeEmpty())
+		askOperation(ctx, plain, v2alpha1.OperationActionResume, "", false)
+		waitForOperationPhase(ctx, plain, v2alpha1.OperationPhaseSucceeded)
+
+		By("one with it keeping its change, beside a component that is put back")
+		kept := run("kept", true)
+		for range 3 {
+			corrected()
+			Consistently(mode("db"), 2*time.Second, 200*time.Millisecond).Should(Equal("maintenance"))
+		}
+		Eventually(paused, 30*time.Second, time.Second).Should(ContainSubstring("Operation kept"))
+		askOperation(ctx, kept, v2alpha1.OperationActionResume, "", false)
+		waitForOperationPhase(ctx, kept, v2alpha1.OperationPhaseSucceeded)
+		Eventually(mode("db"), 30*time.Second, time.Second).Should(Equal("normal"), "put back once it is over, with nobody asking")
+		Eventually(paused, 30*time.Second, time.Second).Should(BeEmpty())
+
+		By("one deleted half way letting go too")
+		gone := run("gone", true)
+		corrected()
+		Expect(mode("db")()).Should(Equal("maintenance"))
+		Expect(k8sClient.Delete(ctx, gone)).Should(Succeed())
+		Eventually(mode("db"), 30*time.Second, time.Second).Should(Equal("normal"))
 	})
 
 	It("starts an Operation for each component a step selects, and ends them with it", func() {

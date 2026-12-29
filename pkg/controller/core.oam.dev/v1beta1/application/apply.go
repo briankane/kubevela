@@ -126,6 +126,8 @@ type AppHandler struct {
 	pendingPolicyUpdates []string
 	// heldByGlobalPolicy is the revision a failing mandatory global holds the app at, if any.
 	heldByGlobalPolicy *v1beta1.ApplicationRevision
+	// deployed is whether the workflow was over when the reconcile began, so that all it applies is what was deployed before.
+	deployed bool
 	// dataLabels and dataAnnotations are rendered policy metadata that may reach dispatched
 	// resources without a new revision (apply-data-changes).
 	dataLabels      map[string]string
@@ -1005,6 +1007,13 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 	// A component whose traits fail does not hold back the others': every
 	// failure is reported, once every component has had its turn.
 	var errs []error
+	var paused pauses
+	if h.deployed {
+		var err error
+		if paused, err = h.findPauses(ctx); err != nil {
+			return err
+		}
+	}
 	for _, svc := range h.services {
 		workloadHealthy := svc.WorkloadHealthy
 		if !workloadHealthy && svc.Healthy {
@@ -1028,7 +1037,7 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			continue
 		}
 
-		if h.migrations.hold(comp, svc.Cluster) != "" {
+		if h.migrations.hold(comp, svc.Cluster) != "" || paused.by(comp.Name, svc.Cluster) != nil {
 			continue
 		}
 

@@ -392,6 +392,12 @@ type OperationTemplateSpec struct {
 	// +kubebuilder:default=Wait
 	Concurrency OperationConcurrency `json:"concurrency,omitempty"`
 
+	// SuspendTargetReconciliation has the target's Application leave it as the steps make it, in each cluster from the first
+	// step there until the run is over there. What the Application doesn't agree with is put back then. The rest of the
+	// Application is kept as it was deployed throughout, and a new deployment of it still goes ahead.
+	// +optional
+	SuspendTargetReconciliation bool `json:"suspendTargetReconciliation,omitempty"`
+
 	// OnClusterFailure is what a failure in one cluster does to the others: continue runs in every cluster whatever
 	// happens in the rest; failFast runs in one at a time, and in no more once one fails.
 	// +optional

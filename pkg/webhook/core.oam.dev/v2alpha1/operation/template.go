@@ -131,6 +131,9 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 			errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "a template with runOnce runs in the hub"))
 		}
 	}
+	if scope := oamoperation.Scope(&tmpl.Spec.Attach); tmpl.Spec.SuspendTargetReconciliation && scope != v2alpha1.OperationAttachScopeComponent && scope != v2alpha1.OperationAttachScopeApplication {
+		errs = append(errs, field.Forbidden(spec.Child("suspendTargetReconciliation"), "it is for scope Component or Application"))
+	}
 	errs = append(errs, oamoperation.CheckHook(tmpl)...)
 	if tmpl.Spec.Attach.Migration() != nil && v.NoRevisions {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "migrate"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what type a component had"))

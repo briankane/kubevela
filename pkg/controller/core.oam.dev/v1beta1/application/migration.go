@@ -666,7 +666,8 @@ func (m *migrations) leaves(op *v2alpha1.Operation, rt *v1beta1.ResourceTracker,
 	return there && sameType(typ, from), err
 }
 
-// migratedApplication is the Application whose component o, an Operation, migrates, or that of the addon it is for.
+// migratedApplication is the Application whose component o, an Operation, migrates, that which leaves its target to o, or
+// that of the addon it is for.
 func migratedApplication(_ context.Context, o client.Object) []reconcile.Request {
 	op, ok := o.(*v2alpha1.Operation)
 	if !ok || op.Spec.Target == nil {
@@ -675,16 +676,20 @@ func migratedApplication(_ context.Context, o client.Object) []reconcile.Request
 	if (op.Spec.Removal != nil || op.Spec.Upgrade != nil) && op.Spec.Target.Kind == v2alpha1.OperationTargetAddon {
 		return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Spec.Target)}}
 	}
-	if op.Spec.Migration == nil {
+	if op.Spec.Migration == nil && (op.Status.Template == nil || !op.Status.Template.Spec.SuspendTargetReconciliation) {
 		return nil
 	}
 	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: op.Namespace, Name: op.Spec.Target.ApplicationName()}}}
 }
 
-// migrationMoved reports whether an update of an Operation is news to the rollout that waits for it.
+// migrationMoved reports whether an update of an Operation is news to the rollout that waits for it, or to the Application
+// that leaves its target to it.
 func migrationMoved(e ctrlEvent.UpdateEvent) bool {
 	was, ok := e.ObjectOld.(*v2alpha1.Operation)
 	is, ok2 := e.ObjectNew.(*v2alpha1.Operation)
+	if ok && ok2 && !slices.Equal(operation.PausedIn(was), operation.PausedIn(is)) {
+		return true
+	}
 	return ok && ok2 && is.Hooked() &&
 		(was.Status.Phase != is.Status.Phase || was.Status.Message != is.Status.Message || was.AwaitsApproval() != is.AwaitsApproval() || was.LetsGo() != is.LetsGo() ||
 			operation.Migrating(was) != operation.Migrating(is) || operation.Removing(was) != operation.Removing(is) || operation.UpgradeLetGo(was) != operation.UpgradeLetGo(is))
