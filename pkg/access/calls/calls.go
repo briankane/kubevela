@@ -107,6 +107,35 @@ func (c *Check) Call(ctx context.Context, provider cuexruntime.Provider, do stri
 	return refusal
 }
 
+// Definition says why the definition making a call may not use another, of resource, in namespace, or "". Who may is as
+// for an Application: a Tenant's own are for all below it unless they are privileged, and any other needs a grant.
+func (c *Check) Definition(ctx context.Context, resource, namespace, name string, privileged bool) (string, error) {
+	def, ok := Home(ctx)
+	if access.AccessMode == access.ModeOff || !ok || def.Namespace == oam.SystemDefinitionNamespace {
+		return "", nil
+	}
+	hub := multicluster.ContextWithClusterName(request.WithUser(ctx, nil), multicluster.ClusterLocalName)
+	subject, home, ok, err := c.homeSubject(hub, def.Namespace)
+	if err != nil || !ok {
+		return "", err
+	}
+	if namespace != oam.SystemDefinitionNamespace && !privileged {
+		tenant, err := access.TenantOf(hub, c.Reader, namespace)
+		if err != nil || tenant != "" || namespace == def.Namespace {
+			return "", err
+		}
+	}
+	why, err := (access.Checker{Decider: c.Decider}).Use(hub, subject, home, v1beta1.Group, resource, access.QualifiedName(namespace, name))
+	if err != nil || why == "" {
+		return "", err
+	}
+	if access.AccessMode == access.ModeAudit {
+		klog.InfoS("--access-mode=enforce would refuse a definition", "by", describe(def), "definition", namespace+"/"+name, "reason", why)
+		return "", nil
+	}
+	return why, nil
+}
+
 // calledObjects are where a call says which object it is for: kube.#Get, #List and #Patch, then #Read and #Apply, and
 // the forms before $params.
 var calledObjects = []cue.Path{cue.ParsePath("$params.resource"), cue.ParsePath("$params.value"), cue.ParsePath("resource"), cue.ParsePath("value")}

@@ -112,7 +112,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
-			ReadInterval: composition.DefaultReadInterval, RunScope: CompositionRunScope}
+			ReadInterval: composition.DefaultReadInterval, RunScope: h.compositionScope}
 		for _, cluster := range clustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
 			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
@@ -124,7 +124,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 	}
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
-		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: CompositionRunScope}
+		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope}
 	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
 		return kept[rootOf(e.Path)+"@"+e.Cluster]
 	})

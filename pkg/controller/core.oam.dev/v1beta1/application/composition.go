@@ -102,7 +102,7 @@ func (h *AppHandler) compositions() *compositionRuns {
 				ReadInterval: common2.CompositionReadInterval,
 				Secrets:      compositionSecrets{cli: h.Client},
 				Unsaved:      unsavedCompositionRecords,
-				RunScope:     CompositionRunScope,
+				RunScope:     h.compositionScope,
 			},
 		}
 	}
@@ -618,11 +618,22 @@ type compositionDefinitions struct {
 	h     *AppHandler
 	mu    sync.Mutex
 	cache map[string]*composition.Definition
+	// read are the ComponentDefinitions behind cache, for who may use them.
+	read map[string]*v1beta1.ComponentDefinition
 }
 
+// Get is the definition typ names, refused where the composition ctx runs may not make a part from it.
 func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composition.Definition, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	def, err := d.find(ctx, typ)
+	if err != nil {
+		return nil, err
+	}
+	return def, mayMake(ctx, d.read[typ])
+}
+
+func (d *compositionDefinitions) find(ctx context.Context, typ string) (*composition.Definition, error) {
 	if def, ok := d.cache[typ]; ok {
 		return def, nil
 	}
@@ -648,6 +659,10 @@ func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composit
 		}
 	}
 	d.cache[typ] = def
+	if d.read == nil {
+		d.read = map[string]*v1beta1.ComponentDefinition{}
+	}
+	d.read[typ] = tmpl.ComponentDefinition
 	return def, nil
 }
 
