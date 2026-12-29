@@ -216,3 +216,28 @@ func TestARateLimitFailsTheCallOnlyWhereAWaitIsCollected(t *testing.T) {
 	require.Equal(t, 45*time.Second, wait)
 	require.True(t, strings.HasPrefix(host, "127.0.0.1"))
 }
+
+func TestAHostLimitHoldsBackACompositionsCalls(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	t.Cleanup(func() { SetHostLimits(nil) })
+	SetHostLimits(map[string]HostLimit{"127.0.0.1": {PerSecond: 0.1, Burst: 1}})
+	params := &kvhttp.DoParams{Params: kvhttp.RequestVars{Method: http.MethodGet, URL: server.URL}}
+
+	b := &callmode.Backoff{}
+	ctx := callmode.WithBackoff(context.Background(), b)
+	_, err := Do(ctx, params)
+	require.NoError(t, err, "within the burst")
+	_, err = Do(ctx, params)
+	require.ErrorContains(t, err, "rate limited by 127.0.0.1")
+	_, wait, ok := b.Asked()
+	require.True(t, ok)
+	require.InDelta(t, 10*time.Second, wait, float64(time.Second), "the limit's own wait")
+
+	_, err = Do(context.Background(), params)
+	require.NoError(t, err, "only a composition's calls are limited")
+
+	SetHostLimits(map[string]HostLimit{"api.example.com": {PerSecond: 0.1, Burst: 1}})
+	_, err = Do(ctx, params)
+	require.NoError(t, err, "a host no longer listed is not limited")
+}

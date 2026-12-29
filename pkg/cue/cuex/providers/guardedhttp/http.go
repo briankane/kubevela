@@ -138,6 +138,11 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 			return nil, err
 		}
 	}
+	if b := callmode.BackoffFrom(ctx); b != nil {
+		if err := waitForHost(ctx, b, req.URL.Hostname()); err != nil {
+			return nil, err
+		}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -148,8 +153,8 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	if b := callmode.BackoffFrom(ctx); b != nil && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
 		// An answer asking to wait says nothing about the object, so it fails
 		// the call rather than reaching a template that might read it as gone.
-		b.Note(req.URL.Host, retryAfter(resp.Header.Get("Retry-After"), time.Now()))
-		return nil, fmt.Errorf("rate limited by %s: %s", req.URL.Host, resp.Status)
+		b.Note(req.URL.Hostname(), retryAfter(resp.Header.Get("Retry-After"), time.Now()))
+		return nil, fmt.Errorf("rate limited by %s: %s", req.URL.Hostname(), resp.Status)
 	}
 	b, err := httpguard.ReadResponseBody(resp.Body)
 	if err != nil {
