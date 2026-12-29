@@ -95,3 +95,43 @@ A member calling its own crate's package gets a binding generated beside it, in 
 | Rust | `rs/<mod>.rs`, `#[path] mod` | `use crate::<mod>::*;` |
 
 `<mod>` is the whole import path snake-cased (`acme_web_v1_hello`), since two lines may each have a package of one name. Open: bind names are the package's last segment plus the function, so two same-named packages in one Go program would clash.
+
+<!-- code-links:begin -->
+## Code
+
+Pinned to the prototype at [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe) ([Design 08](08-code-map.md) maps the whole change).
+
+### Functions
+
+| What | Where |
+| --- | --- |
+| `sdk.Func` | [`Func[`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go#L36) in [functions.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go) |
+| `sdk.Main` | [`Main`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go#L138) in [functions.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go) |
+| Serving a package | [`Crate.Serve`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go#L160) in [functions.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go) |
+| `Server`, `Function` | [`Server`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crate.go#L42) in [crate.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crate.go) |
+| CUE from signatures | [`FunctionsCUE`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/functions.go#L46) in [functions.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/functions.go) |
+| Package path and name | [`PackagePath`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go#L276) in [document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go) |
+| TypeScript `main` | [`main`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ts/functions.ts#L53) in [functions.ts](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ts/functions.ts) |
+| Python `main` | [`main`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/python/vela_definitions/functions.py#L65) in [functions.py](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/python/vela_definitions/functions.py) |
+| Kotlin `crateMain` | [`crateMain`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/kotlin/src/io/kubevela/definitions/Functions.kt#L57) in [Functions.kt](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/kotlin/src/io/kubevela/definitions/Functions.kt) |
+| Rust `functions::main` | [`main`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/rust/src/functions.rs#L66) in [functions.rs](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/rust/src/functions.rs) |
+| The worked example crate | [`pkg/definition/sdk/crates/acme-web/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/acme-web) |
+
+### Reload and lets
+
+| What | Where |
+| --- | --- |
+| Reloaders register | [`RegisterPackageReloader`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/packages_applied.go#L40) in [packages_applied.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/packages_applied.go) |
+| Reload on a dispatched Package | [`PackagesApplied`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/packages_applied.go#L49) in [packages_applied.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/packages_applied.go) |
+| Called from the dispatch | [`apply.go`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application/apply.go#L242) in [apply.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application/apply.go) |
+| Lets reading a package held as fields | [`callableLets`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/definition/lets.go#L42) in [lets.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/definition/lets.go) |
+| Applied at render | [`template.go`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/definition/template.go#L217) in [template.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/definition/template.go) |
+
+### Typed local bindings
+
+| What | Where |
+| --- | --- |
+| Bindings for the crate's own packages | [`Bindings.WithLocal`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/sdklocal.go#L32) in [sdklocal.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/sdklocal.go) |
+| Package SDK generation | [`GeneratePackageSDK`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/pkgsdk.go#L167) in [pkgsdk.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/pkgsdk.go) |
+
+<!-- code-links:end -->

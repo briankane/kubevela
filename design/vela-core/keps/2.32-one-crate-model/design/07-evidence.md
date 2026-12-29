@@ -105,3 +105,70 @@ Bugs the prototype's tests found that are not its own, each confirmed against th
 | cuex | provider calls held in a `let` are never resolved |
 | vela-core chart | Packages installed after start aren't seen with the watch off (now reloaded on apply) |
 | catalog | 9 experimental addons on API fields KubeVela dropped; 5 addons broken as shipped |
+
+<!-- code-links:begin -->
+## Tests
+
+Each layer above, as the tests that run it, at [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe). `make test-definition-corpus` runs the gated corpus; [`Definition-Corpus`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/.github/workflows/definition-corpus.yml) runs it in CI with all five toolchains.
+
+### Definitions
+
+| Covers | Test |
+| --- | --- |
+| Shipped ports | [`TestShippedPorts`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/shipped_test.go#L65) |
+| cuetest suites converted | [`TestCuetestSuitesConverted`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/cuetest_converted_test.go#L48) |
+| Corpus (gated) | [`TestCorpusPublishesAsBefore`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/corpus_test.go#L76) |
+| Generated (gated) | [`TestGeneratedPublishAsBefore`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/generated_test.go#L37) |
+| Code round trip | [`TestDecompiledDefinitionsRoundTrip`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/decompile_test.go#L76) |
+| Mapping forward and back | [`TestMappingRoundTrip`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/mapping_test.go#L33) |
+| Every role field mapped | [`TestEveryRoleFieldIsMapped`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/mapping_test.go#L77) |
+| Shipped triggers and actions | [`TestShippedTriggersAndActionsAsDefinitions`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/v2_definitions_test.go#L71) |
+| Big numbers stay numbers | [`TestAFloatIsWrittenAsOne`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/numbers_test.go#L29) |
+
+### Crates
+
+| Covers | Test |
+| --- | --- |
+| Mutation | [`TestCrateChecksCatchMutations`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/mutation_test.go#L295) |
+| Generated trees | [`TestGeneratedCratesPublish`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/generated_test.go#L79) |
+| Ported crates | [`TestPortedCratesPublish`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/trees_test.go#L212) |
+| Every language | [`TestCrateInEveryLanguage`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/crates_test.go#L514) |
+| Placement partitions | [`TestRenderApplication_HubMarkerPartitionsWithoutARequest`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render_placement_test.go#L131) |
+| Live line conditions | [`TestTheLiveConditionFollowsTheCluster`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/live_condition_test.go#L135) |
+| Templates install with the line | [`TestTemplatesInstallWithTheLinesDefinitions`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render_templates_test.go#L29) |
+| e2e: crates | [`test/e2e-crate-test/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/test/e2e-crate-test) |
+| e2e: addon crates | [`test/e2e-addon-crate-test/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/test/e2e-addon-crate-test) |
+
+### Addons and functions
+
+| Covers | Test |
+| --- | --- |
+| Catalog addons, every language | [`TestCatalogAddonsInEveryLanguage`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/addons_test.go#L286) |
+| Addons carrying crates | [`TestAddonWithCratesInEveryLanguage`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/addon_crates_test.go#L32) |
+| Functions, every language | [`TestCrateFunctionsInEveryLanguage`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/functions_test.go#L80) |
+| A crate calls its own package | [`TestCrateCallsItsOwnPackageInEveryLanguage`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/functions_test.go#L86) |
+| Servers answer real calls | [`TestFunctionServersInEveryLanguage`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/serve_test.go#L123) |
+| Packages reload | [`TestPackagesAppliedReloadsTheCompilers`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/packages_applied_test.go#L30) |
+| Calls held in lets | [`TestCompleteResolvesACallHeldInALet`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/definition/lets_test.go#L39) |
+
+### 1.13 features
+
+| Covers | Test |
+| --- | --- |
+| Compositions | [`TestCompositionOfADefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application/composition_v2_test.go#L39) |
+| Operation steps pinned | [`TestAV2StepIsPinnedAndRuns`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/v2_steps_test.go#L40) |
+| Operation template by reference | [`TestACrateTemplateIsFoundByItsReference`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/crate_template_test.go#L34) |
+| Triggers and actions pinned | [`TestAV2TriggerOrActionIsPinnedByRevision`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/v2_definitions_test.go#L191) |
+| Access, admission | [`TestAV2DefinitionIsHeldToTheSameAccess`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/webhook/core.oam.dev/v1beta1/application/validation_access_v2_test.go#L53) |
+| Access, generated roles | [`TestV2DefinitionsAreGrantedAsTheirKind`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/access/generator_v2_test.go#L39) |
+| Component dispatch health | [`TestAV2ComponentIsJudgedByItsProgram`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1alpha1/component/health_v2_test.go#L35) |
+| kstatus | [`TestAV2DefinitionsKStatusJudgesItsObjects`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/engine/kstatus_test.go#L72) |
+| ApplicationRevision records | [`TestRevisionRecordsV2Definitions`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application/revision_v2_test.go#L69) |
+| Definitions view | [`TestAProjectSeesTheV2DefinitionsItMayUse`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apiserver/views/views_v2_test.go#L35) |
+| `vela/platform` | [`TestV2DefinitionsAreReadAsTheirKind`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/providers/platform/reader/reader_v2_test.go#L49) |
+| `vela def get` | [`TestDefGetReadsV2Definitions`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/def_get_v2_test.go#L37) |
+| Policies and sources, controller | [`TestAV2PolicyOrSourceRunsAsItsXDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition/converted_test.go#L47) |
+| Policies and sources, read back | [`TestAV2PolicyOrSourceIsReadAsItsConvertedDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/util/v2_converted_test.go#L42) |
+| Status rules may import (feature/next bug) | [`TestStatusRulesMayImport`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/composition/judge_test.go#L27) |
+
+<!-- code-links:end -->

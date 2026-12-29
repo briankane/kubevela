@@ -224,3 +224,51 @@ What the reader refuses that CUE accepts:
 ### Origins
 
 With `VELA_ORIGINS=1`, each SDK writes `"$at": "file:line"` on the values it makes. The reader keeps each origin under the CUE path of its value, and a refusal points at the nearest one: the author's line, not the generated CUE. Go walks the stack, Rust uses `#[track_caller]`, TypeScript, Python and Kotlin read their own stack traces. Off by default, so documents stay byte-identical across languages.
+
+<!-- code-links:begin -->
+## Code
+
+Pinned to the prototype at [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe) ([Design 08](08-code-map.md) maps the whole change).
+
+### The schema
+
+| What | Where |
+| --- | --- |
+| The role schemas every definition unifies with | [`#Component`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schema.cue#L188) in [schema.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schema.cue) |
+| Trait, Policy, WorkflowStep, Trigger, Source | [`#Trait`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schema.cue#L228) in [schema.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schema.cue) |
+| Runtime slots | [`slots`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go#L40) in [markers.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go) |
+| Marker keys | [`markerKeys`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go#L49) in [markers.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go) |
+| A role's context | [`roleContext`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go#L102) in [markers.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go) |
+| The contexts (component, trait, policy-template, ...) | [`templates`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/propexpr/context.cue#L373) in [context.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/propexpr/context.cue) |
+| The wire form | [`pkg/definition/structured/schemas/wire.cue`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schemas/wire.cue) in [wire.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schemas/wire.cue) |
+| Component header fields | [`pkg/definition/structured/schemas/component/header.cue`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schemas/component/header.cue) in [header.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schemas/component/header.cue) |
+
+### Reading and synthesis
+
+| What | Where |
+| --- | --- |
+| Read a `vela/definition` file | [`Read`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/read.go#L122) in [read.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/read.go) |
+| The role a file declares | [`RoleOf`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/read.go#L129) in [read.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/read.go) |
+| Roles the engine synthesizes | [`Synthesized`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/read.go#L117) in [read.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/read.go) |
+| Synthesize the runtime CUE | [`Synthesize`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go#L37) in [synth.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go) |
+| The program the runtime evaluates | [`Program`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go#L68) in [synth.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go) |
+| The status program | [`statusProgram`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go#L520) in [synth.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go) |
+| Errors traced back to the author's line | [`Trace`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/origins.go#L61) in [origins.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/origins.go) |
+
+### SDKs
+
+| What | Where |
+| --- | --- |
+| Go: builders (generated) | [`Crate.Line`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/builders_gen.go#L55) in [builders_gen.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/builders_gen.go) |
+| Go: roles (generated) | [`pkg/definition/sdk/roles_gen.go`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/roles_gen.go) in [roles_gen.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/roles_gen.go) |
+| Go: define | [`pkg/definition/sdk/define.go`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/define.go) in [define.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/define.go) |
+| TypeScript | [`pkg/definition/sdk/ts/index.ts`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ts/index.ts) in [index.ts](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ts/index.ts) |
+| Python | [`pkg/definition/sdk/python/vela_definitions/__init__.py`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/python/vela_definitions/__init__.py) in [__init__.py](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/python/vela_definitions/__init__.py) |
+| Kotlin | [`pkg/definition/sdk/kotlin/src/io/kubevela/definitions/Define.kt`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/kotlin/src/io/kubevela/definitions/Define.kt) in [Define.kt](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/kotlin/src/io/kubevela/definitions/Define.kt) |
+| Rust | [`pkg/definition/sdk/rust/src/lib.rs`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/rust/src/lib.rs) in [lib.rs](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/rust/src/lib.rs) |
+| Role code for every SDK, from the schema | [`GenerateGoRoles`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/gen_roles.go#L212) in [gen_roles.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/gen_roles.go) |
+| `vela def gen-types` | [`NewDefinitionGenTypesCommand`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/def_gen_types.go#L151) in [def_gen_types.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/def_gen_types.go) |
+| Mistakes that must not compile | [`TestMistakesDoNotCompile`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/mistakes_test.go#L65) in [mistakes_test.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/mistakes_test.go) |
+| The scaler in every SDK | [`pkg/definition/sdk/ported/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ported) |
+
+<!-- code-links:end -->

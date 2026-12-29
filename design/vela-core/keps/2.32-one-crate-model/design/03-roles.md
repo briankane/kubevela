@@ -185,3 +185,53 @@ flowchart LR
     AT -->|"requires.definitions"| WS
     OP([Operation]) -->|"template: acme-web/v1/pause"| OT
 ```
+
+<!-- code-links:begin -->
+## Code
+
+Pinned to the prototype at [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe) ([Design 08](08-code-map.md) maps the whole change).
+
+### Components and compositions
+
+| What | Where |
+| --- | --- |
+| Compositions in the Application controller | [`AppHandler.isComposition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application/composition.go#L105) in [composition.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application/composition.go) |
+| The composition engine | [`Engine.Reconcile`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/composition/engine.go#L332) in [engine.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/composition/engine.go) |
+| Plane requirements from the header | [`v2Requirements`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/plane_needs.go#L56) in [plane_needs.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/plane_needs.go) |
+
+### Steps and Operations
+
+| What | Where |
+| --- | --- |
+| A v2 step as a WorkflowStepDefinition | [`V2StepDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/template.go#L295) in [template.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/template.go) |
+| Idempotent from the header | [`V2Idempotent`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/template.go#L287) in [template.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/template.go) |
+| Steps safe to run again | [`Repeatable`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/repeat.go#L41) in [repeat.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/repeat.go) |
+| Pinning an Operation's steps | [`PinSteps`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/repeat.go#L171) in [repeat.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/repeat.go) |
+| Operation template by Form 3 name | [`FindTemplate`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/target.go#L38) in [target.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation/target.go) |
+| Workflow step loader | [`WorkflowStepLoader.LoadTemplate`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/workflow/template/load.go#L54) in [load.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/workflow/template/load.go) |
+
+### Policies and sources
+
+| What | Where |
+| --- | --- |
+| Recorded on the revision | [`recordConverted`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/core/revison.go#L305) in [revison.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/core/revison.go) |
+| Read back as the converted X-Definition | [`getConverted`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/util/helper.go#L307) in [helper.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/util/helper.go) |
+
+### Triggers and actions
+
+| What | Where |
+| --- | --- |
+| A v2 trigger or action's template | [`v2Template`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/v2_definitions.go#L53) in [v2_definitions.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/v2_definitions.go) |
+| Pinned by revision | [`pinnedDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/v2_definitions.go#L78) in [v2_definitions.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/v2_definitions.go) |
+| Loading a trigger | [`LoadTrigger`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/trigger_definition.go#L140) in [trigger_definition.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/trigger_definition.go) |
+| Loading an action | [`LoadAction`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/definition_action.go#L116) in [definition_action.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger/definition_action.go) |
+
+### Templates as members
+
+| What | Where |
+| --- | --- |
+| `TemplateDocument` | [`TemplateDocument`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/templates.go#L36) in [templates.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/templates.go) |
+| Template member and its references | [`templateMember`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/templates.go#L128) in [templates.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/templates.go) |
+| References must name the crate's own | [`checkCrateRefs`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/templates.go#L162) in [templates.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/templates.go) |
+
+<!-- code-links:end -->

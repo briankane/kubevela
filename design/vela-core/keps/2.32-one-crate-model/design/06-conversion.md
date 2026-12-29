@@ -130,3 +130,33 @@ An addon template is a program over `parameter` with free top-level helpers, not
 | A non-CUE schematic | Stays as written |
 | The addon Application as a typed data literal | Not yet the CRD-generated Application type; the document doesn't change for it |
 | Output tidy-up | Package names, SDK import paths and the header comment want flags before use outside the repo |
+
+<!-- code-links:begin -->
+## Code
+
+Pinned to the prototype at [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe) ([Design 08](08-code-map.md) maps the whole change).
+
+### Definitions
+
+| What | Where |
+| --- | --- |
+| `FromLegacy` | [`FromLegacy`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go#L81) in [legacy.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go) |
+| `FromLegacyObject` (YAML metadata kept) | [`FromLegacyObject`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go#L105) in [legacy.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go) |
+| Legacy straight to code | [`DecompileLegacy`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go#L1420) in [legacy.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go) |
+| The role mappings, from the markers | [`mappingOf`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/mapping.go#L61) in [mapping.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/mapping.go) |
+| `DecompileDefinition` | [`DecompileDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/join.go#L150) in [join.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/join.go) |
+| `FromJSON` | [`FromJSON`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/fromjson.go#L74) in [fromjson.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/fromjson.go) |
+| Aliases to lets | [`unalias`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/unalias.go#L33) in [unalias.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/unalias.go) |
+| Unread lets dropped | [`dropUnreadLets`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/lets.go#L75) in [lets.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/lets.go) |
+| `vela def decompile` | [`NewDefinitionDecompileCommand`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/def_decompile.go#L58) in [def_decompile.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/def_decompile.go) |
+
+### Crates and addons
+
+| What | Where |
+| --- | --- |
+| `DecompileCrate` | [`DecompileCrate`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/crate_decompile.go#L89) in [crate_decompile.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/crate_decompile.go) |
+| `DecompileAddon` | [`DecompileAddon`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/addon_decompile.go#L68) in [addon_decompile.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/addon_decompile.go) |
+| Addon CUE read as a document | [`ReadCUEAddonFS`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/document.go#L97) in [document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/document.go) |
+| `vela crate decompile` | [`NewCrateDecompileCommand`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-decompile.go#L41) in [crate-decompile.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-decompile.go) |
+
+<!-- code-links:end -->
