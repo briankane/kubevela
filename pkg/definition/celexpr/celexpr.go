@@ -82,7 +82,7 @@ func rootDecls(sources map[string]cue.Value, ctx map[string]*apiservercel.DeclTy
 			return nil, err
 		}
 		srcFields[name] = apiservercel.NewDeclField(
-			name, celengine.DeclType(schema, "vela.source."+name), true, nil, nil)
+			name, declType(schema, "vela.source."+name), true, nil, nil)
 	}
 	ctxFields := map[string]*apiservercel.DeclField{}
 	for name, t := range ctx {
@@ -194,7 +194,89 @@ func contextDecls(ctxSchema propexpr.ContextSchema) map[string]*apiservercel.Dec
 		if !ok {
 			continue
 		}
-		ctx[name] = celengine.DeclType(fv, "vela.context."+name)
+		ctx[name] = declType(fv, "vela.context."+name)
 	}
 	return ctx
+}
+
+// declType types a schema for an expression as celengine.DeclType does, reading
+// `null | T` as T, since a read of a null field is guarded by has() rather than
+// by its type, and a field of mixed kinds as dyn.
+func declType(v cue.Value, name string) *apiservercel.DeclType {
+	k := v.IncompleteKind()
+	if k&cue.NullKind != 0 && k != cue.NullKind {
+		if t := nonNull(v); t.Exists() {
+			return declType(t, name)
+		}
+		return apiservercel.DynType
+	}
+	switch k {
+	case cue.StringKind, cue.IntKind, cue.FloatKind, cue.NumberKind, cue.BoolKind:
+		return celengine.DeclType(v, name)
+	case cue.ListKind:
+		if elem := v.LookupPath(cue.MakePath(cue.AnyIndex)); elem.Exists() {
+			return apiservercel.NewListType(declType(elem, name+".item"), -1)
+		}
+		return apiservercel.NewListType(apiservercel.DynType, -1)
+	case cue.StructKind:
+		if elem := v.LookupPath(cue.MakePath(cue.AnyString)); elem.Exists() {
+			return apiservercel.NewMapType(apiservercel.StringType, declType(elem, name+".value"), -1)
+		}
+		fields := map[string]*apiservercel.DeclField{}
+		iter, err := v.Fields(cue.Optional(true))
+		if err != nil {
+			return apiservercel.DynType
+		}
+		for iter.Next() {
+			f := iter.Selector().Unquoted()
+			fields[f] = apiservercel.NewDeclField(f, declType(iter.Value(), name+"."+f), !iter.IsOptional(), nil, nil)
+		}
+		return apiservercel.NewObjectType(name, fields)
+	default:
+		return apiservercel.DynType
+	}
+}
+
+// nonNull is v without its null disjunct, when what is left is of one kind.
+func nonNull(v cue.Value) cue.Value {
+	op, args := v.Expr()
+	if op != cue.OrOp {
+		return cue.Value{}
+	}
+	var keep []cue.Value
+	for _, a := range args {
+		if a.IncompleteKind() != cue.NullKind {
+			keep = append(keep, a)
+		}
+	}
+	if len(keep) == 0 {
+		return cue.Value{}
+	}
+	out := keep[0]
+	for _, a := range keep[1:] {
+		if a.IncompleteKind() != out.IncompleteKind() {
+			return cue.Value{}
+		}
+	}
+	if len(keep) > 1 {
+		return v.Context().CompileString(kindSchema(out.IncompleteKind()))
+	}
+	return out
+}
+
+// kindSchema is the CUE type of a scalar kind.
+func kindSchema(k cue.Kind) string {
+	switch k { //nolint:exhaustive // nonNull hands it scalar kinds only
+	case cue.StringKind:
+		return "string"
+	case cue.IntKind:
+		return "int"
+	case cue.FloatKind:
+		return "float"
+	case cue.NumberKind:
+		return "number"
+	case cue.BoolKind:
+		return "bool"
+	}
+	return "_"
 }

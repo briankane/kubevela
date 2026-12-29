@@ -407,6 +407,14 @@ spec:
                       the abstraction
                     type: string
                 type: object
+              type:
+                description: |-
+                  Type is what kind of component this definition is. "composition" runs
+                  the template's #apply, #read and #delete instead of rendering output;
+                  empty is an ordinary component.
+                enum:
+                - composition
+                type: string
               version:
                 type: string
               workload:
