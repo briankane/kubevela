@@ -223,6 +223,70 @@ type ApplicationResourceTrackerSpec struct {
 	Type                  string            `json:"type,omitempty"`
 	ApplicationGeneration int64             `json:"applicationGeneration"`
 	ManagedResources      []TrackedResource `json:"managedResources,omitempty"`
+	// Compositions are the parts of its compositions, without what they were given, passed on or keep.
+	Compositions []TrackedPart `json:"compositions,omitempty"`
+}
+
+// TrackedPart is one part of a composition, in a ResourceTracker's shape. A value it was given, passed on or keeps can
+// be a credential, so none is here.
+type TrackedPart struct {
+	// Path is the component's name, then each inner part's, joined by "/".
+	Path      string `json:"path"`
+	Cluster   string `json:"cluster,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	// Type is the ComponentDefinition it is made from.
+	Type    string `json:"type"`
+	Settled bool   `json:"settled,omitempty"`
+	Healthy bool   `json:"healthy,omitempty"`
+	Failed  bool   `json:"failed,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Records are the objects outside the cluster it made or adopted.
+	Records  []TrackedRecord     `json:"records,omitempty"`
+	Observed *TrackedObservation `json:"observed,omitempty"`
+	Children []TrackedChild      `json:"children,omitempty"`
+	// Objects are what it applied to a cluster.
+	Objects []TrackedObject `json:"objects,omitempty"`
+	// DriftHold is there while its drift is reported and no longer corrected.
+	DriftHold *TrackedDriftHold `json:"driftHold,omitempty"`
+	// Orphan is whether what it made stays when it goes.
+	Orphan bool `json:"orphan,omitempty"`
+}
+
+// TrackedRecord is one object outside the cluster.
+type TrackedRecord struct {
+	Kind string `json:"kind"`
+	// ID is what names it there, and At where it is read from.
+	ID *runtime.RawExtension `json:"id,omitempty"`
+	At string                `json:"at,omitempty"`
+}
+
+// TrackedObservation is what was last read of a part's object.
+type TrackedObservation struct {
+	ObservedAt string `json:"observedAt,omitempty"`
+	Exists     bool   `json:"exists,omitempty"`
+	// Drift names the fields found changed.
+	Drift []string `json:"drift,omitempty"`
+}
+
+// TrackedChild is an inner part a composition asked for.
+type TrackedChild struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// TrackedObject is an object a part applied.
+type TrackedObject struct {
+	Cluster    string `json:"cluster,omitempty"`
+	APIVersion string `json:"apiVersion,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name,omitempty"`
+}
+
+// TrackedDriftHold is why a part's drift is no longer corrected.
+type TrackedDriftHold struct {
+	Fields []string    `json:"fields,omitempty"`
+	Since  metav1.Time `json:"since,omitempty"`
 }
 
 // TrackedResource is one object the Application applied.

@@ -72,6 +72,12 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule":           schema_pkg_apiserver_apis_v1alpha1_TenantConnectionRule(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership":               schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator":                 schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedChild":                   schema_pkg_apiserver_apis_v1alpha1_TrackedChild(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedDriftHold":               schema_pkg_apiserver_apis_v1alpha1_TrackedDriftHold(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObject":                  schema_pkg_apiserver_apis_v1alpha1_TrackedObject(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObservation":             schema_pkg_apiserver_apis_v1alpha1_TrackedObservation(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart":                    schema_pkg_apiserver_apis_v1alpha1_TrackedPart(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedRecord":                  schema_pkg_apiserver_apis_v1alpha1_TrackedRecord(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource":                schema_pkg_apiserver_apis_v1alpha1_TrackedResource(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition":                 schema_pkg_apiserver_apis_v1alpha1_UsedDefinition(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload":                       schema_pkg_apiserver_apis_v1alpha1_Workload(ref),
@@ -255,12 +261,25 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref commo
 							},
 						},
 					},
+					"compositions": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Compositions are the parts of its compositions, without what they were given, passed on or keep.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart"),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"applicationGeneration"},
 			},
 		},
 		Dependencies: []string{
-			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource"},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource"},
 	}
 }
 
@@ -2255,6 +2274,308 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref common.ReferenceCallb
 				Required: []string{"role"},
 			},
 		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedChild(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedChild is an inner part a composition asked for.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"name", "type"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedDriftHold(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedDriftHold is why a part's drift is no longer corrected.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"fields": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"since": {
+						SchemaProps: spec.SchemaProps{
+							Ref: ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			v1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedObject(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedObject is an object a part applied.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"namespace": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedObservation(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedObservation is what was last read of a part's object.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"observedAt": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"exists": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"drift": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Drift names the fields found changed.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedPart(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedPart is one part of a composition, in a ResourceTracker's shape. A value it was given, passed on or keeps can be a credential, so none is here.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Path is the component's name, then each inner part's, joined by \"/\".",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"namespace": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Type is the ComponentDefinition it is made from.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"settled": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"healthy": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"failed": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"message": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"records": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Records are the objects outside the cluster it made or adopted.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedRecord"),
+									},
+								},
+							},
+						},
+					},
+					"observed": {
+						SchemaProps: spec.SchemaProps{
+							Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObservation"),
+						},
+					},
+					"children": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedChild"),
+									},
+								},
+							},
+						},
+					},
+					"objects": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Objects are what it applied to a cluster.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObject"),
+									},
+								},
+							},
+						},
+					},
+					"driftHold": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DriftHold is there while its drift is reported and no longer corrected.",
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedDriftHold"),
+						},
+					},
+					"orphan": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Orphan is whether what it made stays when it goes.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"path", "type"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedChild", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedDriftHold", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObject", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObservation", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedRecord"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedRecord(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedRecord is one object outside the cluster.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"id": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ID is what names it there, and At where it is read from.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
+					"at": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+				},
+				Required: []string{"kind"},
+			},
+		},
+		Dependencies: []string{
+			runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 
