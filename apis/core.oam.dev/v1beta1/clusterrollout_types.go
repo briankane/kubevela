@@ -171,7 +171,8 @@ const (
 	RolloutClusterMoved ClusterRolloutClusterStatus = "Moved"
 	// RolloutClusterFailed was not in time, or could not be moved.
 	RolloutClusterFailed ClusterRolloutClusterStatus = "Failed"
-	// RolloutClusterPassedOver was detached, pinned or given another blueprint before it was moved.
+	// RolloutClusterPassedOver was detached, pinned or given another blueprint before it was moved, or would have to be replaced
+	// and can't be.
 	RolloutClusterPassedOver ClusterRolloutClusterStatus = "PassedOver"
 )
 
