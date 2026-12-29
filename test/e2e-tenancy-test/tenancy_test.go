@@ -814,6 +814,72 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(as).Should(Equal("system:serviceaccount:vela-system:note-admin"))
 	})
 
+	It("neither writes nor runs a project's own templates once its Tenant takes them away, and still runs the hub's", func() {
+		applyFile("testdata/operation-run.yaml")
+		DeferCleanup(func() {
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, &v1beta1.WorkflowStepDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "e2e-note"}}))).Should(Succeed())
+		})
+		template := func(name, condition string) *unstructured.Unstructured {
+			step := map[string]interface{}{"name": "note", "type": "e2e-note"}
+			if condition != "" {
+				step["if"] = condition
+			}
+			return &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "OperationTemplate",
+				"metadata": map[string]interface{}{"namespace": webNS, "name": name},
+				"spec": map[string]interface{}{"attach": map[string]interface{}{"scope": "None"},
+					"workflow": map[string]interface{}{"steps": []interface{}{step}}}}}
+		}
+		operation := func(name, template string) *unstructured.Unstructured {
+			return &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "core.oam.dev/v2alpha1", "kind": "Operation",
+				"metadata": map[string]interface{}{"namespace": webNS, "name": name}, "spec": map[string]interface{}{"template": template}}}
+		}
+		phase := func(name string) func() string {
+			return func() string {
+				op := &v2alpha1.Operation{}
+				if err := hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, op); err != nil {
+					return err.Error()
+				}
+				return string(op.Status.Phase)
+			}
+		}
+		allow := func(kinds ...v1alpha1.LocalDefinitionKind) {
+			Eventually(func() error {
+				t := &v1alpha1.Tenant{}
+				if err := hub.Get(ctx, client.ObjectKey{Name: "e2e-pay"}, t); err != nil {
+					return err
+				}
+				t.Spec.LocalDefinitions = kinds
+				return hub.Update(ctx, t)
+			}, time.Minute).Should(Succeed())
+		}
+		// refused creates until the change to the Tenant is seen, and removes what was let in before it.
+		refused := func(obj *unstructured.Unstructured) func() error {
+			return func() error {
+				err := hub.Create(ctx, obj.DeepCopy())
+				if err == nil {
+					_ = hub.Delete(ctx, obj.DeepCopy())
+				}
+				return err
+			}
+		}
+
+		By("a condition naming no step is refused when the template is written")
+		Expect(hub.Create(ctx, template("e2e-typo", "status.nosuch.failed"))).Should(MatchError(ContainSubstring("nosuch")))
+		Expect(hub.Create(ctx, template("e2e-late", ""))).Should(Succeed())
+		Expect(hub.Delete(ctx, template("e2e-late", ""))).Should(Succeed())
+
+		allow("workflowstep")
+		DeferCleanup(func() { allow("workflowstep", oamoperation.DefinitionKind) })
+		Eventually(refused(template("e2e-late", "")), time.Minute).Should(MatchError(ContainSubstring("may not author operation definitions")), "whoever writes it")
+		Eventually(refused(operation("taken", "e2e-note")), time.Minute).Should(MatchError(ContainSubstring("so its own e2e-note is not used")))
+		Expect(hub.Create(ctx, operation("hubs-still", "e2e-hub-note"))).Should(Succeed())
+		Eventually(phase("hubs-still"), time.Minute).Should(Equal("Succeeded"))
+
+		allow("workflowstep", oamoperation.DefinitionKind)
+		Eventually(func() error { return hub.Create(ctx, operation("given-back", "e2e-note")) }, time.Minute).Should(Succeed())
+		Eventually(phase("given-back"), time.Minute).Should(Equal("Succeeded"))
+	})
+
 	It("runs an Operation in each cluster its target is in, and again in the one where it failed", func() {
 		applyFile("testdata/operation-clusters.yaml")
 		DeferCleanup(func() {

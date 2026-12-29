@@ -180,7 +180,7 @@ spec:
   admins: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: Group, name: e2e-leads}}]
   ceiling: [vela:definitions:standard, vela:definitions:category:database, vela:clusters:all, vela:packages:all]
   grants: [vela:definitions:standard]
-  localDefinitions: [workflowstep]
+  localDefinitions: [workflowstep, operation]
   allowedDestinations: [{clusters: [local], envs: ["e2e-*"]}, {clusterSelector: {matchLabels: {region: eu}}, envs: ["e2e-*"]}]
   sets: [{name: e2e-eu, kind: clusters, selector: {matchLabels: {team: payments}}}]
   blueprintRef: {name: e2e-team}
