@@ -257,7 +257,7 @@ func NewCrateDeployCommand(c common.Args, ioStreams cmdutil.IOStreams) *cobra.Co
 			case isCrateDir(args[0]):
 				o.dir = args[0]
 			case looksLikePath(args[0]):
-				return fmt.Errorf("%s is not a crate directory: it has no _crate.cue", args[0])
+				return fmt.Errorf("%s is not a crate directory: it has no _crate.cue or %s", args[0], pkgcrate.DocumentFileName)
 			default:
 				o.crate = args[0]
 			}
@@ -392,7 +392,7 @@ func (o *crateDeployOptions) registryApplication(ctx context.Context, cli client
 // local registry as where it was read.
 func (o *crateDeployOptions) localApplication(ctx context.Context, cli client.Client, place *v1alpha1.Placement, params map[string]interface{}) (*v1beta1.Application, error) {
 	if o.version != "" {
-		return nil, fmt.Errorf("--%s cannot be used with a crate directory: the version is the one in its _crate.cue", crateDeployVersionFlag)
+		return nil, fmt.Errorf("--%s cannot be used with a crate directory: the version is the one the crate declares", crateDeployVersionFlag)
 	}
 	parsed, err := pkgcrate.ParseCrateDir(o.dir)
 	if err != nil {

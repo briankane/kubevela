@@ -165,11 +165,16 @@ func requirementsText(r pkgcrate.Requirements) string {
 	return strings.Join(parts, ", ")
 }
 
-// isCrateDir reports whether p is a directory holding a _crate.cue.
+// isCrateDir reports whether p is a directory holding a crate: a _crate.cue,
+// or a crate document as an SDK program writes it.
 func isCrateDir(p string) bool {
 	if p == "" {
 		return false
 	}
-	info, err := os.Stat(filepath.Join(p, "_crate.cue"))
-	return err == nil && !info.IsDir()
+	for _, f := range []string{"_crate.cue", pkgcrate.DocumentFileName} {
+		if info, err := os.Stat(filepath.Join(p, f)); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
 }

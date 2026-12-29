@@ -249,7 +249,7 @@ func TestCrateDeployRefusesAPathWithNoCrate(t *testing.T) {
 	cmd.SetErr(&bytes.Buffer{})
 	err := cmd.Execute()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), dir+" is not a crate directory: it has no _crate.cue")
+	assert.Contains(t, err.Error(), dir+" is not a crate directory: it has no _crate.cue or crate.json")
 }
 
 // Deploying the directory again after editing a definition updates the same
@@ -343,4 +343,24 @@ func TestCrateDeployNoAuxiliaryKeepsInstalledAuxiliary(t *testing.T) {
 			require.NoError(t, o.run(context.Background(), cli, &bytes.Buffer{}))
 		})
 	}
+}
+
+// A directory holding a crate document, as an SDK program writes it, deploys
+// as a crate tree does.
+func TestCrateDeployFromADocumentDirectory(t *testing.T) {
+	web := "import \"vela/definition\"\n\n\"web\": definition.#Component & {\n\tdescription: \"A web service.\"\n\tparameter: {type: {}}\n\tworkload: {type: \"autodetects.core.oam.dev\", resource: {apiVersion: \"v1\", kind: \"ConfigMap\"}}\n}\n"
+	defs, err := json.Marshal([]string{web})
+	require.NoError(t, err)
+	dir := filepath.Join(t.TempDir(), "kit")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	doc := `{"crate": "kit", "version": "1.0.0", "lines": [{"apiVersion": "v1", "definitions": ` + string(defs) + `}]}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, pkgcrate.DocumentFileName), []byte(doc), 0o600))
+
+	assert.True(t, isCrateDir(dir))
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).Build()
+	var out bytes.Buffer
+	require.NoError(t, localDeployOptions(dir).run(context.Background(), cli, &out))
+	app, owned := printedCrate(t, out.Bytes())
+	assert.Equal(t, "crate-kit-deploy", app.Name)
+	assert.Equal(t, []string{"kit-v1-defs"}, ownedTierNames(t, owned))
 }
