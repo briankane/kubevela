@@ -19,7 +19,9 @@ package app
 import (
 	"context"
 	"net"
+	"time"
 
+	"k8s.io/apimachinery/pkg/util/wait"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -75,5 +77,23 @@ func loadHTTPDenyConfigMaps(ctx context.Context, reader client.Reader, templateN
 	}
 	klog.ErrorS(err, "Failed to load workflow HTTP deny ConfigMaps; starting with the built-in list until they are fixed",
 		"template", templateName, "namespace", namespace)
+	return nil
+}
+
+// guardOutboundHTTP gives a process with no manager the controller's outbound policy, and reads the deny ConfigMaps
+// again every interval until ctx ends. One that stops parsing leaves the last good list in force.
+func guardOutboundHTTP(ctx context.Context, reader client.Reader, templateName, namespace string, every time.Duration) error {
+	httpguard.SetEnhancer(controllerHTTPPolicy)
+	if err := loadHTTPDenyConfigMaps(ctx, reader, templateName, namespace); err != nil {
+		return err
+	}
+	if templateName == "" {
+		return nil
+	}
+	go wait.UntilWithContext(ctx, func(ctx context.Context) {
+		if err := httpguard.LoadConfigMaps(ctx, reader, templateName, namespace); err != nil {
+			klog.ErrorS(err, "Failed to reload workflow HTTP deny ConfigMaps; keeping the last good list", "template", templateName, "namespace", namespace)
+		}
+	}, every)
 	return nil
 }
