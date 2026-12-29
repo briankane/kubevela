@@ -239,7 +239,7 @@ A proof of concept was built on this design. Each section says what was proved, 
 | Pools: scaling, replacement, held by minimums and by data | Built, proved on k3d. Autoscaling was not tried on the present engine |
 | VelaUX pages and the [CLI](#as-built) | Built |
 | [Platform people's access on clusters](#platform-peoples-access-on-clusters) | Built, proved on k3d |
-| [Placement by component](#which-clusters-each-component-goes-to) | Built, and in part proved on k3d. VelaUX and a k3d run of the rest are left |
+| [Placement by component](#which-clusters-each-component-goes-to) | Built, VelaUX included, and in part proved on k3d. A k3d run of the rest is left |
 | [Operations a pool waits for](#operations-a-pool-waits-for), [failovers](#failovers), [looking up a pool's clusters](#looking-up-a-pools-clusters) | Proposed |
 | [Losing a region](#losing-a-region) with a database in it | Proposed. The database's part was tried by hand on k3d |
 | [Several regions at once](#several-regions-at-once) | Later |
@@ -3555,6 +3555,16 @@ Replacing a member brings the new one up first, so a minimum doesn't stand in it
 
 The check covers every way a cluster goes: a pool that shrinks, replaces a member or is deleted, a member marked by hand, and a `SpokeCluster` whose `provision.deletionPolicy` is `delete`. A member with data stays open to Applications, and `drainTimeout` doesn't wear it down. It is looked at again just before the cluster is deleted, as a claim may have been made meanwhile. A pool that would lose data is refused when it is deleted. For a `SpokeCluster`, which may be deleted without a hub that reaches it, the deletion waits and its status says for what; the CLI refuses beforehand. A cluster that is left running keeps its data, so nothing is checked for it.
 
+![A pool's delete dialog in VelaUX, listing the clusters with data](../resources/cluster-infrastructure/pool-delete.png)
+
+*Deleting a pool that holds data: the claims are listed, and the box has to be ticked. Sample data.*
+
+The rollout preview names the clusters that stay as well:
+
+![The rollout preview in VelaUX, with the cluster that stays until its data is moved or deleted](../resources/cluster-infrastructure/rollout-data.png)
+
+*Three clusters are to be replaced, and one stays until its data is moved or deleted. Sample data.*
+
 **Rolling replacement.** A changed template is brought in by replacing members, apart from what is said below:
 
 1. Make a new member from the new template.
@@ -4543,7 +4553,7 @@ flowchart LR
 
 ##### Which Clusters Each Component Goes To
 
-> **Status:** agreed and built, but for VelaUX. `maxClusters`, moving, `placements()`, starting elsewhere and being placed again are proved on k3d clusters. Matching labels, `with`, planes for each component and pools held at a minimum are tested in code, not yet run on a cluster.
+> **Status:** agreed and built. `maxClusters`, moving, `placements()`, starting elsewhere and being placed again are proved on k3d clusters. Matching labels, `with`, planes for each component and pools held at a minimum are tested in code, not yet run on a cluster.
 A topology policy sends every component to every cluster it matches. It can also say how many clusters each component needs, how many it may have, and which of the matching ones suit it:
 
 ```yaml
@@ -4590,6 +4600,10 @@ flowchart LR
 | `components[].clusterLabelSelector` | none | Labels a cluster needs for this component, besides what the topology asks. It narrows the choice and never widens it |
 | `components[].with` | none | The component whose clusters it shares. It then has no counts or labels of its own |
 
+![The topology form in VelaUX, with a component picked from the application](../resources/cluster-infrastructure/placement-form.png)
+
+*The Placement tab of the topology policy. Sample data.*
+
 They go with `clusterLabelSelector`, an `environment` or `targets`, and are refused with `clusters`, which names the clusters already. Clusters are counted, not namespaces, and each topology counts by itself.
 
 **How clusters are chosen for a component:**
@@ -4620,6 +4634,11 @@ flowchart TD
 | **No cluster suits it** | The Application is not deployed, and says which component and which labels |
 | **Planes** | What a definition [needs of a cluster](#what-an-application-needs-of-the-cluster) counts for that component alone. A database that needs `persistence` keeps nothing else off the other clusters |
 | **Access** | Whoever deploys needs access to every cluster that matches, so a later move can't be refused |
+| **Access that is taken away later** | An Application whose project may no longer use any of its clusters keeps running there. Its page and `vela status` say "Access Withdrawn" and name the cluster |
+
+![Where each component runs, on an Application's page in VelaUX](../resources/cluster-infrastructure/placement.png)
+
+*Where components run, on the Application's page: one stays on a cluster that lost its label, one is moving, and one is short of a cluster. Sample data.*
 
 **When a cluster changes under a component:**
 
