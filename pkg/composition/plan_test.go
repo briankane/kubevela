@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
@@ -191,4 +192,34 @@ parameter: {base: string, size: string}
 	require.Len(t, p.Errors, 1)
 	require.Contains(t, p.Errors[0], "x/second: ")
 	require.Contains(t, p.Errors[0], "nope://refused")
+}
+
+// An unchanged part whose read fails cannot be called unchanged.
+func TestAPreviewOfAnUnchangedPartNamesAFailedRead(t *testing.T) {
+	f, props := planFixture(t)
+	f.reconcile(t, "x", "res", props, local)
+	f.now = f.now.Add(time.Hour)
+	require.Empty(t, f.plan(t, props).Waiting, "settled while its API answers")
+
+	f.api.down = true
+	p := f.plan(t, props)
+	require.Empty(t, p.Changes)
+	require.NotEmpty(t, p.Unplanned(), "a read that failed leaves the preview incomplete")
+	require.NotEmpty(t, p.Errors)
+	b, err := TerraformJSON("shop", p)
+	require.NoError(t, err)
+	require.Contains(t, string(b), `"complete": false`)
+}
+
+// A preview reads afresh, however recently the controller read.
+func TestAPreviewReadsAfresh(t *testing.T) {
+	f, props := planFixture(t)
+	f.reconcile(t, "x", "res", props, local)
+	f.api.take()
+
+	require.Empty(t, f.plan(t, props).Waiting)
+	require.Equal(t, []string{"GET x"}, f.api.take(), "read within the interval")
+
+	f.api.down = true
+	require.NotEmpty(t, f.plan(t, props).Unplanned(), "an API that stopped answering since the last read")
 }

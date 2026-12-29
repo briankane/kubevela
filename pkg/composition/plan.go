@@ -19,7 +19,9 @@ package composition
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -68,8 +70,8 @@ func partKey(path, cluster string) string { return path + "@" + cluster }
 
 // Plan reports what reconciling a component at a placement would change,
 // changing nothing: calls that would change something are recorded rather
-// than sent and answered as the API would on success, reads are sent, and
-// the engine's state is a copy. A part waiting on what only an apply makes
+// than sent and answered as the API would on success, every #read is sent
+// whenever it last ran, and the engine's state is a copy. A part waiting on what only an apply makes
 // is named in Waiting, and what follows it is not planned.
 //
 // The engine's compiler must hold the guarded vela/http, which is what
@@ -77,6 +79,8 @@ func partKey(path, cluster string) string { return path + "@" + cluster }
 func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*PlanResult, error) {
 	p.Cluster = Cluster(p.Cluster)
 	pe, before, plan := e.planner()
+	failedReads := map[string]string{}
+	pe.readFailed = func(path, _, message string) { failedReads[path] = message }
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
 	r, err := pe.Reconcile(ctx, name, typ, properties, p)
 	if err != nil {
@@ -95,6 +99,19 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 		res.Waiting = []string{r.Message}
 	}
 	res.Errors = pe.failures(name, p.Cluster, r.Errs, plan)
+	// A settled part whose read failed is not known to be unchanged.
+	for _, path := range slices.Sorted(maps.Keys(failedReads)) {
+		if plannedUnder(plan, p.Cluster, path) {
+			continue
+		}
+		line := path + ": " + failedReads[path]
+		if !slices.Contains(res.Waiting, line) {
+			res.Waiting = append(res.Waiting, line)
+		}
+		if !slices.Contains(res.Errors, line) {
+			res.Errors = append(res.Errors, line)
+		}
+	}
 	return res, nil
 }
 
@@ -102,14 +119,6 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 // it is from. One from a part that made a planned call, or has a part that
 // did, is left out: what it lacks may be what that call returns.
 func (e *Engine) failures(path, cluster string, errs []string, plan *callmode.Plan) []string {
-	planned := func(at string) bool {
-		for _, c := range plan.Calls() {
-			if part := strings.TrimSuffix(c.Part, "@"+cluster); part == at || strings.HasPrefix(part, at+"/") {
-				return true
-			}
-		}
-		return false
-	}
 	var out []string
 	for _, msg := range errs {
 		at := path
@@ -120,11 +129,21 @@ func (e *Engine) failures(path, cluster string, errs []string, plan *callmode.Pl
 			}
 			at, msg = at+"/"+child, rest
 		}
-		if !planned(at) {
+		if !plannedUnder(plan, cluster, at) {
 			out = append(out, at+": "+msg)
 		}
 	}
 	return out
+}
+
+// plannedUnder is whether the part at, or one of its parts, made a planned call.
+func plannedUnder(plan *callmode.Plan, cluster, at string) bool {
+	for _, c := range plan.Calls() {
+		if part := strings.TrimSuffix(c.Part, "@"+cluster); part == at || strings.HasPrefix(part, at+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // knownAfterApply is why a plan stops at a part it did plan.
@@ -198,6 +217,7 @@ func (e *Engine) planner() (*Engine, map[string]v1beta1.CompositionEntry, *callm
 	}
 	pe := *e
 	pe.Store, pe.Secrets, pe.secret = store, planSecrets{}, nil
+	pe.readAlways = true
 	pp := &planPlain{inner: e.Plain}
 	pe.Plain = pp
 	return &pe, before, &callmode.Plan{}

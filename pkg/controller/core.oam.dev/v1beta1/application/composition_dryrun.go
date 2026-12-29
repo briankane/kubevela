@@ -31,7 +31,8 @@ import (
 // DryRunCompositions is a dry-run's hook for compositions (dryrun.Option's
 // Compositions): each is previewed against what the cluster recorded for it,
 // sending reads and showing, not sending, what would change. With asJSON the
-// changes are written as WriteCompositionChanges does and nothing else. The caller registers how a Config's credentials are resolved.
+// changes are written as WriteCompositionChanges does and nothing else. The
+// caller registers how a Config, and its credentials, are read.
 func DryRunCompositions(ctx context.Context, cli client.Client, asJSON bool) func(io.Writer, *v1beta1.Application, []string) error {
 	return func(w io.Writer, app *v1beta1.Application, names []string) error {
 		plans, err := PlanApplication(ctx, cli, app, nil)

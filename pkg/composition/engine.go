@@ -168,6 +168,10 @@ type Engine struct {
 	// secret is the values written to Secrets, which nothing else this
 	// engine records or returns may hold.
 	secret *sensitive
+	// readFailed, when set, is told of every #read that could not finish.
+	readFailed func(path, cluster, message string)
+	// readAlways runs every #read, however recently it last ran.
+	readAlways bool
 }
 
 // DriftPolicy is how drift is treated: corrected unless Mode is
@@ -619,11 +623,11 @@ func (e *Engine) intervalOf(entry *v1beta1.CompositionEntry) time.Duration {
 
 // observe runs #read when it is due and judges health from what it kept:
 // due on the first reconcile, on every one while unhealthy or correcting
-// drift, and on its interval once healthy.
+// drift, and on its interval once healthy, or always with readAlways.
 func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, def *Definition, properties map[string]any, p Placement) (healthy, failed bool, message string, next time.Duration, err error) {
 	observed := mapOf(entry.Observed)
 	interval := e.intervalOf(entry)
-	due := observed == nil || !entry.Healthy
+	due := e.readAlways || observed == nil || !entry.Healthy
 	if !due {
 		at, perr := time.Parse(time.RFC3339, fmt.Sprint(observed["observedAt"]))
 		due = perr != nil || e.now().Sub(at) >= interval || correctedSince(entry, at)
@@ -635,13 +639,13 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 			return false, false, "", 0, r.err
 		}
 		if runErr != nil {
-			return false, false, "#read: " + runErr.Error(), e.recheck(), nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+			return e.readFailure(entry, "#read: "+runErr.Error())
 		}
 		observed = map[string]any{"observedAt": e.now().UTC().Format(time.RFC3339)}
 		for _, f := range []string{"exists", "drift", "keep"} {
 			var x any
 			if err := v.LookupPath(pathOf(f)).Decode(&x); err != nil {
-				return false, false, fmt.Sprintf("#read: %s: %v", f, err), e.recheck(), nil
+				return e.readFailure(entry, fmt.Sprintf("#read: %s: %v", f, err))
 			}
 			observed[f] = x
 		}
@@ -650,7 +654,7 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 			s, serr := iv.String()
 			d, perr := time.ParseDuration(s)
 			if serr != nil || perr != nil {
-				return false, false, "#read: interval must be a duration such as 10m", e.recheck(), nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
+				return e.readFailure(entry, "#read: interval must be a duration such as 10m")
 			}
 			interval = max(d, MinReadInterval)
 		}
@@ -662,7 +666,7 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 		var outputs map[string]any
 		if o := v.LookupPath(pathOf("outputs")); o.Exists() && o.Decode(&outputs) == nil && len(outputs) > 0 {
 			if field := e.secret.find(outputs); field != "" {
-				return false, false, "#read: " + refuseSensitive("outputs", field).Error(), e.recheck(), nil
+				return e.readFailure(entry, "#read: "+refuseSensitive("outputs", field).Error())
 			}
 			entry.Outputs = rawOf(outputs)
 		}
@@ -678,6 +682,14 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 		next = max(interval-e.now().Sub(at), time.Second)
 	}
 	return healthy, failed, message, next, nil
+}
+
+// readFailure is observe's result for a #read that could not finish.
+func (e *Engine) readFailure(entry *v1beta1.CompositionEntry, message string) (healthy, failed bool, msg string, next time.Duration, err error) {
+	if e.readFailed != nil {
+		e.readFailed(entry.Path, entry.Cluster, message)
+	}
+	return false, false, message, e.recheck(), nil
 }
 
 // correctedSince is whether drift was corrected at or after at, so the read
