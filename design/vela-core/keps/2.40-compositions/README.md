@@ -1548,6 +1548,10 @@ With `--offline` nothing can be read, so each composition is named and no calls 
   the calls under each. A component removed from the file is planned as its removal would run.
 - **A part that waits** on what only an apply makes (a database becoming available) is named, and what follows it
   is planned once it is.
+- **A part that could not be planned** (a read that failed, an external provider's call, which a plan never sends)
+  is named with why, and the plan never reads "No changes": it ends `# Incomplete: N parts could not be planned, so
+  more may change.`, and `--plan-json` carries Terraform's `complete: false`, so a policy check knows it has not
+  seen everything. `complete` is false too while a part waits on what an apply returns.
 - **Only the guarded `vela/http` honours a plan.** It is the one provider in `CompositionCompiler` that sends
   changes, which is why compositions may not import another.
 
