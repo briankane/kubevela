@@ -3643,13 +3643,25 @@ sequenceDiagram
 
 **It covers the target and nothing else.** An operation on one component leaves the rest of the Application corrected as always. One on the Application covers all of it.
 
+**So a run whose steps touch more than one component is one on the Application.** Restoring a database is the usual case: `web` and `worker` are stopped, `db` is restored, and the two are started again. As an operation on `db`, the Application would start `web` and `worker` again in the middle of the restore:
+
+| Target | `db` | `web` and `worker` |
+|---|---|---|
+| Component `db` | left alone | started again by the Application, during the restore |
+| the Application | left alone | left alone |
+
+There is no setting for how much to leave alone, because the target already says it.
+
 | | Is drift in the target corrected? |
 |---|---|
 | Before the first step: waiting for an approval, a delay, a resume or another run | yes |
-| From just before the first step in a cluster until the run is over there, a suspend or an approval half way included | no |
-| In a cluster the run has yet to reach, or has finished in | yes |
+| From just before the first step in any cluster until the run is over in this one, a suspend or an approval half way included | no |
+| In a cluster the run has yet to reach, once it has started in another | no |
+| In a cluster the run has finished in | yes |
 | Once it has `Succeeded`, `Failed`, been `Cancelled` or been deleted | yes, at once |
 | After a restart | not from its first step on |
+
+**Every cluster is left alone from the first step in any of them**, and not each from its own. A run reaches the next cluster moments after the first, or after hours where it takes [one at a time](#cluster-targeting), and doesn't wait there for the Application. A correction already on its way to that cluster would land on top of its first step.
 
 A template with [`runOnce`](#running-once-for-the-whole-application) works for every cluster from the hub, so it covers the Application in all of them.
 
@@ -3667,6 +3679,10 @@ status:
       reason: OperationRunning
       message: component db in eu-west-1 is left as it is until Operation promote-replica-x7k2 is over
 ```
+
+VelaUX says it on the Application's page, and in the form before the run is started:
+
+![An Application's page during a run on all of it: the whole application is left as it is in local and spoke until the Operation is over](./images/target-paused.png)
 
 It is for scope `Component` or `Application`, and refused on a template of any other.
 
@@ -4541,7 +4557,7 @@ All three gates are alpha, and off by default.
    - **Parameters are declared in CUE only**, as a `parameter: {}` block under `parameters.cue`, the spelling every X-Definition uses. OpenAPI for discovery and forms is derived from it, and a declared `openAPIV3` form is deferred. See [Parameters](#parameters).
    - **Parameters reach expressions as `context.operationParams`**, through the operation surfaces in KEP-2.16's context registry, so no new expression root is needed. That surface work is tracked as work, not as an open question.
 
-2. **Whether reconciliation pausing needs finer granularity than an Application.** Resolved: it has it. [`suspendTargetReconciliation`](#drift-correction-during-an-operation) covers the target component, in the clusters where a run is under way, and the rest of the Application is corrected as always.
+2. **Whether reconciliation pausing needs finer granularity than an Application.** Resolved: it has it. [`suspendTargetReconciliation`](#drift-correction-during-an-operation) covers the target component, in the clusters a run is for and isn't over in, and the rest of the Application is corrected as always.
 
 3. **How a [component migration](#component-migrations) behaves when only some clusters succeed.** Resolved: [each cluster has its own Operation](#across-clusters), and leftovers go or stay when the rollout finishes, so none go while a cluster is still to be migrated. A component can be on different types in different clusters while the rollout is part way, as it can with any staged rollout, and the Operations say which cluster is where.
 
