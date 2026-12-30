@@ -33,6 +33,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 )
@@ -379,21 +380,42 @@ func (e *OccupiedError) Error() string {
 	return fmt.Sprintf("applications are still on cluster %s: %s. Remove them first", e.Cluster, strings.Join(by, ", "))
 }
 
-// CanDelete is an error where sc can't be deleted: a pool made it, or it would be destroyed with Applications on it.
+// DataError is a cluster that can't be destroyed for the data on it, unless v1beta1.AnnotationDeleteData says so.
+type DataError struct {
+	Data *clusterdata.Data
+}
+
+// Error implements error.
+func (e *DataError) Error() string {
+	return "data would be lost with cluster " + e.Data.Cluster + ": " + e.Data.What()
+}
+
+// Unwrap gives why nobody can tell.
+func (e *DataError) Unwrap() error { return e.Data.Err }
+
+// CanDelete is an error where sc can't be deleted: a pool made it, or it would be destroyed with Applications or data on it.
 func CanDelete(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) error {
 	if metav1.GetControllerOf(sc) != nil {
 		return ErrPoolMember
 	}
-	if !sc.TakesDown() || clusterrequires.MayBreak(sc) {
+	if !sc.TakesDown() {
 		return nil
 	}
-	// KubeVela waits for them too, so whoever may not read what Applications have is let through to that.
-	on, err := planeneeds.On(ctx, cli, sc)
-	if err != nil && !apierrors.IsForbidden(err) {
-		return err
+	// KubeVela waits for both too, so whoever may not read them is let through to that.
+	if !clusterrequires.MayBreak(sc) {
+		on, err := planeneeds.On(ctx, cli, sc)
+		if err != nil && !apierrors.IsForbidden(err) {
+			return err
+		}
+		if len(on) > 0 {
+			return &OccupiedError{Cluster: sc.Name, By: on}
+		}
 	}
-	if len(on) > 0 {
-		return &OccupiedError{Cluster: sc.Name, By: on}
+	if clusterdata.NeverReached(sc) {
+		return nil
+	}
+	if data := clusterdata.Kept(ctx, cli, []*v1beta1.SpokeCluster{sc}); len(data) > 0 && !apierrors.IsForbidden(data[0].Err) {
+		return &DataError{Data: data[0]}
 	}
 	return nil
 }

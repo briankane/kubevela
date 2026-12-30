@@ -61,10 +61,10 @@ var BuiltinEffects = map[string]map[string]string{
 	"vela/composition": effect(cuexruntime.EffectNone, "#Diff", "#Record", "#Forget", "#Claim", "#Component", "#Wait"),
 	"vela/terraform":   effect(cuexruntime.EffectRead, "#GetConnectionStatus"),
 	"vela/metrics":     effect(cuexruntime.EffectRead, "#PromCheck"),
-	"vela/multicluster": merged(effect(cuexruntime.EffectRead, "#GetPlacementsFromTopologyPolicies"),
+	"vela/multicluster": merged(effect(cuexruntime.EffectRead, "#GetPlacementsFromTopologyPolicies", "#ComponentPlacements"),
 		effect(cuexruntime.EffectList, "#ListClusters")),
 	// What it starts, moves, scales and replaces are writes, whether or not the function then waits.
-	"vela/fleet": merged(effect(cuexruntime.EffectRead, "#GetCluster", "#GetBlueprint", "#CurrentRollout", "#WaitClusters", "#GetRollout", "#WaitRollout",
+	"vela/fleet": merged(effect(cuexruntime.EffectRead, "#GetCluster", "#ClusterData", "#GetBlueprint", "#CurrentRollout", "#WaitClusters", "#GetRollout", "#WaitRollout",
 		"#GetPool", "#WaitPool"), effect(cuexruntime.EffectList, "#ListClusters", "#ListPools")),
 	"vela/oam": effect(cuexruntime.EffectRead, "#LoadComponets", "#LoadComponetsInOrder", "#LoadPolicies", "#RenderComponent"),
 	// Renders read a chart, an addon or a crate and write nothing.
@@ -100,6 +100,7 @@ var groupsByFunction = map[string]string{
 	"#CollectServices": "applications", "#CollectServiceEndpoints": "applications",
 	"#CollectLogsInPod": "observability", "#SearchEvents": "observability", "#PromCheck": "observability",
 	"#Deploy": "clusters", "#ListClusters": "clusters", "#GetPlacementsFromTopologyPolicies": "clusters", "#MakePlacementDecisions": "clusters",
+	"#PlaceComponents": "clusters", "#ComponentPlacements": "clusters",
 	"#GetConnectionStatus": "terraform", "#LoadTerraformComponents": "terraform",
 	"#Render": "registries", "#ReadFile": "registries",
 	"#Dispatch": "operations", "#ControlWorkflow": "operations", "#WriteStatus": "operations", "#MigrateComponent": "operations", "#RemoveTarget": "operations", "#UpgradeAddon": "operations",

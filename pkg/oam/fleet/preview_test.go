@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -100,6 +101,26 @@ func TestWhatARolloutWouldDo(t *testing.T) {
 	require.Equal(t, []row{{"alone", 1, "1.0.0", Skips}, {"held", 1, "1.0.0", Skips}, {"kept", 1, "1.0.0", Skips}, {"llm", 2, "1.0.0", Replaces}, {"llm", 1, "2.0.0", Replaces}, {"old", 1, "1.0.0", Skips}},
 		rows(replaces, err), "only a pool can replace one")
 	require.Equal(t, 3, replaces.Moves(Replaces, Updates))
+
+	placed := func(sc *v1beta1.SpokeCluster) {
+		in("llm")(sc)
+		sc.Annotations = map[string]string{v1beta1.AnnotationPoolMemberPlaced: "2026-12-27T00:00:00Z"}
+	}
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	for _, deletes := range []bool{false, true} {
+		llm := pool("llm", v1beta1.PoolRollingUpdate)
+		llm.Spec.DeleteData = deletes
+		got, err := preview(t, hub(nil, nodes("1.0.0"), nodes("2.0.0"), version("gpu", "1.0.0", nil, planeAt("nodes", "1.0.0")), version("gpu", "3.0.0", nil, planeAt("nodes", "2.0.0")),
+			llm, made("llm-1", "gpu-v1.0.0", placed), claim), v1beta1.ClusterRolloutTarget{Name: "gpu"})
+		require.NoError(t, err)
+		require.Equal(t, Replaces, got.Changes[0].What)
+		require.Equal(t, deletes, got.Changes[0].DeletesData)
+		if deletes {
+			require.Empty(t, got.Data)
+		} else {
+			require.Equal(t, []ClusterData{{Cluster: "llm-1", Claims: []string{"shop/pg-1"}}}, got.Data, "it stays until its data is gone")
+		}
+	}
 
 	newest, err := preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "gpu"})
 	require.NoError(t, err)

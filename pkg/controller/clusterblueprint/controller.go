@@ -493,10 +493,10 @@ func (r *Reconciler) workOut(ctx context.Context, sc *v1beta1.SpokeCluster, rev 
 	}
 	vars, at := readable(sc, spec.StageOf(), params, reads, from)
 	d := Delivery{Plane: p.Name, Revision: rev.Name, Cluster: at, Namespace: spec.Namespace, Outputs: spec.Outputs}
-	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, forCluster); err != nil {
+	if d.Spec, err = fillIn(v1beta1.ApplicationSpec{Components: forCluster, Policies: spec.Policies, Workflow: spec.Workflow}, vars); err != nil {
 		return Delivery{}, err
 	}
-	if d.Spec, err = fillIn(v1beta1.ApplicationSpec{Components: forCluster, Policies: spec.Policies, Workflow: spec.Workflow}, vars); err != nil {
+	if d.Sensitive, err = r.sensitiveReaders(ctx, rev, d.Spec.Components); err != nil {
 		return Delivery{}, err
 	}
 	if d.Spec.Sources, err = applicationSources(rev, vars); err != nil {
@@ -748,7 +748,7 @@ func (r *Reconciler) placeWaiting(ctx context.Context, was, sc *v1beta1.SpokeClu
 	}
 	var failed error
 	err = placeagain.Run(ctx, r.Client, sent, func(app *v1beta1.Application) bool {
-		if app.Status.LatestRevision == nil || slices.Contains(there, client.ObjectKeyFromObject(app)) || !placeagain.Selects(app, record.Labels) {
+		if app.Status.LatestRevision == nil || slices.Contains(there, client.ObjectKeyFromObject(app)) || !placeagain.Selects(ctx, r.Client, app, record) {
 			return false
 		}
 		rev := &v1beta1.ApplicationRevision{}
@@ -896,7 +896,13 @@ func Setup(mgr ctrl.Manager, args core.Args, operations, webhooks bool, admit Ad
 	if err != nil {
 		return err
 	}
-	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	if err := (&Publisher{Client: mgr.GetClient(), Live: mgr.GetAPIReader()}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if err := (&Elsewhere{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		return err
+	}
+	if err := (&Follower{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	recorder := velaevent.NewAPIRecorder(mgr.GetEventRecorderFor("clusterblueprint"))

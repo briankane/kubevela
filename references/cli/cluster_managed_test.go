@@ -552,6 +552,37 @@ func TestAClusterInUseIsNotDestroyed(t *testing.T) {
 	require.Contains(t, errOut, "Applications are still on it: shop/web")
 }
 
+func TestAClusterWithDataIsNotDestroyedUnasked(t *testing.T) {
+	setGlobal(t, &assumeYes, true)
+	made := provisioned(v1beta1.ProvisionDeletionPolicyDelete)
+	h := infraHub(aSpoke("made", made))
+	holdingData(t, h, "made")
+	_, _, err := onCluster(t, h, "delete", "made")
+	exits(t, ui.CodeUsage, err, "data would be lost with cluster made: shop/pg-1. To go ahead all the same, add --delete-data")
+	require.Empty(t, h.spoke(t, "made").Annotations[v1beta1.AnnotationDeleteData])
+	_, errOut, err := onCluster(t, h, "delete", "made", "--delete-data")
+	require.NoError(t, err)
+	require.Contains(t, errOut, "Data will be lost: shop/pg-1")
+	require.False(t, h.has(&v1beta1.SpokeCluster{}, "made"))
+
+	setGlobal(t, &assumeYes, false)
+	h = infraHub(aSpoke("made", made))
+	holdingData(t, h, "made")
+	_, screen, err := typeIntoCluster(t, h, []string{"n"}, "delete", "made")
+	require.Error(t, err)
+	require.Contains(t, screen, "Destroy cluster made, with its data?")
+	require.Empty(t, h.spoke(t, "made").Annotations[v1beta1.AnnotationDeleteData], "nobody agreed to it")
+	_, screen, err = typeIntoCluster(t, h, []string{"y"}, "delete", "made")
+	require.NoError(t, err, screen)
+	require.Contains(t, screen, "vela cluster delete made --delete-data --yes")
+
+	kept := infraHub(aSpoke("made", provisioned(v1beta1.ProvisionDeletionPolicyOrphan)))
+	holdingData(t, kept, "made")
+	setGlobal(t, &assumeYes, true)
+	_, _, err = onCluster(t, kept, "delete", "made")
+	require.NoError(t, err, "it is left running, with its data")
+}
+
 func TestTheyDoWithoutAClusterGateway(t *testing.T) {
 	h := infraHub(aSpoke("data-eu", nil))
 	h.fail = func(verb string, o any) error {

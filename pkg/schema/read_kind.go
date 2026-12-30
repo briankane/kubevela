@@ -39,7 +39,16 @@ func ComponentReadKind(produced map[string]Produced, ref template.Reference) (cu
 	if !propexpr.IsComponent(ref) {
 		return cue.BottomKind, false
 	}
-	_, path := propexpr.Placement(ref)
+	calls, path := propexpr.Placement(ref)
+	if len(calls) == 1 && calls[0] == propexpr.PlaceAll && len(path) > 0 {
+		switch {
+		case len(path) == 1:
+			return cue.ListKind, true
+		case len(path) == 3 && (path[2] == "cluster" || path[2] == "namespace"):
+			return cue.StringKind, true
+		}
+		path = append([]string{path[0]}, path[2:]...)
+	}
 	if len(path) < 2 {
 		return cue.BottomKind, false
 	}

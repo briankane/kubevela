@@ -57,8 +57,10 @@ import (
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/oam/placeagain"
 )
 
@@ -243,7 +245,7 @@ func (r *Reconciler) keep(ctx context.Context, pool *v1beta1.ClusterPool) (recon
 			members, staying = append(members, m), append(staying, m)
 		}
 	case n < 0:
-		picked, held, err := r.pick(ctx, pool, staying, -n, going)
+		picked, held, err := r.pick(ctx, pool, staying, len(staying), -n, going)
 		if err != nil {
 			failed("", err)
 		}
@@ -420,7 +422,7 @@ func (r *Reconciler) place(ctx context.Context, pool *v1beta1.ClusterPool, m *me
 	if err != nil {
 		return false, err
 	}
-	if err := placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool { return placeagain.Selects(app, record.Labels) }); err != nil {
+	if err := placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool { return placeagain.Selects(ctx, r.Client, app, record) }); err != nil {
 		return false, err
 	}
 	return true, r.annotate(ctx, m.spoke, v1beta1.AnnotationPoolMemberPlaced, metav1.Now().UTC().Format(time.RFC3339))
@@ -494,9 +496,22 @@ func (r *Reconciler) stamp(ctx context.Context, m *member, key string) (time.Tim
 	return now, r.annotate(ctx, m.spoke, key, now.Format(time.RFC3339))
 }
 
-// remove takes m out a step at a time: closed to Applications, left by them, and deleted. It takes its own cluster down.
+// kept is what is on those of members that may not go with their data.
+func (r *Reconciler) kept(ctx context.Context, pool *v1beta1.ClusterPool, members ...*v1beta1.SpokeCluster) []*clusterdata.Data {
+	if pool.Spec.DeleteData {
+		return nil
+	}
+	return clusterdata.Kept(ctx, r.Client, clusterdata.AtStake(members))
+}
+
+// remove takes m out a step at a time: closed to Applications, left by them, and deleted. It takes its own cluster down. While
+// there is data on m it goes no further.
 func (r *Reconciler) remove(ctx context.Context, pool *v1beta1.ClusterPool, m *member) error {
 	sc := m.spoke
+	if data := r.kept(ctx, pool, sc); len(data) > 0 {
+		m.message = "waiting, data would be lost: " + data[0].What()
+		return nil
+	}
 	if sc.Annotations[v1beta1.AnnotationPoolMemberDrained] == "" {
 		drained, err := r.drain(ctx, pool, m)
 		if err != nil || !drained {
@@ -608,23 +623,28 @@ func (r *Reconciler) leave(ctx context.Context, m *member) error {
 	return poolmember.Leave(ctx, r.Client, m.spoke)
 }
 
-// pick is which n of the members go: those not ready first, then the newest. One in a rollout stays until that is over, and
-// one that another cluster relies on for as long as it does, unless the whole pool goes. Where too few may go, it says why.
-func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from []*member, n int, all bool) ([]*member, []string, error) {
+// pick is which n of the members in from go: those not ready first, then the newest. One in a rollout stays until that is
+// over, one that another cluster relies on for as long as it does, one that a component needs up to maxHeldReplicas, and
+// one with data on it, unless the whole pool goes. there is how many members the pool has now. Where too few may go, it says why.
+func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from []*member, there, n int, all bool) ([]*member, []string, error) {
 	rank := map[v1beta1.ClusterPoolMemberPhase]int{v1beta1.PoolMemberCreating: 0, v1beta1.PoolMemberJoining: 1, v1beta1.PoolMemberNotReady: 2, v1beta1.PoolMemberReady: 3}
 	from = slices.Clone(from)
 	slices.SortStableFunc(from, func(a, b *member) int {
 		return cmp.Or(cmp.Compare(rank[a.phase], rank[b.phase]), b.spoke.CreationTimestamp.Compare(a.spoke.CreationTimestamp.Time))
 	})
-	fleet := clusterrequires.Fleet{}
+	fleet, counts := clusterrequires.Fleet{}, &minclusters.Fleet{}
 	if !all {
 		var err error
+		if counts, err = minclusters.Load(ctx, r.Client, r.APIReader); err != nil {
+			return nil, nil, err
+		}
 		if fleet, err = clusterrequires.Load(ctx, r.APIReader, pool.Namespace); err != nil {
 			return nil, nil, err
 		}
 	}
 	var out []*member
-	var busy, needed, stay []string
+	var busy, needed, few, stay []string
+	var full []*clusterdata.Data
 	for _, m := range from {
 		if len(out) == n {
 			return out, nil, nil
@@ -643,7 +663,17 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 					needed = append(needed, m.name+", as "+clusterrequires.Says(by))
 					continue
 				}
+				most := pool.Spec.MaxHeldReplicas
+				if by := counts.Keep(m.name); len(by) > 0 && (most == nil || there-len(out) <= int(*most)) {
+					few = append(few, m.name+": "+minclusters.Says(by))
+					continue
+				}
 			}
+			if data := r.kept(ctx, pool, m.spoke); len(data) > 0 {
+				full = append(full, data...)
+				continue
+			}
+			counts.Gone(m.name)
 		}
 		out = append(out, m)
 	}
@@ -655,6 +685,12 @@ func (r *Reconciler) pick(ctx context.Context, pool *v1beta1.ClusterPool, from [
 	}
 	if len(needed) > 0 {
 		stay = append(stay, "can't remove clusters that others require: "+strings.Join(needed, "; "))
+	}
+	if len(few) > 0 {
+		stay = append(stay, "can't remove "+strings.Join(few, "; "))
+	}
+	if len(full) > 0 {
+		stay = append(stay, "can't remove clusters with data on them: "+clusterdata.Says(full)+": spec.deleteData overrides this")
 	}
 	return out, stay, nil
 }

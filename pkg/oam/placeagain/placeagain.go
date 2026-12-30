@@ -21,6 +21,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -33,6 +35,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/policy"
 )
 
 // Record is what cluster-gateway knows a cluster by, whose labels topologies select on. It is nil for one it does not know.
@@ -44,18 +47,75 @@ func Record(ctx context.Context, cli client.Reader, cluster string) (*corev1.Sec
 	return s, nil
 }
 
-// Selects says whether a topology of app picks a cluster with these labels.
-func Selects(app *v1beta1.Application, of map[string]string) bool {
-	for _, p := range app.Spec.Policies {
-		if p.Type != v1alpha1.TopologyPolicyType || p.Properties == nil {
-			continue
+// Selects says whether a topology of app picks the cluster that record is of, by its labels, or as one of an environment or
+// target of its project.
+func Selects(ctx context.Context, cli client.Client, app *v1beta1.Application, record *corev1.Secret) bool {
+	return slices.ContainsFunc(app.Spec.Policies, func(p v1beta1.AppPolicy) bool {
+		spec := finds(p)
+		switch {
+		case spec == nil:
+			return false
+		case !ByProject(spec):
+			return labels.SelectorFromSet(policy.GetClusterLabelSelectorInTopology(spec)).Matches(labels.Set(record.Labels))
 		}
-		var place v1alpha1.Placement
-		if json.Unmarshal(p.Properties.Raw, &place) == nil && place.ClusterLabelSelector != nil && labels.SelectorFromSet(place.ClusterLabelSelector).Matches(labels.Set(of)) {
-			return true
-		}
+		at, err := policy.ComesTo(ctx, cli, app.Namespace, p)
+		return err == nil && slices.ContainsFunc(at, func(place string) bool { return ClusterOf(place) == record.Name })
+	})
+}
+
+// AsksProject says whether a topology of app goes by its project's environments or targets, which follow a cluster's labels a
+// little later than the cluster has them.
+func AsksProject(app *v1beta1.Application) bool {
+	return slices.ContainsFunc(app.Spec.Policies, func(p v1beta1.AppPolicy) bool {
+		spec := finds(p)
+		return spec != nil && ByProject(spec)
+	})
+}
+
+// ByProject says whether spec goes by a project's environments or targets.
+func ByProject(spec *v1alpha1.TopologyPolicySpec) bool {
+	return spec.Environment != "" || spec.Targets != nil
+}
+
+// finds is p's topology if it finds its clusters by itself, and nil otherwise.
+func finds(p v1beta1.AppPolicy) *v1alpha1.TopologyPolicySpec {
+	spec := &v1alpha1.TopologyPolicySpec{}
+	if p.Type != v1alpha1.TopologyPolicyType || p.Properties == nil || json.Unmarshal(p.Properties.Raw, spec) != nil || !policy.Finds(spec) {
+		return nil
 	}
-	return false
+	return spec
+}
+
+// ClusterOf is the cluster of one of a TopologyPlaces' places.
+func ClusterOf(place string) string {
+	cluster, _, _ := strings.Cut(place, "/")
+	return cluster
+}
+
+// Changed says whether a topology of app comes to other places now than when a step last deployed by it. A cluster that it
+// comes to since counts if joins says so, and one that it no longer comes to if leaves does. One that comes to nothing now is
+// passed over: there is nowhere for its components to go.
+func Changed(ctx context.Context, cli client.Client, app *v1beta1.Application, joins, leaves func(cluster string, byProject bool) bool) bool {
+	return slices.ContainsFunc(app.Status.Topologies, func(was common.TopologyPlaces) bool {
+		i := slices.IndexFunc(app.Spec.Policies, func(p v1beta1.AppPolicy) bool { return p.Name == was.Name })
+		if i < 0 {
+			return false
+		}
+		spec := finds(app.Spec.Policies[i])
+		if spec == nil {
+			return false
+		}
+		now, err := policy.ComesTo(ctx, cli, app.Namespace, app.Spec.Policies[i])
+		if err != nil || len(now) == 0 {
+			return false
+		}
+		other := func(a, b []string, counts func(string, bool) bool) bool {
+			return slices.ContainsFunc(a, func(place string) bool {
+				return !slices.Contains(b, place) && counts(ClusterOf(place), ByProject(spec))
+			})
+		}
+		return other(now, was.Places, joins) || other(was.Places, now, leaves)
+	})
 }
 
 // StartedSince says whether run started after at.

@@ -358,6 +358,10 @@ type SpokeClusterStatus struct {
 	// +optional
 	LastProbeTime *metav1.Time `json:"lastProbeTime,omitempty"`
 
+	// UnansweredSince is since when the spoke has not answered at all. One that refuses the hub has answered.
+	// +optional
+	UnansweredSince *metav1.Time `json:"unansweredSince,omitempty"`
+
 	// Cloud is the spoke's control plane as the cloud sees it, for a provider
 	// spoke. cluster-gateway shows the last DescribeCluster answer on the
 	// ClusterGateway object, and the controller copies it here at each
@@ -431,6 +435,13 @@ type SpokeClusterStatus struct {
 // AnnotationBreakRequirements set to "true" on a SpokeCluster lets it be detached, or given another blueprint or revision,
 // although other clusters require it as it is.
 const AnnotationBreakRequirements = "cluster.oam.dev/break-requirements"
+
+// AnnotationDeleteData set to "true" on a SpokeCluster lets its cluster be deleted with the data on it.
+const AnnotationDeleteData = "cluster.oam.dev/delete-data"
+
+// AnnotationDisposableData set to "true" on a volume claim, or on a namespace for all of its claims, says that what is in it
+// may go with the cluster.
+const AnnotationDisposableData = "cluster.oam.dev/disposable-data"
 
 // SpokeClusterRequirement is what one entry of a blueprint's requires came to for a cluster.
 type SpokeClusterRequirement struct {

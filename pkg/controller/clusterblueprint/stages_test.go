@@ -18,6 +18,7 @@ package clusterblueprint
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -216,6 +217,12 @@ func TestTakenDownOnceLost(t *testing.T) {
 	require.Equal(t, unreached, planeStatus(e.spoke().Status.Planes, "net").Message)
 
 	cut(lostAfter + time.Minute)
+	e.away = errors.New("no answer")
+	e.once()
+	require.Contains(t, e.spoke().Status.Health.Message, "deletion blocked: data would be lost: can't tell: no answer")
+	e.change(func(sc *v1beta1.SpokeCluster) {
+		metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationDeleteData, "true")
+	})
 	e.goes()
 	require.Nil(t, e.cm(e.ns+"-eks"))
 	require.NotNil(t, e.cm("cni"), "nobody could be asked to delete it")
@@ -237,6 +244,36 @@ func TestTakenDownWithApplications(t *testing.T) {
 	metav1.SetMetaDataAnnotation(&sc.ObjectMeta, v1beta1.AnnotationPoolMemberDrained, "now")
 	require.NoError(t, e.Update(context.Background(), sc))
 	e.goes()
+}
+
+// A cluster is not destroyed with data on it. Once it is on its way, whether it answers says nothing.
+func TestTakenDownWithData(t *testing.T) {
+	e := provisioned(t, v1beta1.ProvisionDeletionPolicyDelete)
+	e.claims = []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}}
+	require.NoError(t, e.Delete(context.Background(), e.spoke()))
+	e.once()
+	require.Contains(t, e.spoke().Status.Health.Message, "deletion blocked: data would be lost: team/pg-1")
+	require.Nil(t, e.cm("cni").DeletionTimestamp)
+
+	e.claims = nil
+	e.hold(e.ns+"-eks", true)
+	for i := 0; i < 20 && e.cm(e.ns+"-eks").DeletionTimestamp == nil; i++ {
+		e.once()
+	}
+	e.away = errors.New("no answer")
+	e.once()
+	require.Contains(t, e.spoke().Status.Health.Message, "deleting: plane ")
+	e.hold(e.ns+"-eks", false)
+	e.goes()
+}
+
+// One that is left running keeps its data.
+func TestLeftRunningWithData(t *testing.T) {
+	e := provisioned(t, v1beta1.ProvisionDeletionPolicyOrphan)
+	e.away = errors.New("no answer")
+	require.NoError(t, e.Delete(context.Background(), e.spoke()))
+	e.once()
+	require.True(t, e.gone())
 }
 
 // A blueprint is for a cluster that is there, or for one that is not.

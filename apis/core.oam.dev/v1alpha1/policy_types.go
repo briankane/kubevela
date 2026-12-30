@@ -41,6 +41,42 @@ type TopologyPolicySpec struct {
 	// Namespace is the target namespace to deploy in the selected clusters.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// MinClusters is how many clusters each component needs. With fewer it runs where it can, and the
+	// Application's status says so. Exclusive to Clusters.
+	// +optional
+	MinClusters *int `json:"minClusters,omitempty"`
+	// MaxClusters is how many clusters each component may be on, which KubeVela then chooses. Exclusive to Clusters.
+	// +optional
+	MaxClusters *int `json:"maxClusters,omitempty"`
+	// StartElsewhereAfter is how long one of the clusters it is on may not answer before a component with maxClusters starts on
+	// another, such as 10m, or never. One that may have data there stays. It is on more than maxClusters if the cluster was up
+	// all along, until that answers. 5m by default.
+	// +optional
+	StartElsewhereAfter string `json:"startElsewhereAfter,omitempty"`
+	// Components are those whose clusters differ from the others'. Exclusive to Clusters.
+	// +optional
+	Components []ComponentClusters `json:"components,omitempty"`
+}
+
+// ComponentClusters is which clusters of a topology one component goes to, and how many.
+type ComponentClusters struct {
+	// Name is the component's.
+	Name string `json:"name"`
+	// MinClusters takes the place of the topology's.
+	// +optional
+	MinClusters *int `json:"minClusters,omitempty"`
+	// MaxClusters takes the place of the topology's.
+	// +optional
+	MaxClusters *int `json:"maxClusters,omitempty"`
+	// StartElsewhereAfter takes the place of the topology's.
+	// +optional
+	StartElsewhereAfter string `json:"startElsewhereAfter,omitempty"`
+	// ClusterLabelSelector are labels a cluster needs for this component, besides what the topology asks.
+	// +optional
+	ClusterLabelSelector map[string]string `json:"clusterLabelSelector,omitempty"`
+	// With is the component whose clusters it shares. Exclusive to every other choice.
+	// +optional
+	With string `json:"with,omitempty"`
 }
 
 // Placement describes which clusters to be selected in this topology

@@ -79,6 +79,12 @@ var _ = Describe("vela-cluster-core", func() {
 		Expect(rulesFor(cr, "clusterpools")).To(ConsistOf(HaveField("Verbs", ConsistOf("list"))))
 	})
 
+	It("may read what keeps a cluster from being deleted", func() {
+		cr := get(objects("kubevela", gateOn), "ClusterRole", "", "kubevela-vela-core:cluster-core")
+		Expect(rulesFor(cr, "applications")).To(ConsistOf(HaveField("Verbs", ConsistOf("get", "list"))))
+		Expect(rulesFor(cr, "managedclusters")).To(ConsistOf(HaveField("Verbs", ConsistOf("get"))))
+	})
+
 	It("gets Secrets only in the allowlisted namespaces when kubeconfigSecretNamespaces is set", func() {
 		objs := objects("kubevela", gateOn, "clusterCore.kubeconfigSecretNamespaces={team-a}")
 		Expect(rulesFor(get(objs, "ClusterRole", "", "kubevela-vela-core:cluster-core"), "secrets")).To(BeEmpty())

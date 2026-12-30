@@ -30,6 +30,7 @@ import (
 
 	"cuelang.org/go/cue"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -93,6 +94,7 @@ func newHub(t *testing.T, objs ...client.Object) *hub {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, corev1.AddToScheme(s))
 	h := &hub{T: t, memory: memory{values: map[string]string{}}, step: "one", session: "abc", who: "ann", def: "vela-system"}
 	h.fails = func(string, runtime.Object) error { return nil }
 	wrote := func(verb string, o client.Object) error {
@@ -246,6 +248,36 @@ func want0(c Cluster) string {
 	return fmt.Sprint(c, i)
 }
 
+func TestWhetherAClusterHasData(t *testing.T) {
+	claim := func(ns, name string, phase corev1.PersistentVolumeClaimPhase) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Status: corev1.PersistentVolumeClaimStatus{Phase: phase}}
+	}
+	h := newHub(t, cluster("eu-1"), claim("shop", "pg-1", corev1.ClaimBound), claim("blog", "draft", corev1.ClaimPending))
+	for params, want := range map[string]ClusterData{
+		`name: "eu-1"`:                         {Found: true, Data: true, Claims: []Named{{Name: "pg-1", Namespace: "shop"}}, Message: "shop/pg-1"},
+		`{name: "eu-1", namespaces: ["shop"]}`: {Found: true, Data: true, Claims: []Named{{Name: "pg-1", Namespace: "shop"}}, Message: "shop/pg-1"},
+		`{name: "eu-1", namespaces: ["blog"]}`: {Found: true, Claims: []Named{}},
+		`name: "eu-2"`:                         {Data: true, Claims: []Named{}, Message: "there is no cluster eu-2 in namespace infra"},
+	} {
+		var got ClusterData
+		h.good(`do: fleet.#ClusterData & {$params: `+params+`}`, &got)
+		require.Equal(t, want, got, params)
+	}
+	h.fails = func(verb string, o runtime.Object) error {
+		if _, is := o.(*corev1.PersistentVolumeClaimList); is {
+			return errors.New("no answer")
+		}
+		return nil
+	}
+	var got ClusterData
+	h.good(`do: fleet.#ClusterData & {$params: name: "eu-1"}`, &got)
+	require.Equal(t, ClusterData{Found: true, Data: true, Claims: []Named{}, Message: "can't tell: no answer"}, got)
+
+	quiet := cluster("eu-1")
+	quiet.Status.UnansweredSince = ptr.To(metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)))
+	require.Equal(t, "2026-01-02T03:04:05Z", clusterOf(quiet).UnansweredSince)
+}
+
 func TestReadingABlueprint(t *testing.T) {
 	bp := &v1beta1.ClusterBlueprint{ObjectMeta: meta("standard", nil), Status: v1alpha1.PublishedStatus{LatestRevision: "standard-v10.0.0"}}
 	objs := []client.Object{bp}
@@ -264,7 +296,7 @@ func TestReadingABlueprint(t *testing.T) {
 
 // calledFor is each function with parameters that it takes.
 var calledFor = map[string]string{
-	"#GetCluster": `name: "eu-1"`, "#ListClusters": `{}`, "#GetBlueprint": `name: "standard"`,
+	"#GetCluster": `name: "eu-1"`, "#ListClusters": `{}`, "#ClusterData": `name: "eu-1"`, "#GetBlueprint": `name: "standard"`,
 	"#CurrentRollout": `{}`, "#SelectClusters": `{}`, "#MoveClusters": `clusters: ["eu-1"]`, "#WaitClusters": `timeout: "1m"`, "#RollClusters": `timeout: "1m"`, "#UndoRollout": `timeout: "1m"`,
 	"#StartRollout": `blueprint: "standard"`, "#GetRollout": `name: "r"`, "#WaitRollout": `name: "r"`, "#RunRollout": `blueprint: "standard"`,
 	"#GetPool": `name: "web"`, "#ListPools": `{}`, "#ScalePool": `{name: "web", replicas: 5}`, "#WaitPool": `name: "web"`, "#ScalePoolAndWait": `{name: "web", replicas: 5}`,

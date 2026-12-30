@@ -1,0 +1,245 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package application
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+func TestPlacementsAreReported(t *testing.T) {
+	af := &appfile.Appfile{
+		Components: []common.ApplicationComponent{{Name: "website"}, {Name: "worker"}},
+		Policies:   []v1beta1.AppPolicy{{Name: "prod"}, {Name: "dev"}},
+	}
+	on := func(component, topology string, least int, clusters ...string) common.ComponentPlacement {
+		return common.ComponentPlacement{Component: component, Topology: topology, MinClusters: least, Clusters: clusters}
+	}
+	status := &common.AppStatus{}
+	report := func(run ...recordedPlacement) corev1.ConditionStatus {
+		h := &AppHandler{}
+		for _, r := range run {
+			h.placements.record(r.topologies, r.components, r.at)
+		}
+		h.reportPlacements(af, status)
+		return status.GetCondition(enoughClustersCondition).Status
+	}
+	both := []string{"website", "worker"}
+
+	require.Equal(t, corev1.ConditionUnknown, report(), "nothing is counted")
+	require.Nil(t, status.Placements)
+
+	require.Equal(t, corev1.ConditionFalse, report(
+		recordedPlacement{[]string{"prod"}, both, []common.ComponentPlacement{on("website", "prod", 2, "a"), on("worker", "prod", 1, "a")}},
+		recordedPlacement{[]string{"dev"}, both, []common.ComponentPlacement{on("website", "dev", 1, "d")}}))
+	require.Equal(t, "website: 1 of 2 clusters", status.GetCondition(enoughClustersCondition).Message)
+	require.Equal(t, []common.ComponentPlacement{on("website", "dev", 1, "d"), on("website", "prod", 2, "a"), on("worker", "prod", 1, "a")}, status.Placements)
+
+	require.Equal(t, corev1.ConditionFalse, report(), "a reconcile with no deploy step keeps what is there")
+	require.Len(t, status.Placements, 3)
+
+	require.Equal(t, corev1.ConditionTrue, report(recordedPlacement{[]string{"prod"}, []string{"website"}, []common.ComponentPlacement{on("website", "prod", 2, "a", "b")}}))
+	require.Len(t, status.Placements, 3, "worker was not in that step")
+
+	report(recordedPlacement{[]string{"dev"}, both, nil})
+	require.Len(t, status.Placements, 2, "dev counts nothing any more")
+
+	af.Components = af.Components[:1]
+	report()
+	require.Equal(t, []common.ComponentPlacement{on("website", "prod", 2, "a", "b")}, status.Placements)
+	af.Policies = nil
+	report()
+	require.Nil(t, status.Placements)
+}
+
+func TestWhereTopologiesCameToIsReported(t *testing.T) {
+	topology := func(name string) v1beta1.AppPolicy { return v1beta1.AppPolicy{Name: name, Type: "topology"} }
+	af := &appfile.Appfile{Policies: []v1beta1.AppPolicy{topology("prod"), topology("dev")}}
+	status := &common.AppStatus{}
+	report := func(came ...common.TopologyPlaces) []common.TopologyPlaces {
+		h := &AppHandler{}
+		applicationPlacements{h}.Came(came)
+		h.reportPlacements(af, status)
+		return status.Topologies
+	}
+	prod, dev := common.TopologyPlaces{Name: "prod", Places: []string{"a", "b"}}, common.TopologyPlaces{Name: "dev", Places: []string{"d"}}
+	require.Empty(t, report())
+	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(prod, dev))
+	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(), "a reconcile with no deploy step keeps what is there")
+	prod.Places = []string{"a"}
+	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(prod))
+	af.Policies = af.Policies[:1]
+	require.Equal(t, []common.TopologyPlaces{prod}, report())
+}
+
+// leavingKeeper has what it is given, and deletes it from cli.
+type leavingKeeper struct {
+	resourcekeeper.ResourceKeeper
+	cli     client.Client
+	managed map[string][]v1beta1.ManagedResource
+	deleted []string
+}
+
+func (k *leavingKeeper) RecordedComponentResources(component string) []v1beta1.ManagedResource {
+	return k.managed[component]
+}
+
+func (k *leavingKeeper) Delete(ctx context.Context, all []*unstructured.Unstructured, _ ...resourcekeeper.DeleteOption) error {
+	for _, o := range all {
+		k.deleted = append(k.deleted, oam.GetCluster(o)+"/"+o.GetName())
+		if err := k.cli.Delete(ctx, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestAComponentLeavesItsClusters(t *testing.T) {
+	multicluster.ClusterGatewaySecretNamespace = "vela-system"
+	ctx := context.Background()
+	objects := []client.Object{}
+	for _, name := range []string{"a", "b"} {
+		objects = append(objects, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "vela-system",
+			Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate"}}, Data: map[string][]byte{"endpoint": []byte("https://" + name)}})
+	}
+	on := func(name, cluster string, skip bool) v1beta1.ManagedResource {
+		objects = append(objects, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name}})
+		return v1beta1.ManagedResource{SkipGC: skip, ClusterObjectReference: common.ClusterObjectReference{Cluster: cluster,
+			ObjectReference: corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Namespace: "shop", Name: name}}}
+	}
+	keeper := &leavingKeeper{managed: map[string][]v1beta1.ManagedResource{
+		"db":  {on("db-a", "a", false), on("db-a-kept", "a", true), on("db-b", "b", false)},
+		"web": {on("web-a", "a", false)},
+	}}
+	keeper.cli = fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(objects...).Build()
+	h := &AppHandler{Client: keeper.cli, resourceKeeper: keeper, app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop"}}}
+	h.app.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a"}, Leaving: []string{"gone"}}}
+	af := &appfile.Appfile{Components: []common.ApplicationComponent{{Name: "db"}}, Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology"}}}
+
+	applicationPlacements{h}.Record([]string{"prod"}, []string{"db"}, []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"b"}}})
+	require.Equal(t, []string{"a", "gone"}, applicationPlacements{h}.Was()[0].Leaving)
+	h.reportPlacements(af, &h.app.Status)
+	require.Equal(t, []string{"a", "gone"}, h.app.Status.Placements[0].Leaving)
+
+	h.services = []common.ApplicationComponentStatus{{Name: "db", Cluster: "a"}}
+	still, err := h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.False(t, still)
+	require.Empty(t, keeper.deleted, "this run had something else put it there")
+	require.Equal(t, []string{"a"}, h.app.Status.Placements[0].Leaving, "there is nothing to wait for of a cluster that is gone")
+
+	h.services = nil
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.True(t, still)
+	require.Equal(t, []string{"a/db-a"}, keeper.deleted, "web, what is never removed, and what is on b stay")
+
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.False(t, still)
+	require.Empty(t, h.app.Status.Placements[0].Leaving)
+
+	// Another topology has it on a all the same.
+	h.app.Status.Placements[0].Leaving = []string{"a"}
+	af.Policies = append(af.Policies, v1beta1.AppPolicy{Name: "more", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(`{"clusters":["a"]}`)}})
+	keeper.managed["db"] = keeper.managed["web"]
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.False(t, still)
+	require.Equal(t, []string{"a/db-a"}, keeper.deleted)
+}
+
+func TestMayLeave(t *testing.T) {
+	a := applicationPlacements{&AppHandler{app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{oam.AnnotationMoveOff: "db/a, web/b"}}}}}
+	require.True(t, a.MayLeave("db", "a"))
+	require.True(t, a.MayLeave("web", "b"))
+	require.False(t, a.MayLeave("db", "b"))
+	a.h.app.Annotations = nil
+	require.False(t, a.MayLeave("db", "a"))
+}
+
+func TestWhereAComponentHasNoData(t *testing.T) {
+	ctx := context.Background()
+	quiet := metav1.Now()
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	for name, tc := range map[string]struct {
+		topology    string
+		ended       time.Duration
+		was, want   []string
+		quiet, data bool
+		again       time.Duration
+	}{
+		"none is there":                 {ended: time.Hour, want: []string{"a"}},
+		"some is":                       {ended: time.Hour, was: []string{"a"}, data: true},
+		"it is too soon to tell":        {ended: time.Second, again: settled - time.Second},
+		"too soon, and it stays anyway": {ended: time.Second, topology: `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1,"startElsewhereAfter":"never"}`},
+		"a cluster that doesn't answer": {ended: time.Hour, quiet: true},
+		"the same, seen to have none":   {ended: time.Hour, quiet: true, was: []string{"a"}, want: []string{"a"}},
+		"one that stays anyway":         {ended: time.Hour, was: []string{"a"}, topology: `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1,"startElsewhereAfter":"never"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}}
+			if tc.quiet {
+				sc.Status.UnansweredSince = &quiet
+			}
+			objects := []client.Object{sc}
+			if tc.data {
+				objects = append(objects, claim.DeepCopy())
+			}
+			if tc.topology == "" {
+				tc.topology = `{"clusterLabelSelector":{"env":"prod"},"maxClusters":1}`
+			}
+			h := &AppHandler{Client: fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(objects...).Build(), app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop"}}}
+			af := &appfile.Appfile{Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(tc.topology)}}}}
+			// b has no SpokeCluster, so nobody would know if it stopped answering.
+			status := &common.AppStatus{Workflow: &common.WorkflowStatus{Finished: true, EndTime: metav1.NewTime(time.Now().Add(-tc.ended))},
+				Placements: []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a", "b"}, WithoutData: tc.was}}}
+			require.InDelta(t, tc.again, h.lookForData(ctx, af, status), float64(2*time.Second))
+			require.Equal(t, tc.want, status.Placements[0].WithoutData)
+		})
+	}
+}
+
+func TestLeavingAClusterThatDoesntAnswerWaits(t *testing.T) {
+	quiet := metav1.Now()
+	h := &AppHandler{Client: fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(
+		&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}, Status: v1beta1.SpokeClusterStatus{UnansweredSince: &quiet}}).Build(),
+		app: &v1beta1.Application{}}
+	status := &common.AppStatus{Placements: []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"b"}, Leaving: []string{"a"}}}}
+	still, err := h.leaveClusters(context.Background(), &appfile.Appfile{}, status)
+	require.NoError(t, err)
+	require.False(t, still, "nothing to look at again soon for")
+	require.Equal(t, []string{"a"}, status.Placements[0].Leaving)
+}

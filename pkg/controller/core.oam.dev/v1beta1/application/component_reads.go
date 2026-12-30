@@ -17,8 +17,10 @@ limitations under the License.
 package application
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -67,6 +69,12 @@ type componentReadDelivery struct {
 	placements func() []common.ApplicationComponentStatus
 	// appNamespace is what an empty placement namespace means.
 	appNamespace string
+	// going is every place that deploy steps have a component go in this reconcile. Nil is none.
+	going func(component string) []common.ComponentPlace
+	// was is every place where status says a component has been healthy. Nil is none.
+	was func(component string) []common.ComponentPlace
+	// counted are the entries of status.placements about a component. Nil is none.
+	counted func(component string) []common.ComponentPlacement
 	// clusterRegistered reports whether a cluster a read names is registered.
 	// Nil takes every cluster as registered.
 	clusterRegistered func(ctx context.Context, cluster string) bool
@@ -82,6 +90,8 @@ type componentReadDelivery struct {
 	// reads holds each component's parsed reads, keyed by its properties, for the
 	// same reason.
 	reads map[string][]sources.ComponentRead
+	// short is, by reader and its place, why the places it was last delivered are not all there are to be.
+	short map[string]string
 	cc    *cue.Context
 }
 
@@ -92,7 +102,7 @@ func newComponentReadDelivery(enabled bool, appNamespace string,
 		enabled:      enabled,
 		appNamespace: appNamespace, placements: placements, objects: objects,
 		fetched: map[string]fetchedObjects{}, views: map[string]map[string]interface{}{},
-		reads: map[string][]sources.ComponentRead{}, cc: cuecontext.New(),
+		reads: map[string][]sources.ComponentRead{}, short: map[string]string{}, cc: cuecontext.New(),
 	}
 }
 
@@ -118,6 +128,7 @@ func (d *componentReadDelivery) deliver(ctx context.Context, comp common.Applica
 	}
 
 	scope := map[string]interface{}{}
+	var short string
 	for _, r := range reads {
 		producer, ok := byName[r.Producer]
 		if !ok {
@@ -132,13 +143,123 @@ func (d *componentReadDelivery) deliver(ctx context.Context, comp common.Applica
 		if err != nil {
 			return nil, err
 		}
+		if target.All {
+			all, missing, err := d.everyPlace(ctx, producer)
+			if err != nil {
+				return nil, err
+			}
+			qualified, _ := entry[celengine.QualifiedKey].(map[string]interface{})
+			if qualified == nil {
+				qualified = map[string]interface{}{}
+				entry[celengine.QualifiedKey] = qualified
+			}
+			qualified[propexpr.PlaceAll] = all
+			if len(missing) > 0 {
+				short = fmt.Sprintf("waiting to read component %q in %s too, once it is healthy there", r.Producer, strings.Join(missing, ", "))
+			}
+			continue
+		}
 		v, err := d.resolve(ctx, comp.Name, producer, target, cluster, ns)
 		if err != nil {
 			return nil, err
 		}
 		placeAlong(entry, r.Placement, v)
 	}
+	d.mu.Lock()
+	d.short[d.readerKey(comp, cluster, ns)] = short
+	d.mu.Unlock()
 	return scope, nil
+}
+
+func (d *componentReadDelivery) readerKey(comp common.ApplicationComponent, cluster, ns string) string {
+	return strings.Join([]string{comp.Name, comp.ReplicaKey, d.label(cluster, ns)}, "/")
+}
+
+// shortOf is why comp, as last rendered for cluster/ns, has to be rendered again: a component it reads in every place was not
+// up in all of them. It is empty where it was.
+func (d *componentReadDelivery) shortOf(comp common.ApplicationComponent, cluster, ns string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.short[d.readerKey(comp, cluster, ns)]
+}
+
+// everyPlace is what a read of every place of producer gives, sorted by cluster and namespace: those where it has been healthy.
+// missing are the others that it is in. It has to be in as many clusters as it needs first, or in one.
+func (d *componentReadDelivery) everyPlace(ctx context.Context, producer common.ApplicationComponent) (all []interface{}, missing []string, err error) {
+	up, missing := d.places(producer.Name)
+	clusters, need := map[string]bool{}, 1
+	for _, p := range up {
+		clusters[p.Cluster] = true
+	}
+	if d.counted != nil {
+		for _, c := range d.counted(producer.Name) {
+			need = max(need, c.MinClusters)
+		}
+	}
+	if len(clusters) < need {
+		return nil, nil, sources.ComponentReadNotReady{Reason: fmt.Sprintf("waiting for component %q to be healthy in %d cluster(s): it is in %d",
+			producer.Name, need, len(clusters))}
+	}
+	for _, p := range up {
+		view, err := d.read(ctx, producer, p.Cluster, p.Namespace)
+		if err != nil {
+			return nil, nil, err
+		}
+		place := map[string]interface{}{"cluster": p.Cluster, "namespace": p.Namespace}
+		for k, v := range view {
+			place[k] = v
+		}
+		all = append(all, place)
+	}
+	return all, missing, nil
+}
+
+// places are where a component is, as up, those where it is or has been healthy, and missing, the rest. A cluster it is leaving
+// is in neither.
+func (d *componentReadDelivery) places(component string) (up []common.ComponentPlace, missing []string) {
+	var was, now []common.ComponentPlace
+	if d.was != nil {
+		was = d.was(component)
+	}
+	going := map[common.ComponentPlace]bool{}
+	if d.going != nil {
+		for _, p := range d.going(component) {
+			p.Namespace = d.namespace(p.Namespace)
+			going[p] = true
+			now = append(now, p)
+		}
+	}
+	for _, p := range d.placedAt(component) {
+		now = append(now, common.ComponentPlace{Cluster: normaliseCluster(p[0]), Namespace: d.namespace(p[1])})
+	}
+	slices.SortFunc(now, func(a, b common.ComponentPlace) int {
+		return cmp.Or(cmp.Compare(a.Cluster, b.Cluster), cmp.Compare(a.Namespace, b.Namespace))
+	})
+	for _, p := range slices.Compact(now) {
+		if !going[p] && d.leaves(component, p.Cluster) {
+			continue
+		}
+		if svc, placed := d.placedHere(component, p.Cluster, p.Namespace); placed && svc.Healthy || slices.Contains(was, p) {
+			up = append(up, p)
+			continue
+		}
+		missing = append(missing, d.label(p.Cluster, p.Namespace))
+	}
+	return up, missing
+}
+
+// leaves is whether a component is on its way off cluster.
+func (d *componentReadDelivery) leaves(component, cluster string) bool {
+	leaving := false
+	if d.counted != nil {
+		for _, p := range d.counted(component) {
+			if slices.Contains(p.Clusters, cluster) {
+				return false
+			}
+			leaving = leaving || slices.Contains(p.Leaving, cluster)
+		}
+	}
+	return leaving
 }
 
 // readsOf is comp's reads, parsed once per reconcile. A component with no $( )
@@ -299,6 +420,11 @@ func (d *componentReadDelivery) view(ctx context.Context, producer common.Applic
 		return nil, sources.ComponentReadNotReady{Reason: fmt.Sprintf("waiting for component %q in %s to be healthy",
 			producer.Name, d.label(cluster, ns))}
 	}
+	return d.read(ctx, producer, cluster, ns)
+}
+
+// read is view, whether or not the producer is healthy.
+func (d *componentReadDelivery) read(ctx context.Context, producer common.ApplicationComponent, cluster, ns string) (map[string]interface{}, error) {
 	objs, err := d.fetch(ctx, producer.Name, cluster, ns)
 	if err != nil {
 		return nil, err
@@ -476,8 +602,49 @@ func (h *AppHandler) componentReads() *componentReadDelivery {
 				return delivery.placementObjects(ctx, component, cluster, ns, counts)
 			})
 		h.readDelivery.clusterRegistered = h.clusterRegistered()
+		h.readDelivery.going = func(component string) []common.ComponentPlace {
+			h.placements.mu.Lock()
+			defer h.placements.mu.Unlock()
+			return slices.Clone(h.placements.going[component])
+		}
+		wasUp := slices.Clone(h.app.Status.ReadPlaces)
+		h.readDelivery.was = func(component string) []common.ComponentPlace {
+			for _, p := range wasUp {
+				if p.Component == component {
+					return p.Places
+				}
+			}
+			return nil
+		}
+		h.readDelivery.counted = func(component string) []common.ComponentPlacement {
+			return slices.DeleteFunc(applicationPlacements{h}.Was(), func(p common.ComponentPlacement) bool { return p.Component != component })
+		}
 	})
 	return h.readDelivery
+}
+
+// reportReadPlaces brings status.readPlaces up to where the components that others read in every place are. Until the workflow is
+// over, a place it hasn't come to yet is kept.
+func (h *AppHandler) reportReadPlaces(af *appfile.Appfile, status *common.AppStatus, over bool) {
+	d := h.componentReads()
+	var all []common.ComponentPlaces
+	for _, dep := range af.Dependencies {
+		if !dep.EveryPlace || slices.ContainsFunc(all, func(p common.ComponentPlaces) bool { return p.Component == dep.DependsOn }) {
+			continue
+		}
+		places, _ := d.places(dep.DependsOn)
+		if !over {
+			for _, p := range d.was(dep.DependsOn) {
+				if !slices.Contains(places, p) && !d.leaves(dep.DependsOn, p.Cluster) {
+					places = append(places, p)
+				}
+			}
+		}
+		if len(places) > 0 {
+			all = append(all, common.ComponentPlaces{Component: dep.DependsOn, Places: places})
+		}
+	}
+	status.ReadPlaces = all
 }
 
 // componentObjects fetches a component's applied objects at one placement, live,

@@ -53,6 +53,7 @@ var Roots = []celengine.Root{
 	{Name: propexpr.ComponentIdent, QualifiedAt: 1, Qualifiers: []celengine.Qualifier{
 		{Name: propexpr.PlaceCluster},
 		{Name: propexpr.PlaceNamespace},
+		{Name: propexpr.PlaceAll, NoArgument: true},
 	}},
 	{Name: propexpr.ContextIdent},
 	{Name: propexpr.SourceIdent},

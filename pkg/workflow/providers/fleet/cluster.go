@@ -18,12 +18,14 @@ package fleet
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
@@ -34,6 +36,7 @@ type Cluster struct {
 	Namespace          string            `json:"namespace"`
 	Labels             map[string]string `json:"labels"`
 	Connection         string            `json:"connection"`
+	UnansweredSince    string            `json:"unansweredSince"`
 	Blueprint          ClusterBlueprint  `json:"blueprint"`
 	AssignedRevision   string            `json:"assignedRevision"`
 	DispatchedRevision string            `json:"dispatchedRevision"`
@@ -77,7 +80,7 @@ type Clusters struct {
 }
 
 func clusterOf(sc *v1beta1.SpokeCluster) Cluster {
-	out := Cluster{Name: sc.Name, Namespace: sc.Namespace, Labels: map[string]string{}, Connection: string(sc.Status.Connection),
+	out := Cluster{Name: sc.Name, Namespace: sc.Namespace, Labels: map[string]string{}, Connection: string(sc.Status.Connection), UnansweredSince: stamp(sc.Status.UnansweredSince),
 		AssignedRevision: sc.Assigned(), DispatchedRevision: sc.Status.DispatchedRevision, Planes: []ClusterPlane{},
 		Pool: sc.Labels[v1beta1.LabelClusterPool], Index: clusterpool.Index(sc)}
 	for k, v := range sc.Labels {
@@ -135,6 +138,49 @@ func ListClusters(ctx context.Context, params *oamprovidertypes.Params[Listed]) 
 	}
 	slices.SortFunc(out.Clusters, func(a, b Cluster) int { return strings.Compare(a.Name, b.Name) })
 	return &oamprovidertypes.Returns[Clusters]{Returns: out}, nil
+}
+
+// DataVars is where #ClusterData looks.
+type DataVars struct {
+	Named
+	Namespaces []string `json:"namespaces,omitempty"`
+}
+
+// ClusterData is what #ClusterData returns.
+type ClusterData struct {
+	Found bool `json:"found"`
+	// Data is false only where the cluster was asked, and has none.
+	Data    bool    `json:"data"`
+	Claims  []Named `json:"claims"`
+	Message string  `json:"message"`
+}
+
+// ReadClusterData says whether a cluster has data on it that would go with it.
+func ReadClusterData(ctx context.Context, params *oamprovidertypes.Params[DataVars]) (*oamprovidertypes.Returns[ClusterData], error) {
+	c, v := callerOf(ctx, params.RuntimeParams, "#ClusterData"), params.Params
+	ns, err := c.in(v.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	out := ClusterData{Data: true, Claims: []Named{}}
+	if out.Found, err = c.get(ctx, v1beta1.SpokeClusterKind, ns, v.Name, &v1beta1.SpokeCluster{}); err != nil {
+		return nil, err
+	}
+	if !out.Found {
+		out.Message = fmt.Sprintf("there is no cluster %s in namespace %s", v.Name, ns)
+		return &oamprovidertypes.Returns[ClusterData]{Returns: out}, nil
+	}
+	// Whoever may read the SpokeCluster asks as themselves on the cluster.
+	data := clusterdata.On(ctx, c, v.Name, v.Namespaces...)
+	if data == nil {
+		out.Data = false
+		return &oamprovidertypes.Returns[ClusterData]{Returns: out}, nil
+	}
+	out.Message = data.What()
+	for _, claim := range data.Claims {
+		out.Claims = append(out.Claims, Named{Name: claim.Name, Namespace: claim.Namespace})
+	}
+	return &oamprovidertypes.Returns[ClusterData]{Returns: out}, nil
 }
 
 // Blueprint is what #GetBlueprint returns.

@@ -33,6 +33,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 )
 
@@ -45,7 +46,8 @@ func Register(mgr manager.Manager) {
 }
 
 // Validator refuses a change to a ClusterPool that can delete clusters, now or later, and its deletion while it has any, to
-// whoever may not delete SpokeClusters in its namespace. The scale subresource sends a Scale, which has its replicas where a
+// whoever may not delete SpokeClusters in its namespace. It refuses to delete one whose clusters have data that may not go,
+// whoever asks. The scale subresource sends a Scale, which has its replicas where a
 // ClusterPool does. What else is there is read through Reader, past the cache.
 type Validator struct {
 	Client client.Client
@@ -87,6 +89,11 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 	}
 	if !may {
 		return admission.Denied(fmt.Sprintf("%s, and %s may not delete spokeclusters in %s", does, req.UserInfo.Username, was.Namespace))
+	}
+	if req.Operation == admissionv1.Delete {
+		if data := f.DataOf(ctx, h.Client, was); len(data) > 0 {
+			return admission.Denied(fmt.Sprintf("deleting pool %s would lose data: %s. Set spec.deleteData to override", was.Name, clusterdata.Says(data)))
+		}
 	}
 	return admission.Allowed("")
 }

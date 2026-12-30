@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"time"
 
 	"cuelang.org/go/cue"
@@ -33,12 +32,14 @@ import (
 	"github.com/kubevela/workflow/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/config"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
+	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
 )
 
 // ComponentApply apply oam component. A non-empty waiting is why the component
@@ -171,24 +172,32 @@ func Conclude[T any](params *Params[T], got Outcome, err error) (*struct{}, erro
 	return &struct{}{}, nil
 }
 
+// Placements are where an Application's topologies have its components go.
+type Placements interface {
+	pkgpolicy.Before
+	// Record records where a deploy step has the components go that its topologies say something about. For the topologies
+	// and components it is about, it takes the place of what was recorded.
+	Record(topologies, components []string, at []common.ComponentPlacement)
+	// Came is told where the topologies of a deploy step come to that find clusters by themselves.
+	Came(at []common.TopologyPlaces)
+	// Going is told every place that a deploy step has its components go, before it applies them.
+	Going(at map[string][]v1alpha1.PlacementDecision)
+}
+
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
 
-// PlaneNeeds are the planes a cluster has to have for all of components.
-func (render WorkloadRender) PlaneNeeds(ctx context.Context, components []common.ApplicationComponent) ([]planeneeds.Need, error) {
-	var all []planeneeds.Need
+// PlaneNeeds are the planes a cluster has to have for each of components.
+func (render WorkloadRender) PlaneNeeds(ctx context.Context, components []common.ApplicationComponent) (map[string][]planeneeds.Need, error) {
+	needs := map[string][]planeneeds.Need{}
 	for _, c := range components {
 		wl, err := render(ctx, c)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read which planes component %s needs: %w", c.Name, err)
 		}
-		for _, n := range wl.PlaneNeeds() {
-			if !slices.Contains(all, n) {
-				all = append(all, n)
-			}
-		}
+		needs[c.Name] = wl.PlaneNeeds()
 	}
-	return all, nil
+	return needs, nil
 }
 
 const (
@@ -208,6 +217,7 @@ const (
 	upgradeAddonKey         providertypes.ContextKey = "upgradeAddon"
 	accessKey               providertypes.ContextKey = "access"
 	clusterRolloutKey       providertypes.ContextKey = "clusterRollout"
+	placementsKey           providertypes.ContextKey = "placements"
 )
 
 // RuntimeParams is the params for runtime
@@ -225,6 +235,8 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
+	// Placements is there in a step of an Application only.
+	Placements Placements
 	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeAddon and Access are there in a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
@@ -331,6 +343,7 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = context.WithValue(ctx, componentRenderKey, params.ComponentRender)
 	ctx = context.WithValue(ctx, componentHealthCheckKey, params.ComponentHealthCheck)
 	ctx = context.WithValue(ctx, workloadRenderKey, params.WorkloadRender)
+	ctx = context.WithValue(ctx, placementsKey, params.Placements)
 
 	ctx = context.WithValue(ctx, appKey, params.App)
 	ctx = context.WithValue(ctx, providertypes.LabelsKey, params.AppLabels)
@@ -399,6 +412,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if workloadRender, ok := ctx.Value(workloadRenderKey).(WorkloadRender); ok {
 		params.WorkloadRender = workloadRender
+	}
+	if placements, ok := ctx.Value(placementsKey).(Placements); ok {
+		params.Placements = placements
 	}
 	if app, ok := ctx.Value(appKey).(*v1beta1.Application); ok {
 		params.App = app

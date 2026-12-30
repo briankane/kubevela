@@ -477,6 +477,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	handler.reportRecordRefusal(&app.Status)
 	handler.reportDestinationRefusals(&app.Status)
 	handler.reportBlueprintGates(&app.Status)
+	handler.reportPlacements(appFile, &app.Status)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedWorkflow, err))
@@ -495,6 +496,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// rendered by this point.
 	app.Status.Sources = handler.sourceStatusList()
 	app.Status.Dependencies = appFile.Dependencies
+	handler.reportReadPlaces(appFile, &app.Status, false)
 
 	// Remove services[] entries for components that no longer exist in spec
 	filteredServices, componentsRemoved := filterRemovedComponentsFromStatus(
@@ -634,6 +636,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		phase = common.ApplicationUnhealthy
 	}
 
+	handler.reportReadPlaces(appFile, &app.Status, true)
+	lookAgain := handler.lookForData(logCtx, appFile, &app.Status)
+	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
+	if err != nil {
+		logCtx.Error(err, "Failed to remove components from clusters they left")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
+	}
+
 	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
 	// A composition the Application no longer asks for runs its #delete
@@ -659,6 +669,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	result, gcErr := r.gcResourceTrackers(logCtx, handler, phase, true, componentsRemoved)
 	if gcErr == nil && releaseErr != nil {
 		return ctrl.Result{}, releaseErr
+	}
+	if gcErr == nil && stillLeaving && result.RequeueAfter > leavingRequeue {
+		result.RequeueAfter = leavingRequeue
+	}
+	if gcErr == nil && lookAgain > 0 && lookAgain < result.RequeueAfter {
+		result.RequeueAfter = lookAgain
 	}
 	// Nothing else requeues a finished workflow before the resync, so a
 	// PostDispatch trait still waiting on its output is checked sooner.

@@ -27,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
@@ -159,4 +160,18 @@ func (r *Reconciler) occupied(ctx context.Context, sc *v1beta1.SpokeCluster) (st
 	}
 	return fmt.Sprintf("Applications are still on it: %s: the annotation %s: \"true\" overrides this",
 		strings.Join(names, ", "), v1beta1.AnnotationBreakRequirements), nil
+}
+
+// holdsData says what would be lost with the cluster of sc, or "". Once that is on its way there is no going back.
+func (r *Reconciler) holdsData(ctx context.Context, sc *v1beta1.SpokeCluster) string {
+	if clusterdata.NeverReached(sc) || slices.ContainsFunc(sc.Status.Planes, func(p v1beta1.SpokeClusterPlane) bool {
+		return p.Stage == v1beta1.ClusterPlaneProvision && p.Phase == v1beta1.SpokePlaneRemoving
+	}) {
+		return ""
+	}
+	data := clusterdata.Kept(ctx, r.Client, []*v1beta1.SpokeCluster{sc})
+	if len(data) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("data would be lost: %s: the annotation %s: \"true\" overrides this", data[0].What(), v1beta1.AnnotationDeleteData)
 }

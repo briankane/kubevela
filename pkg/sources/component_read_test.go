@@ -43,6 +43,7 @@ func TestReadDependencies(t *testing.T) {
 		`{"db":"$(component.db.output.status.endpoint)","again":"$(component.db.output.metadata.name)",`+
 			`"flags":"$(component.flags.cluster(\"east\").output.metadata.name)",`+
 			`"q":"$(component.q.namespace(\"infra\").output.metadata.name)",`+
+			`"all":"$(component.all.placements().map(p, p.cluster))",`+
 			`"image":"$(source.img.image)"}`,
 		`{"svc":"$(component.cache.outputs.svc.spec.clusterIP)"}`)
 
@@ -84,11 +85,13 @@ func TestDependencies(t *testing.T) {
 			Inputs: wfTypesv1alpha1.StepInputs{{From: "db-host", ParameterKey: "host"}},
 			Properties: props(`{"a":"$(component.db.output.status.endpoint)","b":"$(component.db.output.metadata.name)",` +
 				`"c":"$(component.flags.cluster(\"east\").output.metadata.name)",` +
+				`"z":"$(component.all.placements()[0].cluster)",` +
 				`"d":"$(component.q.namespace(\"infra\").output.metadata.name)",` +
 				`"e":"$(component.ops.cluster(\"local\").namespace(\"ops\").output.metadata.name)"}`)},
 	}
 
 	require.Equal(t, []common.ComponentDependency{
+		{Component: "api", DependsOn: "all", Source: common.DependencySourceExpression, EveryPlace: true},
 		{Component: "api", DependsOn: "cfg", Source: common.DependencySourceDependsOn},
 		{Component: "api", DependsOn: "db", Source: common.DependencySourceExpression},
 		{Component: "api", DependsOn: "db", Source: common.DependencySourceInputs},

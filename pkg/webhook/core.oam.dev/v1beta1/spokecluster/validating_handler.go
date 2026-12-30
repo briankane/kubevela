@@ -41,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clustercredential"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
 )
@@ -80,7 +81,11 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		if err != nil {
 			return admission.Denied(err.Error())
 		}
-		return admission.ValidationResponse(true, "").WithWarnings(warnings...)
+		few, err := minclusters.AdmitDelete(ctx, h.Client, was)
+		if err != nil {
+			return admission.Denied(err.Error())
+		}
+		return admission.ValidationResponse(true, "").WithWarnings(append(warnings, few...)...)
 	}
 
 	if req.Operation == admissionv1.Create || req.Operation == admissionv1.Update {
