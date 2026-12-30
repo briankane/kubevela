@@ -70,7 +70,17 @@ func (h *resourceKeeper) RecordsResources(resources []*unstructured.Unstructured
 func (h *resourceKeeper) ComponentResources(component string) []v1beta1.ManagedResource {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.readsCollected {
+		return componentResourcesIn(component, h.liveTrackers()...)
+	}
 	return componentResourcesIn(component, h._currentRT, h._rootRT)
+}
+
+// ReadCollected has the keeper count what trackers marked for deletion record: that is still there while its collection waits.
+func (h *resourceKeeper) ReadCollected() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.readsCollected = true
 }
 
 // RecordedComponentResources is ComponentResources together with what the
@@ -85,8 +95,8 @@ func (h *resourceKeeper) RecordedComponentResources(component string) []v1beta1.
 	return componentResourcesIn(component, h.liveTrackers()...)
 }
 
-// liveTrackers are the current and root trackers, where there are such, and the history trackers not marked for deletion.
-// The caller holds the keeper's lock.
+// liveTrackers are the current and root trackers, where there are such, and the history trackers not marked for deletion,
+// unless those are read too (ReadCollected). The caller holds the keeper's lock.
 func (h *resourceKeeper) liveTrackers() []*v1beta1.ResourceTracker {
 	var rts []*v1beta1.ResourceTracker
 	for _, rt := range []*v1beta1.ResourceTracker{h._currentRT, h._rootRT} {
@@ -95,7 +105,7 @@ func (h *resourceKeeper) liveTrackers() []*v1beta1.ResourceTracker {
 		}
 	}
 	for _, rt := range h._historyRTs {
-		if rt != nil && rt.GetDeletionTimestamp() == nil {
+		if rt != nil && (rt.GetDeletionTimestamp() == nil || h.readsCollected) {
 			rts = append(rts, rt)
 		}
 	}

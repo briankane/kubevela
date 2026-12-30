@@ -293,7 +293,7 @@ func (l *leavings) left(d *resourcekeeper.Doomed) (*operation.Left, error) {
 	now, _ := typeIn(l.nowRevision(), mr.Component)
 	if sameType(now, typ) {
 		// It has left only if the same is in another namespace.
-		if mr.Namespace == "" || !slices.ContainsFunc(stays, func(o v1beta1.ManagedResource) bool { return twins(&o, mr) }) {
+		if mr.Namespace == "" || !slices.ContainsFunc(stays, func(o v1beta1.ManagedResource) bool { return operation.Twins(&o, mr) }) {
 			return nil, nil
 		}
 		left.Is.Namespace = mr.Namespace
@@ -335,11 +335,6 @@ func (l *leavings) home(component string) string {
 	return home
 }
 
-// twins reports whether a and b are the same but for their namespaces, as what a component has is where it is placed twice.
-func twins(a, b *v1beta1.ManagedResource) bool {
-	return a.Namespace != "" && b.Namespace != "" && a.Namespace != b.Namespace && a.Name == b.Name && a.GroupVersionKind().GroupKind() == b.GroupVersionKind().GroupKind()
-}
-
 // namespaceOf is where the component that mr is of was placed, was being what it had in the cluster.
 func (l *leavings) namespaceOf(was []v1beta1.ManagedResource, mr *v1beta1.ManagedResource) string {
 	var twice, all []string
@@ -348,7 +343,7 @@ func (l *leavings) namespaceOf(was []v1beta1.ManagedResource, mr *v1beta1.Manage
 			continue
 		}
 		all = append(all, was[i].Namespace)
-		if slices.ContainsFunc(was, func(o v1beta1.ManagedResource) bool { return twins(&o, &was[i]) }) {
+		if slices.ContainsFunc(was, func(o v1beta1.ManagedResource) bool { return operation.Twins(&o, &was[i]) }) {
 			twice = append(twice, was[i].Namespace)
 		}
 	}

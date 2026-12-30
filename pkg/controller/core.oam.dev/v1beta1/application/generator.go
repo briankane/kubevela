@@ -413,6 +413,9 @@ func (h *AppHandler) ContextWithRenderScope(ctx context.Context, af *appfile.App
 // CurrentAppRevision is the revision the handler renders from.
 func (h *AppHandler) CurrentAppRevision() *v1beta1.ApplicationRevision { return h.currentAppRev }
 
+// ReadLeaving has h read what is being garbage collected, for as long as it is there.
+func (h *AppHandler) ReadLeaving() { h.resourceKeeper.ReadCollected() }
+
 // StatusDetails are the details the named component's status was last evaluated to, as the types CUE gave them.
 func (h *AppHandler) StatusDetails(component string) map[string]interface{} {
 	v, _ := h.statusDetails.Load(component)

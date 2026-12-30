@@ -111,16 +111,20 @@ func (r *Reconciler) stepContext(ctx context.Context, op *v2alpha1.Operation, ta
 		ctx = renderscope.WithAppNamespace(ctx, op.Namespace)
 		// Its namespace is its own in each cluster it runs in, as an Application's is where its topology places it, and in
 		// those that an Application it outlives was in.
-		clusters := op.Spec.Clusters
-		if opoperation.Outlives(op) {
+		clusters, namespaces := op.Spec.Clusters, []string{op.Namespace}
+		if opoperation.IsLeaving(op) {
+			if in := op.Spec.Removal.Component.Namespace; in != "" && in != op.Namespace {
+				namespaces = append(namespaces, in)
+			}
+		} else if opoperation.Outlives(op) {
 			clusters = append(slices.Clone(clusters), op.Spec.Removal.Application.Clusters...)
 		}
 		placements := make(map[string][]string, len(clusters))
 		for _, cluster := range clusters {
-			placements[cluster] = []string{op.Namespace}
+			placements[cluster] = namespaces
 		}
 		ctx = renderscope.WithPlacements(ctx, placements)
-		if op.Spec.Removal != nil && op.Spec.Removal.Application == nil {
+		if op.Spec.Removal != nil && op.Spec.Removal.Application == nil && op.Spec.Removal.Component == nil {
 			ctx = tenancyctx.With(ctx, opoperation.RemovedInfo(op))
 		} else if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 			m, err := tenancy.Lookup(ctx, r.Client, op.Namespace)

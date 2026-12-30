@@ -49,6 +49,8 @@ type ResourceKeeper interface {
 	// RecordedComponentResources adds what earlier revisions recorded. See the
 	// implementation.
 	RecordedComponentResources(component string) []v1beta1.ManagedResource
+	// ReadCollected has what is recorded, for a component too, include what is being garbage collected.
+	ReadCollected()
 	// AppliesOver reports whether the apply-time ownership check accepts a live
 	// object. rendered is the owner's manifest for mr, used for the policies when
 	// the tracker stores none; it may be nil. See the implementation.
@@ -76,6 +78,9 @@ type resourceKeeper struct {
 	_crRT       *v1beta1.ResourceTracker
 
 	cache *resourceCache
+
+	// readsCollected has what is being collected read as if it were not (ReadCollected).
+	readsCollected bool
 }
 
 func (h *resourceKeeper) getRootRT(ctx context.Context) (rootRT *v1beta1.ResourceTracker, err error) {

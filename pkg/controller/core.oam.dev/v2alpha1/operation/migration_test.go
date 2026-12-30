@@ -284,7 +284,7 @@ func TestAMigrationWithoutTheOldRevisionFails(t *testing.T) {
 	require.NoError(t, m.Client.Delete(context.Background(), &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "store-v1"}}))
 	m.look(t, m.op, 3)
 	require.Equal(t, v2alpha1.OperationPhaseFailed, m.op.Status.Phase)
-	require.Contains(t, m.op.Status.Message, `get ApplicationRevision "store-v1", which has the type the component is migrated from`)
+	require.Contains(t, m.op.Status.Message, `get ApplicationRevision "store-v1", which has the component as it was`)
 }
 
 func TestOnlyAMigrationMigrates(t *testing.T) {

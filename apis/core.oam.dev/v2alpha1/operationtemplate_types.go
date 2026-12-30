@@ -157,7 +157,7 @@ type OperationHook struct {
 	Upgrade *OperationUpgrade `json:"upgrade,omitempty"`
 
 	// Timeout is how long the change waits, from when the Operation is created and whatever it is waiting for. Left out, it
-	// waits until the Operation succeeds or somebody skips it.
+	// waits until the Operation succeeds or somebody skips it. A removal waits until the remove-target step.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="duration(self) > duration('0s')",message="must be longer than 0s"
 	Timeout *metav1.Duration `json:"timeout,omitempty"`

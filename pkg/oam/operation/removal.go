@@ -319,7 +319,12 @@ func Removing(op *v2alpha1.Operation) bool {
 
 // Outlives reports whether op removes an Application, or a component of one, and has let it go, so that it goes on without it.
 func Outlives(op *v2alpha1.Operation) bool {
-	return op.Spec.Removal != nil && (op.Spec.Removal.Application != nil || IsLeaving(op)) && slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
+	return op.Spec.Removal != nil && (op.Spec.Removal.Application != nil || IsLeaving(op)) && ReachedRemoval(op)
+}
+
+// ReachedRemoval reports whether op has got to its remove-target step, or past it, so that nothing waits for op any more.
+func ReachedRemoval(op *v2alpha1.Operation) bool {
+	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
 		return slices.ContainsFunc(stepsOfType(&ws, RemoveStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})

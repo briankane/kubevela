@@ -190,6 +190,8 @@ func TestRecordsResources(t *testing.T) {
 	require.False(t, k.RecordsResources(of("earlier", "never")))
 	k._rootRT = recording("shared")
 	require.True(t, k.RecordsResources(of("shared", "earlier")))
+	k.ReadCollected()
+	require.True(t, k.RecordsResources(of("earlier", "collected")), "it is there for as long as its collection waits")
 }
 
 func TestManifestMetadataChanged(t *testing.T) {

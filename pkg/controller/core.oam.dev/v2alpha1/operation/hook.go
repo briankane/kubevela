@@ -62,9 +62,10 @@ func deadline(op *v2alpha1.Operation, hook *v2alpha1.OperationHook) *time.Time {
 	return &at
 }
 
-// due reports whether op is still to be looked at when its deadline comes.
+// due reports whether op is still to be looked at when its deadline comes. That of a removal does not count once it has let go:
+// op waits for the target then, not the other way around.
 func due(op *v2alpha1.Operation, hook *v2alpha1.OperationHook) bool {
-	return !op.LetsGo() && (!op.IsTerminal() || hook.OnTimeout == v2alpha1.OperationOnTimeoutContinue)
+	return !op.LetsGo() && !opoperation.ReachedRemoval(op) && (!op.IsTerminal() || hook.OnTimeout == v2alpha1.OperationOnTimeoutContinue)
 }
 
 // expire ends op, whose deadline has passed, and lets the change go on if hook says so.

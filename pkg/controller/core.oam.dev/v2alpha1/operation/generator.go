@@ -105,7 +105,7 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	if op.Spec.Removal != nil && app.UID != op.Spec.Removal.UID {
 		return nil, fmt.Errorf("application %q is another than the one that was deleted%w", app.Name, opoperation.ErrNoTarget)
 	}
-	if op.Spec.Removal != nil && app.Status.GetCondition(tenancy.ConditionRemovalHeld).Status == corev1.ConditionFalse {
+	if op.Spec.Removal != nil && op.Spec.Removal.Application != nil && app.Status.GetCondition(tenancy.ConditionRemovalHeld).Status == corev1.ConditionFalse {
 		// KubeVela is collecting it, and what it was read from may be gone.
 		return nil, nil
 	}
@@ -119,11 +119,14 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 		return nil, err
 	}
 
-	if resolved.placements, err = opoperation.Placements(ctx, r.Client, app, target); err != nil {
+	if resolved.placements, err = opoperation.PlacementsOf(ctx, r.Client, app, op); err != nil {
 		return nil, err
 	}
 	if resolved.handler, err = r.newAppHandler(ctx, app, af); err != nil {
 		return nil, err
+	}
+	if opoperation.IsLeaving(op) {
+		resolved.handler.ReadLeaving()
 	}
 	return resolved, nil
 }
@@ -143,7 +146,7 @@ func (r *Reconciler) getAndParseApplication(ctx context.Context, namespace, name
 	if revision != "" {
 		rev := &v1beta1.ApplicationRevision{}
 		if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: revision}, rev); err != nil {
-			return nil, nil, nil, errors.Wrapf(err, "get ApplicationRevision %q, which has the type the component is migrated from", revision)
+			return nil, nil, nil, errors.Wrapf(err, "get ApplicationRevision %q, which has the component as it was", revision)
 		}
 		af, err := appParser.GenerateAppFileFromRevisionAs(ctx, rev, app)
 		return app, appParser, af, errors.Wrapf(err, "parse ApplicationRevision %q", revision)
@@ -244,7 +247,15 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	} else if target != nil {
 		target.describe(&data)
 	}
+	left := opoperation.IsLeaving(op)
+	if left {
+		data.AppName, data.AppRevisionName = op.Spec.Target.ApplicationName(), op.Spec.Removal.Component.Revision
+	}
 	pCtx := velaprocess.NewContext(data)
+	if left {
+		pCtx.PushData(velaprocess.ContextComponentName, op.Spec.Target.Name)
+		pCtx.PushData(velaprocess.ContextComponentType, op.Spec.Removal.Component.Type)
+	}
 	if m := op.Spec.Migration; m != nil {
 		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To})
 	}

@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -33,10 +34,12 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 )
 
 // Left is a component that leaves a cluster.
@@ -255,6 +258,73 @@ func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made metav1.Ti
 		return op.Status.CompletionTime.Before(&made)
 	}
 	return false
+}
+
+// PlacementsOf are the clusters that op's target is in. For a component that leaves one, that is where it leaves.
+func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) ([]Placement, error) {
+	placements, err := Placements(ctx, cli, app, op.Spec.Target)
+	if err != nil || !IsLeaving(op) {
+		return placements, err
+	}
+	left := LeftOf(op)
+	for _, p := range placements {
+		if p.Cluster != left.Cluster {
+			continue
+		}
+		if p.Namespaces = nil; left.Is.Namespace != "" {
+			p.Namespaces = []string{left.Is.Namespace}
+		}
+		return []Placement{p}, nil
+	}
+	return nil, nil
+}
+
+// StillThere is what a cluster still has of left, a component of app that was let go, such as "ConfigMap db", or "".
+func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left) (string, error) {
+	tracked := appkeeper.NewAppResourceTracker(app)
+	trackers, err := tracked.LoadTrackers(ctx, cli)
+	if err != nil {
+		return "", fmt.Errorf("find where Application %s is dispatched: %w", app.Name, err)
+	}
+	stays := map[string]bool{}
+	var going []v1beta1.ManagedResource
+	for _, rt := range append(slices.Clone(trackers.History), trackers.Root, trackers.Current) {
+		if rt == nil {
+			continue
+		}
+		for _, mr := range rt.Spec.ManagedResources {
+			switch {
+			case mr.Deleted || mr.Component != left.Component || clusterName(mr.Cluster) != left.Cluster:
+			case rt.DeletionTimestamp == nil:
+				stays[mr.ResourceKey()] = true
+			case !mr.SkipGC:
+				going = append(going, mr)
+			}
+		}
+	}
+	for i := range going {
+		mr := &going[i]
+		elsewhere := mr.Namespace != left.Is.Namespace && slices.ContainsFunc(going, func(o v1beta1.ManagedResource) bool { return o.Namespace == left.Is.Namespace && Twins(&o, mr) })
+		if stays[mr.ResourceKey()] || elsewhere {
+			continue
+		}
+		live := mr.ToUnstructured()
+		if err := cli.Get(multicluster.ContextWithClusterName(ctx, left.Cluster), mr.NamespacedName(), live); err != nil {
+			if multicluster.IsNotFoundOrClusterNotExists(err) || meta.IsNoMatchError(err) {
+				continue
+			}
+			return "", fmt.Errorf("look for %s in cluster %s: %w", mr.DisplayName(), left.Cluster, err)
+		}
+		if tracked.ControlledBy(live) == tracked.Key() || apply.ContainsSharer(live.GetAnnotations()[oam.AnnotationAppSharedBy], tracked.Key()) {
+			return mr.Kind + " " + mr.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// Twins reports whether a and b are the same but for their namespaces, as what a component has is where it is placed twice.
+func Twins(a, b *v1beta1.ManagedResource) bool {
+	return a.Namespace != "" && b.Namespace != "" && a.Namespace != b.Namespace && a.Name == b.Name && a.GroupVersionKind().GroupKind() == b.GroupVersionKind().GroupKind()
 }
 
 // IsPrimary reports whether mr is of a component itself, rather than of a trait of it, which may be kept in another cluster.

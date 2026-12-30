@@ -29,8 +29,11 @@ import (
 )
 
 // before is the ApplicationRevision that op's target is read from: the one with the type op migrates it from, until it is
-// migrated. It is "" for the Application as it is.
+// migrated, or the last that had the component op removes where it was. It is "" for the Application as it is.
 func before(op *v2alpha1.Operation) string {
+	if opoperation.IsLeaving(op) {
+		return op.Spec.Removal.Component.Revision
+	}
 	if op.Spec.Migration == nil || opoperation.Migrated(op) {
 		return ""
 	}

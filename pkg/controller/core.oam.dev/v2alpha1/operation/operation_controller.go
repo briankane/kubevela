@@ -367,7 +367,7 @@ func (r *Reconciler) goneFrom(ctx context.Context, op *v2alpha1.Operation, targe
 		return "", nil
 	}
 	// The cache may not have caught up with what the webhook saw.
-	live, err := opoperation.Placements(ctx, velacache.PastCache(r.Client, r.APIReader), target.app, op.Spec.Target)
+	live, err := opoperation.PlacementsOf(ctx, velacache.PastCache(r.Client, r.APIReader), target.app, op)
 	if err != nil {
 		return "", err
 	}
