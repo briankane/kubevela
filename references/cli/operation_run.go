@@ -99,8 +99,10 @@ func checkOperationTarget(template string, scope v2alpha1.OperationAttachScope, 
 	switch scope {
 	case v2alpha1.OperationAttachScopeApplication:
 		return fmt.Errorf("%s runs against an Application: name it with --app, without --component", template)
-	case v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject:
-		return fmt.Errorf("%s is not run by hand: KubeVela runs it when a %s is removed", template, scope)
+	case v2alpha1.OperationAttachScopeTenant:
+		return fmt.Errorf("%s is not run by hand: KubeVela runs it when a Tenant is removed or its blueprint upgraded", template)
+	case v2alpha1.OperationAttachScopeProject:
+		return fmt.Errorf("%s is not run by hand: KubeVela runs it when a Project is removed", template)
 	case v2alpha1.OperationAttachScopeAddon:
 		return fmt.Errorf("%s is not run by hand: KubeVela runs it when its addon is removed or upgraded", template)
 	case v2alpha1.OperationAttachScopeNone:

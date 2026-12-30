@@ -135,10 +135,10 @@ func Remove(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*stru
 
 // Upgrade has the new version of the addon that the running Operation upgrades rolled out, and the step wait until it is.
 func Upgrade(_ context.Context, params *oamprovidertypes.Params[struct{}]) (*struct{}, error) {
-	if params.UpgradeAddon == nil {
-		return nil, fmt.Errorf("vela/operation.#UpgradeAddon works in a step of an Operation only")
+	if params.UpgradeTarget == nil {
+		return nil, fmt.Errorf("vela/operation.#UpgradeTarget works in a step of an Operation only")
 	}
-	got, err := params.UpgradeAddon()
+	got, err := params.UpgradeTarget()
 	return oamprovidertypes.Conclude(params, got, err)
 }
 

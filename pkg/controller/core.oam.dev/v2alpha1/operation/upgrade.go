@@ -21,18 +21,23 @@ import (
 	"fmt"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
-// upgrade is how an upgrade-addon step of op has the new version rolled out. The Application controller, which holds it,
-// lets it go once it sees the step running, and the step waits until a revision of that version has finished. KubeVela looks
-// for it, with own: the account the step runs as need not be able to.
-func (r *Reconciler) upgrade(own context.Context, op *v2alpha1.Operation) oamprovidertypes.UpgradeAddon {
+// upgrade is how an upgrade-target step of op has the new version rolled out. The controller that holds it lets it go once it
+// sees the step running, and the step waits until that version is rolled out. KubeVela looks for it, with own: the account
+// the step runs as need not be able to.
+func (r *Reconciler) upgrade(own context.Context, op *v2alpha1.Operation) oamprovidertypes.UpgradeTarget {
 	return func() (oamprovidertypes.Outcome, error) {
 		fail := func(format string, args ...interface{}) (oamprovidertypes.Outcome, error) {
 			return oamprovidertypes.Outcome{Failed: true, Message: fmt.Sprintf(format, args...)}, nil
@@ -40,6 +45,9 @@ func (r *Reconciler) upgrade(own context.Context, op *v2alpha1.Operation) oampro
 		up := op.Spec.Upgrade
 		if up == nil {
 			return fail("the Operation upgrades nothing")
+		}
+		if up.Tenant != nil {
+			return r.upgradeTenant(own, op)
 		}
 		addon, app := op.Spec.Target.Name, &v1beta1.Application{}
 		err := r.APIReader.Get(own, opoperation.TargetKey(op.Namespace, op.Spec.Target), app)
@@ -56,4 +64,36 @@ func (r *Reconciler) upgrade(own context.Context, op *v2alpha1.Operation) oampro
 		}
 		return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for version %s of addon %s to be rolled out: its Application is %s", up.To, addon, app.Status.Phase)}, nil
 	}
+}
+
+// upgradeTenant is how the move of a Tenant to the version op upgrades it to stands. It is over once all that the version has
+// for the Tenant is there and healthy.
+func (r *Reconciler) upgradeTenant(own context.Context, op *v2alpha1.Operation) (oamprovidertypes.Outcome, error) {
+	up, name, t := op.Spec.Upgrade, op.Spec.Target.Name, &v1alpha1.Tenant{}
+	fail := func(format string, args ...interface{}) (oamprovidertypes.Outcome, error) {
+		return oamprovidertypes.Outcome{Failed: true, Message: fmt.Sprintf(format, args...)}, nil
+	}
+	err := r.APIReader.Get(own, client.ObjectKey{Name: name}, t)
+	is := t.Status.Blueprint
+	switch {
+	case client.IgnoreNotFound(err) != nil:
+		return oamprovidertypes.Outcome{}, fmt.Errorf("look for Tenant %s: %w", name, err)
+	case err != nil || t.UID != up.UID || t.DeletionTimestamp != nil:
+		return fail("Tenant %s is being removed, or was", name)
+	case is == nil || is.Name != up.Tenant.Blueprint || is.Namespace != up.Tenant.BlueprintNamespace:
+		return fail("Tenant %s follows blueprint %s no more", name, up.Tenant.Blueprint)
+	case is.Revision == up.Revision:
+		return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for Tenant %s to move to version %s of blueprint %s", name, up.To, is.Name)}, nil
+	case is.Revision != tenancy.RevisionName(is.Name, up.To):
+		return fail("Tenant %s is on %s now, not on version %s", name, is.Revision, up.To)
+	}
+	ready := meta.FindStatusCondition(t.Status.Conditions, "BlueprintReady")
+	if ready != nil && ready.Status == metav1.ConditionTrue {
+		return oamprovidertypes.Outcome{}, nil
+	}
+	why := ""
+	if ready != nil {
+		why = ": " + ready.Message
+	}
+	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for version %s of blueprint %s to be set up for Tenant %s%s", up.To, is.Name, name, why)}, nil
 }

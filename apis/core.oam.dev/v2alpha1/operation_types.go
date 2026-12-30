@@ -37,7 +37,7 @@ const (
 	OperationTargetComponent OperationTargetKind = "Component"
 	// OperationTargetApplication is an Application as a whole.
 	OperationTargetApplication OperationTargetKind = "Application"
-	// OperationTargetTenant is a Tenant that is being removed.
+	// OperationTargetTenant is a Tenant that is being removed, or whose blueprint is upgraded.
 	OperationTargetTenant OperationTargetKind = "Tenant"
 	// OperationTargetProject is a Project that is being removed.
 	OperationTargetProject OperationTargetKind = "Project"
@@ -165,7 +165,7 @@ type OperationSpec struct {
 	// +optional
 	Removal *OperationRemoved `json:"removal,omitempty"`
 
-	// Upgrade is the move of the target addon from one version to a later one. Only KubeVela writes it.
+	// Upgrade is the move of the target addon, or of the target Tenant's blueprint, from one version to a later one. Only KubeVela writes it.
 	// +optional
 	Upgrade *OperationUpgraded `json:"upgrade,omitempty"`
 
@@ -263,29 +263,54 @@ type OperationRemovedAddon struct {
 	Clusters []string `json:"clusters,omitempty"`
 }
 
-// OperationUpgraded is an addon that is being upgraded, with what the steps read of it in context.upgrade. Its parameters are
-// left out, since they may hold credentials.
+// OperationUpgraded is an addon, or a Tenant's blueprint, that is being upgraded, with what the steps read of it in
+// context.upgrade. Its parameters are left out, since they may hold credentials.
 type OperationUpgraded struct {
-	// UID of the addon's Application, since another of its name may come after it.
+	// UID of the addon's Application, or of the Tenant, since another of its name may come after it.
 	UID types.UID `json:"uid"`
-	// Namespace of the addon's Application.
+	// Namespace of the addon's Application, or the one the Tenant shares with its projects.
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace"`
-	// From is the version that is installed.
+	// From is the version that is there.
 	// +kubebuilder:validation:MinLength=1
 	From string `json:"from"`
 	// To is the version it moves to.
 	// +kubebuilder:validation:MinLength=1
 	To string `json:"to"`
-	// Revision is the ApplicationRevision that installed From.
+	// Revision is the ApplicationRevision that installed From, or the TenantBlueprintRevision of it.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
-	// Clusters it has objects in.
+	// Clusters it has objects in, or that the Tenant's projects have environments on.
 	// +optional
 	Clusters []string `json:"clusters,omitempty"`
+	// Tenant is the Tenant whose blueprint it is.
+	// +optional
+	Tenant *OperationUpgradedTenant `json:"tenant,omitempty"`
 }
 
-// OperationRemovedProject is a Project that is being removed, or whose Tenant is.
+// OperationUpgradedTenant is a Tenant whose blueprint is being upgraded.
+type OperationUpgradedTenant struct {
+	// Blueprint is the name of the TenantBlueprint.
+	// +kubebuilder:validation:MinLength=1
+	Blueprint string `json:"blueprint"`
+	// BlueprintNamespace is where it is.
+	// +kubebuilder:validation:MinLength=1
+	BlueprintNamespace string `json:"blueprintNamespace"`
+	// Since is when the Tenant came to be on the version it moves from.
+	// +optional
+	Since *metav1.Time `json:"since,omitempty"`
+	// Path is the Tenant, below those above it.
+	// +kubebuilder:validation:MinItems=1
+	Path []string `json:"path"`
+	// Attributes are the Tenant's, with those it inherits.
+	// +optional
+	Attributes map[string]string `json:"attributes,omitempty"`
+	// Projects are the Tenant's.
+	// +optional
+	Projects []OperationRemovedProject `json:"projects,omitempty"`
+}
+
+// OperationRemovedProject is a Project that is being removed, or whose Tenant is being removed or upgraded.
 type OperationRemovedProject struct {
 	Name string `json:"name"`
 	// Namespace is its own in the hub.

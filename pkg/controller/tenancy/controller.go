@@ -62,6 +62,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -1265,7 +1266,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}))
 	b := ctrl.NewControllerManagedBy(mgr).Named("tenancy")
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
-		b = b.Watches(&v2alpha1.Operation{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(removes)))
+		b = b.Watches(&v2alpha1.Operation{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool { return removes(o) || upgradesTenant(o) != "" })))
 	}
 	// A definition is listed by its name alone, so only its coming and going matter.
 	comesAndGoes := builder.WithPredicates(predicate.Funcs{
@@ -1329,6 +1330,7 @@ func withoutSetUp(o client.Object) client.Object {
 	case *v1alpha1.Tenant:
 		x.Status.Blueprint = nil
 		meta.RemoveStatusCondition(&x.Status.Conditions, "BlueprintReady")
+		meta.RemoveStatusCondition(&x.Status.Conditions, operation.ConditionUpgradeHeld)
 		if len(x.Status.Conditions) == 0 {
 			x.Status.Conditions = nil
 		}

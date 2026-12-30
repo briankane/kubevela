@@ -87,7 +87,6 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	// A move is a Project's creation; the controller gives it only what the old one held.
 	isMove := "request.operation == 'CREATE' && " + movedFrom + " != '' && " + canUpdate(movedFrom) + " && variables.tenantAdmin"
 	newNS := field("object", "namespace")
-	restart := annotation("object", AnnotationRestartRemoval)
 	isTenants := "(request.resource.resource == 'tenants')"
 
 	var aboveUnchanged []string
@@ -123,6 +122,28 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	}
 	cu := ops(admissionv1.Create, admissionv1.Update)
 	cud := ops(admissionv1.Create, admissionv1.Update, admissionv1.Delete)
+	// restart is an annotation that asks for the failed Operation to run again that something waits for: a removal or an
+	// upgrade, as of says, which condition says is held.
+	type restart struct{ name, annotation, condition, of, on, verb, use string }
+	// The controller asks the Operation in the name the annotation gives, so only the API server's word for it stands.
+	restarts := func(r restart, rules ...admissionv1.NamedRuleWithOperations) spec {
+		by := annotation("object", r.annotation)
+		return spec{
+			name:  r.name,
+			rules: rules,
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"},
+				{Name: "asked", Expression: by + " != '' && (request.operation == 'CREATE' || " + by + " != " + annotation("oldObject", r.annotation) + ")"}},
+			validations: []admissionv1.Validation{
+				{Expression: "request.operation == 'UPDATE' && " + r.on + " && oldObject.?status.?conditions.orValue([]).exists(c, c.type == '" +
+					r.condition + "' && c.status == 'True' && c.reason in ['" + RemovalOperationFailed + "', '" + RemovalRestartRefused + "'])",
+					Message: "there is nothing to restart: " + r.annotation + " is for when the Operation of its " + r.of + " has failed"},
+				{Expression: by + " == request.userInfo.username",
+					Message: "whoever asks sets " + r.annotation + " to their own name, or uses " + r.use},
+				{Expression: "authorizer.group('core.oam.dev').resource(request.resource.resource).namespace(request.?namespace.orValue('')).name(object.metadata.name).check('" + r.verb + "').allowed()",
+					Message: "only somebody who may " + r.verb + " it may restart its " + r.of},
+			},
+		}
+	}
 	specs := []spec{
 		{
 			name:  "vela-tenancy-namespace-label",
@@ -219,23 +240,14 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
 				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin' : oldObject.spec.parent + \"'s admins\") + ' make an assume-only admin of Tenant ' + object.metadata.name + ' a standing one'"}},
 		},
-		{
-			// Whoever may delete a Tenant or a Project may have what holds its removal run again. The controller asks the
-			// Operation in the name this gives, so only the API server's word for it stands.
-			name:  "vela-tenancy-restart-removal",
-			rules: []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu), rule("core.oam.dev", "projects", cu)},
-			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"},
-				{Name: "asked", Expression: restart + " != '' && (request.operation == 'CREATE' || " + restart + " != " + annotation("oldObject", AnnotationRestartRemoval) + ")"}},
-			validations: []admissionv1.Validation{
-				{Expression: "request.operation == 'UPDATE' && oldObject.?metadata.?deletionTimestamp.hasValue() && oldObject.?status.?conditions.orValue([]).exists(c, c.type == '" +
-					ConditionRemovalHeld + "' && c.status == 'True' && c.reason in ['" + RemovalOperationFailed + "', '" + RemovalRestartRefused + "'])",
-					Message: "there is nothing to restart: " + AnnotationRestartRemoval + " is for a removal whose Operation has failed"},
-				{Expression: restart + " == request.userInfo.username",
-					Message: "whoever asks sets " + AnnotationRestartRemoval + " to their own name, or uses vela tenant restart-removal or vela project restart-removal"},
-				{Expression: "authorizer.group('core.oam.dev').resource(request.resource.resource).namespace(request.?namespace.orValue('')).name(object.metadata.name).check('delete').allowed()",
-					Message: "only somebody who may delete it may restart its removal"},
-			},
-		},
+		// Whoever may delete a Tenant or a Project may have what holds its removal run again.
+		restarts(restart{name: "vela-tenancy-restart-removal", annotation: AnnotationRestartRemoval, condition: ConditionRemovalHeld, of: "removal",
+			on: "oldObject.?metadata.?deletionTimestamp.hasValue()", verb: "delete", use: "vela tenant restart-removal or vela project restart-removal"},
+			rule("core.oam.dev", "tenants", cu), rule("core.oam.dev", "projects", cu)),
+		// Whoever may change a Tenant may have what holds its upgrade run again.
+		restarts(restart{name: "vela-tenancy-restart-upgrade", annotation: AnnotationRestartUpgrade, condition: ConditionUpgradeHeld, of: "upgrade",
+			on: "!oldObject.?metadata.?deletionTimestamp.hasValue()", verb: "update", use: "vela tenant restart-upgrade"},
+			rule("core.oam.dev", "tenants", cu)),
 		{
 			// The Platform holds the system namespace, where write access is close to cluster-admin: its people are a
 			// hub admin's to choose, it keeps its grant, and it is never deleted, nested or shared with another Project.

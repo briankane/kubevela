@@ -16,14 +16,18 @@ limitations under the License.
 package operation
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,25 +36,90 @@ import (
 
 	"github.com/kubevela/pkg/multicluster"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
-// UpgradeStepType is the step of an addon's upgrade in which the new version is rolled out.
-const UpgradeStepType = "upgrade-addon"
+// UpgradeStepType is the step of an upgrade in which the new version is rolled out.
+const UpgradeStepType = "upgrade-target"
 
-// checkUpgrade is what is wrong with tmpl as the hook of an addon's upgrade.
+// Upgradable is what a template with attach.hook.upgrade is for the upgrade of.
+type Upgradable struct {
+	// Scope is Addon or Tenant.
+	Scope v2alpha1.OperationAttachScope
+	// Name is the addon's, or that of the blueprint in Namespace.
+	Namespace, Name string
+}
+
+// AddonUpgrade is the addon called name, for its upgrades.
+func AddonUpgrade(name string) Upgradable {
+	return Upgradable{Scope: v2alpha1.OperationAttachScopeAddon, Name: name}
+}
+
+// TenantUpgrade is a TenantBlueprint, for its upgrades in the Tenants that follow it.
+func TenantUpgrade(namespace, blueprint string) Upgradable {
+	return Upgradable{Scope: v2alpha1.OperationAttachScopeTenant, Namespace: cmp.Or(namespace, oam.SystemDefinitionNamespace), Name: blueprint}
+}
+
+// String is what it is called, such as "addon kafka" or "blueprint standard".
+func (u Upgradable) String() string {
+	switch {
+	case u.Scope == v2alpha1.OperationAttachScopeAddon:
+		return "addon " + u.Name
+	case u.Namespace != oam.SystemDefinitionNamespace:
+		return "blueprint " + u.Namespace + "/" + u.Name
+	}
+	return "blueprint " + u.Name
+}
+
+// UpgradesWhat is what a template with attach is for the upgrade of, or nothing.
+func UpgradesWhat(attach *v2alpha1.OperationAttach) Upgradable {
+	up := attach.Upgrade()
+	switch {
+	case up == nil:
+		return Upgradable{}
+	case Scope(attach) == v2alpha1.OperationAttachScopeTenant:
+		return TenantUpgrade(up.Namespace, up.Blueprint)
+	}
+	return AddonUpgrade(up.Addon)
+}
+
+// UpgradableOf is what an Operation with target and up upgrades.
+func UpgradableOf(target *v2alpha1.OperationTarget, up *v2alpha1.OperationUpgraded) Upgradable {
+	if up.Tenant != nil {
+		return TenantUpgrade(up.Tenant.BlueprintNamespace, up.Tenant.Blueprint)
+	}
+	return AddonUpgrade(target.Name)
+}
+
+// checkUpgrade is what is wrong with tmpl as the hook of an upgrade.
 func checkUpgrade(tmpl *v2alpha1.OperationTemplate, up *v2alpha1.OperationUpgrade) field.ErrorList {
 	spec := field.NewPath("spec")
 	at := spec.Child("attach", "hook", "upgrade")
 	var errs field.ErrorList
-	if Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeAddon {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "scope"), "attach.hook.upgrade is for scope Addon"))
+	scope := Scope(&tmpl.Spec.Attach)
+	switch scope { //nolint:exhaustive // the rest have no versions
+	case v2alpha1.OperationAttachScopeAddon:
+		if up.Addon == "" {
+			errs = append(errs, field.Required(at.Child("addon"), "say which addon's upgrade it is"))
+		}
+	case v2alpha1.OperationAttachScopeTenant:
+		if up.Blueprint == "" {
+			errs = append(errs, field.Required(at.Child("blueprint"), "say which blueprint's upgrade it is"))
+		}
+	default:
+		errs = append(errs, field.Forbidden(spec.Child("attach", "scope"), "attach.hook.upgrade is for scope Addon or Tenant"))
 	}
-	if up.Addon == "" {
-		errs = append(errs, field.Required(at.Child("addon"), "say which addon's upgrade it is"))
+	if up.Addon != "" && scope == v2alpha1.OperationAttachScopeTenant {
+		errs = append(errs, field.Forbidden(at.Child("addon"), "it is for scope Addon"))
+	}
+	for name, given := range map[string]string{"blueprint": up.Blueprint, "namespace": up.Namespace} {
+		if given != "" && scope == v2alpha1.OperationAttachScopeAddon {
+			errs = append(errs, field.Forbidden(at.Child(name), "it is for scope Tenant"))
+		}
 	}
 	for name, constraint := range map[string]string{"from": up.From, "to": up.To} {
 		if _, err := versionsOf(constraint); err != nil {
@@ -58,7 +127,7 @@ func checkUpgrade(tmpl *v2alpha1.OperationTemplate, up *v2alpha1.OperationUpgrad
 		}
 	}
 	if r := tmpl.Spec.RunAs; r == nil || r.ServiceAccountName == "" {
-		errs = append(errs, field.Required(spec.Child("runAs", "serviceAccountName"), "an addon's upgrade runs in no project, so it has none to run as"))
+		errs = append(errs, field.Required(spec.Child("runAs", "serviceAccountName"), "an upgrade runs in no project, so it has none to run as"))
 	}
 	return errs
 }
@@ -77,20 +146,20 @@ func versionsOf(constraint string) (*semver.Constraints, error) {
 	return c, nil
 }
 
-// Upgrades reports whether a template with attach is for the upgrade of addon from one version to another. One to an earlier
-// version is no upgrade.
-func Upgrades(attach *v2alpha1.OperationAttach, addon, from, to string) (bool, error) {
+// Upgrades reports whether a template with attach is for the upgrade of what of is, from one version to another. One to an
+// earlier version is no upgrade.
+func Upgrades(attach *v2alpha1.OperationAttach, of Upgradable, from, to string) (bool, error) {
 	up := attach.Upgrade()
-	if up == nil || up.Addon != addon || from == to {
+	if up == nil || UpgradesWhat(attach) != of || from == to {
 		return false, nil
 	}
 	was, err := semver.NewVersion(from)
 	if err != nil {
-		return false, fmt.Errorf("addon %s has version %q, which cannot be compared: %w", addon, from, err)
+		return false, fmt.Errorf("%s has version %q, which cannot be compared: %w", of, from, err)
 	}
 	is, err := semver.NewVersion(to)
 	if err != nil {
-		return false, fmt.Errorf("addon %s moves to version %q, which cannot be compared: %w", addon, to, err)
+		return false, fmt.Errorf("%s moves to version %q, which cannot be compared: %w", of, to, err)
 	}
 	if !was.LessThan(is) {
 		return false, nil
@@ -106,9 +175,13 @@ func Upgrades(attach *v2alpha1.OperationAttach, addon, from, to string) (bool, e
 	return froms.Check(was) && tos.Check(is), nil
 }
 
-// upgradeOf is when a template for up runs.
-func upgradeOf(up *v2alpha1.OperationUpgrade) string {
-	out := "addon " + up.Addon + " is upgraded"
+// upgradeOf is when a template with attach, for an upgrade, runs.
+func upgradeOf(attach *v2alpha1.OperationAttach) string {
+	up := attach.Upgrade()
+	out := UpgradesWhat(attach).String() + " is upgraded"
+	if Scope(attach) == v2alpha1.OperationAttachScopeTenant {
+		out = "a Tenant's " + out
+	}
 	if up.From != "" {
 		out += " from " + up.From
 	}
@@ -120,8 +193,8 @@ func upgradeOf(up *v2alpha1.OperationUpgrade) string {
 
 // RunsWhen is when KubeVela runs a template with attach, a hook.
 func RunsWhen(attach *v2alpha1.OperationAttach) string {
-	if up := attach.Upgrade(); up != nil {
-		return upgradeOf(up)
+	if attach.Upgrade() != nil {
+		return upgradeOf(attach)
 	}
 	if attach.Removal() {
 		return RemovalOf(attach) + " is removed"
@@ -129,31 +202,31 @@ func RunsWhen(attach *v2alpha1.OperationAttach) string {
 	return ""
 }
 
-// UpgradeTemplates are the templates for upgrades of addon, whichever versions they are for.
-func UpgradeTemplates(ctx context.Context, cli client.Reader, addon string) ([]*v2alpha1.OperationTemplate, error) {
+// UpgradeTemplates are the templates for upgrades of what of is, whichever versions they are for.
+func UpgradeTemplates(ctx context.Context, cli client.Reader, of Upgradable) ([]*v2alpha1.OperationTemplate, error) {
 	list := &v2alpha1.OperationTemplateList{}
 	if err := cli.List(ctx, list, client.InNamespace(oam.SystemDefinitionNamespace)); err != nil {
 		return nil, fmt.Errorf("list OperationTemplates in %s: %w", oam.SystemDefinitionNamespace, err)
 	}
 	var out []*v2alpha1.OperationTemplate
 	for i := range list.Items {
-		if up := list.Items[i].Spec.Attach.Upgrade(); up != nil && up.Addon == addon {
+		if a := &list.Items[i].Spec.Attach; a.Upgrade() != nil && UpgradesWhat(a) == of {
 			out = append(out, &list.Items[i])
 		}
 	}
 	return out, nil
 }
 
-// FindUpgrade is the template that runs when addon goes from one version to another, or nil.
-func FindUpgrade(ctx context.Context, cli client.Reader, addon, from, to string) (*v2alpha1.OperationTemplate, error) {
-	all, err := UpgradeTemplates(ctx, cli, addon)
+// FindUpgrade is the template that runs when what of is goes from one version to another, or nil.
+func FindUpgrade(ctx context.Context, cli client.Reader, of Upgradable, from, to string) (*v2alpha1.OperationTemplate, error) {
+	all, err := UpgradeTemplates(ctx, cli, of)
 	if err != nil {
 		return nil, err
 	}
 	var found []*v2alpha1.OperationTemplate
 	var names []string
 	for _, t := range all {
-		ok, err := Upgrades(&t.Spec.Attach, addon, from, to)
+		ok, err := Upgrades(&t.Spec.Attach, of, from, to)
 		if err != nil {
 			return nil, fmt.Errorf("OperationTemplate %s: %w", t.Name, err)
 		}
@@ -167,8 +240,8 @@ func FindUpgrade(ctx context.Context, cli client.Reader, addon, from, to string)
 	case 1:
 		return found[0], nil
 	}
-	return nil, fmt.Errorf("more than one OperationTemplate in %s is for the upgrade of addon %s from %s to %s: %s",
-		oam.SystemDefinitionNamespace, addon, from, to, strings.Join(names, ", "))
+	return nil, fmt.Errorf("more than one OperationTemplate in %s is for the upgrade of %s from %s to %s: %s",
+		oam.SystemDefinitionNamespace, of, from, to, strings.Join(names, ", "))
 }
 
 // UpgradesAlso is the name of another template that is for some of the upgrades tmpl is for, or "".
@@ -177,7 +250,7 @@ func UpgradesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.Operati
 	if up == nil {
 		return "", nil
 	}
-	all, err := UpgradeTemplates(ctx, cli, up.Addon)
+	all, err := UpgradeTemplates(ctx, cli, UpgradesWhat(&tmpl.Spec.Attach))
 	if err != nil {
 		return "", err
 	}
@@ -284,66 +357,129 @@ func rolloutBegun(ctx context.Context, cli client.Client, app *v1beta1.Applicati
 	}), nil
 }
 
-// CurrentUpgrade is the Operation that takes app through up, the last one started where there have been several, or nil.
-func CurrentUpgrade(ctx context.Context, cli client.Reader, app *v1beta1.Application, up *v2alpha1.OperationUpgraded) (*v2alpha1.Operation, error) {
+// upgradesIn is the namespace of the Operations that upgrade owner, an addon's Application or a Tenant.
+func upgradesIn(owner client.Object) string {
+	return cmp.Or(owner.GetNamespace(), oam.SystemDefinitionNamespace)
+}
+
+// UpgradesOf are the Operations that upgrade owner, an addon's Application or a Tenant, those that are over too.
+func UpgradesOf(ctx context.Context, cli client.Reader, owner client.Object) ([]*v2alpha1.Operation, error) {
 	ops := &v2alpha1.OperationList{}
-	if err := cli.List(ctx, ops, client.InNamespace(app.Namespace)); err != nil {
-		return nil, fmt.Errorf("list the Operations of Application %s: %w", app.Name, err)
+	if err := cli.List(ctx, ops, client.InNamespace(upgradesIn(owner))); err != nil {
+		return nil, fmt.Errorf("list the Operations of %s: %w", EndedFor(owner), err)
+	}
+	var out []*v2alpha1.Operation
+	for i := range ops.Items {
+		if op := &ops.Items[i]; op.Spec.Upgrade != nil && metav1.IsControlledBy(op, owner) {
+			out = append(out, op)
+		}
+	}
+	return out, nil
+}
+
+// sameUpgrade reports whether a and b are one upgrade. A Tenant that went back and moves again is in another.
+func sameUpgrade(a, b *v2alpha1.OperationUpgraded) bool {
+	if a.UID != b.UID || a.Revision != b.Revision || a.From != b.From || a.To != b.To || (a.Tenant == nil) != (b.Tenant == nil) {
+		return false
+	}
+	return a.Tenant == nil || a.Tenant.Blueprint == b.Tenant.Blueprint && a.Tenant.BlueprintNamespace == b.Tenant.BlueprintNamespace && a.Tenant.Since.Equal(b.Tenant.Since)
+}
+
+// CurrentUpgrade is the Operation that takes owner through up, the last one started where there have been several, or nil.
+func CurrentUpgrade(ctx context.Context, cli client.Reader, owner client.Object, up *v2alpha1.OperationUpgraded) (*v2alpha1.Operation, error) {
+	ops, err := UpgradesOf(ctx, cli, owner)
+	if err != nil {
+		return nil, err
 	}
 	var current *v2alpha1.Operation
-	for i := range ops.Items {
-		op := &ops.Items[i]
-		of := op.Spec.Upgrade
-		if of == nil || !metav1.IsControlledBy(op, app) || of.UID != up.UID || of.Revision != up.Revision || of.From != up.From || of.To != up.To {
+	for _, op := range ops {
+		if !sameUpgrade(op.Spec.Upgrade, up) {
 			continue
 		}
 		// Two of the same second are one that is over and the one after it.
-		if current == nil || current.CreationTimestamp.Before(&op.CreationTimestamp) || (current.CreationTimestamp.Equal(&op.CreationTimestamp) && endedBy(current, app)) {
+		if current == nil || current.CreationTimestamp.Before(&op.CreationTimestamp) || (current.CreationTimestamp.Equal(&op.CreationTimestamp) && endedBy(current, owner)) {
 			current = op
 		}
 	}
 	return current, nil
 }
 
-// EndedFor is who asks for an Operation to end that app no longer wants.
-func EndedFor(app *v1beta1.Application) string { return "Application " + app.Name }
+// EndedFor is who asks for an Operation to end that owner, an Application or a Tenant, no longer wants.
+func EndedFor(owner client.Object) string { return ownerKind(owner).Kind + " " + owner.GetName() }
 
-// endedBy reports whether app asked for op to end, and nobody has had it run again since.
-func endedBy(op *v2alpha1.Operation, app *v1beta1.Application) bool {
+func ownerKind(owner client.Object) schema.GroupVersionKind {
+	if _, tenant := owner.(*v1alpha1.Tenant); tenant {
+		return v1alpha1.SchemeGroupVersion.WithKind("Tenant")
+	}
+	return v1beta1.ApplicationKindVersionKind
+}
+
+// EndOperation asks for op, which owner no longer wants, to end.
+func EndOperation(ctx context.Context, cli client.Client, owner client.Object, op *v2alpha1.Operation) error {
+	if op.DeletionTimestamp != nil || op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionTerminate {
+		return nil
+	}
+	was, now := op.DeepCopy(), metav1.Now()
+	asks := op.DeepCopy()
+	asks.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate, By: EndedFor(owner), Time: &now}
+	err := cli.Status().Patch(ctx, asks, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
+	if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
+		// The next reconcile sees what it has become.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("end Operation %s, which is no longer wanted: %w", op.Name, err)
+	}
+	op.Status.Request = asks.Status.Request
+	return nil
+}
+
+// endedBy reports whether owner asked for op to end, and nobody has had it run again since.
+func endedBy(op *v2alpha1.Operation, owner client.Object) bool {
 	if r := op.Status.Request; r != nil {
-		return r.Action == v2alpha1.OperationActionTerminate && r.By == EndedFor(app)
+		return r.Action == v2alpha1.OperationActionTerminate && r.By == EndedFor(owner)
 	}
 	for _, a := range slices.Backward(op.Status.Attempts) {
 		if a.Refused == "" {
-			return a.Action == v2alpha1.OperationActionTerminate && a.By == EndedFor(app)
+			return a.Action == v2alpha1.OperationActionTerminate && a.By == EndedFor(owner)
 		}
 	}
 	return false
 }
 
-// NewUpgrade is the Operation that takes app, the addon target, through up with the OperationTemplate called template. It goes
-// with app. Another upgrade between the same versions has another Operation, once a revision has finished between the two, or
-// where after, the one before it, no longer counts.
-func NewUpgrade(template string, app *v1beta1.Application, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded, after *v2alpha1.Operation) *v2alpha1.Operation {
+// NewUpgrade is the Operation that takes owner, which is target, through up with the OperationTemplate called template. It goes
+// with owner. Another upgrade between the same versions has another Operation, once an addon's revision has finished between
+// the two or a Tenant went back, or where after, the one before it, no longer counts.
+func NewUpgrade(template string, owner client.Object, target v2alpha1.OperationTarget, up v2alpha1.OperationUpgraded, after *v2alpha1.Operation) *v2alpha1.Operation {
 	of := []string{string(up.UID), up.Revision, up.From, up.To}
+	if up.Tenant != nil {
+		of = append(of, up.Tenant.BlueprintNamespace, up.Tenant.Blueprint, sinceOf(up.Tenant.Since))
+	}
 	if after != nil {
 		of = append(of, after.Name)
 	}
 	return &v2alpha1.Operation{
-		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: shorten("upgrade-"+target.Name, strings.Join(of, "/")),
-			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: upgradesIn(owner), Name: shorten("upgrade-"+target.Name, strings.Join(of, "/")),
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(owner, ownerKind(owner))}},
 		Spec: v2alpha1.OperationSpec{
 			Template: template,
 			Target:   &target,
 			Clusters: []string{multicluster.Local},
 			Upgrade:  &up,
-			// That it Succeeded is why the new version may be rolled out, so it is on record for as long as the addon is.
+			// That it Succeeded is why the new version may be rolled out, so it is on record for as long as owner is there.
 			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
 		},
 	}
 }
 
-// UpgradeLetGo reports whether op, an upgrade, no longer holds the new version: it has got to its upgrade-addon step, or
+func sinceOf(at *metav1.Time) string {
+	if at == nil {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339)
+}
+
+// UpgradeLetGo reports whether op, an upgrade, no longer holds the new version: it has got to its upgrade-target step, or
 // somebody or its timeout went on without it. A restart from before the step takes it back.
 func UpgradeLetGo(op *v2alpha1.Operation) bool {
 	return op.LetsGo() || slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
@@ -354,14 +490,21 @@ func UpgradeLetGo(op *v2alpha1.Operation) bool {
 	})
 }
 
-// UpgradeContextSchema types what UpgradeContext gives.
-const UpgradeContextSchema = `close({addon: string, from: string, to: string, namespace: string, clusters: [...string]})`
+// UpgradeContextSchema types what UpgradeContext gives for an upgrade of scope.
+func UpgradeContextSchema(scope v2alpha1.OperationAttachScope) string {
+	if scope == v2alpha1.OperationAttachScopeTenant {
+		return `close({blueprint: string, from: string, to: string, namespace: string, clusters: [...string], ` + projectsSchema + `})`
+	}
+	return `close({addon: string, from: string, to: string, namespace: string, clusters: [...string]})`
+}
 
 // UpgradeContext is what the steps of an upgrade read as context.upgrade. Every field is there, so that no step has to ask.
 func UpgradeContext(target *v2alpha1.OperationTarget, up *v2alpha1.OperationUpgraded) map[string]interface{} {
-	clusters := make([]interface{}, 0, len(up.Clusters))
-	for _, c := range up.Clusters {
-		clusters = append(clusters, c)
+	out := map[string]interface{}{"from": up.From, "to": up.To, "namespace": up.Namespace, "clusters": listOf(up.Clusters)}
+	if up.Tenant != nil {
+		out["blueprint"], out["projects"] = up.Tenant.Blueprint, projectsContext(up.Tenant.Projects)
+	} else {
+		out["addon"] = target.Name
 	}
-	return map[string]interface{}{"addon": target.Name, "from": up.From, "to": up.To, "namespace": up.Namespace, "clusters": clusters}
+	return out
 }

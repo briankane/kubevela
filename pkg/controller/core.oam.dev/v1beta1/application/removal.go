@@ -146,7 +146,7 @@ func (r *Reconciler) lastRuns(ctx context.Context, app *v1beta1.Application) (st
 	names := make([]string, 0, len(running))
 	for _, op := range running {
 		if operation.MigrationOf(op, app) {
-			if err := endOperation(ctx, r.Client, app, op); err != nil {
+			if err := operation.EndOperation(ctx, r.Client, app, op); err != nil {
 				return "", err
 			}
 		}

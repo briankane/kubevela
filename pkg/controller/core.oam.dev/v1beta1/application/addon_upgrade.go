@@ -22,7 +22,6 @@ import (
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -78,7 +77,7 @@ func (r *Reconciler) upgradeHold(ctx context.Context, app *v1beta1.Application, 
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
 		return free, nil
 	}
-	templates, err := operation.UpgradeTemplates(ctx, r.Client, target.Name)
+	templates, err := operation.UpgradeTemplates(ctx, r.Client, operation.AddonUpgrade(target.Name))
 	if err != nil || (len(templates) == 0 && !was) {
 		return free, err
 	}
@@ -91,44 +90,23 @@ func (r *Reconciler) upgradeHold(ctx context.Context, app *v1beta1.Application, 
 		return free, err
 	}
 	move.Clusters = clustersOf(app)
-	return operation.HoldUpgrade(ctx, r.Client, app, target, *move, was)
+	return operation.HoldUpgrade(ctx, r.Client, app, target, *move, was, "")
 }
 
 // endUpgrades asks for the Operations to end that upgrade app to another version than to.
 func (r *Reconciler) endUpgrades(ctx context.Context, app *v1beta1.Application, to string) error {
-	ops := &v2alpha1.OperationList{}
-	if err := r.List(ctx, ops, client.InNamespace(app.Namespace)); err != nil {
-		return fmt.Errorf("list the addon's Operations: %w", err)
+	ops, err := operation.UpgradesOf(ctx, r.Client, app)
+	if err != nil {
+		return err
 	}
-	for i := range ops.Items {
-		op := &ops.Items[i]
-		if op.Spec.Upgrade == nil || op.Spec.Upgrade.To == to || op.IsTerminal() || !metav1.IsControlledBy(op, app) {
+	for _, op := range ops {
+		if op.Spec.Upgrade.To == to || op.IsTerminal() {
 			continue
 		}
-		if err := endOperation(ctx, r.Client, app, op); err != nil {
+		if err := operation.EndOperation(ctx, r.Client, app, op); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-// endOperation asks for op, which app no longer wants, to end.
-func endOperation(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) error {
-	if op.DeletionTimestamp != nil || op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionTerminate {
-		return nil
-	}
-	was, now := op.DeepCopy(), metav1.Now()
-	asks := op.DeepCopy()
-	asks.Status.Request = &v2alpha1.OperationRequest{Action: v2alpha1.OperationActionTerminate, By: operation.EndedFor(app), Time: &now}
-	err := cli.Status().Patch(ctx, asks, client.MergeFromWithOptions(was, client.MergeFromWithOptimisticLock{}))
-	if kerrors.IsConflict(err) || kerrors.IsNotFound(err) {
-		// The next reconcile sees what it has become.
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("end Operation %s, which is no longer wanted: %w", op.Name, err)
-	}
-	op.Status.Request = asks.Status.Request
 	return nil
 }
 

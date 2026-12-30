@@ -91,7 +91,7 @@ func upgradeIsHeld(ctx context.Context, cli client.Client, app *v1beta1.Applicat
 		}
 		return installed, false, err
 	}
-	templates, err := operation.UpgradeTemplates(ctx, cli, target.Name)
+	templates, err := operation.UpgradeTemplates(ctx, cli, operation.AddonUpgrade(target.Name))
 	if err != nil {
 		return unseen(err)
 	}
@@ -105,7 +105,7 @@ func upgradeIsHeld(ctx context.Context, cli client.Client, app *v1beta1.Applicat
 	if move == nil {
 		return installed, false, nil
 	}
-	tmpl, err := operation.FindUpgrade(ctx, cli, target.Name, move.From, move.To)
+	tmpl, err := operation.FindUpgrade(ctx, cli, operation.AddonUpgrade(target.Name), move.From, move.To)
 	// The controller holds an upgrade it cannot tell the template of, and says why.
 	return installed, tmpl != nil || err != nil, nil
 }

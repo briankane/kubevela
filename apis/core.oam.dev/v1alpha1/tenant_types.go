@@ -343,6 +343,9 @@ type BlueprintStatus struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
 	Revision  string `json:"revision,omitempty"`
+	// Since is when the Tenant came to be on the revision.
+	// +optional
+	Since *metav1.Time `json:"since,omitempty"`
 	// From is the Tenant that names the blueprint, or default.
 	From string `json:"from"`
 	// +optional

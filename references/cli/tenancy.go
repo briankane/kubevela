@@ -94,7 +94,26 @@ func TenantCommandGroup(f velacmd.Factory, order string, streams util.IOStreams)
 			return restartRemoval(cmd.Context(), f.Client(), t, "Tenant "+t.Name, streams)
 		},
 	})
-	cmd.AddCommand(newTenantBlueprintCommand(f, streams))
+	cmd.AddCommand(&cobra.Command{
+		Use:   "restart-upgrade <tenant>",
+		Short: "Run the failed Operation again that a Tenant's upgrade waits for, from the step that failed.",
+		Long: "Run the failed Operation again that a Tenant's move to a new version of its blueprint waits for, from the step that failed. " +
+			"Whoever may change the Tenant may, without access to the Operation. The Tenant's UpgradeHeld condition says how it goes on.",
+		Example: "  vela tenant restart-upgrade acme",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			t := &v1alpha1.Tenant{}
+			if err := f.Client().Get(cmd.Context(), client.ObjectKey{Name: args[0]}, t); err != nil {
+				return err
+			}
+			if t.DeletionTimestamp != nil {
+				return fmt.Errorf("Tenant %s is being removed: vela tenant restart-removal %s restarts what that waits for", t.Name, t.Name)
+			}
+			return restartHeld(t.Status.Conditions, tenancy.ConditionUpgradeHeld, "upgrade of Tenant "+t.Name, streams, func() error {
+				return tenancy.RestartUpgrade(cmd.Context(), f.Client(), t)
+			})
+		},
+	}, newTenantBlueprintCommand(f, streams))
 	return cmd
 }
 
@@ -221,19 +240,25 @@ func newProjectMoveCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 
 // restartRemoval has the failed Operation run again that the removal of o, called name, waits for.
 func restartRemoval(ctx context.Context, c client.Client, o client.Object, name string, streams util.IOStreams) error {
-	held := meta.FindStatusCondition(*tenancy.RemovalConditions(o), tenancy.ConditionRemovalHeld)
-	switch {
-	case o.GetDeletionTimestamp() == nil:
+	if o.GetDeletionTimestamp() == nil {
 		return fmt.Errorf("%s is not being removed", name)
-	case held == nil || held.Status != metav1.ConditionTrue:
-		return fmt.Errorf("nothing holds the removal of %s", name)
-	case held.Reason != tenancy.RemovalOperationFailed && held.Reason != tenancy.RemovalRestartRefused:
-		return fmt.Errorf("the removal of %s has not failed: %s", name, held.Message)
 	}
-	if err := tenancy.RestartRemoval(ctx, c, o); err != nil {
+	return restartHeld(*tenancy.RemovalConditions(o), tenancy.ConditionRemovalHeld, "removal of "+name, streams, func() error { return tenancy.RestartRemoval(ctx, c, o) })
+}
+
+// restartHeld has ask restart the Operation that holds what, such as "removal of Tenant acme", if condition says that it failed.
+func restartHeld(conditions []metav1.Condition, condition, what string, streams util.IOStreams, ask func() error) error {
+	held := meta.FindStatusCondition(conditions, condition)
+	switch {
+	case held == nil || held.Status != metav1.ConditionTrue:
+		return fmt.Errorf("nothing holds the %s", what)
+	case held.Reason != tenancy.RemovalOperationFailed && held.Reason != tenancy.RemovalRestartRefused:
+		return fmt.Errorf("the %s has not failed: %s", what, held.Message)
+	}
+	if err := ask(); err != nil {
 		return err
 	}
-	streams.Infof("KubeVela will restart the removal of %s. Its %s condition says how it goes on.\n", name, tenancy.ConditionRemovalHeld)
+	streams.Infof("KubeVela will restart the %s. Its %s condition says how it goes on.\n", what, condition)
 	return nil
 }
 

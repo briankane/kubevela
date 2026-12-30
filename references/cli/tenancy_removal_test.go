@@ -36,6 +36,49 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
+func TestRestartUpgrade(t *testing.T) {
+	now := metav1.Now()
+	for name, tc := range map[string]struct {
+		going, held     bool
+		reason, message string
+		refused         string
+	}{
+		"failed":              {held: true, reason: tenancy.RemovalOperationFailed},
+		"refused before":      {held: true, reason: tenancy.RemovalRestartRefused},
+		"nothing held":        {refused: "nothing holds the upgrade of Tenant acme"},
+		"still running":       {held: true, reason: tenancy.RemovalWaitingForOperation, message: "waits for Operation x", refused: "has not failed: waits for Operation x"},
+		"it is being removed": {going: true, held: true, reason: tenancy.RemovalOperationFailed, refused: "vela tenant restart-removal acme"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			acme := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}}
+			if tc.going {
+				acme.DeletionTimestamp, acme.Finalizers = &now, []string{tenancy.Finalizer}
+			}
+			if tc.held {
+				acme.Status.Conditions = []metav1.Condition{{Type: tenancy.ConditionUpgradeHeld, Status: metav1.ConditionTrue, Reason: tc.reason, Message: tc.message}}
+			}
+			c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(acme).WithInterceptorFuncs(interceptor.Funcs{
+				Create: func(_ context.Context, _ client.WithWatch, o client.Object, _ ...client.CreateOption) error {
+					o.(*authnv1.SelfSubjectReview).Status.UserInfo.Username = "lee"
+					return nil
+				}}).Build()
+			out := &bytes.Buffer{}
+			cmd := TenantCommandGroup(oneClient{c}, "", util.IOStreams{Out: out, ErrOut: out})
+			cmd.SetArgs([]string{"restart-upgrade", "acme"})
+			err := cmd.Execute()
+			require.NoError(t, c.Get(context.Background(), client.ObjectKeyFromObject(acme), acme))
+			if tc.refused != "" {
+				require.ErrorContains(t, err, tc.refused)
+				require.Empty(t, acme.Annotations)
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, out.String(), "restart the upgrade of Tenant acme")
+			require.Equal(t, map[string]string{tenancy.AnnotationRestartUpgrade: "lee"}, acme.Annotations)
+		})
+	}
+}
+
 func TestRestartRemoval(t *testing.T) {
 	now := metav1.Now()
 	leaving := func(ns, name string, deleted bool) metav1.ObjectMeta {

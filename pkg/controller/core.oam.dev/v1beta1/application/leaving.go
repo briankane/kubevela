@@ -119,7 +119,7 @@ func (l *leavings) takeBack() error {
 			return err
 		}
 		if why != "" {
-			if err := endOperation(l.ctx, l.cli, l.app, op); err != nil {
+			if err := operation.EndOperation(l.ctx, l.cli, l.app, op); err != nil {
 				return err
 			}
 		}

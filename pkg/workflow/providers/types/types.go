@@ -79,8 +79,9 @@ type MigrateComponent func(session string) Outcome
 // RemoveTarget says how the Tenant, Project, addon or Application stands that the running Operation removes.
 type RemoveTarget func() (Outcome, error)
 
-// UpgradeAddon says how the rollout of the new version stands of the addon that the running Operation upgrades.
-type UpgradeAddon func() (Outcome, error)
+// UpgradeTarget says how the rollout stands of the new version of what the running Operation upgrades: an addon, or a
+// Tenant's blueprint.
+type UpgradeTarget func() (Outcome, error)
 
 // The kinds of thing that Access is asked about.
 const (
@@ -214,7 +215,7 @@ const (
 	writeStatusKey          providertypes.ContextKey = "writeStatus"
 	migrateComponentKey     providertypes.ContextKey = "migrateComponent"
 	removeTargetKey         providertypes.ContextKey = "removeTarget"
-	upgradeAddonKey         providertypes.ContextKey = "upgradeAddon"
+	upgradeTargetKey        providertypes.ContextKey = "upgradeTarget"
 	accessKey               providertypes.ContextKey = "access"
 	clusterRolloutKey       providertypes.ContextKey = "clusterRollout"
 	placementsKey           providertypes.ContextKey = "placements"
@@ -237,13 +238,13 @@ type RuntimeParams struct {
 	FieldLabel           string
 	// Placements is there in a step of an Application only.
 	Placements Placements
-	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeAddon and Access are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeTarget and Access are there in a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
 	MigrateComponent   MigrateComponent
 	RemoveTarget       RemoveTarget
-	UpgradeAddon       UpgradeAddon
+	UpgradeTarget      UpgradeTarget
 	Access             Access
 	// ClusterRollout is there in a step of a ClusterRollout only.
 	ClusterRollout ClusterRollout
@@ -360,7 +361,7 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
 	ctx = context.WithValue(ctx, accessKey, params.Access)
 	ctx = WithClusterRollout(ctx, params.ClusterRollout)
-	return WithUpgradeAddon(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeAddon)
+	return WithUpgradeTarget(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeTarget)
 }
 
 // WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
@@ -373,9 +374,9 @@ func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Conte
 	return context.WithValue(parent, removeTargetKey, remove)
 }
 
-// WithUpgradeAddon returns a copy of parent whose steps have the Operation's addon upgraded with upgrade.
-func WithUpgradeAddon(parent context.Context, upgrade UpgradeAddon) context.Context {
-	return context.WithValue(parent, upgradeAddonKey, upgrade)
+// WithUpgradeTarget returns a copy of parent whose steps have the Operation's target upgraded with upgrade.
+func WithUpgradeTarget(parent context.Context, upgrade UpgradeTarget) context.Context {
+	return context.WithValue(parent, upgradeTargetKey, upgrade)
 }
 
 // WithClusterRollout returns a copy of parent whose steps move clusters with rollout.
@@ -454,8 +455,8 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	if remove, ok := ctx.Value(removeTargetKey).(RemoveTarget); ok {
 		params.RemoveTarget = remove
 	}
-	if upgrade, ok := ctx.Value(upgradeAddonKey).(UpgradeAddon); ok {
-		params.UpgradeAddon = upgrade
+	if upgrade, ok := ctx.Value(upgradeTargetKey).(UpgradeTarget); ok {
+		params.UpgradeTarget = upgrade
 	}
 	if access, ok := ctx.Value(accessKey).(Access); ok {
 		params.Access = access

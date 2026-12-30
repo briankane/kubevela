@@ -120,7 +120,7 @@ func TestWhatARemovalMaySay(t *testing.T) {
 	require.Contains(t, CheckHook(stray).ToAggregate().Error(), "remove-target is for a template with attach.hook.remove")
 	dispatches := removalNamed("goodbye", v2alpha1.OperationAttachScopeTenant)
 	dispatches.Spec.Workflow.Steps = append(dispatches.Spec.Workflow.Steps, plain(DispatchStepType))
-	require.ErrorContains(t, CheckDispatches(&dispatches.Spec), "a removal or an addon's upgrade is of no component")
+	require.ErrorContains(t, CheckDispatches(&dispatches.Spec), "a removal or an upgrade is of no component")
 }
 
 func TestTheTemplateOfARemoval(t *testing.T) {
@@ -186,11 +186,11 @@ func TestWhatTheStepsOfARemovalRead(t *testing.T) {
 	removed := v2alpha1.OperationRemoved{UID: "1", Namespace: "acme-api", TenantPath: []string{"root", "acme"}, TenantAttributes: map[string]string{"tier": "gold"},
 		Projects: []v2alpha1.OperationRemovedProject{{Name: "api", Namespace: "acme-api", Environments: map[string]v2alpha1.OperationRemovedEnvironment{"prod": {Namespace: "acme-prod", Clusters: []string{"eu"}}}}}}
 	project := NewRemoval("bye", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetProject, Tenant: "acme", Name: "api"}, removed)
-	info := RemovedInfo(project)
+	info := ChangedInfo(project)
 	require.Equal(t, tenancyctx.Tenant{Name: "acme", Path: []string{"root", "acme"}, Attributes: map[string]string{"tier": "gold"}}, info.Tenant)
 	require.Equal(t, tenancyctx.Project{Name: "api", Attributes: map[string]string{}, Environments: map[string]tenancyctx.Environment{"prod": {Namespace: "acme-prod", Clusters: []string{"eu"}}}}, info.Project)
 	tenant := NewRemoval("goodbye", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"}, removed)
-	require.Empty(t, RemovedInfo(tenant).Project.Name, "which project would it be")
+	require.Empty(t, ChangedInfo(tenant).Project.Name, "which project would it be")
 
 	got := RemovalContext(project.Spec.Target, &removed)
 	require.Equal(t, map[string]interface{}{"namespace": "acme-api", "projects": []interface{}{map[string]interface{}{"name": "api", "namespace": "acme-api",
@@ -273,7 +273,7 @@ func TestTheTargetIsReadWhereItIs(t *testing.T) {
 func TestWhatTheStepsOfAnAddonsRemovalRead(t *testing.T) {
 	op := NewRemoval("drain", *addonKafka, v2alpha1.OperationRemoved{UID: "1", Namespace: "vela-system", Addon: &v2alpha1.OperationRemovedAddon{Version: "1.2.0", Clusters: []string{"eu", "local"}}})
 	require.Equal(t, map[string]interface{}{"namespace": "vela-system", "addon": "kafka", "version": "1.2.0", "clusters": []interface{}{"eu", "local"}}, RemovalContext(op.Spec.Target, op.Spec.Removal))
-	require.Empty(t, RemovedInfo(op).Tenant.Name)
+	require.Empty(t, ChangedInfo(op).Tenant.Name)
 	bare := RemovalContext(op.Spec.Target, &v2alpha1.OperationRemoved{Addon: &v2alpha1.OperationRemovedAddon{}})
 	require.Equal(t, []interface{}{}, bare["clusters"], "a step need not ask whether it is there")
 

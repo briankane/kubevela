@@ -406,8 +406,9 @@ func TestFollowingAnOperationEndsWhenItIsOverOrWaitsForSomebody(t *testing.T) {
 	}
 }
 
-func TestARemovalIsNotRunByHand(t *testing.T) {
-	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeTenant, nil), "goodbye is not run by hand: KubeVela runs it when a Tenant is removed")
+func TestARemovalOrUpgradeIsNotRunByHand(t *testing.T) {
+	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeTenant, nil), "goodbye is not run by hand: KubeVela runs it when a Tenant is removed or its blueprint upgraded")
+	require.EqualError(t, checkOperationTarget("goodbye", v2alpha1.OperationAttachScopeProject, nil), "goodbye is not run by hand: KubeVela runs it when a Project is removed")
 	require.EqualError(t, checkOperationTarget("drain", v2alpha1.OperationAttachScopeAddon, nil), "drain is not run by hand: KubeVela runs it when its addon is removed or upgraded")
 }
 
