@@ -1,5 +1,5 @@
 {
-  "description": "A field shows when every enable condition holds and no disable condition does; an unset field reads as its default; hidden fields' values are not submitted. A field with only disable conditions never shows. A disabled field is left out.",
+  "description": "A field shows when every enable condition holds and no disable condition does; an unset field reads as its default; hidden fields' values are not submitted. A field with only disable conditions shows unless one matches. A disabled field is left out.",
   "schema": [
     {
       "jsonKey": "installWith",
@@ -132,7 +132,7 @@
           },
           {
             "jsonKey": "offOnly",
-            "shown": false,
+            "shown": true,
             "tab": "General"
           }
         ],
@@ -193,7 +193,7 @@
           },
           {
             "jsonKey": "offOnly",
-            "shown": false,
+            "shown": true,
             "tab": "General"
           }
         ],
@@ -204,7 +204,64 @@
           "expose": "gateway",
           "host": "a.example",
           "mode": "on",
+          "offOnly": "x",
           "extra": 1
+        }
+      }
+    },
+    {
+      "name": "a matching disable condition hides its field",
+      "input": {
+        "values": {
+          "mode": "off",
+          "offOnly": "x"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "installWith",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "releaseName",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "pullRequest",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "prBranch",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "expose",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "host",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "mode",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "offOnly",
+            "shown": false,
+            "tab": "General"
+          }
+        ],
+        "values": {
+          "mode": "off"
         }
       }
     }

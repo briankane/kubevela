@@ -53,9 +53,9 @@ func NewTraitCommand(c common2.Args, order string, ioStreams cmdutil.IOStreams) 
 	cmd := &cobra.Command{
 		Use:     "trait",
 		Aliases: []string{"traits"},
-		Short:   "List/get traits.",
-		Long:    "List trait types installed and discover more in registry.",
-		Example: `vela trait`,
+		Short:   "Change the traits of an application's components, and list trait types.",
+		Long:    "Add, change and delete the traits of an application's components. On its own it lists the trait types installed, or those in a registry with --discover.",
+		Example: "vela trait\nvela trait add shop api scaler\nvela trait edit shop api scaler",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// parse label filter
 			if label != "" {
@@ -96,6 +96,7 @@ func NewTraitCommand(c common2.Args, order string, ioStreams cmdutil.IOStreams) 
 	cmd.AddCommand(
 		NewTraitGetCommand(c, ioStreams),
 	)
+	cmd.AddCommand(traitEdits(c, ioStreams)...)
 	cmd.Flags().BoolVar(&isDiscover, "discover", false, "discover traits in registries")
 	cmd.PersistentFlags().StringVar(&regURL, "url", "", "specify the registry URL")
 	cmd.PersistentFlags().StringVar(&token, "token", "", "specify token when using --url to specify registry url")

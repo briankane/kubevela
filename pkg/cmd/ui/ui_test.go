@@ -25,7 +25,6 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/huh/v2"
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -321,7 +320,7 @@ func TestALongListKeepsItsTitle(t *testing.T) {
 	}
 	for _, n := range []int{2, filterFrom} {
 		var picked string
-		f := huh.NewForm(list("package", of[:n], &picked))
+		f := list("package", of[:n], &picked)
 		f.Init()
 		require.Contains(t, f.View(), "Package", "%d options", n)
 	}

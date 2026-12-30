@@ -257,17 +257,22 @@ func asPerson(t *testing.T, h *rolloutHub, make newCommand, answers []string, ar
 		require.NoError(t, err)
 	}
 	err = runIn(h, make, util.IOStreams{In: console.Tty(), Out: o, ErrOut: console.Tty()}, args...)
-	require.NoError(t, console.Tty().Close())
+	// What is still unread when a terminal closes may be lost, so its end is waited for first.
+	_, werr := console.Tty().WriteString(endOfScreen)
+	require.NoError(t, werr)
 	<-drained
+	require.NoError(t, console.Tty().Close())
 	_ = console.Close()
-	return o.String(), seen.String(), err
+	return o.String(), strings.ReplaceAll(seen.String(), endOfScreen, ""), err
 }
+
+const endOfScreen = "-- end of the screen --"
 
 func newDrain(console *expect.Console) chan struct{} {
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
-		_, _ = console.ExpectEOF()
+		_, _ = console.ExpectString(endOfScreen)
 	}()
 	return drained
 }

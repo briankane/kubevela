@@ -208,15 +208,6 @@ vela env delete env-application 2>/dev/null || true
 ginkgo -v -r e2e/application
 ```
 
-> **Reusing a cluster across runs can break the interactive `vela init`
-> spec.** It types `webservice` at the workload-type prompt and expects the
-> next prompt to offer a `ComponentDefinition` named exactly that. If a
-> previous test run left behind a definition whose name merely *contains*
-> "webservice" (e.g. one created by an earlier controller e2e run), fuzzy
-> matching can select the wrong one and the scripted prompts desync,
-> eventually timing out. If you hit this, either start from a fresh cluster
-> or delete the stray definition and re-run.
-
 ## Coverage-instrumented main e2e (`make e2e-test-main-local`)
 
 This target is not a pass/fail suite. It compiles `cmd/core`'s `main()` as a

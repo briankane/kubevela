@@ -574,7 +574,7 @@ TrackDeployLoop:
 			return appDeployError, err
 		}
 		switch deployStatus {
-		case commontypes.ApplicationStarting, commontypes.ApplicationRendering, commontypes.ApplicationPolicyGenerating, commontypes.ApplicationRunningWorkflow, commontypes.ApplicationUnhealthy:
+		case "", commontypes.ApplicationStarting, commontypes.ApplicationRendering, commontypes.ApplicationPolicyGenerating, commontypes.ApplicationRunningWorkflow, commontypes.ApplicationUnhealthy:
 			if time.Now().After(startTime.Add(timeout)) {
 				ioStreams.Info(red.Sprintf("\n%s Timeout waiting Application to be healthy!", emojiFail))
 				return appDeployFail, nil

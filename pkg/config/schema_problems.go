@@ -16,6 +16,7 @@ limitations under the License.
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -43,4 +44,25 @@ func SchemaProblems(err error) error {
 		}
 	}
 	return errors.New(strings.Join(out, "; "))
+}
+
+// CheckProperties says what is wrong with properties, by the schema of their template. One that has a default may be left out,
+// though a schema made from CUE requires it.
+func CheckProperties(schema *openapi3.Schema, properties map[string]any) error {
+	b, err := json.Marshal(properties)
+	if err != nil {
+		return err
+	}
+	// The check fills in the defaults.
+	filled := map[string]any{}
+	if err := json.Unmarshal(b, &filled); err != nil {
+		return err
+	}
+	if filled == nil {
+		filled = map[string]any{}
+	}
+	if err := schema.VisitJSON(filled, openapi3.MultiErrors(), openapi3.VisitAsRequest(), openapi3.DefaultsSet(func() {})); err != nil {
+		return SchemaProblems(err)
+	}
+	return nil
 }

@@ -57,8 +57,8 @@ const (
 func PolicyCommandGroup(c velacommon.Args, order string, ioStreams cmdutil.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "policy",
-		Short: "Manage and debug Application-scoped policies.",
-		Long:  "Commands for viewing and testing Application-scoped PolicyDefinitions applied to Applications.",
+		Short: "Change an application's policies, and see and test those applied to it.",
+		Long:  "Add, change and delete the policies of an application, and see and test the Application-scoped PolicyDefinitions applied to it.",
 		Annotations: map[string]string{
 			types.TagCommandType:  types.TypeApp,
 			types.TagCommandOrder: order,
@@ -69,6 +69,7 @@ func PolicyCommandGroup(c velacommon.Args, order string, ioStreams cmdutil.IOStr
 		NewPolicyViewCommand(c, ioStreams),
 		NewPolicyDryRunCommand(c, ioStreams),
 	)
+	cmd.AddCommand(policyEdits(c, ioStreams)...)
 
 	return cmd
 }
