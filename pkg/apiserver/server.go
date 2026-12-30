@@ -48,6 +48,8 @@ import (
 	"github.com/oam-dev/kubevela/pkg/apiserver/openapi"
 	"github.com/oam-dev/kubevela/pkg/apiserver/registry"
 	viewspkg "github.com/oam-dev/kubevela/pkg/apiserver/views"
+	velacache "github.com/oam-dev/kubevela/pkg/cache"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -110,6 +112,8 @@ func Run(ctx context.Context, o *Options) error {
 		return err
 	}
 
+	// The index is the controller's; this server reads trackers live, by label.
+	velacache.OptimizeListOp = false
 	restCfg, err := ctrl.GetConfig()
 	if err != nil {
 		return err
@@ -129,6 +133,7 @@ func Run(ctx context.Context, o *Options) error {
 		// A render's provider calls are checked as the home of the definition making them, as on a reconcile.
 		check := &calls.Check{Reader: cli, Decider: access.Logged(access.Local{Reader: cli})}
 		velacuex.SetCallCheck(check.Call)
+		application.CheckCompositions(check)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
 		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(cli)
 	}

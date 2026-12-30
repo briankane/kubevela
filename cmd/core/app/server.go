@@ -1243,6 +1243,7 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		// A render's provider calls are checked as the home of the definition making them.
 		check := &calls.Check{Reader: manager.GetClient(), Decider: access.Logged(access.Local{Reader: manager.GetClient()})}
 		velacuex.SetCallCheck(check.Call)
+		application.CheckCompositions(check)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
 		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
 		if err := (&velaaccess.DefinitionAccess{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {

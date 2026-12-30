@@ -17,6 +17,7 @@ package views
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -88,5 +89,35 @@ func trackerWithoutObjects(rt *v1beta1.ResourceTracker, ns string) (*views.Appli
 			Cluster: mr.Cluster, APIVersion: mr.APIVersion, Kind: mr.Kind, Namespace: mr.Namespace, Name: mr.Name, Creator: mr.Creator,
 			Component: mr.Component, Trait: mr.Trait, Deleted: mr.Deleted, SkipGC: mr.SkipGC})
 	}
+	for i := range rt.Spec.Compositions {
+		out.Spec.Compositions = append(out.Spec.Compositions, partWithoutValues(&rt.Spec.Compositions[i]))
+	}
 	return out, nil
+}
+
+// partWithoutValues is built field by field too: a part's inputs, outputs, records and what it kept of its last read
+// can each hold a credential.
+func partWithoutValues(e *v1beta1.CompositionEntry) views.TrackedPart {
+	p := views.TrackedPart{Path: e.Path, Cluster: e.Cluster, Namespace: e.Namespace, Type: e.Type, Settled: e.Settled, Healthy: e.Healthy,
+		Failed: e.Failed, Message: e.Message, Orphan: e.Orphan}
+	for _, r := range e.Records {
+		p.Records = append(p.Records, views.TrackedRecord{Kind: r.Kind, ID: r.ID, At: r.At})
+	}
+	if e.Observed != nil {
+		var o views.TrackedObservation
+		// One that does not decode is a part not read yet, as composition.PartsOf has it.
+		if json.Unmarshal(e.Observed.Raw, &o) == nil {
+			p.Observed = &o
+		}
+	}
+	for _, c := range e.Children {
+		p.Children = append(p.Children, views.TrackedChild{Name: c.Name, Type: c.Type})
+	}
+	for _, o := range e.Objects {
+		p.Objects = append(p.Objects, views.TrackedObject{Cluster: o.Cluster, APIVersion: o.APIVersion, Kind: o.Kind, Namespace: o.Namespace, Name: o.Name})
+	}
+	if h := e.DriftHold; h != nil {
+		p.DriftHold = &views.TrackedDriftHold{Fields: h.Fields, Since: h.Since}
+	}
+	return p
 }

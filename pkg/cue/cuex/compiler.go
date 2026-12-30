@@ -165,7 +165,7 @@ func CompositionPackages() []cuexruntime.Package {
 // the cluster, so only the composition engine resolves them; everything else
 // compiles a composition with calls disabled.
 var CompositionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(CompositionPackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(CompositionPackages()...))
 	loadExternalPackages(compiler, "composition compiler", nil)
 	return compiler
 })

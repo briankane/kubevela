@@ -22,8 +22,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -93,4 +96,30 @@ func TestTheHubIsOnePlaceOnTheTracker(t *testing.T) {
 
 	require.NoError(t, store.Remove(ctx, "db", ""))
 	require.Empty(t, store.List())
+}
+
+// The Application's requester may not write trackers, so what a composition records is written as the keeper.
+func TestACompositionIsRecordedAsTheKeeper(t *testing.T) {
+	ctx := request.WithUser(context.Background(), &user.DefaultInfo{Name: "system:serviceaccount:payments-api:vela-project"})
+	var as []string
+	note := func(ctx context.Context) {
+		if u, ok := request.UserFrom(ctx); ok && u != nil {
+			as = append(as, u.GetName())
+		}
+	}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+			note(ctx)
+			return c.Create(ctx, o, opts...)
+		},
+		Patch: func(ctx context.Context, c client.WithWatch, o client.Object, p client.Patch, opts ...client.PatchOption) error {
+			note(ctx)
+			return c.Patch(ctx, o, p, opts...)
+		},
+	}).Build()
+	rk, err := newAppKeeper(ctx, cli, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "payments-api", Generation: 1}}, Policies{})
+	require.NoError(t, err)
+	require.NoError(t, rk.Compositions().Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "local", Type: "db"}))
+	require.NoError(t, rk.Compositions().Remove(ctx, "db", "local"))
+	require.Empty(t, as)
 }
