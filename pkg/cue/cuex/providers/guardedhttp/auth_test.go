@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"cuelang.org/go/cue"
 	"github.com/kubevela/pkg/cue/cuex"
@@ -236,4 +237,25 @@ func TestAReadUnchangedSinceTheLastIsAnsweredFromIt(t *testing.T) {
 
 	read(context.Background(), "a")
 	require.Empty(t, conditional[len(conditional)-1], "only a composition's reads are conditional")
+}
+
+func TestATokenEndpointAskingToWaitIsWaitedFor(t *testing.T) {
+	sent := 0
+	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "40")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer tokens.Close()
+	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { sent++ }))
+	defer api.Close()
+	withResolver(t, fakeResolver{"db": {Scheme: httpauth.OAuth2ClientCredentials, Identity: "db/wait",
+		Values: map[string]any{"tokenURL": tokens.URL, "clientID": "vela", "clientSecret": "s"}}})
+
+	b := &callmode.Backoff{}
+	_, err := Do(callmode.WithBackoff(context.Background(), b), authed(api.URL+"/x", "db"))
+	require.ErrorContains(t, err, "status 429")
+	_, wait, ok := b.Asked()
+	require.True(t, ok, "the grant's wait is the part's")
+	require.Equal(t, 40*time.Second, wait)
+	require.Zero(t, sent)
 }
