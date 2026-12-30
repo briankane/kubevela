@@ -604,3 +604,18 @@ func ParameterSchema(d *Definition) (string, error) {
 	}
 	return params, nil
 }
+
+// StatusSnippets are d's status slots as the health, customStatus and details
+// CUE a legacy definition carries, each reading its slot from d's program.
+func StatusSnippets(d *Definition) (healthPolicy, customStatus, details string, err error) {
+	defer cuePanic(&err)
+	program, err := Program(d)
+	if err != nil {
+		return "", "", "", err
+	}
+	st := statusAttributes(d.Slots, statusProgram(d, program))
+	healthPolicy, _ = st["healthPolicy"].(string)
+	customStatus, _ = st["customStatus"].(string)
+	details, _ = st["details"].(string)
+	return healthPolicy, customStatus, details, nil
+}

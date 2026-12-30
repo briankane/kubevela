@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
+	"github.com/oam-dev/kubevela/pkg/definition/structured"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 
@@ -294,19 +294,17 @@ func (h *AppHandler) admitRendered(ctx context.Context, r renderedComponent) err
 	return nil
 }
 
-// healthSubject is what vela-agent evaluates a definition's health from: the
-// snippets of a legacy definition, the program of a Definitions 2.0 one.
+// healthSubject is what vela-agent evaluates a definition's health from: its
+// health, customStatus and details CUE, which a Definitions 2.0 definition
+// writes from its program.
 func healthSubject(tmpl *appfile.Template, req *health.StatusRequest) (v1alpha1.ComponentHealthSubject, error) {
 	s := v1alpha1.ComponentHealthSubject{HealthSnippets: v1alpha1.HealthSnippets{
 		HealthPolicy: req.Health, CustomStatus: req.Custom, Details: req.Details,
 	}}
 	if tmpl != nil && tmpl.Definition != nil {
-		program, slots, err := v2engine.HealthProgram(&tmpl.Definition.Spec)
-		if err != nil {
+		var err error
+		if s.HealthPolicy, s.CustomStatus, s.Details, err = structured.StatusSnippets(&tmpl.Definition.Spec); err != nil {
 			return s, errors.Wrapf(err, "definition %s", tmpl.Definition.Name)
-		}
-		if len(slots) > 0 {
-			s.Program = &v1alpha1.ComponentHealthProgram{Source: program, Slots: slots}
 		}
 	}
 	for _, a := range req.Ancestors {

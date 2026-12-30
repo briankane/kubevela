@@ -51,22 +51,25 @@ template: {
 	return &v2alpha1.Definition{ObjectMeta: metav1.ObjectMeta{Name: "v2-web", Namespace: "vela-system"}, Spec: *spec}
 }
 
-// A dispatched Definitions 2.0 component carries the program vela-agent
-// judges its health by; a legacy one, and one that says nothing of its
-// status, carry none.
-func TestAV2ComponentIsDispatchedWithItsHealthProgram(t *testing.T) {
-	s, err := healthSubject(&appfile.Template{Definition: v2Component(t, `status: healthPolicy: "isHealth: context.output.data.ready == \"go\""`)}, &health.StatusRequest{})
+// A dispatched Definitions 2.0 component carries its health as the snippets
+// a legacy one does, each reading its slot from the program; one that says
+// nothing of its status carries none.
+func TestAV2ComponentIsDispatchedWithItsHealthSnippets(t *testing.T) {
+	s, err := healthSubject(&appfile.Template{Definition: v2Component(t, `status: {
+		healthPolicy: "isHealth: context.output.data.ready == \"go\""
+		customStatus: "message: \"v2 says\""
+	}`)}, &health.StatusRequest{})
 	require.NoError(t, err)
-	require.NotNil(t, s.Program)
-	require.Contains(t, s.Program.Slots, "health")
-	require.Contains(t, s.Program.Source, `"go"`)
+	require.Contains(t, s.HealthPolicy, `"go"`)
+	require.Contains(t, s.HealthPolicy, "isHealth: _def.")
+	require.Contains(t, s.CustomStatus, "message: _def.")
 
 	s, err = healthSubject(&appfile.Template{Definition: v2Component(t, "")}, &health.StatusRequest{})
 	require.NoError(t, err)
-	require.Nil(t, s.Program)
+	require.Empty(t, s.HealthPolicy)
+	require.Empty(t, s.CustomStatus)
 
 	s, err = healthSubject(&appfile.Template{}, &health.StatusRequest{Health: "isHealth: true"})
 	require.NoError(t, err)
-	require.Nil(t, s.Program)
 	require.Equal(t, "isHealth: true", s.HealthPolicy)
 }

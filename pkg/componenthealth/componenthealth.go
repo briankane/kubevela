@@ -53,18 +53,10 @@ type Spec struct {
 type Subject struct {
 	// Status carries the health, customStatus and details CUE, and the parameters.
 	Status health.StatusRequest
-	// Program evaluates the status in place of Status's snippets: a Definitions
-	// 2.0 definition's, which carries its own. Nil for a legacy definition.
-	Program StatusProgram
 	// Output is the workload's main resource (context.output). Traits have none.
 	Output *ResourceRef
 	// Outputs are the auxiliary resources (context.outputs.<name>).
 	Outputs map[string]ResourceRef
-}
-
-// StatusProgram evaluates a definition's status against the live resources.
-type StatusProgram interface {
-	Evaluate(templateContext map[string]interface{}, parameter map[string]interface{}) (*health.StatusResult, error)
 }
 
 // Trait is a trait's subject, with its type.
@@ -146,13 +138,7 @@ func evaluate(ctx context.Context, cli client.Reader, baseContext map[string]str
 	}
 	templateContext[parameterField] = subject.Status.Parameter
 	request := subject.Status
-	var result *health.StatusResult
-	var err error
-	if subject.Program != nil {
-		result, err = subject.Program.Evaluate(templateContext, request.Parameter)
-	} else {
-		result, err = health.GetStatus(templateContext, &request)
-	}
+	result, err := health.GetStatus(templateContext, &request)
 	if err != nil {
 		klog.Warningf("evaluate status error (best-effort): %v", err)
 	}

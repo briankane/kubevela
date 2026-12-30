@@ -27,12 +27,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/definition/structured"
-	v2engine "github.com/oam-dev/kubevela/pkg/definition/structured/engine"
 )
 
-// A dispatched Definitions 2.0 component is judged by its own program's
-// status slots, as the hub judges it in process.
-func TestAV2ComponentIsJudgedByItsProgram(t *testing.T) {
+// A dispatched Definitions 2.0 component is judged by the snippets the hub
+// writes from its program, as the hub judges it in process.
+func TestAV2ComponentIsJudgedByItsSnippets(t *testing.T) {
 	src, err := structured.FromLegacy(`"v2-web": {type: "component", description: "x", attributes: {
 	workload: definition: {apiVersion: "v1", kind: "ConfigMap"}
 	status: {
@@ -50,13 +49,15 @@ template: {
 	})
 	require.NoError(t, err)
 	require.True(t, ok)
-	program, slots, err := v2engine.HealthProgram(spec)
+	healthPolicy, customStatus, details, err := structured.StatusSnippets(spec)
 	require.NoError(t, err)
-	require.Contains(t, slots, "health")
+	require.NotEmpty(t, healthPolicy)
 
 	h := newHub(t)
 	h.dispatch(h.component("backend", 1, ready(h, "yes"), func(c *v1alpha1.Component) {
-		c.Spec.Health.Workload = &v1alpha1.ComponentHealthSubject{Program: &v1alpha1.ComponentHealthProgram{Source: program, Slots: slots}}
+		c.Spec.Health.Workload = &v1alpha1.ComponentHealthSubject{HealthSnippets: v1alpha1.HealthSnippets{
+			HealthPolicy: healthPolicy, CustomStatus: customStatus, Details: details,
+		}}
 	}))
 	h.settle("backend")
 	c := h.get("backend")
