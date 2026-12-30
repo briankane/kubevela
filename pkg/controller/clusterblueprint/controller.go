@@ -896,7 +896,7 @@ func Setup(mgr ctrl.Manager, args core.Args, operations, webhooks bool, admit Ad
 	if err != nil {
 		return err
 	}
-	if err := (&Publisher{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	if err := (&Publisher{Client: mgr.GetClient(), Live: mgr.GetAPIReader()}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	if err := (&Elsewhere{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
