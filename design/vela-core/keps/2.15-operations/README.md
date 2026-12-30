@@ -2447,7 +2447,13 @@ status:
       message: "Operation shop/remove-shop-db-3f9c1a2b7d did not succeed: restart it, or skip it to go on without it"
 ```
 
-`vela status` prints it. `vela dry-run` says it beforehand, for the Application as it would be: *component db (postgres) leaves cluster eu-west once OperationTemplate postgres-last-backup has run*.
+`vela status` prints it. `vela dry-run` says it beforehand, for the Application as it would be: *component db (postgres) leaves cluster eu-west once OperationTemplate postgres-last-backup has run*. VelaUX says the same in its Deploy and Recycle dialogs:
+
+![The Deploy dialog, saying that a database leaves two clusters once its last backup reaches the step that removes it](./images/component-leaving-before.png)
+
+The page of an environment then has a card for each component that is held, with Restart for whoever may restart its Operation, and Skip for whoever [may skip](#a-hook-that-doesnt-succeed) it:
+
+![A database still up in one cluster because its Operation failed, with Restart and Skip, the rest of the Application gone](./images/component-leaving-held.png)
 
 **The change can be taken back.** Put `eu-west` back while `db` is held there, and its Operation is ended and `db` stays, never having been touched. Taking it out again later starts another.
 
