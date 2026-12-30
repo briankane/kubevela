@@ -9,6 +9,7 @@ metadata:
   name: list-config
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  idempotent: true
   #{{ include "definitionRestrictions" (dict "name" "list-config" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:
@@ -16,6 +17,10 @@ spec:
         import (
         	"vela/config"
         )
+        // The Application's namespace. In a step of an Operation context.namespace is its target's, which
+        // can be another; a WorkflowRun has no context.appNamespace.
+        _appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
         output: config.#ListConfig & {
         	$params: parameter
         }
@@ -23,6 +28,6 @@ spec:
         	//+usage=Specify the template of the config.
         	template: string
         	//+usage=Specify the namespace of the config.
-        	namespace: *context.namespace | string
+        	namespace: *_appNamespace | string
         }
 

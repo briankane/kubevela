@@ -26,6 +26,11 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
 )
 
 var (
@@ -47,6 +52,36 @@ func AdmissionRestricted() bool {
 	installed := admissionCheck != nil
 	admissionCheckMu.RUnlock()
 	return installed || !AllowCrossNamespaceResource || AllowResourceTypes != ""
+}
+
+// deletesAsSelf is SetDeletesAsSelf's.
+var deletesAsSelf func(ctx context.Context) bool
+
+// SetDeletesAsSelf sets for whom the keeper garbage collects with its own permissions: a requester allowed to write an
+// object may no longer be when it goes, as when its project lost the cluster. It looks up what the trackers record, and
+// removes only what is marked as the owner's. An explicit delete stays the requester's, except of a cluster-scoped
+// object. Set it before the first dispatch.
+func SetDeletesAsSelf(is func(ctx context.Context) bool) { deletesAsSelf = is }
+
+// LookUpContext is ctx for looking up what a tracker records: the keeper's own where SetDeletesAsSelf says so.
+func LookUpContext(ctx context.Context) context.Context {
+	if deletesAsSelf != nil && deletesAsSelf(ctx) {
+		return asSelf(ctx)
+	}
+	return ctx
+}
+
+// CollectContext is ctx for removing obj, read from the API server, on garbage collection: the keeper's own where
+// SetDeletesAsSelf says so and obj is marked as owner's. IsResourceManaged also takes an object with no resource version
+// for the owner's, whatever its marks, so one of those stays the requester's to remove.
+func CollectContext(ctx context.Context, obj client.Object, owner resourcetracker.Tracked) context.Context {
+	if obj.GetResourceVersion() == "" {
+		return ctx
+	}
+	if owner.ControlledBy(obj) != owner.Key() && !apply.ContainsSharer(obj.GetAnnotations()[oam.AnnotationAppSharedBy], owner.Key()) {
+		return ctx
+	}
+	return LookUpContext(ctx)
 }
 
 // CheckAdmission applies the admission flags to manifests owned by an Application in

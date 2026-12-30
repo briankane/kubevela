@@ -4,6 +4,7 @@ import (
 
 "read-config": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Config Management"
 	}
@@ -11,6 +12,10 @@ import (
 	description: "Read a config, whichever holds it: a Config's Secret or a legacy one"
 }
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
 	output: config.#ReadConfig & {
 		$params: parameter
 	}
@@ -19,6 +24,6 @@ template: {
 		name: string
 
 		//+usage=Specify the namespace of the config.
-		namespace: *context.namespace | string
+		namespace: *_appNamespace | string
 	}
 }

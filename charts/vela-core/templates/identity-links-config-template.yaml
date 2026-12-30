@@ -1,0 +1,17 @@
+{{- if .Values.tenancy.enabled }}
+apiVersion: config.oam.dev/v1alpha1
+kind: ConfigTemplate
+metadata:
+  name: identity-links
+  namespace: {{ include "systemDefinitionNamespace" . }}
+  labels:
+    # Kept from projects, where a Config made from it does nothing.
+    access.oam.dev/private: "true"
+spec:
+  scope: namespace
+  sensitive: false
+  alias: Identity Links
+  description: The usernames that belong to one person. Only the Config named identity-links is read, and only hub admins write it.
+  template: |
+{{ .Files.Get "config-templates/identity-links.cue" | indent 4 }}
+{{- end }}

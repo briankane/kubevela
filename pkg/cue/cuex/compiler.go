@@ -44,9 +44,9 @@ import (
 
 // ConfigCompiler ...
 var ConfigCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(
+	compiler := checked(cuex.NewCompilerWithInternalPackages(
 		config.Package,
-	)
+	))
 	return compiler
 })
 
@@ -90,7 +90,7 @@ func sourceCompilerPackageNames() []string {
 
 // SourceCompiler is the compiler a SourceDefinition's template is resolved with.
 var SourceCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(SourcePackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(SourcePackages()...))
 	externalpackages.GuardProviderClient()
 	// Guarded for the same reason as WorkloadCompiler below.
 	if cuex.EnableExternalPackageForDefaultCompiler {
@@ -114,7 +114,7 @@ func ConditionPackages() []cuexruntime.Package {
 // ConditionCompiler is the compiler crate enabled conditions are evaluated
 // with. It loads no external packages.
 var ConditionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	return cuex.NewCompilerWithInternalPackages(ConditionPackages()...)
+	return checked(cuex.NewCompilerWithInternalPackages(ConditionPackages()...))
 })
 
 // WorkloadPackages are the packages a component, trait or policy template
@@ -146,7 +146,7 @@ func WorkloadPackages() []cuexruntime.Package {
 
 // WorkloadCompiler is the compiler for workload/component definitions
 var WorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(WorkloadPackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(WorkloadPackages()...))
 	loadExternalPackages(compiler, "workload compiler", nil)
 	return compiler
 })
@@ -208,7 +208,7 @@ var guardDefaultCompilerOnce sync.Once
 
 // guardDefaultCompiler builds and installs the guarded default compiler.
 func guardDefaultCompiler() {
-	compiler := cuex.NewCompilerWithInternalPackages(DefaultPackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(DefaultPackages()...))
 	externalpackages.GuardProviderClient()
 	if cuex.EnableExternalPackageForDefaultCompiler || cuex.EnableExternalPackageWatchForDefaultCompiler {
 		if err := kubeconfig.CheckFor("external CUE packages for the default compiler"); err != nil {

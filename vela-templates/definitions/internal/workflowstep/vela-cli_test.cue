@@ -204,3 +204,16 @@ _job: {
 		spec: template: spec: serviceAccountName: "kubevela-vela-core"
 	}]
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & {
+	definition: "vela-cli"
+	context: {namespace: "placed", appNamespace: "vela-cli", appName: "placed"}
+	parameter: command: ["vela", "addon", "enable", "fluxcd"]
+	expect: {
+		phase: "running"
+		calls: "vela/kube": {
+			"#Read": [{$params: value: metadata: namespace: "vela-cli"}]
+			"#Apply": [{$params: value: metadata: namespace: "vela-cli"}]
+		}
+	}
+}

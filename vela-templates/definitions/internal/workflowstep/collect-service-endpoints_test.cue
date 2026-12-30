@@ -120,3 +120,10 @@ _public: {
 	parameter: protocal: "ftp"
 	expect: {phase: "failed", message: =~"parameter.protocal"}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _collected & {
+	definition: "collect-service-endpoints"
+	context: {namespace: "placed", appNamespace: "default"}
+	_found: [_inner]
+	expect: calls: "vela/query": "#CollectServiceEndpoints": [{$params: app: namespace: "default"}]
+}

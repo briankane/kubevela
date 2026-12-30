@@ -283,3 +283,23 @@ _email: {
 		message: =~"timeout"
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _posted & _sent & {
+	definition: "notification"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: {
+		dingding: {url: secretRef: {name: "placed-hooks", key: "url"}, message: text: content: "shop deployed"}
+		lark: {url: secretRef: {name: "placed-hooks", key: "url"}, message: {msg_type: "text", content: "{}"}}
+		slack: {url: secretRef: {name: "placed-hooks", key: "url"}, message: text: "shop deployed"}
+		email: {
+			from: {address: "ci@example.com", host: "smtp.example.com", password: secretRef: {name: "placed-hooks", key: "url"}}
+			to: ["ops@example.com"]
+			content: {subject: "shop", body: "deployed"}
+		}
+	}
+	resources: [{apiVersion: "v1", kind: "Secret", metadata: {name: "placed-hooks", namespace: "default"}, stringData: url: "https://hooks.example.com/hub"}]
+	expect: {
+		phase: "succeeded"
+		calls: "vela/kube": "#Read": [for _ in [1, 2, 3, 4] {$params: value: metadata: namespace: "default"}]
+	}
+}

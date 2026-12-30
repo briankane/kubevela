@@ -57,3 +57,17 @@ func TestStatusShowsARedirectedType(t *testing.T) {
 	require.Contains(t, out.String(), "      Type: labels\n")
 	require.Contains(t, out.String(), "    Type: postgres\n")
 }
+
+func TestStatusShowsAMigration(t *testing.T) {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team-a"},
+		Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "files", Type: "gcp/v1/bucket"}, {Name: "web", Type: "webservice"}}},
+		Status: common.AppStatus{Services: []common.ApplicationComponentStatus{
+			{Name: "files", Migration: &common.ComponentMigrationStatus{State: common.ComponentMigrationFailed, Operation: "shop-files-1", From: "aws/v1/bucket", To: "gcp/v1/bucket"}},
+			{Name: "web", Healthy: true},
+		}}}
+	cli := fake.NewClientBuilder().WithScheme(commonutil.Scheme).WithObjects(app).Build()
+	out := &bytes.Buffer{}
+	require.NoError(t, loopCheckStatus(cli, cmdutil.IOStreams{Out: out, ErrOut: out}, "shop", "team-a"))
+	require.Equal(t, 1, bytes.Count(out.Bytes(), []byte("Migration:")))
+	require.Contains(t, out.String(), "    Migration: MigrationFailed from aws/v1/bucket to gcp/v1/bucket, by Operation shop-files-1\n")
+}

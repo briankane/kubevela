@@ -1,0 +1,29 @@
+# What a step reads of a component that an override policy changes in one cluster only.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-look, namespace: vela-system, annotations: {custom.definition.oam.dev/category: Database}}
+spec:
+  idempotent: true
+  schematic:
+    cue:
+      template: |
+        import "vela/kube"
+        apply: kube.#Apply & {$params: {
+          cluster: context.cluster
+          value: {
+            apiVersion: "v1"
+            kind:       "ConfigMap"
+            metadata: {name: "look-\(context.componentName)", namespace: context.output.metadata.namespace}
+            data: {params: context.componentParams.value, live: context.output.data.value}
+          }
+        }}
+        parameter: {}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-look, namespace: vela-system, labels: {definition.oam.dev/crate: workflow}}
+spec:
+  attach: {scope: Component}
+  workflow:
+    steps:
+      - {name: look, type: e2e-look}

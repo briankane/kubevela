@@ -162,3 +162,17 @@ _done: {
 		calls: "vela/kube"?: _|_
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & {
+	definition: "build-push-image"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: _build
+	expect: {
+		phase: "running"
+		calls: {
+			"vela/kube": "#Apply": [{$params: value: metadata: namespace: "default"}]
+			"vela/kube": "#Read": [{$params: value: metadata: namespace: "default"}]
+			"vela/util": "#Log": [{$params: source: resources: [{namespace: "default"}]}]
+		}
+	}
+}

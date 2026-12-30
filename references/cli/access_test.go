@@ -1,0 +1,278 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	"github.com/oam-dev/kubevela/pkg/utils/util"
+)
+
+// sessionHub is a hub that answers what vela access asks of one: who the caller is, and their sessions.
+type sessionHub struct {
+	*httptest.Server
+	mu       sync.Mutex
+	name     string
+	phase    accessv1alpha1.SessionPhase
+	broken   bool
+	sessions map[string]*accessv1alpha1.AccessSession
+}
+
+func newSessionHub(t *testing.T, name string, phase accessv1alpha1.SessionPhase) *sessionHub {
+	h := &sessionHub{name: name, phase: phase, sessions: map[string]*accessv1alpha1.AccessSession{}}
+	h.Server = httptest.NewTLSServer(h) // clientcmd sends no token without TLS
+	t.Cleanup(h.Close)
+	return h
+}
+
+func (h *sessionHub) set(change func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	change()
+}
+
+func (h *sessionHub) approve(t *testing.T) {
+	h.set(func() {
+		for _, s := range h.sessions {
+			require.NoError(t, h.open(s))
+		}
+	})
+}
+
+func (h *sessionHub) open(s *accessv1alpha1.AccessSession) error {
+	sealed, err := sessions.Seal(s.Spec.PublicKey, "token-of-"+s.Name)
+	s.Status = accessv1alpha1.AccessSessionStatus{Phase: accessv1alpha1.SessionOpen, SealedToken: sealed,
+		ExpiresAt: &metav1.Time{Time: time.Now().Add(30 * time.Minute)}}
+	return err
+}
+
+// ended are the sessions somebody ended.
+func (h *sessionHub) ended() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []string
+	for n, s := range h.sessions {
+		if s.Annotations[accessv1alpha1.AnnotationEnd] != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (h *sessionHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	reply := func(code int, v interface{}) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	fail := func(code int, reason metav1.StatusReason) {
+		reply(code, metav1.Status{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Status"}, Status: metav1.StatusFailure, Code: int32(code), Reason: reason, Message: string(reason)}) //nolint:gosec // an HTTP status
+	}
+	resources := func(gv string, rs ...metav1.APIResource) {
+		reply(http.StatusOK, metav1.APIResourceList{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIResourceList"}, GroupVersion: gv, APIResources: rs})
+	}
+	group := func(name, version string) metav1.APIGroup {
+		v := metav1.GroupVersionForDiscovery{GroupVersion: name + "/" + version, Version: version}
+		return metav1.APIGroup{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIGroup"}, Name: name, Versions: []metav1.GroupVersionForDiscovery{v}, PreferredVersion: v}
+	}
+	const items = "/apis/access.oam.dev/v1alpha1/namespaces/payments-api/accesssessions"
+	switch {
+	case r.URL.Path == "/api":
+		reply(http.StatusOK, metav1.APIVersions{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIVersions"}})
+	case r.URL.Path == "/apis":
+		reply(http.StatusOK, metav1.APIGroupList{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "APIGroupList"},
+			Groups: []metav1.APIGroup{group("access.oam.dev", "v1alpha1"), group("authentication.k8s.io", "v1")}})
+	case r.URL.Path == "/apis/access.oam.dev/v1alpha1":
+		resources("access.oam.dev/v1alpha1", metav1.APIResource{Name: "accesssessions", Kind: "AccessSession", Namespaced: true},
+			metav1.APIResource{Name: "accessroles", Kind: "AccessRole", Namespaced: true})
+	case r.URL.Path == "/apis/authentication.k8s.io/v1":
+		resources("authentication.k8s.io/v1", metav1.APIResource{Name: "selfsubjectreviews", Kind: "SelfSubjectReview"})
+	case strings.HasSuffix(r.URL.Path, "/selfsubjectreviews"):
+		reply(http.StatusCreated, map[string]interface{}{"apiVersion": "authentication.k8s.io/v1", "kind": "SelfSubjectReview",
+			"status": map[string]interface{}{"userInfo": map[string]interface{}{"username": strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")}}})
+	case h.broken:
+		fail(http.StatusInternalServerError, metav1.StatusReasonInternalError)
+	case r.URL.Path == items && r.Method == http.MethodPost:
+		s := &accessv1alpha1.AccessSession{}
+		_ = json.NewDecoder(r.Body).Decode(s)
+		s.Name = fmt.Sprintf("%s-%s-%d", s.Spec.Role, h.name, len(h.sessions)+1)
+		s.Status.Phase = h.phase
+		if h.phase == accessv1alpha1.SessionOpen {
+			_ = h.open(s)
+		}
+		h.sessions[s.Name] = s
+		reply(http.StatusCreated, s)
+	case strings.HasPrefix(r.URL.Path, items+"/"):
+		s := h.sessions[strings.TrimPrefix(r.URL.Path, items+"/")]
+		if s == nil {
+			fail(http.StatusNotFound, metav1.StatusReasonNotFound)
+			return
+		}
+		if r.Method == http.MethodPatch {
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, s)
+		}
+		reply(http.StatusOK, s)
+	default:
+		fail(http.StatusNotFound, metav1.StatusReasonNotFound)
+	}
+}
+
+// withHubs points the CLI at a home of its own, and a kubeconfig with a context <hub>-<person> for each.
+func withHubs(t *testing.T, people []string, hubs ...*sessionHub) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	cfg := clientcmdapi.NewConfig()
+	for _, h := range hubs {
+		cfg.Clusters[h.name] = &clientcmdapi.Cluster{Server: h.URL,
+			CertificateAuthorityData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: h.Certificate().Raw})}
+		for _, p := range people {
+			cfg.AuthInfos[p] = &clientcmdapi.AuthInfo{Token: p}
+			cfg.Contexts[h.name+"-"+p] = &clientcmdapi.Context{Cluster: h.name, AuthInfo: p}
+		}
+	}
+	path := filepath.Join(home, "kubeconfig")
+	require.NoError(t, clientcmd.WriteToFile(*cfg, path))
+	t.Setenv("KUBECONFIG", path)
+}
+
+// velaAccess runs vela access with args and returns what it printed.
+func velaAccess(t *testing.T, args ...string) (string, error) {
+	out := &bytes.Buffer{}
+	cmd := AccessCommandGroup(nil, "", util.IOStreams{In: &bytes.Buffer{}, Out: out, ErrOut: out})
+	cmd.SetArgs(args)
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+	err := cmd.ExecuteContext(t.Context())
+	return out.String(), err
+}
+
+const payments = "payments-api/developer"
+
+func TestSessionsOfTwoHubsAreKeptApart(t *testing.T) {
+	a, b := newSessionHub(t, "a", accessv1alpha1.SessionOpen), newSessionHub(t, "b", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"alice"}, a, b)
+	for _, h := range []string{"a", "b"} {
+		_, err := velaAccess(t, "assume", payments, "--base-context", h+"-alice")
+		require.NoError(t, err)
+	}
+	for _, h := range []string{"a", "b"} {
+		out, err := velaAccess(t, "token", "--role", payments, "--base-context", h+"-alice")
+		require.NoError(t, err)
+		require.Contains(t, out, "token-of-developer-"+h+"-1")
+	}
+	require.Len(t, a.sessions, 1)
+	require.Len(t, b.sessions, 1)
+}
+
+func TestSessionsOfTwoPeopleAreKeptApart(t *testing.T) {
+	h := newSessionHub(t, "a", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"alice", "bob"}, h)
+	_, err := velaAccess(t, "assume", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+	out, err := velaAccess(t, "token", "--role", payments, "--base-context", "a-bob")
+	require.NoError(t, err)
+	require.Contains(t, out, "token-of-developer-a-2")
+}
+
+func TestEndOnAnotherHubEndsNothing(t *testing.T) {
+	a, b := newSessionHub(t, "a", accessv1alpha1.SessionOpen), newSessionHub(t, "b", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"alice"}, a, b)
+	_, err := velaAccess(t, "assume", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+
+	out, err := velaAccess(t, "end", payments, "--base-context", "b-alice")
+	require.ErrorContains(t, err, "no session")
+	require.NotContains(t, out, "ended")
+	require.Empty(t, a.ended())
+
+	_, err = velaAccess(t, "end", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+	require.Equal(t, []string{"developer-a-1"}, a.ended())
+}
+
+func TestEndSaysWhenTheHubHasNoSuchSession(t *testing.T) {
+	h := newSessionHub(t, "a", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"alice"}, h)
+	_, err := velaAccess(t, "assume", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+	h.set(func() { h.sessions = map[string]*accessv1alpha1.AccessSession{} })
+
+	out, err := velaAccess(t, "end", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+	require.Contains(t, out, "no longer on the hub")
+	_, err = velaAccess(t, "end", payments, "--base-context", "a-alice")
+	require.ErrorContains(t, err, "no session")
+}
+
+func TestASessionWaitingForApprovalKeepsItsKey(t *testing.T) {
+	a, b := newSessionHub(t, "a", accessv1alpha1.SessionPending), newSessionHub(t, "b", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"alice"}, a, b)
+	ask := func(hub string) (string, error) {
+		return velaAccess(t, "assume", payments, "--base-context", hub+"-alice", "--wait", "1ms", "--print-token")
+	}
+	out, err := ask("a")
+	require.NoError(t, err)
+	require.Contains(t, out, "waiting")
+
+	_, err = ask("b")
+	require.NoError(t, err)
+	a.set(func() { a.broken = true })
+	_, err = ask("a")
+	require.Error(t, err)
+	a.set(func() { a.broken = false })
+
+	a.approve(t)
+	out, err = ask("a")
+	require.NoError(t, err)
+	require.Contains(t, out, "token-of-developer-a-1")
+	require.Len(t, a.sessions, 1)
+}
+
+func TestAHubThatDoesNotAnswerIsNotAskedForAnotherSession(t *testing.T) {
+	h := newSessionHub(t, "a", accessv1alpha1.SessionOpen)
+	withHubs(t, []string{"alice"}, h)
+	_, err := velaAccess(t, "assume", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+	h.set(func() { h.broken = true })
+	_, err = velaAccess(t, "token", "--role", payments, "--base-context", "a-alice")
+	require.ErrorContains(t, err, "developer-a-1")
+	h.set(func() { h.broken = false })
+	out, err := velaAccess(t, "token", "--role", payments, "--base-context", "a-alice")
+	require.NoError(t, err)
+	require.Contains(t, out, "token-of-developer-a-1")
+}

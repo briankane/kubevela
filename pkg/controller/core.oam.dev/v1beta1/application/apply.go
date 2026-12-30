@@ -57,6 +57,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/sources"
 	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
+	appvalidation "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 )
 
 // AppHandler handles application reconcile
@@ -87,6 +88,21 @@ type AppHandler struct {
 	// recordRefusal is a dispatch's refusal at the tracker decode ceiling in this reconcile
 	// (keepRecordRefusal), reported as resourcesRecordedCondition.
 	recordRefusal atomic.Pointer[resourcetracker.RecordRefusedError]
+	// destinationRefusals are the clusters that refused a dispatch as the project (keepDestinationRefusal), reported as
+	// destinationAllowedCondition.
+	destinationRefusals destinationRefusals
+	// lostPlace says that the Application's project may no longer use a place, or nothing where it may.
+	lostPlace func(ctx context.Context, cluster, namespace string) (string, error)
+	// blueprintGates are the placements waiting for what the Platform sets up there first (blueprintWaiting).
+	blueprintGates blueprintGates
+	// migrations are the components changing type through an Operation, or nil where there are none.
+	migrations *migrations
+	// leavings are the components that wait for an Operation before they leave a cluster, or nil where nothing does.
+	leavings *leavings
+	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
+	madeDestinations sync.Map
+	// statusDetails are each component's status details as CUE typed them (StatusDetails).
+	statusDetails sync.Map
 	// lastReportedSources is what the Application arrived with, captured before
 	// this reconcile reports anything over it.
 	lastReportedSources []common.ApplicationSourceStatus
@@ -112,6 +128,8 @@ type AppHandler struct {
 	pendingPolicyUpdates []string
 	// heldByGlobalPolicy is the revision a failing mandatory global holds the app at, if any.
 	heldByGlobalPolicy *v1beta1.ApplicationRevision
+	// deployed is whether the workflow was over when the reconcile began, so that all it applies is what was deployed before.
+	deployed bool
 	// dataLabels and dataAnnotations are rendered policy metadata that may reach dispatched
 	// resources without a new revision (apply-data-changes).
 	dataLabels      map[string]string
@@ -164,13 +182,19 @@ func NewAppHandler(ctx context.Context, r *Reconciler, app *v1beta1.Application)
 		app:                         app,
 		resourceKeeper:              resourceHandler,
 		applicationScopedPolicyDefs: make(map[string]*v1beta1.PolicyDefinition),
+		lostPlace: func(ctx context.Context, cluster, namespace string) (string, error) {
+			return appvalidation.LostPlace(ctx, r.Client, app, cluster, namespace)
+		},
 	}, nil
 }
 
 // Dispatch apply manifests into k8s.
 func (h *AppHandler) Dispatch(ctx context.Context, _ client.Client, cluster string, owner string, manifests ...*unstructured.Unstructured) error {
 	manifests = multicluster.ResourcesWithClusterName(cluster, manifests...)
-	if err := h.resourceKeeper.Dispatch(ctx, manifests, nil); err != nil {
+	if err := h.makeDestinations(ctx, manifests); err != nil {
+		return err
+	}
+	if err := h.keepDestinationRefusal(ctx, cluster, h.resourceKeeper.Dispatch(ctx, manifests, nil)); err != nil {
 		return h.keepRecordRefusal(err)
 	}
 	for _, mf := range manifests {
@@ -387,6 +411,9 @@ func (h *AppHandler) collectWorkloadHealthStatus(ctx context.Context, comp *appf
 			}
 			if statusResult.Details != nil {
 				status.Details = statusResult.Details
+			}
+			if evaluated, ok := templateContext["status"].(map[string]interface{}); ok {
+				h.statusDetails.Store(comp.Name, evaluated["details"])
 			}
 		} else {
 			status.Healthy = false
@@ -982,6 +1009,13 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 	// A component whose traits fail does not hold back the others': every
 	// failure is reported, once every component has had its turn.
 	var errs []error
+	var paused pauses
+	if h.deployed {
+		var err error
+		if paused, err = h.findPauses(ctx); err != nil {
+			return err
+		}
+	}
 	for _, svc := range h.services {
 		workloadHealthy := svc.WorkloadHealthy
 		if !workloadHealthy && svc.Healthy {
@@ -1002,6 +1036,10 @@ func (h *AppHandler) applyPostDispatchTraits(ctx monitorContext.Context, appPars
 			}
 		}
 		if !found {
+			continue
+		}
+
+		if h.migrations.hold(comp, svc.Cluster) != "" || paused.by(comp.Name, svc.Cluster) != nil {
 			continue
 		}
 

@@ -34,6 +34,10 @@ import (
 // parameter, one hint per line: `// +ui:format=table`, `// +ui:advanced`.
 const UIHintPrefix = "+ui:"
 
+// ExposeMarker marks a parameter of a TenantPlane whose value the Tenant's own people are shown, drawn as its +ui:
+// hints say. It means nothing elsewhere.
+const ExposeMarker = "+expose"
+
 // ExtensionUI is the OpenAPI extension carrying a property's UI hints.
 const ExtensionUI = "x-vela-ui"
 
@@ -120,6 +124,7 @@ func (h UIHints) empty() bool {
 type doc struct {
 	description string
 	immutable   bool
+	exposed     bool
 	ui          UIHints
 }
 
@@ -132,7 +137,7 @@ func docOf(v cue.Value) doc {
 }
 
 // parseDoc reads a doc comment: the description after +usage=, cut at
-// +short, with the +immutable and +ui: lines lifted out. +ignore hides a
+// +short, with the +immutable, +expose and +ui: lines lifted out. +ignore hides a
 // parameter from the CLI only, so here its line is dropped and the field kept.
 func parseDoc(text string) doc {
 	var d doc
@@ -142,6 +147,8 @@ func parseDoc(text string) doc {
 		switch {
 		case t == appfile.ImmutableTag:
 			d.immutable = true
+		case t == ExposeMarker:
+			d.exposed = true
 		case t == cueutils.IgnorePrefix:
 		case strings.HasPrefix(t, UIHintPrefix):
 			d.ui.set(strings.TrimPrefix(t, UIHintPrefix))
@@ -289,7 +296,7 @@ func parseShowWhen(expr string) (uischema.Condition, bool) {
 // apply sets the field's description, immutability and hints from a doc
 // comment, keeping suggestions the shape already gave.
 func (f *Field) apply(d doc) {
-	f.Description, f.Immutable = d.description, d.immutable
+	f.Description, f.Immutable, f.Exposed = d.description, d.immutable, d.exposed
 	suggest := f.UI.Suggest
 	f.UI = d.ui
 	for _, s := range suggest {

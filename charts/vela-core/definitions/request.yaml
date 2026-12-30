@@ -10,6 +10,7 @@ metadata:
   name: request
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  idempotent: false
   #{{ include "definitionRestrictions" (dict "name" "request" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:

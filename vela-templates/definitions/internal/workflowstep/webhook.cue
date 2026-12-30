@@ -9,13 +9,18 @@ import (
 
 "webhook": {
 	type: "workflow-step"
+	attributes: idempotent: false
 	annotations: {
-		"category": "External Intergration"
+		"category": "External Integration"
 	}
 	labels: {}
 	description: "Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default."
 }
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
 	// url is required, but a missing one is unresolved rather than absent, so test both of its forms
 	if parameter.url.value == _|_ && parameter.url.secretRef == _|_ {
 		validateParams: builtin.#Fail & {
@@ -31,7 +36,7 @@ template: {
 						kind:       "Application"
 						metadata: {
 							name:      context.name
-							namespace: context.namespace
+							namespace: _appNamespace
 						}
 					}
 				}
@@ -66,7 +71,7 @@ template: {
 						kind:       "Secret"
 						metadata: {
 							name:      parameter.url.secretRef.name
-							namespace: context.namespace
+							namespace: _appNamespace
 						}
 					}
 				}

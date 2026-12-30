@@ -1,0 +1,41 @@
+# e2e-enter asks whether whoever the run is for may operate on the spoke, and notes that it got past in the cluster it runs
+# in. Its steps run as the project, whoever that is. e2e-enter-held does the same once somebody resumes it.
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: e2e-enter, namespace: vela-system}
+spec:
+  schematic:
+    cue:
+      template: |
+        import (
+          "vela/access"
+          "vela/kube"
+        )
+        there: access.#Cluster & {$params: name: parameter.cluster}
+        if there.$returns != _|_ {
+          apply: kube.#Apply & {$params: {
+            cluster: context.cluster
+            value: {
+              apiVersion: "v1"
+              kind:       "ConfigMap"
+              metadata: {name: context.name, namespace: context.namespace}
+              data: allowed: "\(there.$returns.allowed)"
+            }
+          }}
+        }
+        parameter: cluster: string
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-enter, namespace: vela-system}
+spec:
+  attach: {scope: None}
+  workflow: {steps: [{name: enter, type: e2e-enter, properties: {cluster: spoke}}]}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: e2e-enter-held, namespace: vela-system}
+spec:
+  attach: {scope: None}
+  startSuspended: true
+  workflow: {steps: [{name: enter, type: e2e-enter, properties: {cluster: spoke}}]}

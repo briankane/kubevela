@@ -4,11 +4,12 @@ apiVersion: core.oam.dev/v1beta1
 kind: WorkflowStepDefinition
 metadata:
   annotations:
-    custom.definition.oam.dev/category: External Intergration
+    custom.definition.oam.dev/category: External Integration
     definition.oam.dev/description: Send a POST request to the specified Webhook URL. If no request body is specified, the current Application body will be sent by default.
   name: webhook
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  idempotent: false
   #{{ include "definitionRestrictions" (dict "name" "webhook" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:
@@ -21,6 +22,10 @@ spec:
         	"encoding/json"
         	"encoding/base64"
         )
+        // The Application's namespace. In a step of an Operation context.namespace is its target's, which
+        // can be another; a WorkflowRun has no context.appNamespace.
+        _appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
         // url is required, but a missing one is unresolved rather than absent, so test both of its forms
         if parameter.url.value == _|_ && parameter.url.secretRef == _|_ {
         	validateParams: builtin.#Fail & {
@@ -35,7 +40,7 @@ spec:
         				kind:       "Application"
         				metadata: {
         					name:      context.name
-        					namespace: context.namespace
+        					namespace: _appNamespace
         				}
         			}
         		}
@@ -68,7 +73,7 @@ spec:
         				kind:       "Secret"
         				metadata: {
         					name:      parameter.url.secretRef.name
-        					namespace: context.namespace
+        					namespace: _appNamespace
         				}
         			}
         		}

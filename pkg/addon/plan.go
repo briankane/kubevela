@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/oam-dev/kubevela/pkg/crate"
@@ -285,7 +286,7 @@ func shippedDefinitions(pkg *InstallPackage) (*shipped, error) {
 	}
 	for _, c := range pkg.InlineCrates {
 		for _, line := range c.Lines {
-			for _, d := range line.Definitions {
+			for _, d := range append(slices.Clone(line.Definitions), line.Operations...) {
 				if meta, ok := d["metadata"].(map[string]interface{}); ok {
 					if n, ok := meta["name"].(string); ok {
 						s.names[c.Name+"/"+line.APIVersion+"/"+n] = true

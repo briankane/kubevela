@@ -188,3 +188,13 @@ _type: _stored & {
 		calls: "vela/config"?: _|_
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _stored & {
+	definition: "apply-terraform-provider"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: _alibaba
+	expect: calls: {
+		"vela/config": "#CreateConfig": [{$params: namespace: "default"}]
+		"vela/kube": "#Read": [{$params: value: metadata: namespace: "default"}]
+	}
+}

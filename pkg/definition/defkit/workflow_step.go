@@ -39,6 +39,7 @@ type WorkflowStepDefinition struct {
 	hasAlias        bool                            // tracks whether alias was explicitly set (including empty string)
 	stepTemplate    func(tpl *WorkflowStepTemplate) // template function for step logic (type-specific)
 	rawTemplateBody string                          // raw CUE embedded inside template: {} before the parameter block
+	idempotent      *bool                           // whether the step is safe to run again; nil when it doesn't say
 }
 
 // WorkflowStepTemplate provides the building context for workflow step templates.
@@ -247,6 +248,15 @@ func (w *WorkflowStepDefinition) Version(v string) *WorkflowStepDefinition {
 	return w
 }
 
+// Idempotent says whether the step is safe to run again: doing it twice leaves
+// what doing it once does. An Operation runs a step that is not, or that doesn't
+// say, again only when somebody forces it. KubeVela releases without Operations
+// refuse a definition that says either.
+func (w *WorkflowStepDefinition) Idempotent(idempotent bool) *WorkflowStepDefinition {
+	w.idempotent = &idempotent
+	return w
+}
+
 // RunOn adds placement conditions specifying which clusters this workflow step should run on.
 // Use the placement package's fluent API to build conditions.
 //
@@ -305,6 +315,9 @@ func (w *WorkflowStepDefinition) GetCategory() string { return w.category }
 // GetScope returns the workflow step scope.
 func (w *WorkflowStepDefinition) GetScope() string { return w.scope }
 
+// GetIdempotent returns whether the step is safe to run again, nil when it doesn't say.
+func (w *WorkflowStepDefinition) GetIdempotent() *bool { return w.idempotent }
+
 // GetAlias returns the workflow step alias.
 func (w *WorkflowStepDefinition) GetAlias() string { return w.alias }
 
@@ -315,7 +328,7 @@ func (w *WorkflowStepDefinition) HasAlias() bool { return w.hasAlias }
 func (w *WorkflowStepDefinition) ToCue() string {
 	// If raw CUE is set, use it with the name from NewWorkflowStep() taking precedence
 	if w.HasRawCUE() {
-		return w.mustRawCUEWithSettings(w.rawCUEAttributes())
+		return w.mustRawCUEWithSettings(w.rawCUESettings())
 	}
 
 	gen := NewWorkflowStepCUEGenerator()
@@ -325,12 +338,21 @@ func (w *WorkflowStepDefinition) ToCue() string {
 	return gen.GenerateFullDefinition(w)
 }
 
+// rawCUESettings lists the builder settings a raw CUE step carries in its attributes.
+func (w *WorkflowStepDefinition) rawCUESettings() []rawCUEAttribute {
+	attrs := w.rawCUEAttributes()
+	if w.idempotent != nil {
+		attrs = append(attrs, rawCUEAttribute{key: "idempotent", value: *w.idempotent})
+	}
+	return attrs
+}
+
 // checkRawCUE reports builder settings that conflict with the raw CUE.
 func (w *WorkflowStepDefinition) checkRawCUE() error {
 	if !w.HasRawCUE() {
 		return nil
 	}
-	_, err := w.rawCUEWithSettings(w.rawCUEAttributes())
+	_, err := w.rawCUEWithSettings(w.rawCUESettings())
 	return err
 }
 
@@ -646,9 +668,12 @@ func (g *WorkflowStepCUEGenerator) GenerateFullDefinition(w *WorkflowStepDefinit
 	}
 
 	sb.WriteString(fmt.Sprintf("%sdescription: %q\n", g.indent, w.GetDescription()))
-	if w.GetVersion() != "" || w.GetRestrictions() != nil {
+	if w.GetVersion() != "" || w.GetRestrictions() != nil || w.idempotent != nil {
 		sb.WriteString(fmt.Sprintf("%sattributes: {\n", g.indent))
 		writeVersion(&sb, w.GetVersion(), strings.Repeat(g.indent, 2))
+		if w.idempotent != nil {
+			sb.WriteString(fmt.Sprintf("%sidempotent: %t\n", strings.Repeat(g.indent, 2), *w.idempotent))
+		}
 		writeRestrictions(&sb, w.GetRestrictions(), strings.Repeat(g.indent, 2))
 		sb.WriteString(fmt.Sprintf("%s}\n", g.indent))
 	}

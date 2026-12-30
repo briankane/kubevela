@@ -254,13 +254,13 @@ func TestDecodeCompressedTextBoundary(t *testing.T) {
 				X string `json:"x"`
 			}
 			at := compression.CompressedText{Type: tc.ct, Data: compressedJSONOfSize(t, tc.ct, MaxDecompressedSpecBytes(), tc.withSize)}
-			require.NoError(t, decodeCompressedText(at, &v))
+			require.NoError(t, DecodeCompressedText(at, &v))
 			require.Len(t, v.X, int(MaxDecompressedSpecBytes())-8)
 			v.X = ""
 
 			over := compression.CompressedText{Type: tc.ct, Data: compressedJSONOfSize(t, tc.ct, MaxDecompressedSpecBytes()+1, tc.withSize)}
 			var err error
-			allocated := allocatedDuring(func() { err = decodeCompressedText(over, &v) })
+			allocated := allocatedDuring(func() { err = DecodeCompressedText(over, &v) })
 			require.ErrorContains(t, err, fmt.Sprintf("more than %d bytes", MaxDecompressedSpecBytes()))
 			require.Less(t, allocated, uint64(3*MaxDecompressedSpecBytes()))
 		})
@@ -275,7 +275,7 @@ func TestZstdBombIsRefusedWithBoundedAllocation(t *testing.T) {
 			bomb := compression.CompressedText{Type: compression.Zstd, Data: compressedJSONOfSize(t, compression.Zstd, bombSize, withSize)}
 			var v map[string]interface{}
 			var err error
-			allocated := allocatedDuring(func() { err = decodeCompressedText(bomb, &v) })
+			allocated := allocatedDuring(func() { err = DecodeCompressedText(bomb, &v) })
 			require.ErrorContains(t, err, fmt.Sprintf("more than %d bytes", MaxDecompressedSpecBytes()))
 			require.Less(t, allocated, uint64(3*MaxDecompressedSpecBytes()))
 		})
@@ -320,13 +320,13 @@ func TestZstdMultipleFrames(t *testing.T) {
 		X string `json:"x"`
 	}
 	ok := compression.CompressedText{Type: compression.Zstd, Data: base64.StdEncoding.EncodeToString(append(append([]byte{}, first...), second...))}
-	require.NoError(t, decodeCompressedText(ok, &v))
+	require.NoError(t, DecodeCompressedText(ok, &v))
 	require.Equal(t, "00", v.X)
 
 	streamed, err := base64.StdEncoding.DecodeString(compressedJSONOfSize(t, compression.Zstd, bombSize, false))
 	require.NoError(t, err)
 	bomb := compression.CompressedText{Type: compression.Zstd, Data: base64.StdEncoding.EncodeToString(append(append([]byte{}, first...), streamed...))}
-	allocated := allocatedDuring(func() { err = decodeCompressedText(bomb, &v) })
+	allocated := allocatedDuring(func() { err = DecodeCompressedText(bomb, &v) })
 	require.ErrorContains(t, err, fmt.Sprintf("more than %d bytes", MaxDecompressedSpecBytes()))
 	require.Less(t, allocated, uint64(3*MaxDecompressedSpecBytes()))
 }

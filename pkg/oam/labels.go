@@ -109,6 +109,11 @@ const (
 	// version its upgrade rules compared when its workflow last succeeded.
 	AnnotationAddonInstalledVersion = "addons.oam.dev/installed-version"
 
+	// AnnotationAddonStaged is the SHA-256, on an addon's Application, of the
+	// definitions of its version that wait, in a Secret, for the Operation
+	// that holds the upgrade.
+	AnnotationAddonStaged = "addons.oam.dev/staged"
+
 	// AnnotationAllowDeprecated lists, comma separated, the deprecated
 	// definitions an Application may start using.
 	AnnotationAllowDeprecated = "app.oam.dev/allow-deprecated"
@@ -333,6 +338,11 @@ const (
 	// UID yet, the time it was signed. It shows the controller that the identity came from the
 	// webhook, for this Application and this spec, and not from whoever wrote the Application.
 	AnnotationApplicationIdentitySignature = "app.oam.dev/identity-signature"
+
+	// AnnotationComponentTypeChangedBy is who last changed the type of each component of the Application, as a JSON object
+	// by component name. Only the mutating webhook writes it, and only for updates while Operations are on: whoever is
+	// named may not approve the migration the change led to.
+	AnnotationComponentTypeChangedBy = "app.oam.dev/component-type-changed-by"
 
 	// AnnotationAppSharedBy records who share the application
 	AnnotationAppSharedBy = "app.oam.dev/shared-by"

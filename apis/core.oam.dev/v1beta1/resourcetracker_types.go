@@ -136,7 +136,7 @@ func (in *ResourceTrackerSpec) UnmarshalJSON(src []byte) error {
 	tmp.UndecodedReason = ""
 	if tmp.Compression.Type != compression.Uncompressed {
 		tmp.ManagedResources = []ManagedResource{}
-		if err := decodeCompressedText(tmp.Compression.CompressedText, &tmp.ManagedResources); err != nil {
+		if err := DecodeCompressedText(tmp.Compression.CompressedText, &tmp.ManagedResources); err != nil {
 			tmp.ManagedResources = nil
 			tmp.UndecodedReason = err.Error()
 		} else {

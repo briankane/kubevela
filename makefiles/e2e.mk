@@ -54,6 +54,7 @@ e2e-setup-core-wo-auth:
 		--set featureGates.enableGlobalPolicies=true \
 		--set controllerArgs.allowNamespaceGlobalPolicies=true \
 		--set featureGates.enableAddonComponent=true \
+		--set operations.enabled=true \
 		--set featureGates.enableCrateComponent=true \
 		--set definitionRestrictions.overrides.addon=null \
 		--set featureGates.enableCelExpressions=true \
@@ -351,6 +352,7 @@ e2e-local-cluster:
 		--set featureGates.enableCueValidation=true \
 		--set featureGates.validateResourcesExist=true \
 		--set featureGates.enableAddonComponent=true \
+		--set operations.enabled=true \
 		--set featureGates.enableCrateComponent=true \
 		--set featureGates.enableApplicationScopedPolicies=true \
 		--set featureGates.enableCelExpressions=true \
