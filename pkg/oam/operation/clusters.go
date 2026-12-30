@@ -68,6 +68,18 @@ func Placements(ctx context.Context, cli client.Client, app *v1beta1.Application
 		component = target.Name
 	}
 	found := map[string]*Placement{}
+	at := func(recorded, namespace string) {
+		cluster := clusterName(recorded)
+		p := found[cluster]
+		if p == nil {
+			p = &Placement{Cluster: cluster}
+			found[cluster] = p
+		}
+		p.Recorded = recorded
+		if component != "" && namespace != "" && !slices.Contains(p.Namespaces, namespace) {
+			p.Namespaces = append(p.Namespaces, namespace)
+		}
+	}
 	for _, rt := range append(slices.Clone(trackers.History), trackers.Root, trackers.Current) {
 		if rt == nil {
 			continue
@@ -78,16 +90,14 @@ func Placements(ctx context.Context, cli client.Client, app *v1beta1.Application
 				(mr.Trait != "" && mr.Trait != definition.AuxiliaryWorkload) {
 				continue
 			}
-			cluster := clusterName(mr.Cluster)
-			p := found[cluster]
-			if p == nil {
-				p = &Placement{Cluster: cluster}
-				found[cluster] = p
+			at(mr.Cluster, mr.Namespace)
+		}
+		// A composition has no resource of its own, only an entry whose path is the component's name.
+		for _, e := range rt.Spec.Compositions {
+			if e.Orphan || (component != "" && e.Path != component) {
+				continue
 			}
-			p.Recorded = mr.Cluster
-			if component != "" && mr.Namespace != "" && !slices.Contains(p.Namespaces, mr.Namespace) {
-				p.Namespaces = append(p.Namespaces, mr.Namespace)
-			}
+			at(e.Cluster, e.Namespace)
 		}
 	}
 	out := make([]Placement, 0, len(found))

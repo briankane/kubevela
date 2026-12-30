@@ -86,3 +86,35 @@ func TestPlacements(t *testing.T) {
 		"an object in a namespace of its own does not place its component there")
 	require.Equal(t, []string{"team"}, placed(component("db"), nil, tracker(v1beta1.ResourceTrackerTypeRoot, 3, at{"db", "", "rbac", "east"}, at{"db", "", "team", "east"}))[0].Namespaces)
 }
+
+// A composition is where its entries say it is: a tracker keeps no resource of its own for one.
+func TestPlacementsOfAComposition(t *testing.T) {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "shop", Generation: 1}}
+	tracked := appkeeper.NewAppResourceTracker(app)
+	rt, err := tracked.NewTracker(v1beta1.ResourceTrackerTypeRoot)
+	require.NoError(t, err)
+	rt.SetLabels(tracked.TrackerLabels())
+	part := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: "web-db"}}
+	part.APIVersion, part.Kind, part.Namespace, part.Name, part.Cluster = "v1", "ConfigMap", "team", "web-db", "east"
+	rt.Spec.ManagedResources = []v1beta1.ManagedResource{part}
+	rt.Spec.Compositions = []v1beta1.CompositionEntry{
+		{Path: "web", Cluster: "east", Namespace: "team"},
+		{Path: "web/db", Cluster: "east", Namespace: "data"},
+		{Path: "web"},
+		{Path: "gone", Cluster: "west", Namespace: "team", Orphan: true},
+	}
+	s := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(s))
+	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(rt).Build()
+	for name, want := range map[string][]Placement{
+		"web":  {{Cluster: "east", Recorded: "east", Namespaces: []string{"team"}}, {Cluster: "local"}},
+		"gone": {},
+	} {
+		out, err := Placements(context.Background(), cli, app, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: name})
+		require.NoError(t, err)
+		require.Equal(t, want, out, name)
+	}
+	out, err := Placements(context.Background(), cli, app, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "shop"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"east", "local"}, ClusterNames(out))
+}
