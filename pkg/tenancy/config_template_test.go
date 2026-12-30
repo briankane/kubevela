@@ -32,6 +32,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/accessrules"
 	"github.com/oam-dev/kubevela/pkg/cue/script"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
 // The Config webhook checks the tenancy Config against the chart's template, so it has to take what KubeVela reads, and
@@ -104,10 +105,10 @@ func TestTheChartsTemplateTakesClusterAccess(t *testing.T) {
 }
 
 func TestEverySettingKubeVelaReadsIsKnownAsOne(t *testing.T) {
-	for _, name := range []string{roles.ConfigName, ConfigName, people.LinksConfig, onclusters.ConfigName} {
-		require.True(t, access.IsSettings(PlatformTenant(), name, nil), name)
+	for _, name := range []string{roles.ConfigName, tenancy.ConfigName, people.LinksConfig, onclusters.ConfigName} {
+		require.True(t, access.IsSettings(tenancy.PlatformTenant(), name, nil), name)
 	}
 	for _, template := range []string{accessrules.TemplateNamespaceAccess, accessrules.TemplateNamespaceSharing, accessrules.TemplateClusterScopedAccess, accessrules.TemplatePlatformNamespaceAccess} {
-		require.True(t, access.IsSettings(PlatformTenant(), "any", &configv1alpha1.ConfigTemplateReference{Name: template}), template)
+		require.True(t, access.IsSettings(tenancy.PlatformTenant(), "any", &configv1alpha1.ConfigTemplateReference{Name: template}), template)
 	}
 }
