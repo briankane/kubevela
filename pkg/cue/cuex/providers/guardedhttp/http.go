@@ -171,10 +171,9 @@ func Do(ctx context.Context, doParams *kvhttp.DoParams) (*kvhttp.DoReturns, erro
 	defer func() {
 		_ = resp.Body.Close()
 	}()
-	if backoff != nil && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
+	if backoff != nil && askedToWait(resp) {
 		// An answer asking to wait says nothing about the object, so it fails
 		// the call rather than reaching a template that might read it as gone.
-		backoff.Note(req.URL.Hostname(), retryAfter(resp.Header.Get("Retry-After"), time.Now()))
 		return nil, fmt.Errorf("rate limited by %s: %s", req.URL.Hostname(), resp.Status)
 	}
 	b, err := httpguard.ReadResponseBody(resp.Body)
@@ -263,7 +262,8 @@ func retryAfter(v string, now time.Time) time.Duration {
 }
 
 // hostChecked refuses a request to a host the deny policy names before
-// passing it on.
+// passing it on, and notes the wait a composition run's request is asked for,
+// a token grant's as well as the call's.
 type hostChecked struct {
 	next   http.RoundTripper
 	policy httpguard.Policy
@@ -273,7 +273,16 @@ func (h hostChecked) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := h.policy.BlockedHost(req.URL.Host); err != nil {
 		return nil, err
 	}
-	return h.next.RoundTrip(req)
+	resp, err := h.next.RoundTrip(req)
+	if b := callmode.BackoffFrom(req.Context()); b != nil && err == nil && askedToWait(resp) {
+		b.Note(req.URL.Hostname(), retryAfter(resp.Header.Get("Retry-After"), time.Now()))
+	}
+	return resp, err
+}
+
+// askedToWait is an answer asking the caller to come back later.
+func askedToWait(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable
 }
 
 // headerBytes is the size of the names and values of h.
