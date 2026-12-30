@@ -1364,7 +1364,7 @@ surfaces: {
 }
 ```
 
-**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` (what is going: a [Tenant or project](#removing-a-tenant-or-a-project), a [component](#removing-a-component), an [Application](#removing-an-application) or an [addon](#removing-an-addon)) or `context.upgrade` ([the versions](#upgrading-an-addon)).
+**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` (what is going: a [Tenant or project](#removing-a-tenant-or-a-project), a [component](#removing-a-component), an [Application](#removing-an-application) or an [addon](#removing-an-addon)) or `context.upgrade` (the versions of an [addon](#upgrading-an-addon) or a [Tenant's blueprint](#upgrading-a-tenant)).
 
 `operationParams` is an open struct in the registry and takes its type from each template's own parameter schema. An expression is offered a little less than a step definition: `context.name`, `stepName` and `clusterVersion` are not on these surfaces, so a template naming one is refused. A test runs a real step that reads every field a surface offers, so none can be declared and then missing. `context.outputs` is there, and empty, for a component with no other objects.
 
@@ -2145,7 +2145,7 @@ The resumer is often not the person who started it, which is the point of an app
 | Who writes one | the platform, or an addon it installs: only a template in `vela-system` counts, and it is never offered to anybody to run |
 | Who runs it | KubeVela alone creates the Operation, and records whose change set it off |
 | Which change | `attach.hook` names it, with `scope` saying what it is a change to |
-| Who makes the change | a step of the template, named for it: `migrate-component`, `remove-target` or `upgrade-addon`. A template that uses another change's step is refused |
+| Who makes the change | a step of the template, named for it: `migrate-component`, `remove-target` or `upgrade-target`. A template that uses another change's step is refused |
 | Approval | only if the template [asks for it](#approval-by-somebody-else) |
 | No template matches | the change goes ahead as it always has |
 | Two match | the second is refused when it is applied, where that can be told. For an Application it can't, and [the removal is held](#which-applications-it-is-for). For a component, the platform's own goes before [the one its type came with](#whose-hook-it-is) |
@@ -2160,6 +2160,7 @@ The changes that can have one:
 | An Application is deleted | `scope: Application`, `hook: {remove: {}}`: [Removing an Application](#removing-an-application) |
 | An addon is removed | `scope: Addon`, `hook: {remove: {addon}}`: [Removing an addon](#removing-an-addon) |
 | An addon moves to a later version | `scope: Addon`, `hook: {upgrade: {addon, from, to}}`: [Upgrading an addon](#upgrading-an-addon) |
+| A Tenant moves to a later version of its blueprint | `scope: Tenant`, `hook: {upgrade: {blueprint, from, to}}`: [Upgrading a Tenant](#upgrading-a-tenant) |
 
 **What belongs here has to wait.** The setup and teardown of a component made of others belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39). [Clusters](#hooks-for-clusters) wait for a KEP of their own.
 
@@ -2597,7 +2598,7 @@ spec:
   workflow:
     steps:
       - {name: backup, type: backup-topics, properties: {before: $(context.upgrade.to)}}
-      - {name: upgrade, type: upgrade-addon}          # KubeVela rolls 2.x out, and this waits until it has
+      - {name: upgrade, type: upgrade-target}          # KubeVela rolls 2.x out, and this waits until it has
       - {name: check, type: check-topics}
 ```
 
@@ -2610,7 +2611,7 @@ sequenceDiagram
   Note over C: UpgradeHeld: True. 1.x stays, definitions and all
   C->>O: create, with the versions
   O->>O: backup
-  O->>C: upgrade-addon is running
+  O->>C: upgrade-target is running
   Note over C: apply the 2.x definitions, roll 2.x out
   C-->>O: a revision of 2.x has finished
   O->>O: check
@@ -2638,7 +2639,7 @@ While it is held, the Application has the condition `UpgradeHeld`, with [those r
 
 ![An addon still at its old version, with its Operation failed and the choice to open it or cancel the upgrade](./images/addon-upgrade-held.png)
 
-**A failure after `upgrade-addon` holds nothing.** The new version is there by then, so what is left is a failed Operation for somebody to look at. Restarting it from a step before `upgrade-addon` while the rollout is still going holds the rest of the rollout until that step has passed again.
+**A failure after `upgrade-target` holds nothing.** The new version is there by then, so what is left is a failed Operation for somebody to look at. Restarting it from a step before `upgrade-target` while the rollout is still going holds the rest of the rollout until that step has passed again.
 
 **The hook has to be there before the upgrade is.** It comes from the platform, or from the version that is installed. The new version can't bring the one that guards its own upgrade, since applying it would be the start of the upgrade. An addon author who needs one ships it in a release of the old line first, or gives platforms the template to apply. A template written while a rollout is already going doesn't stop it half way.
 
@@ -2649,6 +2650,63 @@ While it is held, the Application has the condition `UpgradeHeld`, with [those r
 - **An addon whose versions can't be compared**, with a hook there for it, is held and says why: KubeVela can't tell whether the hook applies.
 - **Drift isn't corrected while it is held.** Nothing about the addon is applied, the old version included.
 - **An addon with no finished revision left**, or installed under another Application name, is taken for a first install and goes as it always has.
+
+### Upgrading a Tenant
+
+A Tenant follows a blueprint (KEP-2.36), and unless it is pinned it takes a new version as soon as one is published. So publishing `standard-team` 1.3 moves every Tenant on it at once. With a hook, each stays on the version it has until its own Operation says go:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: standard-team-to-1-3, namespace: vela-system}
+spec:
+  attach:
+    scope: Tenant
+    hook: {upgrade: {blueprint: standard-team, from: "<1.3.0", to: ">=1.3.0"}}   # from and to may be left out
+  runAs: {serviceAccountName: tenant-upgrade}
+  workflow:
+    steps:
+      - name: backup
+        type: backup-namespaces
+        properties: {namespaces: "$(context.upgrade.projects.map(p, p.namespace))"}
+      - {name: upgrade, type: upgrade-target}         # KubeVela sets 1.3 up for this Tenant, and this waits until it has
+      - {name: check, type: check-team}
+```
+
+```mermaid
+sequenceDiagram
+  participant P as whoever publishes 1.3
+  participant C as Tenant controller
+  participant O as Operation (vela-system)
+  P->>C: TenantBlueprint standard-team, version 1.3
+  Note over C: Tenant acme: UpgradeHeld: True. It is kept on 1.2
+  C->>O: create for acme, with the versions
+  O->>O: backup
+  O->>C: upgrade-target is running
+  Note over C: set 1.3 up for acme
+  C-->>O: acme is on 1.3, and ready
+  O->>O: check
+```
+
+**Every Tenant has an Operation of its own, and they all start together.** One that fails holds only its own Tenant. The exception is a Tenant below another on the same blueprint: the one above goes first, and those below wait until its Operation is over. One that stays on another version is not waited for.
+
+**Held means kept on the version it has, and not left alone.** Drift is still put right, and a project made meanwhile gets what 1.2 sets up. An addon that is held isn't corrected, because its Application is one thing that is applied or not. A Tenant's blueprint is worked out from a published revision, which is still there. A blueprint names exact versions of its planes, so those are held with it. If the revision it is on has been deleted, what it set up stays as it is and `BlueprintReady` says so, until the upgrade goes ahead.
+
+The ranges work [as an addon's do](#upgrading-an-addon). `namespace` says where the blueprint is, where that isn't `vela-system`. While it is held the Tenant has the condition `UpgradeHeld`, with [those reasons](#removing-a-tenant-or-a-project) that apply, and `WaitingForOthers` is the Tenant above it.
+
+| | |
+|---|---|
+| What the steps read | `context.upgrade`: `blueprint`, `from`, `to`, the `namespace` of its shared objects, its `projects` as [a removal has them](#removing-a-tenant-or-a-project), and all the `clusters` those are in. `context.tenant` is the Tenant |
+| The Operation | `upgrade-<tenant>-<hash>` in `vela-system`. It belongs to the Tenant, so it is kept for as long as that is |
+| Who sets it off | whoever publishes the version, or changes which one the Tenant follows. They need nothing on the template |
+| Once it fails | restart it, skip it, or pin the Tenant to the version it is on |
+| Who may restart it | whoever may change the Tenant, with `vela tenant restart-upgrade acme`. It is asked of the Tenant, [as a removal's is](#restarting-a-failed-removal), so they need no access to `vela-system` |
+| A newer version meanwhile | before `upgrade-target`, the Operation is ended and one for the longer move starts. After it, that upgrade finishes first and the next one follows |
+| Taken back meanwhile | the Operation is ended. Moving forward again later starts a new one |
+| Deleting the Tenant meanwhile | the Operation is ended, and a hook for the removal starts once it has |
+
+**What isn't held:** a Tenant's first blueprint, since there is nothing to move from; an earlier version; another blueprint altogether; and the platform's own Tenant.
+
+**A failure after `upgrade-target` holds nothing**, and nothing is put back. The Tenant is on the new version by then. Pinning it to the old one takes it back, without an Operation.
 
 ## Operations a Crate Ships
 
@@ -3246,6 +3304,7 @@ vela op render  <template> [the flags of run]                          # dry run
 
 vela tenant restart-removal <tenant>                # by whoever may delete it, without access to the Operation
 vela project restart-removal <tenant>/<project>
+vela tenant restart-upgrade <tenant>                # by whoever may change it, without access to the Operation
 ```
 
 The target is named by flags, `-a|--app` and `-C|--component`, with the component's name alone, since `--app` already says which Application it belongs to. `--app` takes `-a` rather than `-A`, because `-A` means `--all-namespaces` across the vela CLI, as it does in kubectl.
@@ -4781,7 +4840,7 @@ VelaUX as it is in the prototype, taken against a running hub with one joined cl
 
 | Where | What a person does there |
 |---|---|
-| **Operations** in the sidebar | sees every run in a project or in all of them, filtered by status or environment, with those that need them on top. Removals and addon upgrades show to people who may read them |
+| **Operations** in the sidebar | sees every run in a project or in all of them, filtered by status or environment, with those that need them on top. Removals and upgrades show to people who may read them |
 | **Operations** on an Application | the same for one Application, and **Run Operation** |
 | A component's row | runs one on that component, or sees that it is migrating |
 | **An Operation** | reads what it is doing in each cluster, as a list or a graph, with logs, parameters and history. One card on top says what it needs now |
