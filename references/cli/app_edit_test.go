@@ -367,8 +367,8 @@ func TestARefusalByTheHubIsNotAboutWhoAsks(t *testing.T) {
 	require.NotContains(t, err.Error(), "role")
 }
 
-// told has the hub tell of webservice alone, to somebody who may read no definition.
-func told(t *testing.T, h *placesHub, spec map[string]any) {
+// toldOfWebservice has the hub tell of webservice alone, to somebody who may read no definition.
+func toldOfWebservice(t *testing.T, h *placesHub, spec map[string]any) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	view := &unstructured.Unstructured{Object: map[string]any{"apiVersion": viewsGroupVersion.String(), "kind": "Definition",
@@ -400,7 +400,7 @@ func TestSomebodyWhoMayNotReadDefinitionsHasTheSameForm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := editHub(t, nil)
-			told(t, h, spec)
+			toldOfWebservice(t, h, spec)
 			_, _, err := h.edit(t, NewComponentsCommand, "add shop web --type webservice")
 			exits(t, ui.CodeUsage, err, "missing image")
 			_, _, err = h.edit(t, NewComponentsCommand, "add shop web --type worker")

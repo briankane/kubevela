@@ -25,7 +25,6 @@ import (
 
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
@@ -65,25 +64,66 @@ type projectView struct {
 	Current      bool              `json:"current,omitempty"`
 	Environments map[string]string `json:"environments,omitempty"`
 	Destinations []string          `json:"destinations,omitempty"`
+	// Roles and Assumes are the caller's own, where the hub answers with what they belong to.
+	Roles   []string `json:"roles,omitempty"`
+	Assumes []string `json:"assumes,omitempty"`
+}
+
+func isCurrent(namespace string) bool {
+	cur, _ := env.GetCurrentEnv()
+	return cur != nil && cur.Namespace == namespace
+}
+
+// projectViews are the hub's projects, or for somebody who may not list them, those they belong to.
+func projectViews(ctx context.Context, c client.Client) (out []projectView, mine bool, err error) {
+	out = []projectView{} // an empty list is [], not null
+	var list v1alpha1.ProjectList
+	switch err := c.List(ctx, &list); {
+	case apierrors.IsForbidden(err):
+		m, err := belongTo(ctx, c, "projects", "vela project show <tenant>/<project>")
+		if err != nil {
+			return nil, false, err
+		}
+		for _, p := range m.Projects {
+			out = append(out, projectView{Name: p.Tenant + "/" + p.Name, Alias: p.Alias, Description: p.Description, Namespace: p.Namespace, Status: p.Status, Message: p.Message,
+				Current: isCurrent(p.Namespace), Environments: p.Environments, Destinations: p.Destinations, Roles: p.Roles, Assumes: p.Assumes})
+		}
+		return out, true, nil
+	case err != nil:
+		return nil, false, err
+	}
+	for i := range list.Items {
+		out = append(out, viewProject(&list.Items[i]))
+	}
+	return out, false, nil
+}
+
+// projectSeen is one project by <tenant>/<project> or its namespace, for whoever may read it or belongs to it.
+func projectSeen(ctx context.Context, c client.Client, ref string) (projectView, error) {
+	p, err := findProject(ctx, c, ref)
+	if err == nil {
+		return viewProject(p), nil
+	}
+	if apierrors.IsForbidden(err) {
+		if all, _, e := projectViews(ctx, c); e == nil {
+			for _, v := range all {
+				if v.Name == ref || v.Namespace == ref {
+					return v, nil
+				}
+			}
+		}
+	}
+	return projectView{}, err
 }
 
 func viewProject(p *v1alpha1.Project) projectView {
 	v := projectView{Name: tenancy.ProjectRef(p), Alias: p.Annotations[tenancy.AnnotationAlias], Description: p.Spec.Description,
-		Namespace: tenancy.ProjectNamespace(p), Status: "Ready", Destinations: p.Status.Destinations}
+		Namespace: tenancy.ProjectNamespace(p), Destinations: p.Status.Destinations}
 	if v.Description == "" {
 		v.Description = p.Annotations[tenancy.AnnotationDescription]
 	}
-	if cur, _ := env.GetCurrentEnv(); cur != nil && cur.Namespace == v.Namespace {
-		v.Current = true
-	}
-	switch c := meta.FindStatusCondition(p.Status.Conditions, "Ready"); {
-	case p.DeletionTimestamp != nil:
-		v.Status = "Deleting"
-	case c == nil:
-		v.Status = "Pending"
-	case c.Status != metav1.ConditionTrue:
-		v.Status, v.Message = c.Reason, c.Message
-	}
+	v.Current = isCurrent(v.Namespace)
+	v.Status, v.Message = tenancy.Readiness(p, p.Status.Conditions)
 	for _, e := range p.Status.Environments {
 		if v.Environments == nil {
 			v.Environments = map[string]string{}
@@ -99,19 +139,24 @@ func newProjectListCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 		Use: "list", Aliases: []string{"ls"}, Args: cobra.NoArgs,
 		Short: "Show projects with their tenant and destinations.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var list v1alpha1.ProjectList
-			if err := f.Client().List(cmd.Context(), &list); err != nil {
+			all, mine, err := projectViews(cmd.Context(), f.Client())
+			if err != nil {
 				return err
 			}
-			all, table := make([]projectView, 0, len(list.Items)), ui.Table{Columns: []string{"PROJECT", "NAMESPACE", "STATUS", "DESTINATIONS"}, Empty: "There are no projects."}
-			for i := range list.Items {
-				v := viewProject(&list.Items[i])
-				all = append(all, v)
+			table := ui.Table{Columns: []string{"PROJECT", "NAMESPACE", "STATUS", "DESTINATIONS"}, Empty: "There are no projects."}
+			if mine {
+				table.Columns, table.Empty = append(table.Columns, "YOUR ROLES"), "You belong to no project."
+			}
+			for _, v := range all {
 				name := v.Name
 				if v.Current {
 					name += " (current)"
 				}
-				table.Rows = append(table.Rows, []string{name, v.Namespace, v.Status, strings.Join(v.Destinations, ", ")})
+				row := []string{name, v.Namespace, v.Status, strings.Join(v.Destinations, ", ")}
+				if mine {
+					row = append(row, rolesOf(v.Roles, v.Assumes))
+				}
+				table.Rows = append(table.Rows, row)
 			}
 			return NewUI(streams).Print(format, all, table)
 		},
@@ -131,11 +176,10 @@ func newProjectShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			if err != nil {
 				return err
 			}
-			p, err := findProject(cmd.Context(), f.Client(), ref)
+			v, err := projectSeen(cmd.Context(), f.Client(), ref)
 			if err != nil {
 				return err
 			}
-			v := viewProject(p)
 			rows := [][]string{{"Project", v.Name}}
 			for _, r := range [][]string{{"Alias", v.Alias}, {"Description", v.Description}, {"Namespace", v.Namespace}, {"Status", strings.TrimSuffix(v.Status+": "+v.Message, ": ")}} {
 				if r[1] != "" {
@@ -148,7 +192,10 @@ func newProjectShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comma
 			for _, d := range v.Destinations {
 				rows = append(rows, []string{"May deploy to", d})
 			}
-			return u.Print(format, v, ui.Table{Columns: []string{"", ""}, Rows: rows})
+			if r := rolesOf(v.Roles, v.Assumes); r != "" {
+				rows = append(rows, []string{"Your roles", r})
+			}
+			return u.Print(format, v, ui.Table{Rows: rows})
 		},
 	}
 	addOutputFlag(cmd, &format)
@@ -274,7 +321,7 @@ func newProjectRef(ctx context.Context, u *ui.UI, c client.Client, args []string
 	return tenant + "/" + fmt.Sprint(got["name"]), nil
 }
 
-// madeWait is how long a new project is waited for; the controller goes on with one that takes longer.
+// madeWait is how long a new Tenant or project is waited for; the controller goes on with one that takes longer.
 var madeWait = 30 * time.Second
 
 // projectMade says how a new project came out, once the controller has given it its namespace.

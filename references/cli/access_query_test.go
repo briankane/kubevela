@@ -25,12 +25,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	common2 "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -128,6 +130,18 @@ func TestMigrate(t *testing.T) {
 	require.Equal(t, []interface{}{"vela:definitions:components:vela-system.aws-rds"}, shopDev["spec"].(map[string]interface{})["grants"])
 }
 
+func TestMigratingAgainKeepsWhatTheHubGrantsEveryProject(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: roles.ConfigName}}).Build()
+	in, err := loadMigration(context.Background(), c, "kubevela")
+	require.NoError(t, err)
+	res := planMigration(in)
+	for _, m := range res.Manifests {
+		require.NotEqual(t, "Config", m.Object["kind"], "applying it would undo what the hub's admins set")
+	}
+	require.Contains(t, strings.Join(res.Report, "\n"), "Config vela-system/access-roles is there already, and is left as it is")
+}
+
 func TestOnlyAnotherPersonAnswersAWaitingSession(t *testing.T) {
 	s := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "developer-x",
 		Annotations: map[string]string{sessions.AnnotationUser: "cat"}},
@@ -157,4 +171,17 @@ func TestRolesOfAPackageNameItsFunctions(t *testing.T) {
 		require.Contains(t, out.String(), want)
 	}
 	require.NotContains(t, out.String(), "#Other")
+}
+
+func TestEveryCommandCanBeReached(t *testing.T) {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		seen := map[string]bool{}
+		for _, sub := range c.Commands() {
+			require.False(t, seen[sub.Name()], "%s has two commands called %s, and only the first is ever run", c.CommandPath(), sub.Name())
+			seen[sub.Name()] = true
+			walk(sub)
+		}
+	}
+	walk(NewCommand())
 }

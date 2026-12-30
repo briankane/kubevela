@@ -171,7 +171,7 @@ func NewCommandWithIOStreams(ioStream util.IOStreams) *cobra.Command {
 		NewPlaneCommand(commandArgs, "2", ioStream),
 		NewRolloutCommand(commandArgs, "2", ioStream),
 		AuthCommandGroup(f, "3", ioStream),
-		withSpokeRBACGrant(AccessCommandGroup(f, "3", ioStream), f, ioStream),
+		withGrantPrivileges(AccessCommandGroup(f, "3", ioStream), f, ioStream),
 		TenantCommandGroup(f, "3", ioStream),
 		NewTemplateCommandGroup(f, "3", ioStream),
 		ProjectCommandGroup(f, commandArgs, "3", ioStream),
