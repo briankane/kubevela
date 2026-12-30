@@ -131,10 +131,10 @@ func (h Stamper) clusters(ctx context.Context, ns string, op *v2alpha1.Operation
 		return nil, nil //nolint:nilerr // the validating webhook says why
 	}
 	var app *v1beta1.Application
-	if op.Spec.Target != nil && !op.Spec.Target.OfApplication() {
+	if op.Spec.Target != nil && !op.Spec.Target.OfApplication() && op.Spec.Target.Kind != v2alpha1.OperationTargetCluster {
 		return nil, nil
 	}
-	if op.Spec.Target != nil {
+	if op.Spec.Target.OfApplication() {
 		app = &v1beta1.Application{}
 		if err := h.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: op.Spec.Target.ApplicationName()}, app); err != nil {
 			return nil, client.IgnoreNotFound(err)

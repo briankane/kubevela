@@ -77,7 +77,7 @@ func (d *dispatcher) of(step string) []v2alpha1.OperationChild {
 }
 
 func (d *dispatcher) advance(step string, what opoperation.DispatchProperties) (message string, waiting bool, err error) {
-	if d.target == nil {
+	if !d.target.inApplication() {
 		return "", false, errors.New("an Operation without a target has no components to dispatch to")
 	}
 	if opoperation.TakenChild(d.op.Status.Template, d.op.Status.ChildTemplates, what.Template) == nil {
@@ -278,7 +278,7 @@ func (d *dispatcher) names(step, component, cluster string) (name, otherwise str
 // choose are the children step is to have, none started: one for each component selected in each cluster it is for, and
 // those this same run of the step started before KubeVela stopped, without having it on record.
 func (d *dispatcher) choose(step string, what *opoperation.DispatchProperties, live map[string]*v2alpha1.Operation, run string) ([]v2alpha1.OperationChild, error) {
-	if d.target == nil {
+	if !d.target.inApplication() {
 		return nil, fmt.Errorf("Application %s is gone, and has no components to dispatch to", d.op.Spec.Target.Name)
 	}
 	taken := map[string]bool{}

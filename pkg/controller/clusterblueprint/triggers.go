@@ -421,8 +421,12 @@ func (t *Triggers) start(ctx context.Context, o engine.Owner, plane, trigger, at
 			return op.Name, v1beta1.SpokeTriggerSkipped, fmt.Errorf("the Operation %s has not finished", op.Name)
 		}
 	}
+	target, err := fleet.TargetIn(ctx, t.Live, o.Namespace, spec.Template, at)
+	if err != nil {
+		return "", v1beta1.SpokeTriggerFailed, err
+	}
 	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{Namespace: o.Namespace, Name: name, Labels: labels},
-		Spec: v2alpha1.OperationSpec{Template: spec.Template, Clusters: []string{at}, Parameters: spec.Parameters}}
+		Spec: v2alpha1.OperationSpec{Template: spec.Template, Target: target, Clusters: []string{at}, Parameters: spec.Parameters}}
 	as := request.WithUser(ctx, &user.DefaultInfo{Name: serviceaccount.MakeUsername(o.Namespace, spec.ServiceAccountName)})
 	if err := t.Client.Create(as, op); err != nil {
 		return "", v1beta1.SpokeTriggerFailed, err

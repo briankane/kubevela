@@ -95,6 +95,8 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 			// It reads the same once the Application is gone, so of that only its name.
 			offers = propexpr.OperationClusterContext.WithField(velaprocess.ContextAppName, cuecontext.New().CompileString("string"))
 		}
+	case v2alpha1.OperationAttachScopeCluster:
+		offers = propexpr.OperationClusterContext.WithField(velaprocess.ContextSpokeCluster, cuecontext.New().CompileString(SpokeClusterContextSchema))
 	case v2alpha1.OperationAttachScopeNone, v2alpha1.OperationAttachScopeTenant, v2alpha1.OperationAttachScopeProject, v2alpha1.OperationAttachScopeAddon:
 		offers = propexpr.OperationClusterContext
 	}

@@ -123,6 +123,8 @@ const (
 	ContextRemoval = "removal"
 	// ContextUpgrade is the addon or Tenant an Operation upgrades, and the versions it goes from and to.
 	ContextUpgrade = "upgrade"
+	// ContextSpokeCluster is the SpokeCluster an Operation runs against. context.cluster is the name of the one a step runs in.
+	ContextSpokeCluster = "spokeCluster"
 	// ContextStartTime is the start time of the currently executing
 	// Operation, RFC3339-formatted.
 	ContextStartTime = "startTime"

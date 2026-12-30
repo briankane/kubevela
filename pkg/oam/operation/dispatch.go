@@ -222,6 +222,8 @@ func CheckDispatches(spec *v2alpha1.OperationTemplateSpec) error {
 		switch {
 		case Scope(&spec.Attach) == v2alpha1.OperationAttachScopeNone:
 			return wrong("a template of scope None has no components to dispatch to")
+		case Scope(&spec.Attach) == v2alpha1.OperationAttachScopeCluster:
+			return wrong("a cluster has no components of its own to dispatch to")
 		case HookOnly(Scope(&spec.Attach)):
 			return wrong("a removal or an upgrade is of no component, and has none to dispatch to")
 		case d.Template == "":
