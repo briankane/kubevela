@@ -71,12 +71,12 @@ func (h *rolloutHub) pool(t *testing.T, name string) *v1beta1.ClusterPool {
 }
 
 // poolHub has the pool gpus of 2 clusters that the blueprint maker makes, with web on the first of them.
-func poolHub(change func(*v1beta1.ClusterPool)) *rolloutHub {
+func poolHub(change func(*v1beta1.ClusterPool), more ...client.Object) *rolloutHub {
 	pool := &v1beta1.ClusterPool{ObjectMeta: inPlatform("gpus"), Spec: v1beta1.ClusterPoolSpec{Replicas: ptr.To(int32(2)),
 		Template: v1beta1.ClusterPoolTemplate{PlacementLabels: map[string]string{"pool": "gpus"}, Spec: v1beta1.SpokeClusterSpec{Mode: v1beta1.SpokeClusterModeProvision, BlueprintRef: &v1beta1.BlueprintReference{Name: "maker"},
 			Properties: rawJSON(`{"eks":{"adminPassword":"` + hidden + `","region":"eu-west-1"}}`), Shared: map[string]v1beta1.SharedInfrastructureReference{"vpc": {Name: "vpc-eu"}}}}},
 		Status: v1beta1.ClusterPoolStatus{Replicas: 2, ReadyReplicas: 1, DesiredReplicas: 2}}
-	objs := append(theMaker(), pool)
+	objs := append(append(theMaker(), more...), pool)
 	for _, name := range []string{"gpus-a", "gpus-b"} {
 		pool.Status.Members = append(pool.Status.Members, v1beta1.ClusterPoolMember{Name: name, Phase: v1beta1.PoolMemberReady})
 		objs = append(objs, aSpoke(name, func(sc *v1beta1.SpokeCluster) {

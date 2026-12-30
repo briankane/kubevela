@@ -430,6 +430,46 @@ type SpokeClusterStatus struct {
 	// +listMapKey=plane
 	// +listMapKey=name
 	Triggers []SpokeClusterTrigger `json:"triggers,omitempty"`
+
+	// PoolOperations are what its pool ran on it, for the last change of each kind. They outlast the Operations.
+	// +optional
+	// +listType=map
+	// +listMapKey=operation
+	PoolOperations []SpokeClusterPoolOperation `json:"poolOperations,omitempty"`
+}
+
+// PoolOperationResult is what came of an Operation that a pool ran.
+type PoolOperationResult string
+
+const (
+	// PoolOperationRunning is one that has not finished, or that waits for an approval.
+	PoolOperationRunning PoolOperationResult = "Running"
+	// PoolOperationSucceeded is one that the pool no longer waits for.
+	PoolOperationSucceeded PoolOperationResult = "Succeeded"
+	// PoolOperationSkipped is one that somebody had the pool go on without.
+	PoolOperationSkipped PoolOperationResult = "Skipped"
+	// PoolOperationFailed is one that ended otherwise. The pool waits until it is restarted or skipped.
+	PoolOperationFailed PoolOperationResult = "Failed"
+	// PoolOperationRefused is one that could not be created. It is tried again.
+	PoolOperationRefused PoolOperationResult = "Refused"
+)
+
+// SpokeClusterPoolOperation is an Operation that the cluster's pool ran on it.
+type SpokeClusterPoolOperation struct {
+	// Operation is its name.
+	Operation string `json:"operation"`
+	// When is the point that waits for it.
+	When ClusterPoolOperationWhen `json:"when"`
+	// For is the change it is for. Another change has its own.
+	// +optional
+	For string `json:"for,omitempty"`
+	// Template it was made from.
+	Template string `json:"template"`
+	// Result is what came of it.
+	Result PoolOperationResult `json:"result"`
+	// Message says why, where it did not succeed.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // AnnotationBreakRequirements set to "true" on a SpokeCluster lets it be detached, or given another blueprint or revision,

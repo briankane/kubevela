@@ -43,7 +43,7 @@ const (
 )
 
 // sections are what the changes to a plane or a blueprint are told by, in this order.
-var sections = []string{"planes", "requires", "components", "sources", sectionPolicies, sectionWorkflow, "triggers", sectionParameters, "outputs", sectionDetails}
+var sections = []string{"planes", "requires", "components", "sources", sectionPolicies, sectionWorkflow, "triggers", "operations", sectionParameters, "outputs", sectionDetails}
 
 // SpecChange is a component, a source or another part of a plane or a blueprint that was added, removed or changed.
 type SpecChange struct {
@@ -189,6 +189,11 @@ func nameOf(v any) string {
 	if typ, _ := m["type"].(string); typ != "" {
 		return unpinned(typ)
 	}
+	// What a pool runs is told by when it runs, and what.
+	when, _ := m["when"].(string)
+	if template, _ := m["template"].(string); when != "" && template != "" {
+		return when + "/" + template
+	}
 	// A Kubernetes object has its name in its metadata.
 	kind, _ := m["kind"].(string)
 	meta, _ := m["metadata"].(map[string]any)
@@ -220,7 +225,7 @@ func inNames(v any) (map[string]any, bool) {
 
 // openFields are those whose value is never a password, so that it can be shown to anybody.
 var openFields = map[string]bool{"type": true, "ref.revision": true, "ref.name": true, "version": true, "autoUpdate": true, "use": true, "blueprint": true,
-	"stage": true, "inPlace.from": true, "requirements.kubernetes.minVersion": true}
+	"stage": true, "serviceAccountName": true, "timeout": true, "inPlace.from": true, "requirements.kubernetes.minVersion": true}
 
 func fieldChanges(path []string, was, is any, values, override bool) []FieldChange {
 	if reflect.DeepEqual(was, is) {

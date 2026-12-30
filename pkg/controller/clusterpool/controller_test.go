@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
@@ -46,6 +47,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
@@ -107,6 +109,7 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	require.NoError(t, clientgoscheme.AddToScheme(s))
 	require.NoError(t, clusterv1.Install(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
 	pool := &v1beta1.ClusterPool{}
 	require.NoError(t, yaml.UnmarshalStrict([]byte(poolYAML), pool))
 	if change != nil {
@@ -117,10 +120,14 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 		// Anybody's label makes nothing the pool's.
 		&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "theirs", Labels: map[string]string{v1beta1.LabelClusterPool: "web"}}},
 		shop("shop", `{"clusterLabelSelector":{"pool":"web"}}`), shop("other", `{"clusterLabelSelector":{"pool":"batch"}}`), shop("named", `{"clusters":["local"]}`),
-	).WithStatusSubresource(&v1beta1.ClusterPool{}, &v1beta1.SpokeCluster{}, &v1beta1.Application{}, &v1beta1.SharedInfrastructure{}).WithInterceptorFuncs(interceptor.Funcs{
+	).WithStatusSubresource(&v1beta1.ClusterPool{}, &v1beta1.SpokeCluster{}, &v1beta1.Application{}, &v1beta1.SharedInfrastructure{}, &v2alpha1.Operation{}).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			w.note("make", o)
 			o.SetUID(types.UID(o.GetName()))
+			if op, ok := o.(*v2alpha1.Operation); ok {
+				who, _ := request.UserFrom(ctx)
+				op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who.GetName()}
+			}
 			if sc, ok := o.(*v1beta1.SpokeCluster); ok && sc.Labels[v1beta1.LabelClusterPool] != "" {
 				sc.Finalizers = []string{takesDown}
 			}

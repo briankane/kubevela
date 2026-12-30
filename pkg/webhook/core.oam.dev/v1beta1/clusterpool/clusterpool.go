@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package clusterpool has whoever deletes clusters through a ClusterPool be somebody who may delete them.
+// Package clusterpool has whoever deletes clusters through a ClusterPool, or has it run Operations, be somebody who may.
 package clusterpool
 
 import (
@@ -22,10 +22,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 
 	admissionv1 "k8s.io/api/admission/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -35,6 +37,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
 )
 
 // ValidatingPath is where the API server sends ClusterPools.
@@ -42,24 +45,33 @@ const ValidatingPath = "/validating-core-oam-dev-v1beta1-clusterpools"
 
 // Register serves ValidatingPath.
 func Register(mgr manager.Manager) {
-	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Client: mgr.GetClient(), Reader: mgr.GetAPIReader()}})
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Runs: clusterplane.New(mgr.GetClient())}})
 }
 
 // Validator refuses a change to a ClusterPool that can delete clusters, now or later, and its deletion while it has any, to
 // whoever may not delete SpokeClusters in its namespace. It refuses to delete one whose clusters have data that may not go,
 // whoever asks. The scale subresource sends a Scale, which has its replicas where a
-// ClusterPool does. What else is there is read through Reader, past the cache.
+// ClusterPool does. It refuses Operations from whoever may not use the ServiceAccount each names or invoke its template, where
+// they are new to the pool. What else is there is read through Reader, past the cache.
 type Validator struct {
 	Client client.Client
 	Reader client.Reader
+	Runs   *clusterplane.Validator
 }
 
 // Handle implements admission.Handler.
 func (h Validator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	if req.Operation != admissionv1.Update && req.Operation != admissionv1.Delete {
+	was, next := &v1beta1.ClusterPool{}, &v1beta1.ClusterPool{}
+	switch req.Operation {
+	case admissionv1.Create:
+		if err := json.Unmarshal(req.Object.Raw, next); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
+		}
+		return h.operations(ctx, req, was, next)
+	case admissionv1.Update, admissionv1.Delete:
+	default:
 		return admission.Allowed("")
 	}
-	was, next := &v1beta1.ClusterPool{}, &v1beta1.ClusterPool{}
 	if err := json.Unmarshal(req.OldObject.Raw, was); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -69,6 +81,9 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 		}
 		if equality.Semantic.DeepEqual(was.Spec, next.Spec) {
 			return admission.Allowed("")
+		}
+		if resp := h.operations(ctx, req, was, next); !resp.Allowed {
+			return resp
 		}
 	}
 	f, err := fleet.Load(ctx, h.Reader, was.Namespace)
@@ -96,4 +111,18 @@ func (h Validator) Handle(ctx context.Context, req admission.Request) admission.
 		}
 	}
 	return admission.Allowed("")
+}
+
+// operations refuses those that next has and was has not, from whoever may not have them run.
+func (h Validator) operations(ctx context.Context, req admission.Request, was, next *v1beta1.ClusterPool) admission.Response {
+	var runs []clusterplane.Run
+	for i, o := range next.Spec.Operations {
+		if !slices.ContainsFunc(was.Spec.Operations, func(w v1beta1.ClusterPoolOperation) bool { return equality.Semantic.DeepEqual(w, o) }) {
+			runs = append(runs, clusterplane.Run{At: field.NewPath("spec", "operations").Index(i), Template: o.Template, ServiceAccountName: o.ServiceAccountName})
+		}
+	}
+	if len(runs) == 0 {
+		return admission.Allowed("")
+	}
+	return h.Runs.Runs(ctx, req, runs)
 }
