@@ -1081,7 +1081,7 @@ func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandle
 	}()
 	paused, err := handler.findPauses(logCtx)
 	if err == nil {
-		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has)
+		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has, handler.movedAway)
 	}
 	if err != nil {
 		logCtx.Error(err, "Failed to run prevent-configuration-drift")
@@ -1113,8 +1113,9 @@ func (r *Reconciler) gcOptions(ctx context.Context, handler *AppHandler) []resou
 		options = append(options, keep)
 	}
 	if handler.leavings = handler.leavingsOf(ctx); handler.leavings != nil {
-		options = append(options, resourcekeeper.WaitGCOption(handler.leavings.ask))
+		options = append(options, resourcekeeper.WaitGCOption(handler.leavings.ask), resourcekeeper.MovedGCOption(handler.leavings.movedOff))
 	}
+	handler.frees = handler.leavings.frees
 	if DisableAllApplicationRevision {
 		options = append(options, resourcekeeper.DisableRevisionGCOption{})
 	}
