@@ -523,7 +523,7 @@ The broader question, whether KubeVela should declare OpenAPI generally rather t
 
 **Two of the three scopes attach to different kinds of thing, which is worth noticing.** Component scope binds to a component *type*, so a template written against an `aws-s3-bucket` is applicable wherever that definition is used and nowhere else. Application scope has no type to bind to, so it selects Application *instances* by label. The third scope, `None`, attaches to nothing at all; see [below](#scope-none-the-unattached-case).
 
-Three more scopes, `Tenant`, `Project` and `Addon`, are for [hooks](#hooks) only. Nobody can run a template of one of them, so what follows is about the other three. A template of scope `Component` or `Application` can be a hook too, for a [migration](#component-migrations) or a [removal](#removing-an-application), and nobody can run that either.
+Three more scopes, `Tenant`, `Project` and `Addon`, are for [hooks](#hooks) only. Nobody can run a template of one of them, so what follows is about the other three. A template of scope `Component` or `Application` can be a hook too, for a [migration](#component-migrations) or a removal ([a component's](#removing-a-component) or [an Application's](#removing-an-application)), and nobody can run that either.
 
 That asymmetry follows from what exists. A `ComponentDefinition` is the contract a component-scoped template is written against, and reading its status shape is the whole point. There is no equivalent contract for an Application: two Applications carrying the same label may contain entirely different components. So an application-scoped template can assert what must be present (`requiredComponentTypes`) but cannot be written against a declared shape the way a component-scoped one is, and its steps [dispatch to components](#composition-and-fan-out) rather than reading the Application directly.
 
@@ -1364,7 +1364,7 @@ surfaces: {
 }
 ```
 
-**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` (what is going: a [Tenant or project](#removing-a-tenant-or-a-project), an [Application](#removing-an-application) or an [addon](#removing-an-addon)) or `context.upgrade` ([the versions](#upgrading-an-addon)).
+**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` (what is going: a [Tenant or project](#removing-a-tenant-or-a-project), a [component](#removing-a-component), an [Application](#removing-an-application) or an [addon](#removing-an-addon)) or `context.upgrade` ([the versions](#upgrading-an-addon)).
 
 `operationParams` is an open struct in the registry and takes its type from each template's own parameter schema. An expression is offered a little less than a step definition: `context.name`, `stepName` and `clusterVersion` are not on these surfaces, so a template naming one is refused. A test runs a real step that reads every field a surface offers, so none can be declared and then missing. `context.outputs` is there, and empty, for a component with no other objects.
 
@@ -2148,7 +2148,7 @@ The resumer is often not the person who started it, which is the point of an app
 | Who makes the change | a step of the template, named for it: `migrate-component`, `remove-target` or `upgrade-addon`. A template that uses another change's step is refused |
 | Approval | only if the template [asks for it](#approval-by-somebody-else) |
 | No template matches | the change goes ahead as it always has |
-| Two match | the second is refused when it is applied, where that can be told. For an Application it can't, and [the removal is held](#which-applications-it-is-for) |
+| Two match | the second is refused when it is applied, where that can be told. For an Application it can't, and [the removal is held](#which-applications-it-is-for). For a component, the platform's own goes before [the one its type came with](#whose-hook-it-is) |
 
 The changes that can have one:
 
@@ -2156,11 +2156,12 @@ The changes that can have one:
 |---|---|
 | A component moves to another type | `scope: Component`, `hook: {migrate: {from, to, leftovers}}`: [Component Migrations](#component-migrations) |
 | A Tenant or a project is removed | `scope: Tenant` or `scope: Project`, `hook: {remove: {}}`: [Removing a Tenant or a Project](#removing-a-tenant-or-a-project) |
+| A component leaves a cluster | `scope: Component`, `hook: {remove: {}}`: [Removing a component](#removing-a-component) |
 | An Application is deleted | `scope: Application`, `hook: {remove: {}}`: [Removing an Application](#removing-an-application) |
 | An addon is removed | `scope: Addon`, `hook: {remove: {addon}}`: [Removing an addon](#removing-an-addon) |
 | An addon moves to a later version | `scope: Addon`, `hook: {upgrade: {addon, from, to}}`: [Upgrading an addon](#upgrading-an-addon) |
 
-**What belongs here is wider than one component and has to wait.** A component's own setup and teardown belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39). [Clusters](#hooks-for-clusters) wait for a KEP of their own.
+**What belongs here has to wait.** The setup and teardown of a component made of others belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39). [Clusters](#hooks-for-clusters) wait for a KEP of their own.
 
 The field is `hook` and not `on`, because YAML as Kubernetes reads it takes a bare `on` for `true`: the key would arrive as `true` and the hook would be dropped.
 
@@ -2369,48 +2370,152 @@ It works as a [Tenant's](#removing-a-tenant-or-a-project) does: nothing goes bef
 - An addon installed long ago under another Application name isn't recognised, and goes as it always has.
 - A foreground delete (`kubectl delete --cascade=foreground`) has Kubernetes itself remove what the Application owns, which is the addon's definitions and its parameters Secret, without asking KubeVela. The rest is held.
 
-### Removing an Application
+### Removing a component
 
-Somebody deletes `shop`, and its database and volumes go with it at once. The hook is where the platform has a last backup taken first:
+A cluster is taken out of `shop`'s topology, and the database it had there goes with it. Nobody deleted a database, and whoever made the change may not have thought of it as one. So the hook belongs to the component's type. Whoever writes `postgres` writes this once, and no Application author has to remember it:
 
 ```yaml
 kind: OperationTemplate
-metadata: {name: last-backup, namespace: vela-system}
+metadata: {name: postgres-last-backup, namespace: vela-system}
 spec:
   attach:
-    scope: Application
-    selector: {matchLabels: {tier: production}}     # which Applications, as for any template of this scope
-    requiredComponentTypes: [postgres]
+    scope: Component
+    allowedComponentTypes: [postgres]               # required: one for every type would hold everything
     hook: {remove: {}}
   workflow:
     steps:
-      - name: backup                                # the backup people already run, once for each database
-        type: dispatch-operations
-        properties: {selector: {componentType: postgres}, template: backup}
-      - {name: remove, type: remove-target}         # now the Application goes
-      - {name: tell, type: notification, properties: {text: "$(context.appName) is gone, its backup is kept"}}
+      - name: backup
+        type: pg-dump
+        if: $(context.componentParams.environment == "prod")   # the type's author decides what is worth one
+      - {name: remove, type: remove-target}         # now it goes from this cluster
 ```
+
+**It runs whenever a cluster is about to lose the component**, whatever the reason:
+
+```mermaid
+flowchart TD
+    C1["its cluster is taken out of the topology"] --> L
+    C2["it is taken out of the Application"] --> L
+    C3["the Application is deleted"] --> L
+    C4["its type changes, and no migration covers that"] --> L
+    L{"Is there a hook<br/>for its type?"}
+    L -->|no| G["it goes, as it always has"]
+    L -->|yes| H["it is held in that cluster,<br/>and its Operation runs there"]
+    H -->|"remove-target, or skip"| G
+```
+
+There is one Operation for each component in each cluster it leaves, as there is for a migration. A backup that fails in `eu-west` doesn't hold `us-east`:
 
 ```mermaid
 sequenceDiagram
     actor D as Developer
     participant A as Application shop
+    participant E as eu-west
+    participant O as Operation remove-shop-db
+    D->>A: take eu-west out of the topology
+    A->>A: roll the change out everywhere else
+    Note over A,E: db is held in eu-west. All else that was there goes
+    A->>O: create, for db in eu-west
+    O->>E: backup
+    O->>A: remove-target is running
+    A->>E: delete db
+    A-->>O: gone
+```
+
+**Only what is leaving is held.** The rest of the change is out by then, and the Application is `running`. What `db` depends on, directly or through another component, waits with it, so that its Secret or its operator is still there for the backup. That is so whether the Application is changed or deleted.
+
+| | |
+|---|---|
+| Where the Operation is | the Application's namespace. It doesn't belong to the Application, so it is still there to read after it |
+| Who it runs as | the project, unless the template names an account |
+| What the steps read | the component as it last was in that cluster: `context.output`, `context.componentParams` and so on, though it is no longer in the Application, and `context.removal`: `namespace`, `component` and `type`. KubeVela keeps the revision they come from for as long as the component is held. `context.output` can't be read after `remove-target` |
+| Who may restart it | whoever may [operate on the Application](#may-the-invoker-act-on-the-target) |
+| What it may not do | dispatch: it is for one component in one cluster |
+
+**The Application says what is still there.** A component that has left the spec has no other place to say so. A failed one keeps a database running that no Application mentions, and it costs money, so the condition `ComponentRemovalHeld` and `status.leaving` stay until it is dealt with:
+
+```yaml
+status:
+  phase: running
+  leaving:
+    - component: db
+      type: postgres
+      cluster: eu-west
+      revision: shop-v7                   # what put it there, kept until it goes
+      operation: remove-shop-db-3f9c1a2b7d
+      state: Failed                       # Waiting | Failed | Refused
+      message: "Operation shop/remove-shop-db-3f9c1a2b7d did not succeed: restart it, or skip it to go on without it"
+```
+
+`vela status` prints it. `vela dry-run` says it beforehand, for the Application as it would be: *component db (postgres) leaves cluster eu-west once OperationTemplate postgres-last-backup has run*.
+
+**The change can be taken back.** Put `eu-west` back while `db` is held there, and its Operation is ended and `db` stays, never having been touched. Taking it out again later starts another.
+
+#### When it doesn't run
+
+| Case | Why |
+|---|---|
+| The component stays in the cluster, but drops an object | the component isn't leaving. A database that turns off its replica is still there |
+| A [migration](#component-migrations) covers its change of type | that has the old type's data to look after, and its `leftovers` |
+| `vela delete --orphan`, a `garbage-collect` rule that keeps it, or an object another Application shares | nothing is deleted |
+| The namespace is being deleted | Kubernetes lets no Operation be created there: see [below](#which-applications-it-is-for) |
+| The cluster is [detached](#hooks-for-clusters) | KubeVela lets go of what is there without deleting it |
+| An Application in `vela-system` | it is the platform's own |
+
+A cluster that can't be reached holds the component too, since its Operation can't run. Skipping is the way on.
+
+#### Whose hook it is
+
+A type's crate or addon may ship one, and the platform may want its own, with its own bucket or an [approval](#approval-by-somebody-else). **The platform's runs, and the shipped one doesn't.** KubeVela tells them apart by the labels it puts on what it installs. Two of the platform's for one type are refused when the second is applied, and so are two that were shipped.
+
+### Removing an Application
+
+The components of an Application look after their own data, [each with its type's hook](#removing-a-component). What no single type knows is about all of them: that somebody has to agree first, that one goes before another, that a person is told once it is over. That is the platform's to say, and this hook is where it does:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: decommission, namespace: vela-system}
+spec:
+  attach:
+    scope: Application
+    selector: {matchLabels: {tier: production}}     # which Applications, as for any template of this scope
+    hook: {remove: {}}
+  approval: {before: remove}
+  workflow:
+    steps:
+      - {name: remove, type: remove-target}         # now the Application goes
+      - {name: tell, type: notification, properties: {text: "$(context.appName) is gone"}}
+```
+
+```mermaid
+sequenceDiagram
+    actor D as Developer
+    actor P as Approver
+    participant A as Application shop
     participant O as Operation remove-shop
-    participant B as A backup in each cluster
+    participant C as Its components' Operations
     D->>A: delete
     Note over A: RemovalHeld: True. Everything keeps running
     A->>O: create, in the Application's namespace
-    O->>B: dispatch, one for each database
-    B-->>O: all of them succeeded
+    P->>O: approve
     O->>A: remove-target is running
-    Note over A: RemovalHeld: False. KubeVela collects it all
+    Note over A: RemovalHeld: False. KubeVela collects it
+    A->>C: create, for each component whose type has a hook
+    C-->>A: backed up, let go
     A-->>O: gone
     O->>O: tell. It stays as the record
 ```
 
-A composition's own teardown (KEP-2.40) stays what cleans up one component. This is for what is about all of them: one last backup, one approval, one order. Where there are both, the hook runs first.
+**The Application's hook runs first, then its components'.** Theirs start once it reaches `remove-target`, and that step waits for all of them, so `tell` runs when everything has gone. Its `timeout` ends there: a slow backup is held to its own template's, not to this one's. A composition's own teardown (KEP-2.40) comes after the hook of its type.
 
-**Nothing goes until `remove-target`.** Its workloads keep running in every cluster, and once it is let go it is never held again. An Application that is being deleted can't be changed, and its drift isn't corrected, so a step may stop `web` without asking for that. Kubernetes has no way to take a delete back: the ways on are to finish, to restart or to [skip](#a-hook-that-doesnt-succeed). A failed backup therefore leaves `shop` running, and costing money, until somebody deals with it, and `hook.timeout` is there for a template that would rather not.
+| | A component's hook | An Application's |
+|---|---|---|
+| Written by | whoever writes the type, or the platform | the platform |
+| For | that type's data | an approval, an order across components, one message at the end |
+| Runs | once for each component in each cluster it leaves | once, on the hub |
+| When | whenever a cluster is about to lose it | only when the Application is deleted |
+
+**Nothing goes until `remove-target`.** Its workloads keep running in every cluster, and once it is let go its own hook never holds it again. An Application that is being deleted can't be changed, and its drift isn't corrected, so a step may stop `web` without asking for that. Kubernetes has no way to take a delete back: the ways on are to finish, to restart or to [skip](#a-hook-that-doesnt-succeed). A hook that fails, or that nobody approves, therefore leaves `shop` running, and costing money, until somebody deals with it, and `hook.timeout` is there for a template that would rather not.
 
 The Application's own page says so, and leads to the Operation:
 
@@ -2436,7 +2541,7 @@ The steps read the same before and after it has gone. The Operation doesn't belo
 | `cluster` | every cluster the Application is in | the workflow's own |
 | `onChildFailure` | every child has to succeed | `continue`: one is enough |
 
-With the usual defaults the template above would back up the hub's database, or one of two, and then delete them all. A template that can live with that writes `onChildFailure: continue`. A dispatch step after `remove-target` is refused when the template is applied, as there is nothing left to dispatch to. Other steps there may still act in the clusters the Application was in, in its own namespace.
+A hook that has every component stop taking orders first is one that dispatches. With the usual defaults it would stop those on the hub, or one of two, and then delete them all. A template that can live with that writes `onChildFailure: continue`. A dispatch step after `remove-target` is refused when the template is applied, as there is nothing left to dispatch to. Other steps there may still act in the clusters the Application was in, in its own namespace.
 
 #### Which Applications it is for
 
@@ -2463,11 +2568,11 @@ flowchart TD
     P -->|Delete| T["the Tenant's or project's hook<br/>runs, and not the Application's"]
 ```
 
-So a platform that counts on the backup wants one in the [Tenant's or project's hook](#removing-a-tenant-or-a-project) as well.
+The same goes for its components' hooks. So a platform that counts on a backup wants one in the [Tenant's or project's hook](#removing-a-tenant-or-a-project) as well.
 
 #### Getting round it
 
-An Application stays for its hook because of KubeVela's finalizer, and anybody who can edit the Application could take that off. It would go at once, leaving its workloads behind. **So while it is held, taking the finalizer off takes `skip` on the template**, which is what it comes to. The same goes for an addon's Application. `vela delete --force` works that way, so it stops and says what the removal waits for.
+An Application stays for its hook because of KubeVela's finalizer, and anybody who can edit the Application could take that off. It would go at once, leaving its workloads behind. **So while it is held, taking the finalizer off takes `skip` on the template**, which is what it comes to, or on each template that holds one of its components. The same goes for an addon's Application. `vela delete --force` works that way, so it stops and says what the removal waits for.
 
 Somebody who takes the finalizer off before deleting it can still get past, if they delete it before KubeVela puts it back a moment later. Where the hook must hold against people who can edit the Application, keep `delete` from them.
 
