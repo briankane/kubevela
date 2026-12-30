@@ -561,6 +561,10 @@ func (h *AppHandler) applyRendered(appParser *appfile.Parser, af *appfile.Appfil
 		if isComp, err := h.isComposition(ctx, comp); err != nil {
 			return nil, nil, false, "", err
 		} else if isComp {
+			// Its parts are dispatched past the check below, which also makes the namespace a project first deploys to.
+			if waiting := h.blueprintWaiting(baseCtx, clusterName, overrideNamespace); waiting != "" {
+				return nil, nil, false, waiting, nil
+			}
 			r, err := h.reconcileComposition(ctx, appParser, af, comp, clusterName, overrideNamespace)
 			if err != nil {
 				return nil, nil, false, "", err
