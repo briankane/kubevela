@@ -1064,6 +1064,8 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		}
 		look()
 		Eventually(modes, time.Minute, time.Second).Should(Equal(everywhere("normal")))
+		// A correction already on its way may still land on an Operation's first step.
+		Consistently(modes, 5*time.Second, time.Second).Should(Equal(everywhere("normal")))
 
 		By("an Operation on the Application that changes both components")
 		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
