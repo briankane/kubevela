@@ -265,7 +265,7 @@ func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Conte
 	return context.WithValue(parent, removeTargetKey, remove)
 }
 
-// WithUpgradeTarget returns a copy of parent whose steps have the Operation's addon upgraded with upgrade.
+// WithUpgradeTarget returns a copy of parent whose steps have the Operation's target upgraded with upgrade.
 func WithUpgradeTarget(parent context.Context, upgrade UpgradeTarget) context.Context {
 	return context.WithValue(parent, upgradeTargetKey, upgrade)
 }

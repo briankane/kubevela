@@ -100,6 +100,10 @@ func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.
 	if t.Name == tenancy.PlatformTenant() {
 		return released, nil
 	}
+	upgrades, err := r.endUpgrades(ctx, t)
+	if err != nil {
+		return released, err
+	}
 	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: t.Name}
 	return r.removal(ctx, target, t, func() (*v2alpha1.OperationRemoved, string) {
 		var first []string
@@ -120,10 +124,17 @@ func (r *Reconciler) tenantRemoval(ctx context.Context, st *loaded, t *v1alpha1.
 			removed.Projects = append(removed.Projects, describeProject(p))
 		}
 		sort.Slice(removed.Projects, func(i, j int) bool { return removed.Projects[i].Name < removed.Projects[j].Name })
-		if len(first) == 0 {
+		var waits []string
+		if len(first) > 0 {
+			waits = append(waits, strings.Join(first, ", ")+" to go first")
+		}
+		if len(upgrades) > 0 {
+			waits = append(waits, strings.Join(upgrades, ", ")+" to end")
+		}
+		if len(waits) == 0 {
 			return removed, ""
 		}
-		return removed, "waits for " + strings.Join(first, ", ") + " to go first"
+		return removed, "waits for " + strings.Join(waits, " and ")
 	})
 }
 
@@ -143,33 +154,36 @@ func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1
 // has to go before it.
 func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, o client.Object, describe func() (*v2alpha1.OperationRemoved, string)) (operation.Hold, error) {
 	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: target, UID: o.GetUID(), Describe: describe,
-		Asked: func(op *v2alpha1.Operation) error { return r.restart(ctx, o, op) }})
+		Asked: func(op *v2alpha1.Operation) error {
+			return restart(ctx, r.Client, o, op, tenancy.AnnotationRestartRemoval)
+		}})
 }
 
-// restart has op, which holds the removal of o, run again for whoever asked that of o, from the step that failed. The mark
-// comes off after op is asked: if that is cut short, the next pass finds op asked, or running, and only takes it off.
-func (r *Reconciler) restart(ctx context.Context, o client.Object, op *v2alpha1.Operation) error {
-	by := o.GetAnnotations()[tenancy.AnnotationRestartRemoval]
+// restart has op, which holds the removal or the upgrade of o, run again for whoever annotation on o says asked, from the step
+// that failed. The mark comes off after op is asked: if that is cut short, the next pass finds op asked, or running, and only
+// takes it off. Without an op it only comes off.
+func restart(ctx context.Context, cli client.Client, o client.Object, op *v2alpha1.Operation, annotation string) error {
+	by := o.GetAnnotations()[annotation]
 	if by == "" {
 		return nil
 	}
-	if op.IsTerminal() && !operation.RemovalLetGo(op) && op.Status.Request == nil {
+	if op != nil && op.IsTerminal() && !operation.LetGo(op) && op.Status.Request == nil {
 		now := metav1.Now()
 		raw, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"resourceVersion": op.ResourceVersion},
 			"status": map[string]interface{}{"request": v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart, Step: operation.FailedStep(op), By: by, Time: &now}}})
 		if err != nil {
 			return err
 		}
-		if err := r.Client.Status().Patch(ctx, op, client.RawPatch(types.MergePatchType, raw)); err != nil {
+		if err := cli.Status().Patch(ctx, op, client.RawPatch(types.MergePatchType, raw)); err != nil {
 			return err
 		}
 	}
 	raw, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"resourceVersion": o.GetResourceVersion(),
-		"annotations": map[string]interface{}{tenancy.AnnotationRestartRemoval: nil}}})
+		"annotations": map[string]interface{}{annotation: nil}}})
 	if err != nil {
 		return err
 	}
-	return client.IgnoreNotFound(r.Client.Patch(ctx, o, client.RawPatch(types.MergePatchType, raw)))
+	return client.IgnoreNotFound(cli.Patch(ctx, o, client.RawPatch(types.MergePatchType, raw)))
 }
 
 // tenantShared is the namespace of t's shared objects.

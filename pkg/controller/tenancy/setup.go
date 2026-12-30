@@ -34,6 +34,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apiserver/pkg/endpoints/request"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -50,10 +51,13 @@ import (
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
@@ -227,6 +231,8 @@ func (r *Setup) keep(ctx context.Context, o *tenantOwner) (resourcekeeper.Resour
 type hubState struct {
 	tenants  map[string]*v1alpha1.Tenant
 	projects []*v1alpha1.Project
+	// hold is how the upgrade of the Tenant that is worked on stands.
+	hold operation.Hold
 }
 
 func (r *Setup) load(ctx context.Context) (*hubState, error) {
@@ -328,7 +334,19 @@ func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile
 			return reconcile.Result{}, err
 		}
 		rev, err := pub.Blueprint(f.Ref)
+		if err == nil {
+			var on string
+			if on, st.hold, err = r.follows(ctx, st, t, f, def, &pub, rev); err != nil {
+				return reconcile.Result{}, err
+			}
+			ref := f.Ref
+			ref.Revision = on
+			rev, err = pub.Blueprint(ref)
+		}
 		if err != nil {
+			if ofBlueprint(t, f.Ref) {
+				status.Revision, status.Since = t.Status.Blueprint.Revision, t.Status.Blueprint.Since
+			}
 			// What it set up stays as it is.
 			if err := r.stateKeep(ctx, owner, silent, now); err != nil {
 				return reconcile.Result{}, err
@@ -337,6 +355,7 @@ func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile
 			return reconcile.Result{RequeueAfter: setupResync}, r.finish(ctx, st, t, status, &metav1.Condition{Reason: reasonRevisionMissing, Message: err.Error()})
 		}
 		status.Revision = rev.Name
+		status.Since = sinceWhen(t, status)
 		shared := t.Status.Namespace
 		if shared == "" {
 			shared = tenancy.TenantNamespace(t.Name)
@@ -393,6 +412,10 @@ func (r *Setup) reconcile(ctx context.Context, req reconcile.Request) (reconcile
 	}
 	if problem != nil || left {
 		return reconcile.Result{RequeueAfter: now.again(was, units)}, nil
+	}
+	if st.hold.Reason == tenancy.RemovalOperationRefused {
+		// Nothing tells of what would let its Operation be started.
+		return reconcile.Result{RequeueAfter: setupRetryMost}, nil
 	}
 	return reconcile.Result{RequeueAfter: setupResync}, nil
 }
@@ -1033,6 +1056,11 @@ func (r *Setup) finish(ctx context.Context, st *hubState, t *v1alpha1.Tenant, st
 		}
 		meta.SetStatusCondition(&next.Conditions, cond)
 	}
+	if st.hold.Held {
+		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: operation.ConditionUpgradeHeld, Status: metav1.ConditionTrue, Reason: st.hold.Reason, Message: st.hold.Message, ObservedGeneration: t.Generation})
+	} else {
+		meta.RemoveStatusCondition(&next.Conditions, operation.ConditionUpgradeHeld)
+	}
 	if equality.Semantic.DeepEqual(&t.Status, next) {
 		return nil
 	}
@@ -1104,9 +1132,14 @@ func (r *Setup) SetupWithManager(mgr ctrl.Manager) error {
 	tenantChanged := predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
 		a, b := e.ObjectOld.(*v1alpha1.Tenant), e.ObjectNew.(*v1alpha1.Tenant)
 		return a.Generation != b.Generation || a.Status.Namespace != b.Status.Namespace || tenancy.Going(a) != tenancy.Going(b) ||
-			!equality.Semantic.DeepEqual(a.Status.Blueprint, b.Status.Blueprint)
+			a.Annotations[tenancy.AnnotationRestartUpgrade] != b.Annotations[tenancy.AnnotationRestartUpgrade] || !equality.Semantic.DeepEqual(a.Status.Blueprint, b.Status.Blueprint)
 	}}
-	return ctrl.NewControllerManagedBy(mgr).Named("tenancy-setup").
+	b := ctrl.NewControllerManagedBy(mgr).Named("tenancy-setup")
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		b = b.Watches(&v2alpha1.Operation{}, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request { return below(ctx, upgradesTenant(o)) }),
+			builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool { return upgradesTenant(o) != "" })))
+	}
+	return b.
 		WithOptions(controller.Options{MaxConcurrentReconciles: tenantsAtOnce, RateLimiter: workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](time.Second, setupResync)}).
 		Watches(&v1alpha1.Tenant{}, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request { return below(ctx, o.GetName()) }), builder.WithPredicates(tenantChanged)).
 		Watches(&v1alpha1.Project{}, handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
