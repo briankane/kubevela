@@ -34,7 +34,10 @@ import (
 	"github.com/kubevela/workflow/pkg/utils/httpguard"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/stretchr/testify/require"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 )
 
 func TestGuardedHTTPSpecs(t *testing.T) {
@@ -182,3 +185,59 @@ r: http.#Do & {$params: {
 		Expect(body).To(Equal("a,b"))
 	})
 })
+
+func TestRetryAfterReadsSecondsAndDates(t *testing.T) {
+	now := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	require.Equal(t, 30*time.Second, retryAfter("30", now))
+	require.Equal(t, 2*time.Minute, retryAfter(now.Add(2*time.Minute).Format(http.TimeFormat), now))
+	require.Zero(t, retryAfter("", now))
+	require.Zero(t, retryAfter("soon", now))
+	require.Zero(t, retryAfter("-5", now))
+	require.Zero(t, retryAfter(now.Add(-time.Minute).Format(http.TimeFormat), now))
+}
+
+func TestARateLimitFailsTheCallOnlyWhereAWaitIsCollected(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "45")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	params := &kvhttp.DoParams{Params: kvhttp.RequestVars{Method: http.MethodGet, URL: server.URL}}
+
+	out, err := Do(context.Background(), params)
+	require.NoError(t, err, "a caller with no Backoff reads the 429 itself")
+	require.Equal(t, http.StatusTooManyRequests, out.Returns.StatusCode)
+
+	b := &callmode.Backoff{}
+	_, err = Do(callmode.WithBackoff(context.Background(), b), params)
+	require.ErrorContains(t, err, "rate limited by 127.0.0.1")
+	host, wait, ok := b.Asked()
+	require.True(t, ok)
+	require.Equal(t, 45*time.Second, wait)
+	require.True(t, strings.HasPrefix(host, "127.0.0.1"))
+}
+
+func TestAHostLimitHoldsBackACompositionsCalls(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	t.Cleanup(func() { SetHostLimits(nil) })
+	SetHostLimits(map[string]HostLimit{"127.0.0.1": {PerSecond: 0.1, Burst: 1}})
+	params := &kvhttp.DoParams{Params: kvhttp.RequestVars{Method: http.MethodGet, URL: server.URL}}
+
+	b := &callmode.Backoff{}
+	ctx := callmode.WithBackoff(context.Background(), b)
+	_, err := Do(ctx, params)
+	require.NoError(t, err, "within the burst")
+	_, err = Do(ctx, params)
+	require.ErrorContains(t, err, "rate limited by 127.0.0.1")
+	_, wait, ok := b.Asked()
+	require.True(t, ok)
+	require.InDelta(t, 10*time.Second, wait, float64(time.Second), "the limit's own wait")
+
+	_, err = Do(context.Background(), params)
+	require.NoError(t, err, "only a composition's calls are limited")
+
+	SetHostLimits(map[string]HostLimit{"api.example.com": {PerSecond: 0.1, Burst: 1}})
+	_, err = Do(ctx, params)
+	require.NoError(t, err, "a host no longer listed is not limited")
+}

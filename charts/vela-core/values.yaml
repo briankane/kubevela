@@ -43,7 +43,7 @@ controllerArgs:
 
 ## @param workflow.enableSuspendOnFailure Enable suspend on workflow failure
 ## @param workflow.enableExternalPackageForDefaultCompiler Enable external package for default cuex compiler
-## @param workflow.enableExternalPackageWatchForDefaultCompiler Enable external package watch for default cuex compiler
+## @param workflow.enableExternalPackageWatchForDefaultCompiler Enable external package watch for default cuex compiler; on whenever featureGates.enableCompositions is, so a Package applied later (such as one from vela def gen-openapi) is used without a restart
 ## @param workflow.enableCUEVersionCompatibility Automatically rewrite legacy CUE syntax in stored definitions at render time
 ## @param workflow.cueCompatibilityCacheSize Maximum number of CUE templates to cache after version compatibility rewriting (0 disables caching)
 ## @param workflow.cueUpgradeListConcatEnabled Enable list concat/list arithmetic compatibility rewrite pass
@@ -232,6 +232,7 @@ optimize:
 ##@param featureGates.enableDefinitionInheritance enable spec.extends on ComponentDefinition and TraitDefinition
 ##@param featureGates.enableCrateComponent enable installing a crate as an Application component via the type: crate ComponentDefinition (Alpha)
 ##@param featureGates.enableComponentDispatch run vela-agent, which applies the signed Components a hub dispatches, and push the hub's signing keys to every cluster (Alpha)
+##@param featureGates.enableCompositions run ComponentDefinitions of type composition, which call APIs outside the cluster; turns on workflow.enableExternalPackageWatchForDefaultCompiler (Alpha)
 ##@param featureGates.autoMigrateLegacyConfigs adopt legacy config templates and configs into ConfigTemplate and Config CRs once at controller startup, the same as running vela config-template migrate --all in every namespace; legacy objects are kept (Alpha)
 ##@param featureGates.disableWorkflowHTTP disable outbound HTTP from workflow request/webhook steps
 ##@param featureGates.blockPrivateHTTPAddresses block workflow outbound HTTP to RFC-1918 and ULA destinations
@@ -263,6 +264,7 @@ featureGates:
   enableAddonComponent: false
   enableCrateComponent: false
   enableComponentDispatch: false
+  enableCompositions: false
   restrictDefinitionNamespaces: true
   enableDefinitionInheritance: false
   autoMigrateLegacyConfigs: false

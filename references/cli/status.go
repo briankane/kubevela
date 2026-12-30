@@ -51,6 +51,7 @@ import (
 	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -192,7 +193,7 @@ func NewAppStatusCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 	}
 	cmd.Flags().StringP("svc", "s", "", "service name")
 	cmd.Flags().BoolP("endpoint", "p", false, "show all service endpoints of the application")
-	cmd.Flags().StringP("component", "c", "", "filter the endpoints or pods by component name")
+	cmd.Flags().StringP("component", "c", "", "filter the endpoints or pods by component name, or a composition part's path (front/web)")
 	cmd.Flags().StringP("cluster", "", "", "filter the endpoints or pods by cluster name")
 	cmd.Flags().BoolP("tree", "t", false, "display the application resources into tree structure")
 	cmd.Flags().BoolP("pod", "", false, "show pod list of the application")
@@ -320,6 +321,38 @@ func withRedirect(redirects map[string]string, kind, typ string) string {
 	return typ
 }
 
+// servicesParts is the Application's composition parts keyed by cluster and
+// path, as its services are named. A tracker that cannot be read leaves the
+// services as they would read without compositions.
+func servicesParts(c client.Client, app *v1beta1.Application) map[string]composition.RecordedPart {
+	parts, err := composition.ReadParts(context.Background(), c, app)
+	if err != nil || len(parts) == 0 {
+		return nil
+	}
+	byName := make(map[string]composition.RecordedPart, len(parts))
+	for _, p := range parts {
+		cluster := p.Cluster
+		if cluster == "" {
+			cluster = multicluster.ClusterLocalName
+		}
+		byName[cluster+"/"+p.Path] = p
+	}
+	return byName
+}
+
+// partHealth is a part's health as status prints it: an unsettled part is
+// still being made, and a part that is not healthy names its state.
+func partHealth(p composition.RecordedPart) string {
+	switch state := p.State(); state {
+	case composition.StateHealthy:
+		return emojiSucceed
+	case composition.StateProgressing:
+		return emojiExecuting + state
+	default:
+		return emojiFail + state
+	}
+}
+
 func getComponentType(app *v1beta1.Application, name string) string {
 	for _, c := range app.Spec.Components {
 		if c.Name == name {
@@ -437,6 +470,7 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 	}
 
 	redirects := redirectedTypes(remoteApp)
+	parts := servicesParts(c, remoteApp)
 	if len(remoteApp.Status.Services) > 0 {
 		ioStreams.Infof("Services:\n\n")
 	}
@@ -454,11 +488,19 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 		if comp.Namespace != "" {
 			ioStreams.Infof("%s", fmt.Sprintf("    Namespace: %s\n", cmdutil.SanitizeTerminalLine(comp.Namespace)))
 		}
-		ioStreams.Infof("    Type: %s\n", cmdutil.SanitizeTerminalLine(withRedirect(redirects, "ComponentDefinition", getComponentType(specApp, compName))))
+		part, isPart := parts[comp.Cluster+"/"+compName]
+		compType := getComponentType(specApp, compName)
+		if isPart && strings.Contains(compName, "/") {
+			compType = part.Type
+		}
+		ioStreams.Infof("    Type: %s\n", cmdutil.SanitizeTerminalLine(withRedirect(redirects, "ComponentDefinition", compType)))
 
 		var healthEmoji = emojiSucceed
 		if !comp.Healthy {
 			healthEmoji = emojiFail
+		}
+		if isPart {
+			healthEmoji = partHealth(part)
 		}
 		ioStreams.Infof("    Health: %s\n", healthEmoji)
 		if comp.Message != "" {
@@ -472,6 +514,13 @@ func loopCheckStatus(c client.Client, ioStreams cmdutil.IOStreams, appName strin
 			for k, v := range comp.Details {
 				ioStreams.Infof("        %s: %s\n", cmdutil.SanitizeTerminalLine(k), cmdutil.SanitizeTerminal(v))
 			}
+		}
+		if isPart && len(part.Records) > 0 {
+			records := make([]string, 0, len(part.Records))
+			for _, r := range part.Records {
+				records = append(records, strings.TrimSpace(r.Kind+" "+recordID(r)))
+			}
+			ioStreams.Infof("    Outside the cluster: %s\n", cmdutil.SanitizeTerminalLine(strings.Join(records, ", ")))
 		}
 
 		// workload Must found
@@ -664,7 +713,7 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		return err
 	}
 	ctx := context.Background()
-	_, currentRT, historyRTs, _, err := appkeeper.ListApplicationResourceTrackers(ctx, cli, app)
+	rootRT, currentRT, historyRTs, _, err := appkeeper.ListApplicationResourceTrackers(ctx, cli, app)
 	if err != nil {
 		return err
 	}
@@ -698,7 +747,8 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 		}
 		options.DetailRetriever = msgRetriever
 	}
-	options.PrintResourceTree(cmd.OutOrStdout(), placements, currentRT, historyRTs)
+	options.PrintResourceTree(cmd.OutOrStdout(), placements, withCompositionObjects(currentRT, rootRT), historyRTs)
+	printCompositionRecords(cmd.OutOrStdout(), rootRT, time.Now())
 	return nil
 }
 

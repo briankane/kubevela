@@ -39,6 +39,9 @@ type ApplicationConfig struct {
 	AllowSkipGlobalPolicies bool
 	// SourceCacheMaxBytes is the byte budget of the shared in-memory source cache.
 	SourceCacheMaxBytes int64
+	// CompositionReadInterval is how often a healthy composition part is read
+	// when its #read sets no interval.
+	CompositionReadInterval time.Duration
 }
 
 // NewApplicationConfig creates a new ApplicationConfig with defaults.
@@ -53,6 +56,7 @@ func NewApplicationConfig() *ApplicationConfig {
 		AllowNamespaceGlobalPolicies: commonconfig.AllowNamespaceGlobalPolicies,
 		AllowSkipGlobalPolicies:      commonconfig.AllowSkipGlobalPolicies,
 		SourceCacheMaxBytes:          sources.DefaultSourceCacheMaxBytes,
+		CompositionReadInterval:      commonconfig.CompositionReadInterval,
 	}
 }
 
@@ -100,6 +104,11 @@ func (c *ApplicationConfig) AddFlags(fs *pflag.FlagSet) {
 		c.AllowSkipGlobalPolicies,
 		"Whether an application may opt out of global policies with the policy.oam.dev/skip-global annotation. "+
 			"When false, global policies are mandatory: the webhook rejects the annotation and the controller ignores it.")
+	fs.DurationVar(&c.CompositionReadInterval,
+		"composition-read-interval",
+		c.CompositionReadInterval,
+		"How often a healthy part of a composition runs its #read, when the #read sets no interval of its own. "+
+			"Never under a minute: a shorter interval, here or in a #read, reads once a minute. Needs EnableCompositions.")
 	fs.Int64Var(&c.SourceCacheMaxBytes,
 		"source-cache-max-bytes",
 		c.SourceCacheMaxBytes,
@@ -124,4 +133,5 @@ func (c *ApplicationConfig) SyncToApplicationGlobals() {
 	commonconfig.AllowNamespaceGlobalPolicies = c.AllowNamespaceGlobalPolicies
 	commonconfig.AllowSkipGlobalPolicies = c.AllowSkipGlobalPolicies
 	sources.SetSharedSourceCacheMaxBytes(c.SourceCacheMaxBytes)
+	commonconfig.CompositionReadInterval = c.CompositionReadInterval
 }

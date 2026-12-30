@@ -31,6 +31,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/config"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
@@ -144,9 +145,37 @@ func WorkloadPackages() []cuexruntime.Package {
 	}
 }
 
+// CompositionPackages are what a composition's #apply, #read and #delete may
+// import: vela/composition, the guarded vela/http, vela/config's #ReadConfig
+// for credentials, and the pure packages. External packages (generated API
+// Packages) are loaded beside them.
+func CompositionPackages() []cuexruntime.Package {
+	return []cuexruntime.Package{
+		composition.Package,
+		guardedhttp.Package,
+		compositionConfigPackage,
+		kuberead.DefaultPackage,
+		base64.Package,
+		cueext.Package,
+		cuexutil.Package,
+	}
+}
+
+// CompositionCompiler compiles and runs compositions. Its calls reach outside
+// the cluster, so only the composition engine resolves them; everything else
+// compiles a composition with calls disabled.
+var CompositionCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
+	compiler := cuex.NewCompilerWithInternalPackages(CompositionPackages()...)
+	loadExternalPackages(compiler, "composition compiler", nil)
+	return compiler
+})
+
 // WorkloadCompiler is the compiler for workload/component definitions
 var WorkloadCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	compiler := checked(cuex.NewCompilerWithInternalPackages(WorkloadPackages()...))
+	// vela/composition too, so a composition compiles wherever a component
+	// does (vela def, admission); its calls resolve only under the composition
+	// engine.
+	compiler := checked(cuex.NewCompilerWithInternalPackages(append(WorkloadPackages(), composition.Package)...))
 	loadExternalPackages(compiler, "workload compiler", nil)
 	return compiler
 })

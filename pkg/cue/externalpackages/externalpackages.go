@@ -49,6 +49,7 @@ import (
 	kcache "k8s.io/client-go/tools/cache"
 	"k8s.io/klog/v2"
 
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 	"github.com/oam-dev/kubevela/pkg/legacy"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
@@ -283,6 +284,10 @@ type guardedTransport struct {
 }
 
 func (t *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// A provider's call is opaque, so a plan cannot tell a read from a change.
+	if callmode.From(req.Context()).Plan != nil {
+		return nil, fmt.Errorf("a plan cannot hold back an external provider's call (%s), so it was not sent", req.URL.Redacted())
+	}
 	policy := requestPolicy()
 	if err := policy.BlockedHost(req.URL.Host); err != nil {
 		return nil, err

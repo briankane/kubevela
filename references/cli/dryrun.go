@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,8 @@ import (
 	corev1beta1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/legacy/legacyflags"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -60,6 +63,7 @@ type DryRunCmdOptions struct {
 	DefinitionFile       string
 	OfflineMode          bool
 	LocalMode            bool
+	ChangesJSON          bool
 	MergeStandaloneFiles bool
 	DefinitionNamespace  string
 }
@@ -124,11 +128,11 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 				}
 			}
 			buff, err := DryRunApplication(o, c, namespace, namespaceEnv)
-			if err != nil {
+			if err != nil && !errors.Is(err, application.ErrPreviewIncomplete) {
 				return err
 			}
 			o.Info(buff.String())
-			return nil
+			return err
 		},
 	}
 
@@ -138,6 +142,7 @@ vela dry-run -f app.yaml -f policy.yaml -f workflow.yaml
 	cmd.Flags().StringVarP(&o.DefinitionFile, "definition", "d", "", "specify a definition file or directory, it will only be used in dry-run rather than applied to K8s cluster")
 	cmd.Flags().BoolVar(&o.OfflineMode, "offline", false, "Run `dry-run` in offline / local mode, all validation steps will be skipped. Without a usable kubeconfig, what a source or template reads with vela/kube comes from the objects given with -d")
 	cmd.Flags().BoolVar(&o.LocalMode, "local", false, "Render here, with your own access, rather than through the hub as the project (vela.oam.dev renders). A dry-run with -d always renders here")
+	cmd.Flags().BoolVar(&o.ChangesJSON, "changes-json", false, "Write only what the compositions would change, as terraform show -json's resource_changes, for policy checks such as conftest. Fails, after writing what is known, where part of it could not be worked out")
 	cmd.Flags().BoolVar(&o.MergeStandaloneFiles, "merge", false, "Merge standalone files to produce dry-run results")
 	cmd.Flags().StringVarP(&o.DefinitionNamespace, "definition-namespace", "x", "", "Specify which namespace the definition locates. (default \"vela-system\")")
 	cmd.Flags().BoolVar(&oam.LegacyDefinitionRevisionPins, oam.SettingLegacyDefinitionRevisionPins, false, "Read <name>@v<n> on a definition that sets spec.version as the revision <name>-v<n> where one exists, as vela-core does with --legacy-definition-revision-pins. "+controllerSettingDefault)
@@ -167,6 +172,9 @@ func (o *DryRunCmdOptions) rendersOnHub(c common.Args) bool {
 func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace string, namespaceEnv string) (bytes.Buffer, error) {
 	var err error
 	buff := bytes.Buffer{}
+	if cmdOption.ChangesJSON && cmdOption.OfflineMode {
+		return buff, errors.New("--changes-json compares compositions with the cluster, so it cannot run with --offline")
+	}
 
 	var objs []*unstructured.Unstructured
 	if cmdOption.DefinitionFile != "" {
@@ -257,17 +265,47 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		dc, err := openViews(c)
 		switch {
 		case err == nil:
-			return buff, renderOnHub(ctx, dc, oamutil.GetDefinitionNamespaceWithCtx(ctx), app, &buff)
+			err := renderOnHub(ctx, dc, oamutil.GetDefinitionNamespaceWithCtx(ctx), app, &buff, cmdOption.ChangesJSON)
+			return buff, err
 		case !errors.Is(err, errViewsNotServed):
 			return buff, err
 		}
-		buff.WriteString("# This hub does not render as the project; rendering here with your own access.\n")
+		if !cmdOption.ChangesJSON {
+			buff.WriteString("# This hub does not render as the project; rendering here with your own access.\n")
+		}
+	}
+	// Compositions are previewed against the cluster; offline, each is only named.
+	var changesOut *bytes.Buffer
+	var incomplete error
+	if !cmdOption.OfflineMode {
+		hook := planCompositions(ctx, newClient, cmdOption.ChangesJSON)
+		dryRunOpt.Compositions = hook
+		if cmdOption.ChangesJSON {
+			changesOut = &bytes.Buffer{}
+			dryRunOpt.Compositions = func(_ io.Writer, a *corev1beta1.Application, names []string) error {
+				err := hook(changesOut, a, names)
+				if errors.Is(err, application.ErrPreviewIncomplete) {
+					incomplete, err = err, nil
+				}
+				return err
+			}
+		}
 	}
 	err = dryRunOpt.ExecuteDryRunWithPolicies(ctx, app, &buff)
 	if err != nil {
 		return buff, err
 	}
-	return buff, nil
+	if changesOut == nil {
+		return buff, nil
+	}
+	if changesOut.Len() == 0 {
+		b, err := composition.TerraformJSON(app.Name)
+		if err != nil {
+			return buff, err
+		}
+		changesOut.Write(append(b, '\n'))
+	}
+	return *changesOut, incomplete
 }
 
 // defaultDefinitionNamespace gives each definition in objs that names no
