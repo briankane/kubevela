@@ -50,6 +50,7 @@ import (
 	celengine "github.com/kubevela/pkg/cel"
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
@@ -451,6 +452,13 @@ func (r *Reconciler) on(ctx context.Context, sc *v1beta1.SpokeCluster) (map[clie
 	return apps, nil
 }
 
+// movesOff is whether app's own controller is to take mr off its cluster, as it does what placement moves. It may have it wait.
+func movesOff(app *v1beta1.Application, mr v1beta1.ManagedResource) bool {
+	return slices.ContainsFunc(app.Status.Placements, func(p common.ComponentPlacement) bool {
+		return mr.Component != "" && p.Component == mr.Component && slices.Contains(p.Leaving, mr.Cluster)
+	})
+}
+
 // takeOff removes what the Application at key has on a cluster it is no longer placed on, once it has run since at, and
 // says when that is gone. A run removes nothing itself: that takes a new generation or publishVersion.
 func (r *Reconciler) takeOff(ctx context.Context, key client.ObjectKey, has []v1beta1.ManagedResource, at time.Time) (bool, error) {
@@ -464,6 +472,10 @@ func (r *Reconciler) takeOff(ctx context.Context, key client.ObjectKey, has []v1
 	}
 	gone, left := true, []*unstructured.Unstructured{}
 	for _, mr := range has {
+		if movesOff(app, mr) {
+			gone = false
+			continue
+		}
 		live := mr.ToUnstructured()
 		err := r.Get(pkgmulticluster.WithCluster(ctx, mr.Cluster), client.ObjectKeyFromObject(live), live)
 		if apierrors.IsNotFound(err) {

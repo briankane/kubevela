@@ -472,6 +472,13 @@ func (in *ComponentPlacement) DeepCopyInto(out *ComponentPlacement) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.LeavingSince != nil {
+		in, out := &in.LeavingSince, &out.LeavingSince
+		*out = make(map[string]metav1.Time, len(*in))
+		for key, val := range *in {
+			(*out)[key] = *val.DeepCopy()
+		}
+	}
 	if in.WithoutData != nil {
 		in, out := &in.WithoutData, &out.WithoutData
 		*out = make([]string, len(*in))
