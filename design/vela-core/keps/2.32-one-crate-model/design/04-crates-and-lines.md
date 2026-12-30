@@ -163,46 +163,46 @@ Open: `vela addon enable ./dir` (the CLI's local path) renders no inline crates;
 <!-- code-links:begin -->
 ## Code
 
-Pinned to the prototype at [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe) ([Design 08](08-code-map.md) maps the whole change).
+Pinned to the prototype at [`9f07bb87b`](https://github.com/briankane/kubevela/commit/9f07bb87b8686375a51a3d599b77296b7137b946) ([Design 08](08-code-map.md) maps the whole change).
 
 ### The document
 
 | What | Where |
 | --- | --- |
-| `Document` | [`Document`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go#L58) in [document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go) |
-| `LineDocument` | [`LineDocument`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go#L81) in [document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go) |
-| Reading a document | [`ReadDocument`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go#L307) in [document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go) |
-| `ParseCrate`, tree or document | [`ParseCrate`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/parse.go#L52) in [parse.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/parse.go) |
-| A tree as a document | [`TreeDocument`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/tree_document.go#L42) in [tree_document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/tree_document.go) |
-| SDK crate builder (Go) | [`pkg/definition/sdk/crate.go`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crate.go) in [crate.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crate.go) |
+| `Document` | [`Document`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go#L58) in [document.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go) |
+| `LineDocument` | [`LineDocument`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go#L81) in [document.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go) |
+| Reading a document | [`ReadDocument`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go#L307) in [document.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go) |
+| `ParseCrate`, tree or document | [`ParseCrate`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/parse.go#L52) in [parse.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/parse.go) |
+| A tree as a document | [`TreeDocument`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/tree_document.go#L42) in [tree_document.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/tree_document.go) |
+| SDK crate builder (Go) | [`pkg/definition/sdk/crate.go`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/crate.go) in [crate.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/crate.go) |
 
 ### Deploying
 
 | What | Where |
 | --- | --- |
-| Deciding conditions | [`Decide`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/decide.go#L94) in [decide.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/decide.go) |
-| Bootstrap members | [`Bootstrap`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go#L159) in [render.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go) |
-| Install component render | [`RenderInstall`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go#L184) in [render.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go) |
-| The crate Application, in tiers | [`RenderApplication`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go#L245) in [render.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go) |
-| `vela/crate` provider | [`Render`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/providers/crate/crate.go#L94) in [crate.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex/providers/crate/crate.go) |
-| `vela crate deploy` | [`NewCrateDeployCommand`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-deploy.go#L225) in [crate-deploy.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-deploy.go) |
+| Deciding conditions | [`Decide`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/decide.go#L94) in [decide.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/decide.go) |
+| Bootstrap members | [`Bootstrap`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go#L159) in [render.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go) |
+| Install component render | [`RenderInstall`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go#L184) in [render.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go) |
+| The crate Application, in tiers | [`RenderApplication`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go#L245) in [render.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go) |
+| `vela/crate` provider | [`Render`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/cue/cuex/providers/crate/crate.go#L94) in [crate.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/cue/cuex/providers/crate/crate.go) |
+| `vela crate deploy` | [`NewCrateDeployCommand`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/references/cli/crate-deploy.go#L225) in [crate-deploy.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/references/cli/crate-deploy.go) |
 
 ### Line conditions
 
 | What | Where |
 | --- | --- |
-| Does a condition read the cluster | [`readsTheCluster`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/live_condition.go#L32) in [live_condition.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/live_condition.go) |
-| The Source a live condition becomes | [`conditionSource`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/live_condition.go#L40) in [live_condition.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/live_condition.go) |
-| `crate-line` component | [`vela-templates/definitions/internal/component/crate-line.cue`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/vela-templates/definitions/internal/component/crate-line.cue) in [crate-line.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/vela-templates/definitions/internal/component/crate-line.cue) |
-| `crate-line-installed` source | [`vela-templates/definitions/internal/source/crate-line-installed.cue`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/vela-templates/definitions/internal/source/crate-line-installed.cue) in [crate-line-installed.cue](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/vela-templates/definitions/internal/source/crate-line-installed.cue) |
+| Does a condition read the cluster | [`readsTheCluster`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/live_condition.go#L32) in [live_condition.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/live_condition.go) |
+| The Source a live condition becomes | [`conditionSource`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/live_condition.go#L40) in [live_condition.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/live_condition.go) |
+| `crate-line` component | [`vela-templates/definitions/internal/component/crate-line.cue`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/vela-templates/definitions/internal/component/crate-line.cue) in [crate-line.cue](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/vela-templates/definitions/internal/component/crate-line.cue) |
+| `crate-line-installed` source | [`vela-templates/definitions/internal/source/crate-line-installed.cue`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/vela-templates/definitions/internal/source/crate-line-installed.cue) in [crate-line-installed.cue](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/vela-templates/definitions/internal/source/crate-line-installed.cue) |
 
 ### Addons
 
 | What | Where |
 | --- | --- |
-| Inline crates in an addon | [`RenderInlineCrateComponents`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/crate_inline.go#L199) in [crate_inline.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/crate_inline.go) |
-| Addon document, read | [`ReadDocumentDir`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/document_read.go#L48) in [document_read.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/document_read.go) |
-| Addon document, written back | [`WriteDocumentDir`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/document.go#L133) in [document.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/addon/document.go) |
-| `vela crate addon` | [`NewCrateAddonCommand`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-addon.go#L34) in [crate-addon.go](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-addon.go) |
+| Inline crates in an addon | [`RenderInlineCrateComponents`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon/crate_inline.go#L199) in [crate_inline.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon/crate_inline.go) |
+| Addon document, read | [`ReadDocumentDir`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon/document_read.go#L48) in [document_read.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon/document_read.go) |
+| Addon document, written back | [`WriteDocumentDir`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon/document.go#L133) in [document.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon/document.go) |
+| `vela crate addon` | [`NewCrateAddonCommand`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/references/cli/crate-addon.go#L34) in [crate-addon.go](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/references/cli/crate-addon.go) |
 
 <!-- code-links:end -->

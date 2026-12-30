@@ -3,8 +3,8 @@
 **Companion to:** [KEP-2.32](../README.md)
 
 > **TL;DR**
-> - The prototype is 22 commits on `spike/one-crate-model-next`, over the `feature/next` it was built on (1516 files changed, 250265 insertions(+), 168 deletions(-)).
-> - Every link in this KEP is pinned to [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe), so line numbers hold.
+> - The prototype is 23 commits on `spike/one-crate-model-next`, over the `feature/next` it was built on (1511 files changed, 250153 insertions(+), 167 deletions(-)).
+> - Every link in this KEP is pinned to [`9f07bb87b`](https://github.com/briankane/kubevela/commit/9f07bb87b8686375a51a3d599b77296b7137b946), so line numbers hold.
 > - Start with the reading order below; each design doc ends with the code for what it describes.
 
 ## Reading order
@@ -23,16 +23,16 @@ flowchart LR
 
 | Step | Read | For |
 | --- | --- | --- |
-| 1 | [`#Component`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/schema.cue#L188) | What a definition is |
-| 2 | [`slots`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go#L40), [`roleContext`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/markers.go#L102) | How the schema says what the runtime fills in |
-| 3 | [`Synthesize`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/synth.go#L37) | What the runtime evaluates |
-| 4 | [`Reconcile`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition/definition_controller.go#L53) | Revisions |
-| 5 | [`ResolveType`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/type_resolution.go#L125), [`loadDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile/template.go#L270) | How an Application finds and loads one |
-| 6 | [`FromLegacy`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/legacy.go#L81) | How the old form maps on |
-| 7 | [`DecompileDefinition`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/join.go#L150) | How code comes back |
-| 8 | [`Crate.Line`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/builders_gen.go#L55), [`Main`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/functions.go#L138) | Writing a crate |
-| 9 | [`Document`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/document.go#L58), [`ParseCrate`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/parse.go#L52) | What a crate is on the wire |
-| 10 | [`RenderApplication`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service/render.go#L245), [`Decide`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/decide.go#L94) | How it deploys |
+| 1 | [`#Component`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/schema.cue#L188) | What a definition is |
+| 2 | [`slots`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/markers.go#L40), [`roleContext`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/markers.go#L102) | How the schema says what the runtime fills in |
+| 3 | [`Synthesize`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/synth.go#L37) | What the runtime evaluates |
+| 4 | [`Reconcile`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition/definition_controller.go#L53) | Revisions |
+| 5 | [`ResolveType`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/appfile/type_resolution.go#L125), [`loadDefinition`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/appfile/template.go#L270) | How an Application finds and loads one |
+| 6 | [`FromLegacy`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/legacy.go#L81) | How the old form maps on |
+| 7 | [`DecompileDefinition`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/join.go#L150) | How code comes back |
+| 8 | [`Crate.Line`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/builders_gen.go#L55), [`Main`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/functions.go#L138) | Writing a crate |
+| 9 | [`Document`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/document.go#L58), [`ParseCrate`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/parse.go#L52) | What a crate is on the wire |
+| 10 | [`RenderApplication`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service/render.go#L245), [`Decide`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/decide.go#L94) | How it deploys |
 
 ## Running it
 
@@ -63,32 +63,32 @@ go test ./pkg/definition/sdk/crates/                                    # skips 
 make test-definition-corpus                                             # the gated corpus, about twenty minutes
 ```
 
-`vela crate describe` reads a crate directory offline; `deploy --dry-run` prints the Application but reads the hub's version first. A directory is a crate when it holds a `_crate.cue` or a `crate.json` ([`isCrateDir`](https://github.com/briankane/kubevela/blob/578105e450994717f55682a9b4a767451116b7fe/references/cli/crate-describe.go#L170)).
+`vela crate describe` reads a crate directory offline; `deploy --dry-run` prints the Application but reads the hub's version first. A directory is a crate when it holds a `_crate.cue` or a `crate.json` ([`isCrateDir`](https://github.com/briankane/kubevela/blob/9f07bb87b8686375a51a3d599b77296b7137b946/references/cli/crate-describe.go#L170)).
 
 ## By area
 
 | Area | Code | Files changed | What |
 | --- | --- | --- | --- |
-| API and CRDs | [`apis/definition.oam.dev/v2alpha1/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/apis/definition.oam.dev/v2alpha1), [`charts/vela-core/crds/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/charts/vela-core/crds) | 6 | The Definition kind; DefinitionRevision and Component fields |
-| Schema, reader, synthesis, conversion | [`pkg/definition/structured/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured) | 133 | `vela/definition`, markers, FromLegacy, decompilers, generators for all five SDKs |
-| Role engine | [`pkg/definition/structured/engine/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/structured/engine) | 3 | Renders synthesized roles at runtime |
-| Go SDK, and the folder every SDK and port sits in | [`pkg/definition/sdk/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk) | 1213 | Builders, roles, kinds, stdlib (generated), functions, crates |
-| TypeScript SDK | [`pkg/definition/sdk/ts/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ts) | 17 |  |
-| Python SDK | [`pkg/definition/sdk/python/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/python) | 23 |  |
-| Kotlin SDK | [`pkg/definition/sdk/kotlin/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/kotlin) | 18 |  |
-| Rust SDK | [`pkg/definition/sdk/rust/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/rust) | 20 |  |
-| Hand ports and generated ports | [`pkg/definition/sdk/ported/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/ported), [`pkg/definition/sdk/crates/ported/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/definition/sdk/crates/ported) | 1022 | The shipped definitions and crates in every SDK |
-| Crates | [`pkg/crate/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/crate), [`pkg/crate/service/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/crate/service) | 27 | Documents, trees, decide, live conditions, render |
-| Addons | [`pkg/addon/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/addon) | 7 | Inline crates, addon documents |
-| Application controller | [`pkg/controller/core.oam.dev/v1beta1/application/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/application) | 11 | Revisions, compositions, dispatch, package reload |
-| Definition controller | [`pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition) | 3 | Revisions for v2 Definitions |
-| Appfile | [`pkg/appfile/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/appfile) | 20 | Resolution, templates, validation, plane needs |
-| Operations | [`pkg/oam/operation/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/oam/operation) | 5 | Pins, repeatable steps, template references |
-| Triggers | [`pkg/apptrigger/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/apptrigger) | 4 | v2 triggers and actions |
-| Access | [`pkg/access/roles/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/access/roles), [`pkg/controller/access/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/controller/access), [`pkg/webhook/core.oam.dev/v1beta1/application/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/webhook/core.oam.dev/v1beta1/application) | 8 | Roles, generator, admission |
-| CueX | [`pkg/cue/cuex/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/cuex), [`pkg/cue/definition/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/pkg/cue/definition) | 13 | Package reload, held lets, compilers |
-| CLI | [`references/cli/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/references/cli) | 16 | `vela def` and `vela crate` commands |
-| Shipped definitions | [`vela-templates/definitions/internal/component/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/vela-templates/definitions/internal/component), [`vela-templates/definitions/internal/source/`](https://github.com/briankane/kubevela/tree/578105e450994717f55682a9b4a767451116b7fe/vela-templates/definitions/internal/source) | 5 | `crate`, `crate-line`, `crate-line-installed` |
+| API and CRDs | [`apis/definition.oam.dev/v2alpha1/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/apis/definition.oam.dev/v2alpha1), [`charts/vela-core/crds/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/charts/vela-core/crds) | 5 | The Definition kind; DefinitionRevision and Component fields |
+| Schema, reader, synthesis, conversion | [`pkg/definition/structured/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured) | 133 | `vela/definition`, markers, FromLegacy, decompilers, generators for all five SDKs |
+| Role engine | [`pkg/definition/structured/engine/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/structured/engine) | 3 | Renders synthesized roles at runtime |
+| Go SDK, and the folder every SDK and port sits in | [`pkg/definition/sdk/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk) | 1213 | Builders, roles, kinds, stdlib (generated), functions, crates |
+| TypeScript SDK | [`pkg/definition/sdk/ts/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/ts) | 17 |  |
+| Python SDK | [`pkg/definition/sdk/python/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/python) | 23 |  |
+| Kotlin SDK | [`pkg/definition/sdk/kotlin/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/kotlin) | 18 |  |
+| Rust SDK | [`pkg/definition/sdk/rust/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/rust) | 20 |  |
+| Hand ports and generated ports | [`pkg/definition/sdk/ported/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/ported), [`pkg/definition/sdk/crates/ported/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/definition/sdk/crates/ported) | 1022 | The shipped definitions and crates in every SDK |
+| Crates | [`pkg/crate/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate), [`pkg/crate/service/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/crate/service) | 27 | Documents, trees, decide, live conditions, render |
+| Addons | [`pkg/addon/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/addon) | 7 | Inline crates, addon documents |
+| Application controller | [`pkg/controller/core.oam.dev/v1beta1/application/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/controller/core.oam.dev/v1beta1/application) | 11 | Revisions, compositions, dispatch, package reload |
+| Definition controller | [`pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/controller/core.oam.dev/v1beta1/core/definitions/v2definition) | 3 | Revisions for v2 Definitions |
+| Appfile | [`pkg/appfile/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/appfile) | 20 | Resolution, templates, validation, plane needs |
+| Operations | [`pkg/oam/operation/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/oam/operation) | 5 | Pins, repeatable steps, template references |
+| Triggers | [`pkg/apptrigger/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/apptrigger) | 4 | v2 triggers and actions |
+| Access | [`pkg/access/roles/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/access/roles), [`pkg/controller/access/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/controller/access), [`pkg/webhook/core.oam.dev/v1beta1/application/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/webhook/core.oam.dev/v1beta1/application) | 8 | Roles, generator, admission |
+| CueX | [`pkg/cue/cuex/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/cue/cuex), [`pkg/cue/definition/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/pkg/cue/definition) | 13 | Package reload, held lets, compilers |
+| CLI | [`references/cli/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/references/cli) | 16 | `vela def` and `vela crate` commands |
+| Shipped definitions | [`vela-templates/definitions/internal/component/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/vela-templates/definitions/internal/component), [`vela-templates/definitions/internal/source/`](https://github.com/briankane/kubevela/tree/9f07bb87b8686375a51a3d599b77296b7137b946/vela-templates/definitions/internal/source) | 5 | `crate`, `crate-line`, `crate-line-installed` |
 
 ## Commits
 
@@ -116,6 +116,7 @@ make test-definition-corpus                                             # the ga
 | 20 | [`2e5988c7b`](https://github.com/briankane/kubevela/commit/2e5988c7bf7f5a720e6bd5649ef50f3f35347ada) | v2 triggers and actions pinned by revision |
 | 21 | [`d372400e7`](https://github.com/briankane/kubevela/commit/d372400e7de867e665546b8930d0ba3d9c12c42c) | v2 policies and sources run as the X-Definitions they convert to |
 | 22 | [`578105e45`](https://github.com/briankane/kubevela/commit/578105e450994717f55682a9b4a767451116b7fe) | vela crate deploy and describe take a crate document directory |
+| 23 | [`9f07bb87b`](https://github.com/briankane/kubevela/commit/9f07bb87b8686375a51a3d599b77296b7137b946) | dispatched v2 components carry health in the legacy snippets |
 
 ## Per design
 
