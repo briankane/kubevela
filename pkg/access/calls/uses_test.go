@@ -44,32 +44,33 @@ func TestUses(t *testing.T) {
 			"other.cue": "package github\n#Ours: #Mine\n",
 		}),
 		externalPackage("wrap", "example.com/wrap", map[string]string{
-			"wrap.cue": "package wrap\nimport \"vela/kube\"\n#Save: kube.#Apply & {}\n",
+			"wrap.cue": "package wrap\nimport \"vela/kube\"\n#Save: kube.#Apply & {}\n#See: {keep?: _\nseen: kube.#Get\nif keep != _|_ {kept: kube.#Apply}}\n",
 		}),
 	})
 	for name, tc := range map[string]struct {
 		template string
 		want     []string
 	}{
-		"none":                          {`output: {kind: "ConfigMap"}`, nil},
-		"one, as it is":                 {"import \"vela/kube\"\nx: kube.#Apply & {$params: {}}", []string{"vela/kube.#Apply"}},
-		"one made of another":           {"import \"vela/http\"\nx: http.#Get & {$params: {url: \"u\"}}", []string{"vela/http.#Do (through vela/http.#Get)"}},
-		"under an alias":                {"import h \"vela/http\"\nx: h.#Do", []string{"vela/http.#Do"}},
-		"a named import":                {"import \"vela/http:http\"\nx: http.#Do", []string{"vela/http.#Do"}},
-		"twice is once":                 {"import \"vela/kube\"\nx: kube.#Apply\ny: kube.#Apply", []string{"vela/kube.#Apply"}},
-		"in a branch":                   {"import \"vela/kube\"\nparameter: on: bool\nif parameter.on {x: kube.#Apply & {}}", []string{"vela/kube.#Apply"}},
-		"in a loop":                     {"import \"vela/kube\"\nx: [for i in [1] {kube.#Apply & {}}]", []string{"vela/kube.#Apply"}},
-		"pure computation":              {"import \"vela/base64\"\nx: base64.#Encode & {$params: \"a\"}", nil},
-		"what a call returns":           {"import \"vela/http\"\nx: (http.#Do & {$params: {url: \"u\"}}).$returns", []string{"vela/http.#Do"}},
-		"only the shape of its answer":  {"import \"vela/http\"\nx: http.#Do.$returns", nil},
-		"a field called as a package":   {"import \"vela/kube\"\ny: kube.#Get\nx: {kube: {#Apply: 1}, z: kube.#Apply}", []string{"vela/kube.#Get"}},
-		"no import, written out":        {"x: {#do: \"apply\", #provider: \"kube\", $params: {}}", []string{"vela/kube.#Apply"}},
-		"one its package has not":       {"x: {#do: \"nuke\", #provider: \"kube\"}", []string{"vela/kube.#nuke"}},
-		"CUE's own packages":            {"import \"strings\"\nx: strings.ToUpper(\"a\")", nil},
-		"an added package":              {"import \"example.com/github\"\nx: github.#Repos", []string{"example.com/github.#Repos"}},
-		"across its files":              {"import \"example.com/github\"\nx: github.#Ours", []string{"example.com/github.#Repos (through example.com/github.#Ours)"}},
-		"what an added package imports": {"import \"example.com/wrap\"\nx: wrap.#Save", []string{"vela/kube.#Apply (through example.com/wrap.#Save)"}},
-		"does not parse":                {"x: {", nil},
+		"none":                                    {`output: {kind: "ConfigMap"}`, nil},
+		"one, as it is":                           {"import \"vela/kube\"\nx: kube.#Apply & {$params: {}}", []string{"vela/kube.#Apply"}},
+		"one made of another":                     {"import \"vela/http\"\nx: http.#Get & {$params: {url: \"u\"}}", []string{"vela/http.#Do (through vela/http.#Get)"}},
+		"under an alias":                          {"import h \"vela/http\"\nx: h.#Do", []string{"vela/http.#Do"}},
+		"a named import":                          {"import \"vela/http:http\"\nx: http.#Do", []string{"vela/http.#Do"}},
+		"twice is once":                           {"import \"vela/kube\"\nx: kube.#Apply\ny: kube.#Apply", []string{"vela/kube.#Apply"}},
+		"in a branch":                             {"import \"vela/kube\"\nparameter: on: bool\nif parameter.on {x: kube.#Apply & {}}", []string{"vela/kube.#Apply"}},
+		"in a loop":                               {"import \"vela/kube\"\nx: [for i in [1] {kube.#Apply & {}}]", []string{"vela/kube.#Apply"}},
+		"pure computation":                        {"import \"vela/base64\"\nx: base64.#Encode & {$params: \"a\"}", nil},
+		"what a call returns":                     {"import \"vela/http\"\nx: (http.#Do & {$params: {url: \"u\"}}).$returns", []string{"vela/http.#Do"}},
+		"only the shape of its answer":            {"import \"vela/http\"\nx: http.#Do.$returns", nil},
+		"a field called as a package":             {"import \"vela/kube\"\ny: kube.#Get\nx: {kube: {#Apply: 1}, z: kube.#Apply}", []string{"vela/kube.#Get"}},
+		"no import, written out":                  {"x: {#do: \"apply\", #provider: \"kube\", $params: {}}", []string{"vela/kube.#Apply"}},
+		"one its package has not":                 {"x: {#do: \"nuke\", #provider: \"kube\"}", []string{"vela/kube.#nuke"}},
+		"CUE's own packages":                      {"import \"strings\"\nx: strings.ToUpper(\"a\")", nil},
+		"an added package":                        {"import \"example.com/github\"\nx: github.#Repos", []string{"example.com/github.#Repos"}},
+		"across its files":                        {"import \"example.com/github\"\nx: github.#Ours", []string{"example.com/github.#Repos (through example.com/github.#Ours)"}},
+		"what an added package imports":           {"import \"example.com/wrap\"\nx: wrap.#Save", []string{"vela/kube.#Apply (through example.com/wrap.#Save)"}},
+		"not what a package does only when asked": {"import \"example.com/wrap\"\nx: wrap.#See", []string{"vela/kube.#Get (through example.com/wrap.#See)"}},
+		"does not parse":                          {"x: {", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var got []string
