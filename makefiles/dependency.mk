@@ -116,6 +116,7 @@ tidy:
 
 .PHONY: sync-crds
 PKG_MODULE = github.com/kubevela/pkg # fetch common crds from the pkg repo instead of generating locally
+TRIGGER_MODULE = github.com/kubevela/kube-trigger
 sync-crds: ## Copy CRD from pinned module version in go.mod
 	@moddir=$$(go mod download -json $(PKG_MODULE) 2>/dev/null | grep '"Dir"' | cut -d'"' -f4); \
 	mkdir -p config/crd/base; \
@@ -123,3 +124,6 @@ sync-crds: ## Copy CRD from pinned module version in go.mod
 		src="$$moddir/crds/$$file"; \
 		cp -f "$$src" "config/crd/base/"; \
 	done
+	@triggerdir=$$(go list -m -f '{{.Dir}}' $(TRIGGER_MODULE)); \
+	cp -f "$$triggerdir/config/crd/core.oam.dev_actiondefinitions.yaml" "config/crd/base/"; \
+	cp -f "$$triggerdir/config/crd/core.oam.dev_triggerdefinitions.yaml" "config/crd/base/"

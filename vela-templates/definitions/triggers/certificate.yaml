@@ -1,0 +1,43 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires when a cert-manager Certificate in the Application's namespace is issued again and ready. Its kind must be allowed in the vela-core-trigger-kinds ConfigTemplate.
+  name: certificate
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "list"
+
+      parameter: close({
+        // +usage=The Certificate's name
+        name: string
+      })
+
+      watch: {
+        apiVersion: "cert-manager.io/v1"
+        kind:       "Certificate"
+        name:       parameter.name
+        // Only an update changing these can fire, so the rest are not evaluated.
+        changes: ["status.revision"]
+        events: ["update"]
+      }
+
+      schema: {
+        name:     string
+        revision: string
+        notAfter: string
+      }
+
+      _status: [if context.data.status != _|_ {context.data.status}, {}][0]
+      _ready: list.Contains([if _status.conditions != _|_ for c in _status.conditions if c.type == "Ready" {c.status}], "True")
+
+      // A new revision is a certificate issued again.
+      fire: _ready && context.changed.status.revision != _|_
+
+      output: {
+        name:     parameter.name
+        revision: [if _status.revision != _|_ {"\(_status.revision)"}, ""][0]
+        notAfter: [if _status.notAfter != _|_ {_status.notAfter}, ""][0]
+      }

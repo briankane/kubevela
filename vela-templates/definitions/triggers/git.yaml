@@ -1,0 +1,97 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires on a new commit to a branch of a git registry, or a new highest tag within a range.
+  name: git
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import (
+        "vela/registry"
+        "vela/semver"
+      )
+
+      parameter: close({
+        // +usage=A git registry, as vela addon registry list shows them
+        registry: string
+        // +usage=The branch to follow; unset, the one the registry's URL names, or the default
+        ref?: string
+        // +usage=A semver range over the tags, such as ^1, followed instead of a branch
+        version?: string
+        // +usage=Fire only when files under this path change, such as deploy/prod; the commit recorded is then the newest that changed it, within the branch's last 100
+        path?: string
+        // +usage=How often to look, at least 1m; 5m by default
+        interval?: string
+      })
+
+      _oneOf: true & [
+        if parameter.ref != _|_ && parameter.version != _|_ {"git follows a branch or a version range over its tags, not both"},
+        if parameter.path != _|_ && parameter.version != _|_ {"a path is followed on a branch, not over tags"},
+        true,
+      ][0]
+
+      poll: {
+        if parameter.interval != _|_ {
+          interval: parameter.interval
+        }
+      }
+
+      schema: {
+        registry: string
+        commit:   string
+        ref?:     string
+        tag?:     string
+        version?: string
+        path?:    string
+        tree?:    string
+      }
+
+      _refs: registry.#Refs & {$params: registry: parameter.registry}
+
+      // Once the refs are read, so the tags can be listed.
+      if parameter.version != _|_ && _refs.$returns != _|_ {
+        _pick: semver.#Highest & {
+          $params: {
+            versions: [for t, _ in _refs.$returns.tags {t}]
+            range: parameter.version
+          }
+        }
+        output: {
+          registry: parameter.registry
+          tag:      _pick.$returns.version
+          version:  _pick.$returns.version
+          commit:   _refs.$returns.tags[_pick.$returns.version]
+        }
+      }
+      if parameter.version == _|_ && _refs.$returns != _|_ {
+        _branch: [
+          if parameter.ref != _|_ {parameter.ref},
+          _refs.$returns.branch,
+        ][0]
+        _commit: true & [
+          if _refs.$returns.branches[_branch] == _|_ {"\(parameter.registry) has no branch \"\(_branch)\""},
+          true,
+        ][0]
+        output: {
+          registry: parameter.registry
+          ref:      _branch
+          if parameter.path == _|_ {
+            commit: _refs.$returns.branches[_branch]
+          }
+        }
+        // Only a change under the path moves the commit, so only that fires.
+        if parameter.path != _|_ {
+          _path: registry.#PathCommit & {
+            $params: {registry: parameter.registry, ref: _branch, path: parameter.path}
+          }
+          if _path.$returns != _|_ {
+            output: {
+              path:   parameter.path
+              commit: _path.$returns.commit
+              tree:   _path.$returns.tree
+            }
+          }
+        }
+      }

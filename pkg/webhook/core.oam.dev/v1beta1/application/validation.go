@@ -27,6 +27,8 @@ import (
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 
+	triggerv1alpha1 "github.com/kubevela/kube-trigger/api/core/v1alpha1"
+	"github.com/kubevela/kube-trigger/pkg/engine"
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/kubevela/pkg/util/singleton"
 	authv1 "k8s.io/api/authorization/v1"
@@ -47,6 +49,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
@@ -525,6 +528,8 @@ func (h *ValidatingHandler) ValidateDefinitionPermissions(ctx context.Context, a
 		func(indices interface{}) []*field.Path {
 			return sourceTypePaths(indices.([]int))
 		})...)
+
+	errs = append(errs, h.validateTriggerPermissions(ctx, app, req)...)
 
 	// What the Application reaches through references is checked as if it were named inline,
 	// and the requester must be able to read each object it reaches it through: the controller
@@ -1142,7 +1147,83 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)
 	warnings = append(warnings, appliesToWarnings...)
+	triggerErrs, triggerWarnings := h.ValidateTriggers(ctx, app)
+	errs = append(errs, triggerErrs...)
+	warnings = append(warnings, triggerWarnings...)
 	return errs, warnings
+}
+
+// ValidateTriggers refuses a trigger the controller would not run, so it does not sit in the spec
+// waiting to fail. With EnableApplicationTriggers off, triggers are admitted with a warning that
+// nothing runs them.
+func (h *ValidatingHandler) ValidateTriggers(ctx context.Context, app *v1beta1.Application) (field.ErrorList, []string) {
+	if len(app.Spec.Triggers) == 0 {
+		return nil, nil
+	}
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTriggers) {
+		return nil, []string{"spec.triggers: the EnableApplicationTriggers feature gate is off, so no trigger runs"}
+	}
+	s := apptrigger.DefaultSettings()
+	if h.Client != nil {
+		kinds, err := apptrigger.KindsIn(ctx, h.Client, h.Client.RESTMapper(), app.Namespace)
+		if err != nil {
+			return field.ErrorList{field.InternalError(field.NewPath("spec", "triggers"), fmt.Errorf("reading the kinds a trigger may watch: %w", err))}, nil
+		}
+		s.Kinds = kinds
+		// Building a source reads its declaration; nothing a template calls runs.
+		s.Sources = apptrigger.DefinitionSources{Client: h.Client}
+	}
+	b := apptrigger.Build(ctx, app, s, func(v1beta1.ApplicationTriggerAction) (engine.Action, error) {
+		return engine.ActionFunc(nil), nil
+	}, unresolvedTriggers(app))
+	errs := b.Errors()
+	if h.Client == nil {
+		return errs, nil
+	}
+	for i, at := range app.Spec.Triggers {
+		if _, refused := b.Refused[i]; refused {
+			continue
+		}
+		if err := apptrigger.CheckDefinition(ctx, h.Client, at.Action, field.NewPath("spec", "triggers").Index(i).Child("action")); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs, nil
+}
+
+// validateTriggerPermissions refuses a trigger whose ActionDefinition the requester cannot get.
+func (h *ValidatingHandler) validateTriggerPermissions(ctx context.Context, app *v1beta1.Application, req admission.Request) field.ErrorList {
+	var errs field.ErrorList
+	for i, at := range app.Spec.Triggers {
+		path := field.NewPath("spec", "triggers").Index(i).Child("action", "type")
+		allowed, err := auth.UserCan(ctx, h.Client, req.UserInfo, authv1.ResourceAttributes{Verb: "get",
+			Group: triggerv1alpha1.GroupVersion.Group, Version: triggerv1alpha1.GroupVersion.Version, Resource: "actiondefinitions",
+			Namespace: apptrigger.DefinitionNamespace, Name: at.Action.Type})
+		switch {
+		case err != nil:
+			errs = append(errs, field.InternalError(path, fmt.Errorf("cannot check access to ActionDefinition %s: %w", at.Action.Type, err)))
+		case !allowed:
+			errs = append(errs, field.Forbidden(path, fmt.Sprintf("user %q cannot get ActionDefinition %q in namespace %q",
+				req.UserInfo.Username, at.Action.Type, apptrigger.DefinitionNamespace)))
+		}
+	}
+	return errs
+}
+
+// unresolvedTriggers leaves out the source of each trigger whose properties
+// hold an expression: what they resolve to is known only at reconcile, where
+// the source is checked. Their reads are checked with the other surfaces'.
+func unresolvedTriggers(app *v1beta1.Application) apptrigger.Resolutions {
+	if !sources.ExpressionsEnabledFor(app.GetAnnotations()) {
+		return nil
+	}
+	out := apptrigger.Resolutions{}
+	for _, at := range app.Spec.Triggers {
+		if sources.HoldsExpression(at.Source.Properties) {
+			out[at.Name] = apptrigger.Resolution{For: at.Source.Properties.Raw, Waiting: "resolved at reconcile"}
+		}
+	}
+	return out
 }
 
 // validateRendering renders the Application's components.
