@@ -152,13 +152,13 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if tmpl.Spec.Attach.Upgrade() != nil && v.NoRevisions {
+	if up := tmpl.Spec.Attach.Upgrade(); up != nil && up.Addon != "" && v.NoRevisions {
 		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "upgrade"), "this hub keeps no ApplicationRevisions (--optimize-disable-application-revision), which say what version an addon had"))
 	}
 	if other, err := oamoperation.UpgradesAlso(ctx, v.Client, tmpl); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if other != "" {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "upgrade"), fmt.Sprintf("OperationTemplate %s is for some of the same upgrades of addon %s", other, tmpl.Spec.Attach.Upgrade().Addon)))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "hook", "upgrade"), fmt.Sprintf("OperationTemplate %s is for some of the same upgrades of %s", other, oamoperation.UpgradesWhat(&tmpl.Spec.Attach))))
 	}
 	runAsErrs, err := v.runAs(ctx, req.UserInfo, tmpl)
 	if err != nil {

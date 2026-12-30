@@ -924,6 +924,10 @@ spec:
                     type: array
                   revision:
                     type: string
+                  since:
+                    description: Since is when the Tenant came to be on the revision.
+                    format: date-time
+                    type: string
                 required:
                 - from
                 - name

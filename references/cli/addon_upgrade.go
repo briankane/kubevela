@@ -76,6 +76,6 @@ func upgradeWaits(ctx context.Context, cli client.Client, app *v1beta1.Applicati
 	if err != nil || move == nil {
 		return false
 	}
-	tmpl, err := operation.FindUpgrade(ctx, cli, target.Name, move.From, to)
+	tmpl, err := operation.FindUpgrade(ctx, cli, operation.AddonUpgrade(target.Name), move.From, to)
 	return err == nil && tmpl != nil
 }

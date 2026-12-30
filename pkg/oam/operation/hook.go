@@ -86,7 +86,7 @@ func checkAnyHook(tmpl *v2alpha1.OperationTemplate, hook *v2alpha1.OperationHook
 		errs = append(errs, field.Forbidden(at.Child("onTimeout"), "whoever waits long enough would go on without the approval the template asks for"))
 	}
 	if tmpl.Spec.Attach.ClusterSelector != nil {
-		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "the change says where it runs: a migration in every cluster the component is in, and a removal or an addon's upgrade in the hub"))
+		errs = append(errs, field.Forbidden(spec.Child("attach", "clusterSelector"), "the change says where it runs: a migration in every cluster the component is in, and a removal or an upgrade in the hub"))
 	}
 	if r := tmpl.Spec.RunAs; r != nil && r.Mode == v2alpha1.OperationRunAsInvoker {
 		errs = append(errs, field.Forbidden(spec.Child("runAs", "mode"), "nobody invokes it: KubeVela runs it for the change"))

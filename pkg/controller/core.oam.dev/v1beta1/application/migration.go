@@ -416,7 +416,7 @@ func (m *migrations) start(plan *migrationPlan, component, cluster string) (*v2a
 
 // terminate asks for op, which the Application no longer wants, to end.
 func (m *migrations) terminate(op *v2alpha1.Operation) error {
-	return endOperation(m.here(), m.cli, m.app, op)
+	return operation.EndOperation(m.here(), m.cli, m.app, op)
 }
 
 func (m *migrations) here() context.Context {

@@ -208,7 +208,7 @@ spec:
                       or the Project itself.'
                     items:
                       description: OperationRemovedProject is a Project that is being
-                        removed, or whose Tenant is.
+                        removed, or whose Tenant is being removed or upgraded.
                       properties:
                         attributes:
                           additionalProperties:
@@ -340,34 +340,105 @@ spec:
                 minLength: 1
                 type: string
               upgrade:
-                description: Upgrade is the move of the target addon from one version
-                  to a later one. Only KubeVela writes it.
+                description: Upgrade is the move of the target addon, or of the target
+                  Tenant's blueprint, from one version to a later one. Only KubeVela
+                  writes it.
                 properties:
                   clusters:
-                    description: Clusters it has objects in.
+                    description: Clusters it has objects in, or that the Tenant's
+                      projects have environments on.
                     items:
                       type: string
                     type: array
                   from:
-                    description: From is the version that is installed.
+                    description: From is the version that is there.
                     minLength: 1
                     type: string
                   namespace:
-                    description: Namespace of the addon's Application.
+                    description: Namespace of the addon's Application, or the one
+                      the Tenant shares with its projects.
                     minLength: 1
                     type: string
                   revision:
                     description: Revision is the ApplicationRevision that installed
-                      From.
+                      From, or the TenantBlueprintRevision of it.
                     minLength: 1
                     type: string
+                  tenant:
+                    description: Tenant is the Tenant whose blueprint it is.
+                    properties:
+                      attributes:
+                        additionalProperties:
+                          type: string
+                        description: Attributes are the Tenant's, with those it inherits.
+                        type: object
+                      blueprint:
+                        description: Blueprint is the name of the TenantBlueprint.
+                        minLength: 1
+                        type: string
+                      blueprintNamespace:
+                        description: BlueprintNamespace is where it is.
+                        minLength: 1
+                        type: string
+                      path:
+                        description: Path is the Tenant, below those above it.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      projects:
+                        description: Projects are the Tenant's.
+                        items:
+                          description: OperationRemovedProject is a Project that is
+                            being removed, or whose Tenant is being removed or upgraded.
+                          properties:
+                            attributes:
+                              additionalProperties:
+                                type: string
+                              type: object
+                            environments:
+                              additionalProperties:
+                                description: OperationRemovedEnvironment is where
+                                  an environment is.
+                                properties:
+                                  clusters:
+                                    items:
+                                      type: string
+                                    type: array
+                                  namespace:
+                                    type: string
+                                required:
+                                - namespace
+                                type: object
+                              description: Environments are the project's, by name.
+                              type: object
+                            name:
+                              type: string
+                            namespace:
+                              description: Namespace is its own in the hub.
+                              type: string
+                          required:
+                          - name
+                          - namespace
+                          type: object
+                        type: array
+                      since:
+                        description: Since is when the Tenant came to be on the version
+                          it moves from.
+                        format: date-time
+                        type: string
+                    required:
+                    - blueprint
+                    - blueprintNamespace
+                    - path
+                    type: object
                   to:
                     description: To is the version it moves to.
                     minLength: 1
                     type: string
                   uid:
-                    description: UID of the addon's Application, since another of
-                      its name may come after it.
+                    description: UID of the addon's Application, or of the Tenant,
+                      since another of its name may come after it.
                     type: string
                 required:
                 - from
@@ -736,18 +807,32 @@ spec:
                                     rule: duration(self) > duration('0s')
                                 upgrade:
                                   description: |-
-                                    Upgrade is the move of an addon to a later version. The version that is installed stays as it is, its definitions too,
-                                    until the template's upgrade-addon step runs.
+                                    Upgrade is the move of an addon, or of a Tenant's blueprint, to a later version, whichever attach.scope says. The version
+                                    that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
+
+                                    Each Tenant that follows the blueprint has an Operation of its own, after that of the Tenant above it. Its first
+                                    blueprint, an earlier version and another blueprint wait for nothing.
                                   properties:
                                     addon:
                                       description: Addon is the name of the addon
-                                        whose upgrade it is.
+                                        whose upgrade it is. Scope Addon only.
+                                      minLength: 1
+                                      type: string
+                                    blueprint:
+                                      description: Blueprint is the name of the TenantBlueprint
+                                        whose upgrade it is, in each Tenant that follows
+                                        it. Scope Tenant only.
                                       minLength: 1
                                       type: string
                                     from:
                                       description: |-
-                                        From is a constraint on the version that is installed, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
+                                        From is a constraint on the version that is there, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
                                         its release. Left out, it is any version.
+                                      minLength: 1
+                                      type: string
+                                    namespace:
+                                      description: Namespace is the blueprint's. Left
+                                        out, it is vela-system.
                                       minLength: 1
                                       type: string
                                     to:
@@ -755,8 +840,6 @@ spec:
                                         it moves to. Left out, it is any later one.
                                       minLength: 1
                                       type: string
-                                  required:
-                                  - addon
                                   type: object
                               type: object
                               x-kubernetes-validations:
@@ -855,8 +938,8 @@ spec:
                               == ''Component'' && !has(self.allowedComponentTypes)
                               && !has(self.clusterSelector))'
                           - message: 'a template of scope Tenant, Project or Addon
-                              runs when one is removed, or an addon upgraded: give
-                              hook.remove or hook.upgrade'
+                              runs when one is removed, or an addon or a Tenant''s
+                              blueprint upgraded: give hook.remove or hook.upgrade'
                             rule: '!(self.scope in [''Tenant'', ''Project'', ''Addon''])
                               || (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))'
                           - message: hook.remove does not apply to scope None
@@ -865,9 +948,20 @@ spec:
                           - message: hook.remove of scope Component needs allowedComponentTypes
                             rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
                               != ''Component'' || has(self.allowedComponentTypes)'
-                          - message: hook.upgrade goes with scope Addon
+                          - message: hook.upgrade goes with scope Addon or Tenant
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
-                              == ''Addon'''
+                              in [''Addon'', ''Tenant'']'
+                          - message: hook.upgrade.addon goes with scope Addon, and
+                              is required there
+                            rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
+                              == ''Addon'') == has(self.hook.upgrade.addon)'
+                          - message: hook.upgrade.blueprint goes with scope Tenant,
+                              and is required there
+                            rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
+                              == ''Tenant'') == has(self.hook.upgrade.blueprint)'
+                          - message: hook.upgrade.namespace goes with scope Tenant
+                            rule: '!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__)
+                              || self.scope == ''Tenant'''
                           - message: hook.remove.addon goes with scope Addon, and
                               is required there
                             rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
@@ -1837,18 +1931,32 @@ spec:
                                   rule: duration(self) > duration('0s')
                               upgrade:
                                 description: |-
-                                  Upgrade is the move of an addon to a later version. The version that is installed stays as it is, its definitions too,
-                                  until the template's upgrade-addon step runs.
+                                  Upgrade is the move of an addon, or of a Tenant's blueprint, to a later version, whichever attach.scope says. The version
+                                  that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
+
+                                  Each Tenant that follows the blueprint has an Operation of its own, after that of the Tenant above it. Its first
+                                  blueprint, an earlier version and another blueprint wait for nothing.
                                 properties:
                                   addon:
                                     description: Addon is the name of the addon whose
-                                      upgrade it is.
+                                      upgrade it is. Scope Addon only.
+                                    minLength: 1
+                                    type: string
+                                  blueprint:
+                                    description: Blueprint is the name of the TenantBlueprint
+                                      whose upgrade it is, in each Tenant that follows
+                                      it. Scope Tenant only.
                                     minLength: 1
                                     type: string
                                   from:
                                     description: |-
-                                      From is a constraint on the version that is installed, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
+                                      From is a constraint on the version that is there, such as "<2.0.0" or ">=1.4.0, <2.0.0". A pre-release comes before
                                       its release. Left out, it is any version.
+                                    minLength: 1
+                                    type: string
+                                  namespace:
+                                    description: Namespace is the blueprint's. Left
+                                      out, it is vela-system.
                                     minLength: 1
                                     type: string
                                   to:
@@ -1856,8 +1964,6 @@ spec:
                                       it moves to. Left out, it is any later one.
                                     minLength: 1
                                     type: string
-                                required:
-                                - addon
                                 type: object
                             type: object
                             x-kubernetes-validations:
@@ -1956,8 +2062,8 @@ spec:
                             == ''Component'' && !has(self.allowedComponentTypes) &&
                             !has(self.clusterSelector))'
                         - message: 'a template of scope Tenant, Project or Addon runs
-                            when one is removed, or an addon upgraded: give hook.remove
-                            or hook.upgrade'
+                            when one is removed, or an addon or a Tenant''s blueprint
+                            upgraded: give hook.remove or hook.upgrade'
                           rule: '!(self.scope in [''Tenant'', ''Project'', ''Addon''])
                             || (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))'
                         - message: hook.remove does not apply to scope None
@@ -1966,9 +2072,20 @@ spec:
                         - message: hook.remove of scope Component needs allowedComponentTypes
                           rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
                             != ''Component'' || has(self.allowedComponentTypes)'
-                        - message: hook.upgrade goes with scope Addon
+                        - message: hook.upgrade goes with scope Addon or Tenant
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
-                            == ''Addon'''
+                            in [''Addon'', ''Tenant'']'
+                        - message: hook.upgrade.addon goes with scope Addon, and is
+                            required there
+                          rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
+                            == ''Addon'') == has(self.hook.upgrade.addon)'
+                        - message: hook.upgrade.blueprint goes with scope Tenant,
+                            and is required there
+                          rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
+                            == ''Tenant'') == has(self.hook.upgrade.blueprint)'
+                        - message: hook.upgrade.namespace goes with scope Tenant
+                          rule: '!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__)
+                            || self.scope == ''Tenant'''
                         - message: hook.remove.addon goes with scope Addon, and is
                             required there
                           rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope

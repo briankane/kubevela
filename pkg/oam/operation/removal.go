@@ -74,11 +74,11 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	spec := field.NewPath("spec")
 	at, scope := spec.Child("attach", "scope"), Scope(&tmpl.Spec.Attach)
 	if !tmpl.Spec.Attach.Removal() {
-		if scope == v2alpha1.OperationAttachScopeAddon {
+		if scope == v2alpha1.OperationAttachScopeAddon || scope == v2alpha1.OperationAttachScopeTenant {
 			if tmpl.Spec.Attach.Upgrade() != nil {
 				return nil
 			}
-			return field.ErrorList{field.Forbidden(at, "a template of scope Addon runs when one is removed or upgraded: give attach.hook.remove or attach.hook.upgrade")}
+			return field.ErrorList{field.Forbidden(at, fmt.Sprintf("a template of scope %s runs when one is removed or upgraded: give attach.hook.remove or attach.hook.upgrade", scope))}
 		}
 		if HookOnly(scope) {
 			return field.ErrorList{field.Forbidden(at, fmt.Sprintf("a template of scope %s runs when one is removed: give attach.hook.remove", scope))}
@@ -349,9 +349,14 @@ func RunningOn(ctx context.Context, cli client.Reader, app *v1beta1.Application)
 	return out, nil
 }
 
-// RemovedInfo is what the steps of a removal read as context.tenant and context.project. A Tenant's has no one project.
-func RemovedInfo(op *v2alpha1.Operation) tenancyctx.Info {
+// ChangedInfo is what the steps of a removal or an upgrade read as context.tenant and context.project. A Tenant's has no one
+// project.
+func ChangedInfo(op *v2alpha1.Operation) tenancyctx.Info {
 	var info tenancyctx.Info
+	if up := op.Spec.Upgrade; up != nil && up.Tenant != nil {
+		info.Tenant = tenancyctx.Tenant{Name: op.Spec.Target.Name, Path: up.Tenant.Path, Attributes: up.Tenant.Attributes}
+		return info.Filled()
+	}
 	r := op.Spec.Removal
 	if r == nil || len(r.TenantPath) == 0 {
 		return info.Filled()
@@ -381,27 +386,43 @@ func RemovalContextSchema(scope v2alpha1.OperationAttachScope) string {
 	return tenancyRemovalSchema
 }
 
-const tenancyRemovalSchema = `close({
-	namespace: string
-	projects: [...close({
+const (
+	projectsSchema = `projects: [...close({
 		name:      string
 		namespace: string
 		attributes: [string]: string
 		environments: [string]: close({namespace: string, clusters: [...string]})
-	})]
-})`
+	})]`
+	tenancyRemovalSchema = `close({namespace: string, ` + projectsSchema + `})`
+)
+
+func listOf(names []string) []interface{} {
+	out := make([]interface{}, 0, len(names))
+	for _, n := range names {
+		out = append(out, n)
+	}
+	return out
+}
+
+func projectsContext(of []v2alpha1.OperationRemovedProject) []interface{} {
+	projects := make([]interface{}, 0, len(of))
+	for _, p := range of {
+		attributes, environments := map[string]interface{}{}, map[string]interface{}{}
+		for k, v := range p.Attributes {
+			attributes[k] = v
+		}
+		for name, e := range p.Environments {
+			environments[name] = map[string]interface{}{"namespace": e.Namespace, "clusters": listOf(e.Clusters)}
+		}
+		projects = append(projects, map[string]interface{}{"name": p.Name, "namespace": p.Namespace, "attributes": attributes, "environments": environments})
+	}
+	return projects
+}
 
 // RemovalContext is what the steps of a removal read as context.removal. Every field is there, so that no step has to ask.
 func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemoved) map[string]interface{} {
-	list := func(names []string) []interface{} {
-		out := make([]interface{}, 0, len(names))
-		for _, n := range names {
-			out = append(out, n)
-		}
-		return out
-	}
 	if r.Addon != nil {
-		return map[string]interface{}{"namespace": r.Namespace, "addon": target.Name, "version": r.Addon.Version, "clusters": list(r.Addon.Clusters)}
+		return map[string]interface{}{"namespace": r.Namespace, "addon": target.Name, "version": r.Addon.Version, "clusters": listOf(r.Addon.Clusters)}
 	}
 	if r.Component != nil {
 		return map[string]interface{}{"namespace": r.Namespace, "component": target.Name, "type": r.Component.Type}
@@ -411,18 +432,7 @@ func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemov
 		for _, c := range r.Application.Components {
 			components = append(components, map[string]interface{}{"name": c.Name, "type": c.Type})
 		}
-		return map[string]interface{}{"namespace": r.Namespace, "components": components, "clusters": list(r.Application.Clusters)}
+		return map[string]interface{}{"namespace": r.Namespace, "components": components, "clusters": listOf(r.Application.Clusters)}
 	}
-	projects := make([]interface{}, 0, len(r.Projects))
-	for _, p := range r.Projects {
-		attributes, environments := map[string]interface{}{}, map[string]interface{}{}
-		for k, v := range p.Attributes {
-			attributes[k] = v
-		}
-		for name, e := range p.Environments {
-			environments[name] = map[string]interface{}{"namespace": e.Namespace, "clusters": list(e.Clusters)}
-		}
-		projects = append(projects, map[string]interface{}{"name": p.Name, "namespace": p.Namespace, "attributes": attributes, "environments": environments})
-	}
-	return map[string]interface{}{"namespace": r.Namespace, "projects": projects}
+	return map[string]interface{}{"namespace": r.Namespace, "projects": projectsContext(r.Projects)}
 }

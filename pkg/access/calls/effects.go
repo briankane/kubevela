@@ -97,7 +97,7 @@ var groupsByFunction = map[string]string{
 	"#Deploy": "clusters", "#ListClusters": "clusters", "#GetPlacementsFromTopologyPolicies": "clusters", "#MakePlacementDecisions": "clusters",
 	"#GetConnectionStatus": "terraform", "#LoadTerraformComponents": "terraform",
 	"#Render": "registries", "#ReadFile": "registries",
-	"#Dispatch": "operations", "#ControlWorkflow": "operations", "#WriteStatus": "operations", "#MigrateComponent": "operations", "#RemoveTarget": "operations", "#UpgradeAddon": "operations",
+	"#Dispatch": "operations", "#ControlWorkflow": "operations", "#WriteStatus": "operations", "#MigrateComponent": "operations", "#RemoveTarget": "operations", "#UpgradeTarget": "operations",
 	"#Cluster": "operations", "#Application": "operations", "#OperationTemplate": "operations",
 }
 

@@ -34,6 +34,10 @@ const ConditionRemovalHeld = "RemovalHeld"
 // True while one does, and False once none does. status.leaving has each, and the reasons are those of ConditionRemovalHeld.
 const ConditionComponentRemovalHeld = "ComponentRemovalHeld"
 
+// ConditionUpgradeHeld is on an addon's Application or a Tenant: True while a new version waits for an Operation, with the
+// reasons of ConditionRemovalHeld.
+const ConditionUpgradeHeld = "UpgradeHeld"
+
 // The reasons of ConditionRemovalHeld.
 const (
 	// RemovalWaitingForOthers is that something of the target's is being removed by itself, which comes first.

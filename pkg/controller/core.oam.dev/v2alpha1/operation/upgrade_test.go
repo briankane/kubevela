@@ -29,6 +29,7 @@ import (
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -114,6 +115,97 @@ func TestAnUpgradeEndsWhereTheAddonGoesElsewhere(t *testing.T) {
 			h.look(t, op, 3)
 			require.NoError(t, h.Client.Get(ctx, client.ObjectKeyFromObject(app), app))
 			tc.change(t, h.Client, app)
+			h.look(t, op, 2)
+			require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase)
+			require.Contains(t, stepOn(op, "upgrade"), tc.says)
+			require.Nil(t, noted(t, h, "after"))
+		})
+	}
+}
+
+const tellTenantStep = `
+import "vela/kube"
+apply: kube.#Apply & {$params: value: {
+	apiVersion: "v1"
+	kind: "ConfigMap"
+	metadata: {name: "\(context.stepName)", namespace: context.namespace}
+	data: {move: "\(context.upgrade.blueprint) \(context.upgrade.projects[0].name)", read: parameter.read}
+}}
+parameter: read: string
+`
+
+func tenantUpgradeHub(t *testing.T) (*hub, *v2alpha1.Operation, *v1alpha1.Tenant) {
+	t.Helper()
+	say := func(name string) wfv1alpha1.WorkflowStep {
+		return wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: name, Type: "note",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"read":"$(context.tenant.name) $(context.tenant.attributes.tier) $(context.upgrade.to)"}`)}}}
+	}
+	tmpl := hubTemplate()
+	tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeTenant, Hook: &v2alpha1.OperationHook{Upgrade: &v2alpha1.OperationUpgrade{Blueprint: "standard"}}}
+	tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{say("before"),
+		{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "upgrade", Type: opoperation.UpgradeStepType}}, say("after")}
+	acme := &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme", UID: "live"}}
+	acme.Status.Blueprint = &v1alpha1.BlueprintStatus{Name: "standard", Namespace: "vela-system", Revision: "standard-v1.2.0"}
+	acme.Status.Conditions = []metav1.Condition{{Type: "BlueprintReady", Status: metav1.ConditionTrue}}
+	objs := append([]client.Object{tmpl, acme}, installed("vela-system", "note", tellTenantStep)...)
+	h := newHub(t, append(objs, shippedStep(t, opoperation.UpgradeStepType)...)...)
+	h.prepare(t)
+	op := opoperation.NewUpgrade("run", acme, v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetTenant, Name: "acme"},
+		v2alpha1.OperationUpgraded{UID: "live", Namespace: "vela-tenant-acme", From: "1.2.0", To: "1.3.0", Revision: "standard-v1.2.0",
+			Tenant: &v2alpha1.OperationUpgradedTenant{Blueprint: "standard", BlueprintNamespace: "vela-system", Path: []string{"acme"}, Attributes: map[string]string{"tier": "gold"},
+				Projects: []v2alpha1.OperationRemovedProject{{Name: "api", Namespace: "acme-api"}}}}, nil)
+	op.UID, op.Spec.Invoker = "u", &v2alpha1.OperationInvoker{User: "KubeVela"}
+	require.NoError(t, h.Client.Create(context.Background(), op))
+	return h, op, acme
+}
+
+func TestATenantsUpgradeWaitsUntilItsVersionIsSetUp(t *testing.T) {
+	ctx := context.Background()
+	h, op, acme := tenantUpgradeHub(t)
+	h.look(t, op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseRunning, op.Status.Phase, op.Status.Message)
+	read := map[string]string{"move": "standard api", "read": "acme gold 1.3.0"}
+	require.Equal(t, read, noted(t, h, "before"))
+	require.True(t, opoperation.UpgradeLetGo(op))
+	require.Contains(t, stepOn(op, "upgrade"), "waits for Tenant acme to move to version 1.3.0 of blueprint standard")
+
+	stands := func(is metav1.ConditionStatus, says string) {
+		require.NoError(t, h.Client.Get(ctx, client.ObjectKeyFromObject(acme), acme))
+		acme.Status.Blueprint.Revision = "standard-v1.3.0"
+		acme.Status.Conditions = []metav1.Condition{{Type: "BlueprintReady", Status: is, Message: says}}
+		require.NoError(t, h.Client.Update(ctx, acme))
+		h.look(t, op, 2)
+	}
+	stands(metav1.ConditionFalse, "plane notes is not healthy")
+	require.Contains(t, stepOn(op, "upgrade"), "to be set up for Tenant acme: plane notes is not healthy")
+	require.Nil(t, noted(t, h, "after"))
+	stands(metav1.ConditionTrue, "")
+	require.Equal(t, read, noted(t, h, "after"))
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
+}
+
+func TestATenantsUpgradeEndsWhereItGoesElsewhere(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		change func(*v1alpha1.Tenant)
+		says   string
+	}{
+		"to another version":   {func(t *v1alpha1.Tenant) { t.Status.Blueprint.Revision = "standard-v1.4.0" }, "Tenant acme is on standard-v1.4.0 now, not on version 1.3.0"},
+		"to another blueprint": {func(t *v1alpha1.Tenant) { t.Status.Blueprint.Name = "gold" }, "Tenant acme follows blueprint standard no more"},
+		"to none":              {func(t *v1alpha1.Tenant) { t.Status.Blueprint = nil }, "Tenant acme follows blueprint standard no more"},
+		"away":                 {nil, "Tenant acme is being removed, or was"},
+		"away, and is another": {func(t *v1alpha1.Tenant) { t.UID = "another" }, "Tenant acme is being removed, or was"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, op, acme := tenantUpgradeHub(t)
+			h.look(t, op, 3)
+			require.NoError(t, h.Client.Get(ctx, client.ObjectKeyFromObject(acme), acme))
+			if tc.change == nil {
+				require.NoError(t, h.Client.Delete(ctx, acme))
+			} else {
+				tc.change(acme)
+				require.NoError(t, h.Client.Update(ctx, acme))
+			}
 			h.look(t, op, 2)
 			require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase)
 			require.Contains(t, stepOn(op, "upgrade"), tc.says)

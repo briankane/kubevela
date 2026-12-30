@@ -33,34 +33,39 @@ import (
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
-// upgrade admits an Operation that upgrades an addon. Only KubeVela creates one, once somebody has moved the addon to another
-// version, so whether they may was asked of them then.
+// upgrade admits an Operation that upgrades an addon or a Tenant's blueprint. Only KubeVela creates one, once somebody has moved
+// it to another version, so whether they may was asked of them then.
 func (v *Validator) upgrade(ctx context.Context, req admission.Request, op *v2alpha1.Operation) admission.Response {
 	at, target, up := field.NewPath("spec", "upgrade"), op.Spec.Target, op.Spec.Upgrade
 	refuse := func(err *field.Error) admission.Response { return admission.Denied(err.Error()) }
 	if self, err := v.Self.Is(ctx, req.UserInfo); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	} else if !self {
-		return refuse(field.Forbidden(at, "only KubeVela writes it, when an addon moves to a later version"))
+		return refuse(field.Forbidden(at, "only KubeVela writes it, when an addon or a Tenant's blueprint moves to a later version"))
 	}
 	if resp := checkInvoker(ctx, v.Live, op, req.UserInfo); !resp.Allowed {
 		return resp
 	}
-	if target == nil || target.Kind != v2alpha1.OperationTargetAddon || op.Spec.Migration != nil || op.Spec.Removal != nil || oamoperation.IsChild(op) {
-		return refuse(field.Forbidden(at, "it is of an addon, and nothing else happens to it"))
+	ofTenant := target != nil && target.Kind == v2alpha1.OperationTargetTenant
+	if target == nil || target.Kind != v2alpha1.OperationTargetAddon && !ofTenant || op.Spec.Migration != nil || op.Spec.Removal != nil || oamoperation.IsChild(op) {
+		return refuse(field.Forbidden(at, "it is of an addon or a Tenant, and nothing else happens to it"))
+	}
+	if (up.Tenant != nil) != ofTenant {
+		return refuse(field.Forbidden(at.Child("tenant"), "it goes with a target of kind Tenant"))
 	}
 	if req.Namespace != oam.SystemDefinitionNamespace {
-		return refuse(field.Forbidden(at, "it runs in "+oam.SystemDefinitionNamespace+", where the addon is"))
+		return refuse(field.Forbidden(at, "it runs in "+oam.SystemDefinitionNamespace+", where the platform's own are"))
 	}
 	if !slices.Equal(op.Spec.Clusters, []string{multicluster.Local}) {
-		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "an addon's upgrade runs in the hub"))
+		return refuse(field.Forbidden(field.NewPath("spec", "clusters"), "an upgrade runs in the hub"))
 	}
 	live, err := oamoperation.ReadTarget(ctx, v.Live, req.Namespace, target, up.UID)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if live == nil || live.DeletionTimestamp != nil || live.Labels[oam.LabelAddonVersion] != up.To {
-		return refuse(field.Forbidden(field.NewPath("spec", "target"), fmt.Sprintf("addon %s is not moving to version %s", target.Name, up.To)))
+	of := oamoperation.UpgradableOf(target, up)
+	if live == nil || live.DeletionTimestamp != nil || !ofTenant && live.Labels[oam.LabelAddonVersion] != up.To {
+		return refuse(field.Forbidden(field.NewPath("spec", "target"), fmt.Sprintf("%s is not moving to version %s", of, up.To)))
 	}
 	tmpl, err := oamoperation.TemplateOf(ctx, v.Client, req.Namespace, op)
 	if apierrors.IsNotFound(err) {
@@ -69,8 +74,8 @@ func (v *Validator) upgrade(ctx context.Context, req admission.Request, op *v2al
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
-	if ok, err := oamoperation.Upgrades(&tmpl.Spec.Attach, target.Name, up.From, up.To); err != nil || !ok {
-		return refuse(field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s is not for the upgrade of addon %s from %s to %s", tmpl.Name, target.Name, up.From, up.To)))
+	if ok, err := oamoperation.Upgrades(&tmpl.Spec.Attach, of, up.From, up.To); err != nil || !ok {
+		return refuse(field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s is not for the upgrade of %s from %s to %s", tmpl.Name, of, up.From, up.To)))
 	}
 	refusals, causes, err := v.identity(ctx, up.Namespace, op, tmpl)
 	if err != nil {

@@ -62,6 +62,9 @@ const (
 	// AnnotationRestartRemoval, on a Tenant or a Project whose removal's Operation failed, asks for that to run again. It is
 	// the name of whoever asks; the Tenant controller takes it off once it has asked the Operation for them.
 	AnnotationRestartRemoval = "tenant.oam.dev/restart-removal"
+	// AnnotationRestartUpgrade, on a Tenant whose upgrade's Operation failed, asks for that to run again, as
+	// AnnotationRestartRemoval does for a removal.
+	AnnotationRestartUpgrade = "tenant.oam.dev/restart-upgrade"
 	Finalizer                = "tenant.oam.dev/finalizer"
 )
 

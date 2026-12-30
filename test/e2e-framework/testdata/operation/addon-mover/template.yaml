@@ -62,5 +62,5 @@ spec:
               workflow:
                 steps:
                   - {name: before, type: e2e-mover-check, properties: {version: $(context.upgrade.from)}}
-                  - {name: upgrade, type: upgrade-addon}
+                  - {name: upgrade, type: upgrade-target}
                   - {name: after, type: e2e-mover-check, properties: {version: $(context.upgrade.to)}}
