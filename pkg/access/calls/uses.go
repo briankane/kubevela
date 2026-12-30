@@ -124,7 +124,7 @@ func (l *Library) setsFor(kind v1alpha1.LocalDefinitionKind) []*packageSet {
 }
 
 // Uses are the functions template, of a definition of kind, may call, in the order it names them: every one it names, whether or not a render
-// reaches it, and what each is made of. Pure computation is left out. A template that does not parse uses none, which is
+// reaches it, and what each is always made of. Pure computation is left out. A template that does not parse uses none, which is
 // for whatever compiles it to report.
 func (l *Library) Uses(kind v1alpha1.LocalDefinitionKind, template string) []Use {
 	f, err := parser.ParseFile("-", template)
@@ -149,6 +149,11 @@ func (w *usesWalk) walk(n ast.Node, path string) {
 		switch x := n.(type) {
 		case *ast.ImportDecl:
 			return false
+		case *ast.Comprehension:
+			// What a package does only when asked is for the check at render: whoever names it may never ask.
+			if path != "" && slices.ContainsFunc(x.Clauses, func(c ast.Clause) bool { _, ok := c.(*ast.IfClause); return ok }) {
+				return false
+			}
 		case *ast.SelectorExpr:
 			if from, ok := imported(x.X); ok {
 				w.definition(from, labelOf(x.Sel))
