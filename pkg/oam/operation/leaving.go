@@ -210,10 +210,11 @@ func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application)
 
 // HoldLeaving is how the removal of left stands with its Operation, which it starts if one of templates is for it. ops are what
 // LeavingOf gives, to which it adds that. made is when the newest of what left has was created: what an Operation let go before
-// then was there before.
-func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, made metav1.Time, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, string, error) {
+// then was there before. placed is when app was last rolled out with it there: an Operation from before then was for an earlier
+// change, that was taken back.
+func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, made, placed metav1.Time, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, string, error) {
 	op := NewLeaving("", app, left, 0)
-	for again := 1; ops[op.Name] != nil && overBefore(ops[op.Name], app, made); again++ {
+	for again := 1; ops[op.Name] != nil && overBefore(ops[op.Name], app, made, placed); again++ {
 		op = NewLeaving("", app, left, again)
 	}
 	if is := ops[op.Name]; is != nil {
@@ -247,8 +248,8 @@ func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 
 // overBefore reports whether op was for an earlier time its component left: app took that back, or op let go of it before what is
 // there now was made.
-func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made metav1.Time) bool {
-	if op.IsTerminal() && endedBy(op, app) {
+func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made, placed metav1.Time) bool {
+	if op.IsTerminal() && (endedBy(op, app) || op.CreationTimestamp.Before(&placed)) {
 		return true
 	}
 	switch {

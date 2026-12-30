@@ -132,6 +132,8 @@ type leaver struct {
 	operation.Left
 	// made is when the newest of it was created.
 	made metav1.Time
+	// placed is when the newest tracker that has it there was created, as the Application was rolled out.
+	placed metav1.Time
 	// generation is of the Application, when it was last dispatched there.
 	generation int64
 	keys       []string
@@ -167,7 +169,7 @@ func (l *leavings) held(doomed []resourcekeeper.Doomed) ([]common.LeavingCompone
 	}
 	var out []common.LeavingComponent
 	for _, of := range leavers {
-		hold, name, err := operation.HoldLeaving(l.ctx, l.cli, l.app, of.Left, of.made, l.ops, l.templates)
+		hold, name, err := operation.HoldLeaving(l.ctx, l.cli, l.app, of.Left, of.made, of.placed, l.ops, l.templates)
 		if err != nil {
 			return nil, fmt.Errorf("find what the removal of %s from cluster %s waits for: %w", of.Component, of.Cluster, err)
 		}
@@ -222,6 +224,9 @@ func (l *leavings) leavers(doomed []resourcekeeper.Doomed) ([]*leaver, error) {
 		}
 		if made := d.Object.GetCreationTimestamp(); of.made.Before(&made) {
 			of.made = made
+		}
+		if placed := d.Tracker.CreationTimestamp; of.placed.Before(&placed) {
+			of.placed = placed
 		}
 	}
 	for _, of := range out {

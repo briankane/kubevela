@@ -353,6 +353,23 @@ func TestAComponentThatIsBackStays(t *testing.T) {
 	require.Empty(t, e.leaving())
 }
 
+func TestAComponentThatLeavesAgainHasAnotherOperation(t *testing.T) {
+	db := []common.ApplicationComponent{of("db", "postgres")}
+	e := newEstate(t).rev("shop-v1", db, at("db", "eu"), at("db", "us")).rev("shop-v2", db, at("db", "eu")).with(hookFor("backup", "postgres"))
+	e.pass()
+	op := e.goes(v2alpha1.OperationPhaseFailed, 1)
+	op.CreationTimestamp = metav1.Time{Time: e.since}
+	require.NoError(t, e.cli.Update(context.Background(), op))
+	require.Equal(t, []string{"db postgres us/prod shop-v1 Failed"}, func() []string { e.pass(); return e.leaving() }())
+	require.Len(t, operationsIn(t, e.cli), 1, "for as long as it is what was there")
+
+	// The same revision again: the change was taken back once its Operation had failed, and is now made again.
+	e.trackers.History[0].CreationTimestamp = metav1.Time{Time: e.since.Add(5 * time.Minute)}
+	e.pass()
+	require.Equal(t, []string{"db postgres us/prod shop-v1 Waiting"}, e.leaving())
+	require.Len(t, operationsIn(t, e.cli), 2)
+}
+
 func TestNothingWaitsWhereOperationsAreOff(t *testing.T) {
 	e := newEstate(t).rev("shop-v1", nil)
 	h := &AppHandler{Client: e.hub(), app: e.app}
