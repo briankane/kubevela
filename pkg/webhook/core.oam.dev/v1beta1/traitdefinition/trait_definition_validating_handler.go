@@ -324,7 +324,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 // RegisterValidatingHandler will register TraitDefinition validation to webhook
 func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 	server := mgr.GetWebhookServer()
-	server.Register("/validating-core-oam-dev-v1beta1-traitdefinitions", &webhook.Admission{Handler: &ValidatingHandler{
+	server.Register("/validating-core-oam-dev-v1beta1-traitdefinitions", &webhook.Admission{Handler: &webhookutils.FunctionAccess{Kind: "trait", Client: mgr.GetClient(), Handler: &ValidatingHandler{
 		Client:  mgr.GetClient(),
 		Live:    webhookutils.LiveClient(mgr),
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
@@ -332,7 +332,7 @@ func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 			TraitDefValidatorFn(ValidateDefinitionReference),
 			// add more validators here
 		},
-	}})
+	}}})
 }
 
 // ValidateConflictsWith validates label selector rules in spec.conflictsWith.

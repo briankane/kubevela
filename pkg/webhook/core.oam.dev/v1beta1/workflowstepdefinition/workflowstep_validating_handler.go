@@ -248,9 +248,9 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 
 	server := mgr.GetWebhookServer()
 	server.Register(ValidationWebhookPath, &webhook.Admission{
-		Handler: &ValidatingHandler{
+		Handler: &webhookutils.FunctionAccess{Kind: "workflowstep", Client: mgr.GetClient(), Handler: &ValidatingHandler{
 			Client:  mgr.GetClient(),
 			Decoder: admission.NewDecoder(mgr.GetScheme()),
-		},
+		}},
 	})
 }
