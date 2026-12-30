@@ -25,10 +25,12 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
+	"github.com/kubevela/kube-trigger/pkg/engine"
 	"k8s.io/apimachinery/pkg/api/equality"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -38,9 +40,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
+	"github.com/oam-dev/kubevela/pkg/apptrigger"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/validation"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -157,7 +161,7 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 		out.Pin(pinned)
 		check := r.Check
 		if check == nil {
-			check = checkComponents
+			check = checkRendered
 		}
 		app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: t.Namespace, Name: t.Name}, Spec: out.Spec()}
 		if err := check(ctx, r.Client, app); err != nil {
@@ -177,15 +181,48 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 	return said, nil
 }
 
-// checkComponents renders app's components and traits with their definitions, as admission does for an Application.
-func checkComponents(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+// checkRendered renders app's components and traits with their definitions and builds its triggers, as admission does for
+// an Application.
+func checkRendered(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
 	ctx = validation.WithValidationOnly(ctx)
 	p := appfile.NewApplicationParser(cli)
 	af, err := p.GenerateAppFile(ctx, app)
 	if err != nil {
 		return err
 	}
-	return p.ValidateCUESchematicAppfile(ctx, af)
+	if err := p.ValidateCUESchematicAppfile(ctx, af); err != nil {
+		return err
+	}
+	return checkTriggers(ctx, cli, app)
+}
+
+// checkTriggers builds app's triggers without running any. One whose properties hold an expression is known only where it
+// is installed.
+func checkTriggers(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if len(app.Spec.Triggers) == 0 {
+		return nil
+	}
+	kinds, err := apptrigger.KindsIn(ctx, cli, cli.RESTMapper(), app.Namespace)
+	if err != nil {
+		return err
+	}
+	// Whether an install sets a publishVersion, which update-revision needs, is for whoever installs it.
+	app = app.DeepCopy()
+	oam.SetPublishVersion(app, "check")
+	unresolved := apptrigger.Resolutions{}
+	for _, t := range app.Spec.Triggers {
+		if sources.HoldsExpression(t.Source.Properties) {
+			unresolved[t.Name] = apptrigger.Resolution{For: t.Source.Properties.Raw, Waiting: "resolved where it is installed"}
+		}
+	}
+	errs := apptrigger.Build(ctx, app, apptrigger.Settings{Kinds: kinds, Sources: apptrigger.DefinitionSources{Client: cli}},
+		func(v1beta1.ApplicationTriggerAction) (engine.Action, error) { return engine.ActionFunc(nil), nil }, unresolved).Errors()
+	for i, t := range app.Spec.Triggers {
+		if e := apptrigger.CheckDefinition(ctx, cli, t.Action, field.NewPath("spec", "triggers").Index(i).Child("action")); e != nil {
+			errs = append(errs, e)
+		}
+	}
+	return errs.ToAggregate()
 }
 
 // latest is the newest published revision of t by semver.

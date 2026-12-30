@@ -313,6 +313,12 @@ func TestSetSuspendedSetsOneTrigger(t *testing.T) {
 
 	_, err = SetSuspended(context.Background(), c, key, "missing", true)
 	r.ErrorContains(err, `no trigger "missing"`)
+
+	got.Spec.Template = &v1beta1.ApplicationTemplateRef{Name: "web", Version: "1.0.0"}
+	got.Status.Triggers = []common.ApplicationTriggerStatus{{Name: "theirs"}}
+	r.NoError(c.Update(context.Background(), got))
+	_, err = SetSuspended(context.Background(), c, key, "theirs", true)
+	r.ErrorContains(err, "is made by its template, web")
 }
 
 func TestSetPausedSaysWhetherItChanged(t *testing.T) {
