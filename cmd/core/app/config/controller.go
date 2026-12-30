@@ -17,6 +17,8 @@ limitations under the License.
 package config
 
 import (
+	"time"
+
 	"github.com/spf13/pflag"
 
 	oamcontroller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
@@ -45,6 +47,9 @@ func NewControllerConfig() *ControllerConfig {
 			IgnoreDefinitionWithoutControllerRequirement: false,
 			DefaultOperationTTLSeconds:                   0,
 			OperationMaxDepth:                            oamoperation.DefaultMaxDepth,
+			ComponentReconcilerTimeout:                   2 * time.Minute,
+			ComponentAgentRenderInterval:                 5 * time.Second,
+			ComponentAgentHealthInterval:                 time.Second,
 		},
 	}
 }
@@ -75,4 +80,10 @@ func (c *ControllerConfig) AddFlags(fs *pflag.FlagSet) {
 		"operation-max-depth is how many Operations may be above one that another dispatches. 0 lets none dispatch any.")
 	fs.BoolVar(&c.OperationRequireDirectGrant, "operation-require-direct-grant", c.OperationRequireDirectGrant,
 		"operation-require-direct-grant has whoever invokes a template need the invoke verb on each template it dispatches too, whatever those say in requireDirectGrant.")
+	fs.DurationVar(&c.ComponentReconcilerTimeout, "component-reconciler-timeout", c.ComponentReconcilerTimeout,
+		"How long a dispatched Component may wait for vela-agent to apply its revision before its Application reports, by cluster, that nothing is applying it. The Application keeps waiting.")
+	fs.DurationVar(&c.ComponentAgentRenderInterval, "component-agent-render-interval", c.ComponentAgentRenderInterval,
+		"The least time between renders of an Application that waits on vela-agent to report a dispatched Component healthy. The workflow's backoff applies above it.")
+	fs.DurationVar(&c.ComponentAgentHealthInterval, "component-agent-health-interval", c.ComponentAgentHealthInterval,
+		"How often an Application that waits on vela-agent reads its dispatched Components between renders, rendering again as soon as one changes.")
 }
