@@ -90,13 +90,9 @@ func ValidateCueTemplate(cueTemplate string) error {
 // The compiler must match the one that renders the definition. Three import
 // paths, "vela/kube", "vela/http" and "vela/config", are registered by both the
 // workload and the workflow compiler but resolve to different packages with
-// different selectors and different $params schemas. Compiling against the wrong
-// flavor does not raise an error: a selector the flavor does not define is
-// silently accepted, and the $params schema check that would have caught a
-// misspelled or mistyped argument disappears with it. Validating a component
-// template against the workflow compiler therefore turns a checked template into
-// an unchecked one, quietly. See ValidateWorkflowStepCuexTemplate for the
-// counterpart used by workflow steps.
+// different definitions and different $params schemas, so the wrong flavor refuses
+// a template for what its own has (see checkPackageNames). See
+// ValidateWorkflowStepCuexTemplate for the counterpart used by workflow steps.
 func ValidateCuexTemplate(ctx context.Context, cueTemplate string) error {
 	if err := velacuex.CheckWorkloadTemplate(cueTemplate); err != nil {
 		return err
@@ -232,9 +228,7 @@ func ValidateWorkflowStepCuexTemplate(ctx context.Context, cueTemplate string) e
 // package schemas are resolved by BuildInstance before resolution would run.
 //
 // opts is cue.Final() for the kinds it is proven safe on (Component, Trait,
-// via ValidateCuexTemplate), which is what surfaces a reference to a provider
-// function CUE does not define, e.g. kube.#NotARealFunction, as an error
-// instead of silently passing. It is omitted for Source and WorkflowStep,
+// via ValidateCuexTemplate). It is omitted for Source and WorkflowStep,
 // where it produces false positives on templates that ship today; see the
 // doc comments on ValidateSourceTemplate and ValidateWorkflowStepCuexTemplate.
 // Unresolved provider outputs ($returns) are left incomplete rather than
@@ -249,9 +243,14 @@ func validateCuexTemplateWith(ctx context.Context, compiler *upstreamcuex.Compil
 }
 
 // compileForValidation is the compile half of validateCuexTemplateWith, shared
-// with CompilePolicyTemplate so both compile with provider functions off.
+// with CompilePolicyTemplate so both compile with provider functions off and
+// refuse a name the imported package does not have.
 func compileForValidation(ctx context.Context, compiler *upstreamcuex.Compiler, cueTemplate string) (cue.Value, error) {
-	return compiler.CompileStringWithOptions(ctx, cueTemplate, upstreamcuex.DisableResolveProviderFunctions{})
+	val, err := compiler.CompileStringWithOptions(ctx, cueTemplate, upstreamcuex.DisableResolveProviderFunctions{})
+	if err != nil {
+		return cue.Value{}, err
+	}
+	return val, checkPackageNames(cueTemplate, compiler.GetImports())
 }
 
 // validateCompiled is the check half of validateCuexTemplateWith, shared with
