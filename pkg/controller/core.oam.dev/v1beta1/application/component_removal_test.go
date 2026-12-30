@@ -32,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -212,5 +213,48 @@ var _ = Describe("Test the removal of a component", Serial, func() {
 		}, "20s", "200ms").Should(Succeed())
 		Expect(there("closing-db")).Should(BeFalse())
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(op), op)).Should(Succeed(), "it is kept")
+	})
+
+	It("waits for the Application's own Operation first", func() {
+		whole := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: "sign-off"}}
+		whole.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeApplication, Hook: &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}}
+		whole.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: operation.RemoveStepType}}}
+		Expect(k8sClient.Create(ctx, whole)).Should(Succeed())
+		app := ran("ordered", "ordered-db", "ordered-cache")
+		Expect(k8sClient.Delete(ctx, app)).Should(Succeed())
+		reconcile(app)
+		reconcile(app)
+		Expect(app.Status.Leaving).Should(BeEmpty(), "nothing leaves yet")
+		first := operation.NewRemoval("", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: app.Name}, v2alpha1.OperationRemoved{UID: app.UID, Namespace: team})
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(first), first)).Should(Succeed())
+
+		By("Getting to the step in which it goes")
+		first.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseRunning, Workflows: []v2alpha1.OperationWorkflowStatus{{Cluster: "local", Steps: []v2alpha1.OperationWorkflowStepStatus{{
+			WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: workflowv1alpha1.StepStatus{ID: "r", Name: "remove", Type: operation.RemoveStepType, Phase: workflowv1alpha1.WorkflowStepPhaseRunning}}}}}}}
+		Expect(k8sClient.Status().Update(ctx, first)).Should(Succeed())
+		reconcile(app)
+		Expect(app.Status.Leaving).Should(HaveLen(2))
+		Expect(there("ordered-db")).Should(BeTrue())
+		Expect(there("ordered-cache")).Should(BeTrue())
+		reconcile(app)
+		Expect(app.Status.Leaving).Should(HaveLen(2), "its Operations do not hold the Application's own removal")
+
+		By("Letting one go, which does not wait for the other")
+		for i, l := range app.Status.Leaving {
+			op := &v2alpha1.Operation{}
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: team, Name: l.Operation}, op)).Should(Succeed())
+			is(op, v2alpha1.OperationPhaseSucceeded)
+			Eventually(func(g Gomega) {
+				reconcile(app)
+				g.Expect(there(l.Component)).Should(BeFalse())
+			}, "20s", "200ms").Should(Succeed())
+			if i == 0 {
+				Expect(app.Status.Leaving).Should(HaveLen(1))
+			}
+		}
+		Eventually(func(g Gomega) {
+			reconcile(app)
+			g.Expect(kerrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(app), &v1beta1.Application{}))).Should(BeTrue())
+		}, "20s", "200ms").Should(Succeed())
 	})
 })
