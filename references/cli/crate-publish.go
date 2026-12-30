@@ -65,6 +65,9 @@ type cratePublishOptions struct {
 	force bool
 	// dryRun prints the target reference and annotations without pushing.
 	dryRun bool
+	// as is what is being published, for a refusal to say how else to. Unset
+	// is a crate.
+	as publishedAs
 
 	// push publishes the packaged archive. Wired to pkgaddon.PushOCIChart in
 	// production.
@@ -80,6 +83,15 @@ type cratePublishOptions struct {
 	// production.
 	chartExists func(ctx context.Context, reg pkgaddon.Registry, name, version string) (bool, error)
 }
+
+// publishedAs is what a publish calls the package it pushes.
+type publishedAs struct {
+	command, noun string
+	// name and version are the package's, or placeholders for them.
+	name, version string
+}
+
+var anyCrate = publishedAs{command: "vela crate publish", noun: "crate", name: "<name>", version: "<version>"}
 
 // newCratePublishOptions wires the publish seams to pkg/addon.
 func newCratePublishOptions() cratePublishOptions {
@@ -290,6 +302,10 @@ func printWouldPublish(out io.Writer, ref string, annotations map[string]string)
 // which requires a cluster. A registry publish cannot push to is rejected
 // here, before any network call.
 func (o *cratePublishOptions) resolveTarget(ctx context.Context, cli client.Client) (pkgaddon.Registry, error) {
+	as := o.as
+	if as == (publishedAs{}) {
+		as = anyCrate
+	}
 	if o.ociRef != "" {
 		if (o.username == "") != (o.password == "") {
 			return pkgaddon.Registry{}, fmt.Errorf("OCI registry username and password must be supplied together; omit both for anonymous access")
@@ -310,7 +326,7 @@ func (o *cratePublishOptions) resolveTarget(ctx context.Context, cli client.Clie
 	if err != nil {
 		return pkgaddon.Registry{}, err
 	}
-	if err := refuseUnwritable(reg); err != nil {
+	if err := refuseUnwritable(reg, as); err != nil {
 		return pkgaddon.Registry{}, err
 	}
 	if reg.ChartRepositorySource() != nil {
@@ -324,8 +340,8 @@ func (o *cratePublishOptions) resolveTarget(ctx context.Context, cli client.Clie
 	}
 	oci := reg.OCIChartSource()
 	if oci == nil {
-		return pkgaddon.Registry{}, fmt.Errorf("crate registry %q is a %s source; vela crate publish supports OCI registries and Helm chart repositories only",
-			reg.Name, pkgcrate.SourceTypeName(reg))
+		return pkgaddon.Registry{}, fmt.Errorf("%s registry %q is a %s source; %s supports OCI registries and Helm chart repositories only",
+			as.noun, reg.Name, pkgcrate.SourceTypeName(reg), as.command)
 	}
 	if o.username != "" {
 		oci.Username = o.username
@@ -338,27 +354,27 @@ func (o *cratePublishOptions) resolveTarget(ctx context.Context, cli client.Clie
 
 // refuseUnwritable refuses a registry publish cannot push to, naming how a
 // package is published there instead.
-func refuseUnwritable(reg pkgaddon.Registry) error {
+func refuseUnwritable(reg pkgaddon.Registry, as publishedAs) error {
 	if kind := pkgcomponent.GitFamilySource(reg); kind != "" {
-		dir := "<name>"
+		dir := as.name
 		if path := gitFamilyPath(reg); path != "" {
-			dir = path + "/<name>"
+			dir = path + "/" + as.name
 		}
 		tagFormat := ""
 		if reg.Git != nil {
 			tagFormat = reg.Git.TagFormat
 		}
 		return fmt.Errorf("registry %q is a %s repository; publish to it by tagging the repository "+
-			"at the commit holding %s as %s, vela crate publish pushes to OCI registries and Helm chart repositories only",
-			reg.Name, kind, dir, pkgcomponent.PackageTag(tagFormat, "<name>", "<version>"))
+			"at the commit holding %s as %s, %s pushes to OCI registries and Helm chart repositories only",
+			reg.Name, kind, dir, pkgcomponent.PackageTag(tagFormat, as.name, as.version), as.command)
 	}
 	if reg.OSS != nil {
-		dir := "<name>"
+		dir := as.name
 		if reg.OSS.Path != "" {
-			dir = strings.TrimSuffix(reg.OSS.Path, "/") + "/<name>"
+			dir = strings.TrimSuffix(reg.OSS.Path, "/") + "/" + as.name
 		}
-		return fmt.Errorf("registry %q is an OSS bucket; upload the crate to %s in it, vela crate publish pushes to OCI registries and Helm chart repositories only",
-			reg.Name, dir)
+		return fmt.Errorf("registry %q is an OSS bucket; upload the %s to %s in it, %s pushes to OCI registries and Helm chart repositories only",
+			reg.Name, as.noun, dir, as.command)
 	}
 	return nil
 }

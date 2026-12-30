@@ -187,14 +187,14 @@ func (r *Reconciler) checkWorkflowRestart(ctx monitorContext.Context, app *v1bet
 		// The last run already answered it; clearing it keeps a stale request
 		// from showing as pending.
 		app.Status.WorkflowRestartScheduledAt = nil
-		if err := r.Status().Update(ctx, app); err != nil {
+		if err := keepingRendered(app, func() error { return r.Status().Update(ctx, app) }); err != nil {
 			ctx.Error(err, "failed to clear a superseded workflow restart")
 		} else {
 			statusWritten(ctx, app)
 		}
 	case restartDue:
 		app.Status.WorkflowRestartScheduledAt = nil
-		if err := r.Status().Update(ctx, app); err != nil {
+		if err := keepingRendered(app, func() error { return r.Status().Update(ctx, app) }); err != nil {
 			ctx.Error(err, "failed to clear workflow restart scheduled time")
 			return
 		}

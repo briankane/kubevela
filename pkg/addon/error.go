@@ -43,6 +43,9 @@ var (
 	// ErrNoUpgradeHeld means that no upgrade of the addon waits for an Operation
 	ErrNoUpgradeHeld = NewAddonError("no upgrade of the addon is waiting")
 
+	// ErrIsTemplate means a package holds an Application template
+	ErrIsTemplate = NewAddonError("it is an Application template, not an addon: vela template publish publishes it to the hub")
+
 	// ErrRegistryNotExist means registry not exists
 	ErrRegistryNotExist = component.ErrRegistryNotExist
 

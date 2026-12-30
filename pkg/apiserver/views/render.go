@@ -19,6 +19,7 @@ package views
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -72,6 +74,13 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 		app.Name = "render"
 	}
 	h := &appwebhook.ValidatingHandler{Client: rr.Client, APIReader: rr.Client, Live: rr.Client}
+	app, errs := h.ExpandTemplate(hub(ctx), app)
+	if len(errs) > 0 {
+		if slices.ContainsFunc(errs, func(e *field.Error) bool { return e.Type != field.ErrorTypeForbidden }) {
+			return nil, apierrors.NewBadRequest("render: " + errs.ToAggregate().Error())
+		}
+		return nil, apierrors.NewForbidden(renderResource, app.Name, errs.ToAggregate())
+	}
 	as := h.ValidateAccess(hub(ctx), app)
 	if len(as.Errs) > 0 {
 		return nil, apierrors.NewForbidden(renderResource, app.Name, as.Errs.ToAggregate())

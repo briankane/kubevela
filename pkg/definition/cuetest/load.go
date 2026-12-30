@@ -85,6 +85,8 @@ const (
 	TestCompositionRun Test = "composition-run"
 	// TestTrigger is test.#Trigger.
 	TestTrigger Test = "trigger"
+	// TestTemplateRender is test.#TemplateRender.
+	TestTemplateRender Test = "template-render"
 )
 
 var tests = map[Test]struct {
@@ -105,6 +107,7 @@ var tests = map[Test]struct {
 	TestApplicationPolicyRender: {"#ApplicationPolicyRender", KindApplicationPolicy, "render"},
 	TestCompositionRun:          {"#CompositionRun", KindComponent, "run"},
 	TestTrigger:                 {"#Trigger", KindTrigger, "fire"},
+	TestTemplateRender:          {"#TemplateRender", KindTemplate, "render"},
 }
 
 // labelAttr is the attribute that labels a case, a whole file, or every case
@@ -194,6 +197,8 @@ type Case struct {
 	Composition *CompositionInput
 	// Trigger is what a #Trigger case fires.
 	Trigger *TriggerInput
+	// Template is what a #TemplateRender case renders.
+	Template *TemplateInput
 
 	suite *Suite
 	// root is the whole test file, so a case's checks can run through it.
@@ -661,9 +666,8 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	return c, nil
 }
 
-// addonCase loads an #AddonRender case.
 // withoutDefinition loads the tests whose subject is not a definition file:
-// an addon, a crate, an Application's trigger.
+// an addon, a crate, an Application's trigger, an Application template.
 func (l *loader) withoutDefinition(t Test) (func(file, name string, v cue.Value, fileAttrs []cue.Attribute) (*Case, error), bool) {
 	switch t {
 	case TestAddonRender:
@@ -672,11 +676,14 @@ func (l *loader) withoutDefinition(t Test) (func(file, name string, v cue.Value,
 		return crateCase, true
 	case TestTrigger:
 		return triggerCase, true
+	case TestTemplateRender:
+		return templateCase, true
 	default:
 		return nil, false
 	}
 }
 
+// addonCase loads an #AddonRender case.
 func (l *loader) addonCase(file, name string, v cue.Value, fileAttrs []cue.Attribute) (*Case, error) {
 	ref, err := v.LookupPath(cue.ParsePath("addon")).String()
 	if err != nil {
@@ -1246,6 +1253,9 @@ func (c *Case) result() (map[string]any, error) {
 			out = map[string]any{}
 		}
 		return out, err
+	}
+	if c.Test == TestTemplateRender {
+		return c.Template.render()
 	}
 	if c.Test == TestApplicationPolicyRender {
 		rendered, err := RenderApplicationPolicy(c.Subject, c.Input)
