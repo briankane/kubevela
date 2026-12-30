@@ -35,6 +35,7 @@ import (
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/workflow/step"
 )
@@ -431,12 +432,17 @@ func (r *definitionResolver) name(ctx context.Context, namespace string, ref def
 }
 
 // definitionUsers maps each definition, as <Kind>/<name>, to the
-// Applications whose spec uses it, resolving each type as admission does.
+// Applications and planes whose spec uses it, resolving each type as admission does.
 func definitionUsers(ctx context.Context, cli client.Client) (map[string][]types.NamespacedName, error) {
 	apps := &v1beta1.ApplicationList{}
 	if err := cli.List(ctx, apps); err != nil {
 		return nil, fmt.Errorf("list applications: %w", err)
 	}
+	planes, err := clusterplane.Deployed(ctx, cli, "")
+	if err != nil {
+		return nil, fmt.Errorf("list the planes of clusters: %w", err)
+	}
+	apps.Items = append(apps.Items, planes...)
 	users := map[string][]types.NamespacedName{}
 	resolver := newDefinitionResolver(cli)
 	for i := range apps.Items {

@@ -41,6 +41,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/auth"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 )
 
 // computeReleaseFingerprint builds a deterministic string from chart version and a
@@ -307,6 +308,7 @@ func (p *Provider) checkOwnerLabels(ctx context.Context, labels map[string]strin
 
 // hubAppExists looks the Application up on the hub as the controller: the render's context may
 // target a managed cluster and carry the Application user's identity, and neither applies here.
+// A plane's releases carry the name it is deployed under, though no Application has it.
 func hubAppExists(ctx context.Context, namespace, name string) (bool, error) {
 	ctx = auth.ContextClearUserInfo(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local))
 	err := singleton.KubeClient.Get().Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &v1beta1.Application{})
@@ -314,7 +316,7 @@ func hubAppExists(ctx context.Context, namespace, name string) (bool, error) {
 	case err == nil:
 		return true, nil
 	case apierrors.IsNotFound(err):
-		return false, nil
+		return clusterplane.HasRun(ctx, singleton.KubeClient.Get(), client.ObjectKey{Namespace: namespace, Name: name})
 	default:
 		return false, err
 	}

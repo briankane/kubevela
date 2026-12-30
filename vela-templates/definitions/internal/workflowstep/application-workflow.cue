@@ -19,9 +19,11 @@ template: {
 	}
 
 	parameter: {
-		// +usage=What to do. A rollback puts the Application back to its last revision that succeeded
+		// +usage=What to do. A rollback puts the Application back to its last revision that succeeded, or to the one given
 		action: "suspend" | "resume" | "restart" | "terminate" | "rollback"
 		// +usage=The step to suspend, resume or restart from. The whole workflow, if left out or empty
 		step?: string
+		// +usage=The revision to roll back to, by its name or number, such as v3. The last that succeeded, if left out or empty
+		revision?: string
 	}
 }

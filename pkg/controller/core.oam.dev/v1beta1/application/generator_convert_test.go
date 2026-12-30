@@ -35,7 +35,7 @@ func TestBuiltinApplyComponentIsBuiltFromTheApplication(t *testing.T) {
 	app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{
 		Name: "web", Type: "webservice", Properties: &runtime.RawExtension{Raw: []byte(`{"image":"nginx"}`)},
 	}}}}
-	convertors := workflowStepConvertors(app, tenancyctx.Project{})
+	convertors := workflowStepConvertors(app, nil, tenancyctx.Project{})
 
 	for _, typ := range []string{wfTypes.WorkflowStepTypeApplyComponent, wfTypes.WorkflowStepTypeBuiltinApplyComponent} {
 		t.Run(typ, func(t *testing.T) {
@@ -63,6 +63,39 @@ func TestBuiltinApplyComponentIsBuiltFromTheApplication(t *testing.T) {
 			_, err = convert(step)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "convert ["+typ+"]: component  not found", "a step with no properties names no component")
+		})
+	}
+}
+
+// A step that applies a component waits for the steps that apply what the component depends on, whatever they are called.
+func TestAStepWaitsForTheStepsThatApplyItsComponentsDependencies(t *testing.T) {
+	app := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+		{Name: "db", Type: "k8s-objects"}, {Name: "web", Type: "webservice", DependsOn: []string{"db"}}}}}
+	base := func(name, typ, props string) wfTypesv1alpha1.WorkflowStepBase {
+		return wfTypesv1alpha1.WorkflowStepBase{Name: name, Type: typ, Properties: &runtime.RawExtension{Raw: []byte(props)}}
+	}
+	step := func(name, typ, props string) wfTypesv1alpha1.WorkflowStep {
+		return wfTypesv1alpha1.WorkflowStep{WorkflowStepBase: base(name, typ, props)}
+	}
+	web := step("open", "apply-component", `{"component":"web"}`)
+	group := step("all", "step-group", `{}`)
+	group.SubSteps = []wfTypesv1alpha1.WorkflowStepBase{base("data", "apply-component", `{"component":"db"}`), web.WorkflowStepBase}
+	for name, c := range map[string]struct {
+		steps []wfTypesv1alpha1.WorkflowStep
+		want  []string
+	}{
+		"a step of the component's name":    {[]wfTypesv1alpha1.WorkflowStep{step("db", "apply-component", `{"component":"db"}`), web}, []string{"db"}},
+		"a step of another name":            {[]wfTypesv1alpha1.WorkflowStep{step("data", "apply-component", `{"component":"db"}`), web}, []string{"data"}},
+		"each step that applies it":         {[]wfTypesv1alpha1.WorkflowStep{step("eu", "apply-component", `{"component":"db","cluster":"eu"}`), step("us", "builtin-apply-component", `{"component":"db","cluster":"us"}`), web}, []string{"eu", "us"}},
+		"a step beside it in a group":       {[]wfTypesv1alpha1.WorkflowStep{group}, []string{"data"}},
+		"a deploy step before it":           {[]wfTypesv1alpha1.WorkflowStep{step("install", "deploy", `{}`), web}, []string{"install"}},
+		"not a deploy step that is after":   {[]wfTypesv1alpha1.WorkflowStep{web, step("install", "deploy", `{}`)}, []string{"db"}},
+		"what no step applies, by its name": {[]wfTypesv1alpha1.WorkflowStep{web}, []string{"db"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := workflowStepConvertors(app, c.steps, tenancyctx.Project{})["apply-component"](web)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got.DependsOn)
 		})
 	}
 }

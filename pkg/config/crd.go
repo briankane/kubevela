@@ -19,6 +19,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -139,6 +140,13 @@ func PropertiesSecretName(configName string) string { return configName + "-prop
 func IsPropertiesSecretOf(secret *corev1.Secret, configName string) bool {
 	return secret.Annotations[types.AnnotationConfigPropertiesOf] == configName
 }
+
+// AnnotationRequestedBy is who asked the hub for a Config, on it and on its properties Secret, which the Config then owns.
+const AnnotationRequestedBy = "config.oam.dev/requested-by"
+
+// ErrPropertiesSecretKept is a Config deleted by somebody who may not delete the Secret its properties are in, which
+// nothing else will.
+var ErrPropertiesSecretKept = errors.New("the Config is deleted, and the Secret its properties are in stays: somebody who may delete Secrets has to")
 
 // DeletePropertiesSecretOf removes the companion Secret of the named Config, if one of
 // ours stands there; a foreign Secret of the name, or none, is left alone.

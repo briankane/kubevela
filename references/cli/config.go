@@ -29,17 +29,22 @@ import (
 	"github.com/spf13/cobra"
 	"helm.sh/helm/v3/pkg/strvals"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/kubectl/pkg/util/i18n"
 	"k8s.io/kubectl/pkg/util/templates"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/config"
 	pkgUtils "github.com/oam-dev/kubevela/pkg/utils"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 	"github.com/oam-dev/kubevela/references/docgen"
 )
@@ -102,9 +107,24 @@ type TemplateListCommandOptions struct {
 	ConfigMode   string
 }
 
+// What the config commands write.
+var (
+	configs         = configv1alpha1.SchemeGroupVersion.WithResource("configs")
+	configTemplates = configv1alpha1.SchemeGroupVersion.WithResource("configtemplates")
+	applications    = v1beta1.SchemeGroupVersion.WithResource("applications")
+)
+
+// distributing is what it takes to write the Application that distributes a config, and to have the config own it.
+func distributing(ctx context.Context, cli client.Client, namespace, configName string) ([]assume.Need, error) {
+	name := config.DefaultDistributionName(configName)
+	needs, err := writing(ctx, cli, applications, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}, "patch")
+	return append(needs, on("update", applications, namespace, name)), err
+}
+
 // NewTemplateApplyCommand command for creating and updating the config template
 func NewTemplateApplyCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	var options TemplateApplyCommandOptions
+	who := &acting{}
 	cmd := &cobra.Command{
 		Use:   "apply",
 		Short: i18n.T("Apply a config template."),
@@ -125,6 +145,14 @@ func NewTemplateApplyCommand(f velacmd.Factory, streams util.IOStreams) *cobra.C
 			if err != nil {
 				return err
 			}
+			needs, err := writing(cmd.Context(), f.Client(), configTemplates, &configv1alpha1.ConfigTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: options.Namespace, Name: template.Name}}, "update")
+			if err != nil {
+				return err
+			}
+			f, _, err := who.as(cmd, args, NewUI(streams), f, common.Args{Schema: common.Scheme}, needs...)
+			if err != nil {
+				return err
+			}
 			if err := applyConfigTemplateCRD(cmd.Context(), f.Client(), options.Namespace, template); err != nil {
 				return err
 			}
@@ -142,6 +170,7 @@ func NewTemplateApplyCommand(f velacmd.Factory, streams util.IOStreams) *cobra.C
 			return nil
 		},
 	}
+	who.addFlags(cmd)
 	cmd.Flags().StringVarP(&options.File, "file", "f", "", "specify the template file name")
 	cmd.Flags().StringVarP(&options.Name, "name", "", "", "specify the config template name")
 	cmd.Flags().StringVarP(&options.Namespace, "namespace", "n", types.DefaultKubeVelaNS, "specify the namespace of the template")
@@ -248,6 +277,7 @@ func NewTemplateShowCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 
 // NewTemplateDeleteCommand command for deleting the config template
 func NewTemplateDeleteCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
+	who := &acting{}
 	var options TemplateCommandOptions
 	cmd := &cobra.Command{
 		Use:     "delete",
@@ -262,6 +292,10 @@ func NewTemplateDeleteCommand(f velacmd.Factory, streams util.IOStreams) *cobra.
 				return fmt.Errorf("please must provides the template name")
 			}
 			options.Name = args[0]
+			f, _, err := who.as(cmd, args, NewUI(streams), f, common.Args{Schema: common.Scheme}, on("get", configTemplates, options.Namespace, options.Name), on("delete", configTemplates, options.Namespace, options.Name))
+			if err != nil {
+				return err
+			}
 			userInput := &UserInput{
 				Writer: streams.Out,
 				Reader: bufio.NewReader(streams.In),
@@ -302,6 +336,7 @@ func NewTemplateDeleteCommand(f velacmd.Factory, streams util.IOStreams) *cobra.
 		},
 	}
 	cmd.Flags().StringVarP(&options.Namespace, "namespace", "n", types.DefaultKubeVelaNS, "specify the namespace of the template")
+	who.addFlags(cmd)
 	return cmd
 }
 
@@ -447,6 +482,7 @@ func NewListConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Comm
 
 // NewCreateConfigCommand command for creating the config
 func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
+	who := &acting{}
 	var options CreateConfigCommandOptions
 	createConfigExample := templates.Examples(i18n.T(`
 		# Generate a config with the args
@@ -476,6 +512,24 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			namespace, name := ref.Namespace, ref.Name
 			if err := options.parseProperties(args[1:]); err != nil {
 				return err
+			}
+			f := f
+			if !options.DryRun {
+				var needs []assume.Need
+				if len(options.Targets) > 0 {
+					dist, err := distributing(cmd.Context(), f.Client(), options.Namespace, options.Name)
+					if err != nil {
+						return err
+					}
+					needs = dist
+				}
+				own, err := writing(cmd.Context(), f.Client(), configs, &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: options.Namespace, Name: options.Name}}, "update")
+				if err != nil {
+					return err
+				}
+				if f, _, err = who.as(cmd, args, NewUI(streams), f, common.Args{Schema: common.Scheme}, append(needs, own...)...); err != nil {
+					return err
+				}
 			}
 			inf := config.NewConfigFactory(f.Client())
 			configItem, err := inf.ParseConfig(context.Background(), config.NamespacedName{
@@ -593,6 +647,7 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			return nil
 		},
 	}
+	who.addFlags(cmd)
 	cmd.Flags().StringVarP(&options.Template, "template", "t", "", "specify the config template name and namespace")
 	cmd.Flags().StringVarP(&options.File, "file", "f", "", "specify the file name of the config properties")
 	cmd.Flags().StringArrayVarP(&options.Targets, "target", "", []string{}, "this config will be distributed if this flag is set")
@@ -606,6 +661,7 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 // NewDistributeConfigCommand command for distributing the config
 func NewDistributeConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	var options DistributeConfigCommandOptions
+	who := &acting{}
 
 	distributionExample := templates.Examples(i18n.T(`
 		# distribute the config(test-registry) from the vela-system namespace to the default namespace in the local cluster.
@@ -628,9 +684,20 @@ func NewDistributeConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobr
 		},
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			inf := config.NewConfigFactory(f.Client())
 			options.Config = args[0]
 			name := config.DefaultDistributionName(options.Config)
+			needs := []assume.Need{on("get", applications, options.Namespace, name), on("delete", applications, options.Namespace, name)}
+			if !options.Recalled {
+				var err error
+				if needs, err = distributing(cmd.Context(), f.Client(), options.Namespace, options.Config); err != nil {
+					return err
+				}
+			}
+			f, _, err := who.as(cmd, args, NewUI(streams), f, common.Args{Schema: common.Scheme}, needs...)
+			if err != nil {
+				return err
+			}
+			inf := config.NewConfigFactory(f.Client())
 			if options.Recalled {
 				userInput := &UserInput{
 					Writer: streams.Out,
@@ -682,6 +749,7 @@ func NewDistributeConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobr
 			return nil
 		},
 	}
+	who.addFlags(cmd)
 	cmd.Flags().StringArrayVarP(&options.Targets, "target", "t", []string{}, "specify the targets that want to distribute,the format is: <clusterName>/<namespace>")
 	cmd.Flags().StringVarP(&options.Namespace, "namespace", "n", types.DefaultKubeVelaNS, "specify the namespace of the distribution")
 	cmd.Flags().BoolVarP(&options.Recalled, "recall", "r", false, "this field means recalling the configs from all targets.")
@@ -698,6 +766,7 @@ type ConfigDeleteCommandOptions struct {
 // NewDeleteConfigCommand command for deleting the config secret
 func NewDeleteConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	var options ConfigDeleteCommandOptions
+	who := &acting{}
 	cmd := &cobra.Command{
 		Use:   "delete",
 		Short: i18n.T("Delete a config."),
@@ -707,6 +776,15 @@ func NewDeleteConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Name = args[0]
+			distribution := config.DefaultDistributionName(options.Name)
+			needs := []assume.Need{on("get", applications, options.Namespace, distribution)}
+			if err := f.Client().Get(cmd.Context(), client.ObjectKey{Namespace: options.Namespace, Name: distribution}, &v1beta1.Application{}); err == nil {
+				needs = append(needs, on("delete", applications, options.Namespace, distribution))
+			}
+			f, _, err := who.as(cmd, args, NewUI(streams), f, common.Args{Schema: common.Scheme}, append(needs, on("get", configs, options.Namespace, options.Name), on("delete", configs, options.Namespace, options.Name))...)
+			if err != nil {
+				return err
+			}
 			inf := config.NewConfigFactory(f.Client())
 			userInput := &UserInput{
 				Writer: streams.Out,
@@ -749,6 +827,7 @@ func NewDeleteConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 		},
 	}
 	cmd.Flags().StringVarP(&options.Namespace, "namespace", "n", types.DefaultKubeVelaNS, "specify the namespace of the config")
+	who.addFlags(cmd)
 	cmd.Flags().BoolVarP(&options.NotRecall, "not-recall", "", false, "means only deleting the config from the local and do not recall from targets.")
 	return cmd
 }

@@ -92,6 +92,10 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || h.currentAppRev == nil {
 		return nil, nil
 	}
+	if oam.HasRecordOwner(ctx) {
+		// An Operation finds what it migrates by its stored Application.
+		return nil, nil
+	}
 	m := &migrations{ctx: ctx, cli: h.Client, app: h.app, now: h.currentAppRev}
 	if h.apiReader != nil {
 		// A type taken for the one before last would be migrated from in place of the last.

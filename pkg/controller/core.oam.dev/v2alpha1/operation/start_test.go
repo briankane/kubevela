@@ -114,7 +114,7 @@ func newHub(t *testing.T, objs ...client.Object) *hub {
 		defer h.Unlock()
 		h.writes = append(h.writes, request{who, obj.GetNamespace() + "/" + obj.GetName()})
 	}
-	h.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v2alpha1.Operation{}).WithInterceptorFuncs(interceptor.Funcs{
+	h.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).WithStatusSubresource(&v2alpha1.Operation{}, &v1beta1.SpokeCluster{}).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			note(ctx, obj)
 			return c.Create(ctx, obj, opts...)
@@ -319,6 +319,8 @@ func TestPinStepDefinitions(t *testing.T) {
 	_, err = opoperation.PinStepDefinitions(context.Background(), newHub(t, fresh), hubTemplate("fresh"))
 	require.ErrorIs(t, err, oamutil.ErrDefinitionNotRecorded, "a definition its controller has not reached is waited for")
 
+	_, err = opoperation.StepDefinitions(context.Background(), newHub(t), []v2alpha1.OperationStepDefinition{{Type: "a", Namespace: "vela-system", Revision: "a-v1"}}, nil)
+	require.ErrorContains(t, err, "DefinitionRevision vela-system/a-v1, which it started with, is gone")
 }
 
 type countingRunner struct{ wfTypes.TaskRunner }

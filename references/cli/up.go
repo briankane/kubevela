@@ -25,6 +25,7 @@ import (
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	apitypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/kubectl/pkg/util/i18n"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	cmdutil "github.com/oam-dev/kubevela/pkg/cmd/util"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -56,6 +58,8 @@ type UpCommandOptions struct {
 	Wait            bool
 	WaitTimeout     string
 	NamespaceSource string
+
+	body []byte
 }
 
 // Complete fill the args for vela up
@@ -159,9 +163,47 @@ func reschedule(ctx context.Context, cli client.Client, app *v1beta1.Application
 	return nil
 }
 
+// read is the file, read once: it may be stdin.
+func (opt *UpCommandOptions) read() ([]byte, error) {
+	if opt.body == nil {
+		body, err := pkgUtils.ReadRemoteOrLocalPath(opt.File, true)
+		if err != nil {
+			return nil, err
+		}
+		opt.body = body
+	}
+	return opt.body, nil
+}
+
+// needs is what the deploy writes, or nothing for a legacy appfile, which is applied with a client of its own.
+func (opt *UpCommandOptions) needs(ctx context.Context, cli client.Client) ([]assume.Need, error) {
+	applications := v1beta1.SchemeGroupVersion.WithResource("applications")
+	if opt.File == "" {
+		on := assume.Need{Verb: "get", Group: v1beta1.Group, Resource: "applications", Name: opt.AppName, Namespace: opt.Namespace}
+		write := on
+		write.Verb = "update"
+		return []assume.Need{on, write}, nil
+	}
+	body, err := opt.read()
+	if err != nil || common.IsAppfile(body) {
+		return nil, err
+	}
+	app := &v1beta1.Application{}
+	if err := yaml.Unmarshal(body, app); err != nil || app.Name == "" {
+		return nil, nil //nolint:nilerr // the deploy says what is wrong with the file
+	}
+	if app.Namespace == "" {
+		app.Namespace = opt.Namespace
+	}
+	if app.Namespace == "" {
+		app.Namespace = types.DefaultAppNamespace
+	}
+	return writing(ctx, cli, applications, &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: app.Name}}, "patch")
+}
+
 func (opt *UpCommandOptions) deployApplicationFromFile(f velacmd.Factory, cmd *cobra.Command) error {
 	cli := f.Client()
-	body, err := pkgUtils.ReadRemoteOrLocalPath(opt.File, true)
+	body, err := opt.read()
 	if err != nil {
 		return err
 	}
@@ -254,6 +296,7 @@ func NewUpCommand(f velacmd.Factory, order string, c utilcommon.Args, ioStream u
 	o := &UpCommandOptions{
 		WaitTimeout: "300s",
 	}
+	who := &acting{}
 	cmd := &cobra.Command{
 		Use:                   "up",
 		DisableFlagsInUseLine: true,
@@ -272,9 +315,15 @@ func NewUpCommand(f velacmd.Factory, order string, c utilcommon.Args, ioStream u
 			}
 			return nil, cobra.ShellCompDirectiveDefault
 		},
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			o.Complete(f, cmd, args)
 			cmdutil.CheckErr(o.Validate())
+			needs, err := o.needs(cmd.Context(), f.Client())
+			cmdutil.CheckErr(err)
+			f, c, err := who.as(cmd, args, NewUI(util.IOStreams{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr()}), f, c, needs...)
+			if err != nil {
+				return err
+			}
 			cmdutil.CheckErr(o.Run(f, cmd))
 			if o.Debug {
 				dOpts := &debugOpts{}
@@ -302,8 +351,10 @@ func NewUpCommand(f velacmd.Factory, order string, c utilcommon.Args, ioStream u
 					os.Exit(1)
 				}
 			}
+			return nil
 		},
 	}
+	who.addFlags(cmd)
 	cmd.Flags().StringVarP(&o.File, "file", "f", o.File, "The file path for appfile or application. It could be a remote url.")
 	cmd.Flags().StringVarP(&o.PublishVersion, "publish-version", "v", o.PublishVersion, "The publish version for deploying application.")
 	cmd.Flags().StringVarP(&o.RevisionName, "revision", "r", o.RevisionName, "The revision to use for deploying the application, if empty, the current application configuration will be used.")

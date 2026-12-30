@@ -1,0 +1,42 @@
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata:
+  name: blueprint-rollout
+  namespace: '{{ include "systemDefinitionNamespace" . }}'
+  annotations:
+    definition.oam.dev/description: Start a ClusterRollout, which moves the clusters that follow a ClusterBlueprint to one of its revisions, and wait until it is over.
+spec:
+  description: Start a ClusterRollout, which moves the clusters that follow a ClusterBlueprint to one of its revisions, and wait until it is over.
+  attach:
+    scope: None
+  # The rollout is made as whoever starts the Operation, who has to be allowed to update every cluster it moves.
+  runAs:
+    mode: Invoker
+  concurrency: Allow
+  parameters:
+    cue: |
+      parameter: {
+        // +usage=The ClusterBlueprint, in the Operation's namespace
+        blueprint: string
+        // +usage=The ClusterBlueprintRevision to move to. The newest published, if left empty
+        revision: *"" | string
+        // +usage=The ClusterRolloutStrategy to go by. If left empty, every cluster is moved at once, and put back if one is not healthy in time
+        strategy: *"" | string
+        // +usage=Labels of the clusters to move. All that follow the blueprint, if left empty
+        matchLabels: *{} | {[string]: string}
+        // +usage=Move a cluster even where others require it to stay on the version it is on
+        breakRequirements: *false | bool
+      }
+  workflow:
+    steps:
+      - name: rollout
+        type: start-cluster-rollout
+        meta:
+          alias: Roll out the blueprint
+          impact: Disruptive
+        properties:
+          blueprint: $(context.operationParams.blueprint)
+          revision: $(context.operationParams.revision)
+          strategy: $(context.operationParams.strategy)
+          matchLabels: $(context.operationParams.matchLabels)
+          breakRequirements: $(context.operationParams.breakRequirements)

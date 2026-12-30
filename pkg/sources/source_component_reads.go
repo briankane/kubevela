@@ -101,7 +101,7 @@ func (r *sourceResolver) componentReadsFor(ctx context.Context, reads []celengin
 			qualified, _ := m[celengine.QualifiedKey].(map[string]interface{})
 			view = qualified[call]
 		}
-		if _, found := lookupPath(view, path[1:]); !found {
+		if _, found := LookupPath(view, path[1:]); !found {
 			return nil, ComponentReadNotReady{Reason: fmt.Sprintf("waiting for %s: component %q has no such field yet",
 				ref, path[0])}
 		}
@@ -112,10 +112,10 @@ func (r *sourceResolver) componentReadsFor(ctx context.Context, reads []celengin
 	return delivered, nil
 }
 
-// lookupPath follows path through a delivered view. A field that is there but
+// LookupPath follows path through a delivered view. A field that is there but
 // null is there. A segment indexes a list when the value is one, since a read
 // carries indices as decimal text.
-func lookupPath(v interface{}, path []string) (interface{}, bool) {
+func LookupPath(v interface{}, path []string) (interface{}, bool) {
 	if v == nil {
 		return nil, false
 	}

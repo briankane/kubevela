@@ -104,7 +104,7 @@ func newControlled(t *testing.T, st *apicommon.WorkflowStatus, phase kruisev1alp
 
 func (h *controlled) does(action WorkflowAction, step string) (string, error) {
 	as := func(who string) context.Context { return context.WithValue(context.Background(), whoKey{}, who) }
-	return ControlWorkflow(as("account"), as("kubevela"), h.Client, client.ObjectKey{Namespace: "team", Name: "shop"}, action, step)
+	return ControlWorkflow(as("account"), as("kubevela"), h.Client, client.ObjectKey{Namespace: "team", Name: "shop"}, WorkflowControl{Action: action, Step: step})
 }
 
 func (h *controlled) workflow(t *testing.T) *apicommon.WorkflowStatus {

@@ -24,12 +24,13 @@ import (
 	"time"
 
 	"github.com/AlecAivazis/survey/v2"
-	"github.com/gosuri/uitable"
 	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
@@ -39,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	querytypes "github.com/oam-dev/kubevela/pkg/utils/types"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
@@ -50,7 +52,9 @@ func NewWorkflowCommand(c common.Args, order string, ioStreams cmdutil.IOStreams
 	cmd := &cobra.Command{
 		Use:   "workflow",
 		Short: "Operate application delivery workflow.",
-		Long:  "Operate the Workflow during Application Delivery. Note that workflow command is both valid for Application Workflow and WorkflowRun(expect for [restart, rollout] command, they're only valid for Application Workflow). The command will try to find the Application first, if not found, it will try to find WorkflowRun. You can also specify the resource type by using --type flag.",
+		Long: "Operate the workflow of an Application, or a WorkflowRun. A name is looked for among Applications first, then among " +
+			"WorkflowRuns; --type says which. Rolling back and scheduling a restart are for Applications only. Where you may not change an " +
+			"Application yourself, the command runs the Operation that does the same, if you may.",
 		Annotations: map[string]string{
 			types.TagCommandType:  types.TypeCD,
 			types.TagCommandOrder: order,
@@ -70,122 +74,8 @@ func NewWorkflowCommand(c common.Args, order string, ioStreams cmdutil.IOStreams
 		NewWorkflowLogsCommand(c, ioStreams, wargs),
 		NewWorkflowDebugCommand(c, ioStreams, wargs),
 		NewWorkflowListCommand(c, ioStreams, wargs),
+		NewWorkflowShowCommand(c, ioStreams, wargs),
 	)
-	return cmd
-}
-
-// NewWorkflowSuspendCommand create workflow suspend command
-func NewWorkflowSuspendCommand(_ common.Args, _ cmdutil.IOStreams, wargs *WorkflowArgs) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "suspend",
-		Short:   "Suspend a workflow.",
-		Long:    "Suspend a workflow in cluster.",
-		Example: "vela workflow suspend <workflow-name>",
-		PreRun:  wargs.checkWorkflowNotComplete(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
-				return err
-			}
-			if wargs.StepName != "" {
-				return wargs.StepOperator.Suspend(ctx, wargs.StepName)
-			}
-			return wargs.Operator.Suspend(ctx)
-		},
-	}
-	addNamespaceAndEnvArg(cmd)
-	cmd.Flags().StringVarP(&wargs.StepName, "step", "s", "", "specify the step name in the workflow")
-	cmd.Flags().StringVarP(&wargs.Type, "type", "t", "", "the type of the resource, support: [app, workflow]")
-	return cmd
-}
-
-// NewWorkflowResumeCommand create workflow resume command
-func NewWorkflowResumeCommand(_ common.Args, _ cmdutil.IOStreams, wargs *WorkflowArgs) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "resume",
-		Short:   "Resume a suspend workflow.",
-		Long:    "Resume a suspend workflow in cluster.",
-		Example: "vela workflow resume <workflow-name>",
-		PreRun:  wargs.checkWorkflowNotComplete(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
-				return err
-			}
-			if wargs.StepName != "" {
-				return wargs.StepOperator.Resume(ctx, wargs.StepName)
-			}
-			return wargs.Operator.Resume(ctx)
-		},
-	}
-	addNamespaceAndEnvArg(cmd)
-	cmd.Flags().StringVarP(&wargs.StepName, "step", "s", "", "specify the step name in the workflow")
-	cmd.Flags().StringVarP(&wargs.Type, "type", "t", "", "the type of the resource, support: [app, workflow]")
-	return cmd
-}
-
-// NewWorkflowTerminateCommand create workflow terminate command
-func NewWorkflowTerminateCommand(_ common.Args, _ cmdutil.IOStreams, wargs *WorkflowArgs) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "terminate",
-		Short:   "Terminate a workflow.",
-		Long:    "Terminate a workflow in cluster.",
-		Example: "vela workflow terminate <workflow-name>",
-		PreRun:  wargs.checkWorkflowNotComplete(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
-				return err
-			}
-			return wargs.Operator.Terminate(ctx)
-		},
-	}
-	addNamespaceAndEnvArg(cmd)
-	cmd.Flags().StringVarP(&wargs.Type, "type", "t", "", "the type of the resource, support: [app, workflow]")
-	return cmd
-}
-
-// NewWorkflowRestartCommand create workflow restart command
-func NewWorkflowRestartCommand(_ common.Args, _ cmdutil.IOStreams, wargs *WorkflowArgs) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "restart",
-		Short:   "Restart a workflow.",
-		Long:    "Restart a workflow in cluster.",
-		Example: "vela workflow restart <workflow-name>",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
-				return err
-			}
-			if wargs.StepName != "" {
-				return wargs.StepOperator.Restart(ctx, wargs.StepName)
-			}
-			return wargs.Operator.Restart(ctx)
-		},
-	}
-	addNamespaceAndEnvArg(cmd)
-	cmd.Flags().StringVarP(&wargs.StepName, "step", "s", "", "specify the step name in the workflow")
-	cmd.Flags().StringVarP(&wargs.Type, "type", "t", "", "the type of the resource, support: [app, workflow]")
-	return cmd
-}
-
-// NewWorkflowRollbackCommand create workflow rollback command
-func NewWorkflowRollbackCommand(_ common.Args, _ cmdutil.IOStreams, wargs *WorkflowArgs) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "rollback",
-		Short:   "Rollback an application workflow to the latest revision.",
-		Long:    "Rollback an application workflow to the latest revision.",
-		Example: "vela workflow rollback <application-name>",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
-				return err
-			}
-			return wargs.Operator.Rollback(ctx)
-		},
-	}
-	addNamespaceAndEnvArg(cmd)
-	cmd.Flags().StringVarP(&wargs.Type, "type", "t", "", "the type of the resource, support: [app, workflow]")
 	return cmd
 }
 
@@ -201,8 +91,8 @@ func NewWorkflowLogsCommand(c common.Args, ioStream cmdutil.IOStreams, wargs *Wo
 			if err != nil {
 				return err
 			}
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
+			ctx := contextOf(cmd)
+			if err := wargs.openPicked(ctx, cmd, args, ioStream); err != nil {
 				return err
 			}
 			return wargs.printStepLogs(ctx, cli, ioStream)
@@ -225,14 +115,16 @@ func NewWorkflowDebugCommand(c common.Args, ioStream cmdutil.IOStreams, wargs *W
 		Short:   "Debug workflow steps",
 		Long:    "Debug workflow steps",
 		Example: "vela workflow debug <workflow-name>",
-		PreRun:  wargs.checkDebugMode(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cli, err := c.GetClient()
 			if err != nil {
 				return err
 			}
-			ctx := context.Background()
-			if err := wargs.getWorkflowInstance(ctx, cmd, args); err != nil {
+			ctx := contextOf(cmd)
+			if err := wargs.openPicked(ctx, cmd, args, ioStream); err != nil {
+				return err
+			}
+			if err := wargs.notInDebugMode(); err != nil {
 				return err
 			}
 			dOpts.opts = wargs.getWorkflowSteps()
@@ -245,91 +137,6 @@ func NewWorkflowDebugCommand(c common.Args, ioStream cmdutil.IOStreams, wargs *W
 	cmd.Flags().StringVarP(&wargs.Type, "type", "t", "", "the type of the resource, support: [app, workflow]")
 	addNamespaceAndEnvArg(cmd)
 	return cmd
-}
-
-// NewWorkflowListCommand create workflow list command
-func NewWorkflowListCommand(c common.Args, ioStream cmdutil.IOStreams, _ *WorkflowArgs) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:     "list",
-		Short:   "List running workflows",
-		Long:    "List running workflows",
-		Example: "vela workflow list",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cli, err := c.GetClient()
-			if err != nil {
-				return err
-			}
-			namespace, err := GetFlagNamespace(cmd, c)
-			if err != nil {
-				return err
-			}
-			if namespace == "" {
-				namespace, err = GetNamespaceFromEnv(cmd, c)
-				if err != nil {
-					return err
-				}
-			}
-			if AllNamespace {
-				namespace = ""
-			}
-			ctx := context.Background()
-			return printWorkflowList(ctx, cli, namespace, ioStream)
-		},
-	}
-	cmd.Flags().BoolVarP(&AllNamespace, "all-namespaces", "A", false, "If true, check the specified action in all namespaces.")
-	addNamespaceAndEnvArg(cmd)
-	return cmd
-}
-
-func printWorkflowList(ctx context.Context, c client.Reader, namespace string, ioStream cmdutil.IOStreams) error {
-	table, err := buildWorkflowListTable(ctx, c, namespace)
-	if err != nil {
-		return err
-	}
-	ioStream.Info(table.String())
-	return nil
-}
-
-func buildWorkflowListTable(ctx context.Context, c client.Reader, namespace string) (*uitable.Table, error) {
-	table := newUITable()
-	header := []interface{}{"NAME", "TYPE", "PHASE", "START-TIME", "END-TIME"}
-	if AllNamespace {
-		header = append([]interface{}{"NAMESPACE"}, header...)
-	}
-	table.AddRow(header...)
-	applist := v1beta1.ApplicationList{}
-	if err := c.List(ctx, &applist, client.InNamespace(namespace)); err != nil {
-		return nil, errors.WithMessage(err, "unable to list application workflows")
-	}
-
-	for _, a := range applist.Items {
-		status := a.Status.Workflow
-		if a.Status.Workflow != nil {
-			if AllNamespace {
-				table.AddRow(a.Namespace, a.Name, "Application", status.Phase, status.StartTime, status.EndTime)
-			} else {
-				table.AddRow(a.Name, "Application", status.Phase, status.StartTime, status.EndTime)
-			}
-		}
-	}
-
-	wrList := workflowv1alpha1.WorkflowRunList{}
-
-	if err := c.List(ctx, &wrList, client.InNamespace(namespace)); err != nil {
-		return nil, errors.WithMessage(err, "unable to list workflowruns")
-	}
-
-	for _, w := range wrList.Items {
-		status := w.Status
-		if status.Phase != "" {
-			if AllNamespace {
-				table.AddRow(w.Namespace, w.Name, "WorkflowRun", status.Phase, status.StartTime, status.EndTime)
-			} else {
-				table.AddRow(w.Name, "WorkflowRun", status.Phase, status.StartTime, status.EndTime)
-			}
-		}
-	}
-	return table, nil
 }
 
 // WorkflowArgs is the args for workflow command
@@ -358,21 +165,22 @@ const (
 
 func (w *WorkflowArgs) getWorkflowInstance(ctx context.Context, cmd *cobra.Command, args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("please specify the name of application/workflow")
+		return ui.Usagef("please specify the name of application/workflow")
 	}
-	name := args[0]
-	namespace, err := GetFlagNamespace(cmd, w.Args)
+	namespace, err := operationNamespace(cmd, w.Args)
 	if err != nil {
 		return err
 	}
-	if namespace == "" {
-		namespace, err = GetNamespaceFromEnv(cmd, w.Args)
-		if err != nil {
-			return err
-		}
-	}
 	cli, err := w.Args.GetClient()
 	if err != nil {
+		return err
+	}
+	return w.load(ctx, cli, namespace, args[0])
+}
+
+// load reads the Application or the WorkflowRun of that name, whichever Type says, or the Application first.
+func (w *WorkflowArgs) load(ctx context.Context, cli client.Client, namespace, name string) error {
+	if err := w.find(ctx, cli, namespace, name); err != nil {
 		return err
 	}
 	config, err := w.Args.GetConfig()
@@ -380,37 +188,40 @@ func (w *WorkflowArgs) getWorkflowInstance(ctx context.Context, cmd *cobra.Comma
 		return err
 	}
 	config.Wrap(pkgmulticluster.NewTransportWrapper())
-	switch w.Type {
-	case "":
-		app := &v1beta1.Application{}
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, app); err == nil {
-			w.Type = instanceTypeApplication
-			w.App = app
-		} else {
-			wr := &workflowv1alpha1.WorkflowRun{}
-			if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, wr); err == nil {
-				w.Type = instanceTypeWorkflowRun
-				w.WorkflowRun = wr
-			}
-		}
-		if w.Type == "" {
-			return fmt.Errorf("can't find application or workflowrun %s", name)
-		}
-	case instanceTypeApplication:
-		app := &v1beta1.Application{}
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, app); err != nil {
-			return err
-		}
-		w.App = app
-	case instanceTypeWorkflowRun:
-		wr := &workflowv1alpha1.WorkflowRun{}
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, wr); err != nil {
-			return err
-		}
-		w.WorkflowRun = wr
-	default:
-	}
 	return w.generateWorkflowInstance(ctx, cli)
+}
+
+func (w *WorkflowArgs) find(ctx context.Context, cli client.Client, namespace, name string) error {
+	key := client.ObjectKey{Namespace: namespace, Name: name}
+	app, run := &v1beta1.Application{}, &workflowv1alpha1.WorkflowRun{}
+	switch w.Type {
+	case instanceTypeApplication:
+		w.App = app
+		return cli.Get(ctx, key, app)
+	case instanceTypeWorkflowRun:
+		w.WorkflowRun = run
+		return cli.Get(ctx, key, run)
+	case "":
+	default:
+		return ui.Usagef("--type %s is not one of %s, %s", w.Type, instanceTypeApplication, instanceTypeWorkflowRun)
+	}
+	noApp := cli.Get(ctx, key, app)
+	if noApp == nil {
+		w.Type, w.App = instanceTypeApplication, app
+		return nil
+	}
+	noRun := cli.Get(ctx, key, run)
+	if noRun == nil {
+		w.Type, w.WorkflowRun = instanceTypeWorkflowRun, run
+		return nil
+	}
+	// One that may not be read is not one that is missing.
+	for _, err := range []error{noApp, noRun} {
+		if !kerrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+			return errors.Wrapf(err, "look for %s", name)
+		}
+	}
+	return fmt.Errorf("can't find application or workflowrun %s", name)
 }
 
 func (w *WorkflowArgs) generateWorkflowInstance(ctx context.Context, cli client.Client) error {
@@ -461,7 +272,7 @@ func (w *WorkflowArgs) generateWorkflowInstance(ctx context.Context, cli client.
 				return err
 			}
 			steps = workflow.Steps
-		} else {
+		} else if w.WorkflowRun.Spec.WorkflowSpec != nil {
 			steps = w.WorkflowRun.Spec.WorkflowSpec.Steps
 		}
 		if w.WorkflowRun.Annotations != nil {
@@ -657,32 +468,25 @@ func podsOf(ctx context.Context, cli client.Client, resources []wfTypes.Resource
 	return out, nil
 }
 
-func (w *WorkflowArgs) checkWorkflowNotComplete() func(cmd *cobra.Command, args []string) {
-	return func(cmd *cobra.Command, args []string) {
-		if err := w.getWorkflowInstance(context.Background(), cmd, args); err != nil {
-			return
-		}
-		if w.WorkflowInstance.Status.Phase == workflowv1alpha1.WorkflowStateSucceeded {
-			cmd.Printf("%s workflow not allowed because application %s is running\n", cmd.Use, args[0])
-			os.Exit(1)
-		}
-	}
-}
-
 func (w *WorkflowArgs) checkDebugMode() func(cmd *cobra.Command, args []string) {
 	return func(cmd *cobra.Command, args []string) {
 		if err := w.getWorkflowInstance(context.Background(), cmd, args); err != nil {
 			return
 		}
-		if !w.WorkflowInstance.Debug {
-			msg := ""
-			if w.Type == instanceTypeApplication {
-				msg = "please make sure your application have the debug policy, you can add the debug policy by using `vela up -f <app.yaml> --debug"
-			} else {
-				msg = "please make sure your workflow have the debug annotation [workflowrun.oam.dev/debug:true] then re-run the workflow"
-			}
-			cmd.Printf("workflow %s is not in debug mode, %s\n", w.WorkflowInstance.Name, msg)
+		if err := w.notInDebugMode(); err != nil {
+			cmd.Println(err)
 			os.Exit(1)
 		}
 	}
+}
+
+func (w *WorkflowArgs) notInDebugMode() error {
+	if w.WorkflowInstance.Debug {
+		return nil
+	}
+	msg := "please make sure your workflow have the debug annotation [workflowrun.oam.dev/debug:true] then re-run the workflow"
+	if w.Type == instanceTypeApplication {
+		msg = "please make sure your application have the debug policy, you can add the debug policy by using `vela up -f <app.yaml> --debug`"
+	}
+	return fmt.Errorf("workflow %s is not in debug mode, %s", w.WorkflowInstance.Name, msg)
 }

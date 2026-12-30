@@ -65,6 +65,7 @@ const (
 	labelStepScopePrefix      = "scope.oam.dev/"
 	labelStepScopeOperation   = labelStepScopePrefix + "operation"
 	labelStepScopeApplication = labelStepScopePrefix + "application"
+	labelStepScopeRollout     = labelStepScopePrefix + "cluster-rollout"
 )
 
 // TemplateValidator admits an OperationTemplate only if its parameters and selector can be read, each step runs in
@@ -316,8 +317,10 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 	}
 	if asProject {
 		a := (&application.ValidatingHandler{Client: v.Client}).ValidateAccess(ctx, app)
-		errs, warnings = a.Errs, a.Warnings
-		reader = a.Client()
+		if len(a.Errs) > 0 {
+			return a.Errs, a.Warnings, nil
+		}
+		reader, warnings = a.Client(), a.Warnings
 	}
 	ctx = oamutil.SetNamespaceInCtx(ctx, tmpl.Namespace)
 	check := func(typ string, at *field.Path) error {
@@ -337,7 +340,7 @@ func (v *TemplateValidator) steps(ctx context.Context, author authnv1.UserInfo, 
 			return nil
 		}
 		if !runsInOperations(def.Labels) {
-			errs = append(errs, field.Forbidden(at, fmt.Sprintf("WorkflowStepDefinition %s runs in Applications only", typ)))
+			errs = append(errs, field.Forbidden(at, fmt.Sprintf("WorkflowStepDefinition %s does not run in Operations", typ)))
 		}
 		if asProject {
 			return nil
@@ -438,5 +441,5 @@ func runsInOperations(labels map[string]string) bool {
 	if labels[labelStepScopeOperation] == "true" || strings.EqualFold(labels[labelStepScope], "Operation") {
 		return true
 	}
-	return labels[labelStepScopeApplication] != "true" && !strings.EqualFold(labels[labelStepScope], "Application")
+	return labels[labelStepScopeApplication] != "true" && labels[labelStepScopeRollout] != "true" && !strings.EqualFold(labels[labelStepScope], "Application")
 }
