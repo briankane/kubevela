@@ -1,0 +1,124 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package resourcekeeper
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+func TestWhatWaitsIsNeitherDeletedNorLetGoOf(t *testing.T) {
+	ctx, now := context.Background(), metav1.Now()
+	var orphan v1alpha1.GarbageCollectPropagation = v1alpha1.GarbageCollectPropagationOrphan
+	object := func(name string, change func(*corev1.ConfigMap)) *corev1.ConfigMap {
+		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: name, Labels: map[string]string{oam.LabelAppName: "shop", oam.LabelAppNamespace: "team"}}}
+		if change != nil {
+			change(cm)
+		}
+		return cm
+	}
+	record := func(name string) v1beta1.ManagedResource {
+		mr := v1beta1.ManagedResource{}
+		mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Component = "v1", "ConfigMap", "team", name, name
+		return mr
+	}
+	kept := record("kept")
+	kept.SkipGC = true
+	tracker := func(name string, going bool, of ...v1beta1.ManagedResource) *v1beta1.ResourceTracker {
+		rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: name, Finalizers: []string{resourcetracker.Finalizer}}}
+		if going {
+			rt.DeletionTimestamp = &now
+		}
+		rt.Spec.ManagedResources = of
+		return rt
+	}
+	was := tracker("v1", true, record("db"), record("web"), record("there"), record("shared"), kept, record("orphaned"), record("migrated"), record("missing"), record("another"), record("going"))
+	is := tracker("v2", false, record("there"))
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(was, is, object("db", nil), object("web", nil), object("there", nil), object("kept", nil), object("orphaned", nil), object("migrated", nil),
+		object("shared", func(cm *corev1.ConfigMap) {
+			cm.Annotations = map[string]string{oam.AnnotationAppSharedBy: "team/shop,team/store"}
+		}),
+		object("another", func(cm *corev1.ConfigMap) { cm.Labels[oam.LabelAppName] = "store" }),
+		object("going", func(cm *corev1.ConfigMap) { cm.DeletionTimestamp, cm.Finalizers = &now, []string{"x/y"} })).Build()
+	owner := newAppOwner(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team"}})
+	collect := func(wait WaitGCOption) (bool, error) {
+		h := &resourceKeeper{Client: cli, owner: owner, cache: newResourceCache(cli, owner), _historyRTs: []*v1beta1.ResourceTracker{was}, _currentRT: is,
+			policies: Policies{GarbageCollect: &v1alpha1.GarbageCollectPolicySpec{Rules: []v1alpha1.GarbageCollectPolicyRule{{
+				Selector: v1alpha1.ResourcePolicyRuleSelector{ResourceNames: []string{"orphaned"}}, Propagation: &orphan}}}}}
+		finished, _, err := h.garbageCollect(ctx, newGCConfig(wait, DisableLegacyGCOption{},
+			KeepGCOption(func(_ *v1beta1.ResourceTracker, mr v1beta1.ManagedResource, _ client.Object) (bool, error) {
+				return mr.Name == "migrated", nil
+			})))
+		return finished, err
+	}
+	there := func(name string) *corev1.ConfigMap {
+		cm := &corev1.ConfigMap{}
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: "team", Name: name}, cm); kerrors.IsNotFound(err) {
+			return nil
+		} else {
+			require.NoError(t, err)
+		}
+		return cm
+	}
+
+	_, err := collect(func(resourcetracker.Trackers, []Doomed) (func(v1beta1.ManagedResource) bool, error) {
+		return nil, errors.New("cannot tell")
+	})
+	require.ErrorContains(t, err, "cannot tell")
+	require.NotNil(t, there("web"), "nothing goes while nobody can tell")
+
+	var doomed []string
+	held := func(trackers resourcetracker.Trackers, of []Doomed) (func(v1beta1.ManagedResource) bool, error) {
+		require.Equal(t, "v2", trackers.Current.Name)
+		doomed = nil
+		for _, d := range of {
+			require.Equal(t, "v1", d.Tracker.Name)
+			require.Equal(t, d.Resource.Name, d.Object.GetName())
+			doomed = append(doomed, d.Resource.Name)
+		}
+		return func(mr v1beta1.ManagedResource) bool { return mr.Name == "db" }, nil
+	}
+	finished, err := collect(held)
+	require.NoError(t, err)
+	require.False(t, finished)
+	require.Equal(t, []string{"db", "web"}, doomed, "what stays, is let go of, or is gone, is lost by nobody")
+	require.Nil(t, there("web"))
+	require.Equal(t, "shop", there("db").Labels[oam.LabelAppName], "it is still the Application's")
+
+	finished, err = collect(held)
+	require.NoError(t, err)
+	require.False(t, finished, "its tracker stays for as long as it waits")
+	require.NotNil(t, there("db"))
+
+	_, err = collect(func(resourcetracker.Trackers, []Doomed) (func(v1beta1.ManagedResource) bool, error) { return nil, nil })
+	require.NoError(t, err)
+	require.Nil(t, there("db"))
+}
