@@ -219,8 +219,8 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 // RegisterValidatingHandler registers SourceDefinition validation with the webhook server.
 func RegisterValidatingHandler(mgr manager.Manager) {
 	server := mgr.GetWebhookServer()
-	server.Register("/validating-core-oam-dev-v1beta1-sourcedefinitions", &webhook.Admission{Handler: &ValidatingHandler{
+	server.Register("/validating-core-oam-dev-v1beta1-sourcedefinitions", &webhook.Admission{Handler: &webhookutils.FunctionAccess{Kind: "source", Client: mgr.GetClient(), Handler: &ValidatingHandler{
 		Client:  mgr.GetClient(),
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
-	}})
+	}}})
 }

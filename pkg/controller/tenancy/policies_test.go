@@ -133,7 +133,7 @@ func TestAProjectsMarksAreTheControllers(t *testing.T) {
 			Spec: v1alpha1.ProjectSpec{Members: []v1alpha1.Member{{Subject: lee, Role: v1alpha1.ProjectRoleAdmin}}}})
 	e.reconcile()
 	c := e.as("lee")
-	change := func(f func(*v1alpha1.Project)) error {
+	change := func(f func(*v1alpha1.Project), opts ...client.UpdateOption) error {
 		p := &v1alpha1.Project{}
 		if err := c.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, p); err != nil {
 			return err
@@ -142,11 +142,12 @@ func TestAProjectsMarksAreTheControllers(t *testing.T) {
 			p.Annotations = map[string]string{}
 		}
 		f(p)
-		return c.Update(ctx, p)
+		return c.Update(ctx, p, opts...)
 	}
+	// Dry runs, since one let through before the API server has the policies would leave nothing for the next try to change.
 	for key, value := range map[string]string{tenancy.AnnotationEndWith: "Delete", tenancy.AnnotationMovedTo: "elsewhere", tenancy.AnnotationReleased: "[]"} {
 		refused(t, key, "KubeVela's to write", func() error {
-			return change(func(p *v1alpha1.Project) { p.Annotations[key] = value })
+			return change(func(p *v1alpha1.Project) { p.Annotations[key] = value }, client.DryRunAll)
 		})
 	}
 	require.NoError(t, change(func(p *v1alpha1.Project) { p.Annotations["example.com/note"], p.Spec.Description = "mine", "ours" }))
