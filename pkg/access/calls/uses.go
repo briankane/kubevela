@@ -32,6 +32,7 @@ import (
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -115,11 +116,22 @@ func NewLibrary(external []cuev1alpha1.Package) *Library {
 	return &Library{external: newPackageSet(built...)}
 }
 
+// composition is a component run rather than rendered, with a compiler of its own.
+const composition v1alpha1.LocalDefinitionKind = v1alpha1.LocalDefinitionKind(v1beta1.ComponentTypeComposition)
+
+// KindOf is what Uses is asked with for a definition of kind whose spec.type is typ.
+func KindOf(kind v1alpha1.LocalDefinitionKind, typ string) v1alpha1.LocalDefinitionKind {
+	if kind == "component" && typ == string(v1beta1.ComponentTypeComposition) {
+		return composition
+	}
+	return kind
+}
+
 // setsFor are the sets a definition of kind is read with: its own compiler's first, since a package can name a function
 // differently in each, then the rest for one its own does not carry.
 func (l *Library) setsFor(kind v1alpha1.LocalDefinitionKind) []*packageSet {
 	all := builtinPackageSets()
-	first := map[v1alpha1.LocalDefinitionKind]int{"workflowstep": workflowSet, "source": sourceSet, "policy": tenantPolicySet}[kind]
+	first := map[v1alpha1.LocalDefinitionKind]int{"workflowstep": workflowSet, "source": sourceSet, "policy": tenantPolicySet, composition: compositionSet}[kind]
 	return append(append([]*packageSet{all[first]}, all...), l.external)
 }
 

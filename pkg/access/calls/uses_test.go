@@ -26,6 +26,7 @@ import (
 
 	cuev1alpha1 "github.com/kubevela/pkg/apis/cue/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 )
@@ -119,4 +120,22 @@ func TestUsesAreNamedAsTheKindsCompilerNamesThem(t *testing.T) {
 	step := "import \"vela/http\"\nx: http.#HTTPGet & {$params: {url: \"u\"}}"
 	require.Equal(t, "[vela/http.#HTTPDo (through vela/http.#HTTPGet)]", fmt.Sprint(lib.Uses("workflowstep", step)))
 	require.Equal(t, "[vela/http.#Do (through vela/http.#Get)]", fmt.Sprint(lib.Uses("workflowstep", get)), "one its own package has not is named by the package that has it")
+}
+
+// A composition reads and writes with its own compiler's packages, not a rendered component's.
+func TestACompositionsUses(t *testing.T) {
+	template := `import (
+	"vela/composition"
+	"vela/config"
+	"vela/http"
+)
+parameter: name: string
+#read: seen: composition.#Observe & {#get: http.#Get & {$params: url: "u"}, desired: {}}
+#apply: {
+	creds: config.#ReadConfig & {$params: {name: "c", namespace: "n"}}
+	made: http.#Post & {$params: url: "u"}
+	kept: composition.#Record & {$params: {}}
+}`
+	require.Equal(t, "[vela/http.#Do (through vela/http.#Get) vela/config.#ReadConfig]", fmt.Sprint(calls.NewLibrary(nil).Uses(calls.KindOf("component", "composition"), template)))
+	require.Equal(t, v1alpha1.LocalDefinitionKind("component"), calls.KindOf("component", ""))
 }
