@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
@@ -66,7 +67,8 @@ func (c withoutIndexes) List(ctx context.Context, list client.ObjectList, opts .
 	return c.Client.List(ctx, list, &asked)
 }
 
-// PastCache is cli reading from live, which has no cache, what cli would read from its own.
+// PastCache is cli reading from live, which has no cache and only the hub, what cli would read from its own. It keeps none of
+// what other clusters have, so it reads those itself.
 func PastCache(cli client.Client, live client.Reader) client.Client {
 	return WithoutIndexes(pastCache{Client: cli, live: live})
 }
@@ -78,10 +80,17 @@ type pastCache struct {
 
 // Get implements client.Reader.
 func (c pastCache) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
-	return c.live.Get(ctx, key, obj, opts...)
+	return c.reader(ctx).Get(ctx, key, obj, opts...)
 }
 
 // List implements client.Reader.
 func (c pastCache) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
-	return c.live.List(ctx, list, opts...)
+	return c.reader(ctx).List(ctx, list, opts...)
+}
+
+func (c pastCache) reader(ctx context.Context) client.Reader {
+	if in := multicluster.ClusterNameInContext(ctx); in != "" && in != multicluster.ClusterLocalName {
+		return c.Client
+	}
+	return c.live
 }

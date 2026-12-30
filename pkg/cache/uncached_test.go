@@ -21,12 +21,14 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -69,4 +71,23 @@ func TestAClientWithNoCacheListsByLabelWhatTheCacheListsByIndex(t *testing.T) {
 	require.NoError(t, cli.List(ctx, &v1beta1.ApplicationList{}, client.InNamespace("team")))
 	require.Equal(t, client.ListOptions{Namespace: "team"}, asked, "any other list is asked for as it was")
 	require.Error(t, cli.List(ctx, &v1beta1.ApplicationList{}, index), "Applications have no such index")
+}
+
+func TestPastTheCacheIsStillTheClusterAskedFor(t *testing.T) {
+	named := func(name string) client.Client {
+		return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "db", Labels: map[string]string{"in": name}}}).Build()
+	}
+	// A client reads another cluster past its cache itself. The API reader has only the hub.
+	cli := PastCache(named("client"), named("live"))
+	for cluster, want := range map[string]string{"": "live", multicluster.ClusterLocalName: "live", "eu": "client"} {
+		ctx := context.Background()
+		if cluster != "" {
+			ctx = multicluster.ContextWithClusterName(ctx, cluster)
+		}
+		cm, all := &corev1.ConfigMap{}, &corev1.ConfigMapList{}
+		require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "team", Name: "db"}, cm))
+		require.Equal(t, want, cm.Labels["in"], cluster)
+		require.NoError(t, cli.List(ctx, all))
+		require.Equal(t, want, all.Items[0].Labels["in"], cluster)
+	}
 }
