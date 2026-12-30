@@ -34,6 +34,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/appstatus"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 	velaerrors "github.com/oam-dev/kubevela/pkg/utils/errors"
 )
 
@@ -202,18 +203,13 @@ func enabledAddons(ctx context.Context, cli client.Client, systemNamespace strin
 		return nil, false, fmt.Errorf("list addon applications in %s: %w", systemNamespace, err)
 	}
 	addons := []AddonSummary{}
-	for i := range list.Items {
-		app := &list.Items[i]
-		name := app.Labels[oam.LabelAddonName]
-		if name == "" {
-			continue
-		}
+	for _, app := range addonutil.AddonApplications(list.Items) {
 		clusters := map[string]bool{}
 		for _, r := range app.Status.AppliedResources {
 			clusters[clusterName(r.Cluster)] = true
 		}
 		a := AddonSummary{
-			Name:        name,
+			Name:        app.Labels[oam.LabelAddonName],
 			Version:     app.Labels[oam.LabelAddonVersion],
 			Registry:    app.Labels[oam.LabelAddonRegistry],
 			Phase:       string(app.Status.Phase),
