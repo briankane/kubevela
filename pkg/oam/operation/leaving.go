@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -30,7 +31,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 )
 
@@ -61,6 +66,17 @@ func ComponentRemovals(ctx context.Context, cli client.Reader) ([]*v2alpha1.Oper
 // PickComponentRemoval is the one of all, which are for the removal of components, for one of type typ, or nil. The platform's
 // own goes before one that a crate or an addon installed.
 func PickComponentRemoval(all []*v2alpha1.OperationTemplate, typ string) (*v2alpha1.OperationTemplate, error) {
+	found := componentRemovalsFor(all, typ)
+	if len(found) > 1 {
+		return nil, severalFor(found, componentOf(typ))
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	return found[0], nil
+}
+
+func componentRemovalsFor(all []*v2alpha1.OperationTemplate, typ string) []*v2alpha1.OperationTemplate {
 	var own, theirs []*v2alpha1.OperationTemplate
 	for _, t := range all {
 		switch {
@@ -71,17 +87,53 @@ func PickComponentRemoval(all []*v2alpha1.OperationTemplate, typ string) (*v2alp
 			own = append(own, t)
 		}
 	}
-	found := own
-	if len(found) == 0 {
-		found = theirs
+	if len(own) == 0 {
+		return theirs
 	}
-	if len(found) > 1 {
-		return nil, severalFor(found, componentOf(typ))
+	return own
+}
+
+// LeavingHoldersOf are the templates that hold what app's status says is leaving: those of the Operations, or those for its type
+// where there is no Operation yet.
+func LeavingHoldersOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) ([]*v2alpha1.OperationTemplate, error) {
+	var all, out []*v2alpha1.OperationTemplate
+	add := func(of ...*v2alpha1.OperationTemplate) {
+		for _, t := range of {
+			if !slices.ContainsFunc(out, func(o *v2alpha1.OperationTemplate) bool { return o.Name == t.Name }) {
+				out = append(out, t)
+			}
+		}
 	}
-	if len(found) == 0 {
-		return nil, nil
+	for _, l := range app.Status.Leaving {
+		op := &v2alpha1.Operation{}
+		if l.Operation != "" {
+			err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: l.Operation}, op)
+			if err != nil && !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			if err == nil {
+				if RemovalLetGo(op) {
+					continue
+				}
+				tmpl, err := TemplateOf(ctx, cli, op.Namespace, op)
+				if client.IgnoreNotFound(err) != nil {
+					return nil, err
+				}
+				if err == nil {
+					add(tmpl)
+				}
+				continue
+			}
+		}
+		if all == nil {
+			var err error
+			if all, err = ComponentRemovals(ctx, cli); err != nil {
+				return nil, err
+			}
+		}
+		add(componentRemovalsFor(all, l.Type)...)
 	}
-	return found[0], nil
+	return out, nil
 }
 
 // RemovesType reports whether a template with attach is for the removal of a component of type typ.
@@ -151,4 +203,118 @@ func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application)
 		}
 	}
 	return out, nil
+}
+
+// HoldLeaving is how the removal of left stands with its Operation, which it starts if one of templates is for it. ops are what
+// LeavingOf gives, to which it adds that. made is when the newest of what left has was created: what an Operation let go before
+// then was there before.
+func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, made metav1.Time, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, string, error) {
+	op := NewLeaving("", app, left, 0)
+	for again := 1; ops[op.Name] != nil && overBefore(ops[op.Name], app, made); again++ {
+		op = NewLeaving("", app, left, again)
+	}
+	if is := ops[op.Name]; is != nil {
+		return standing(is), is.Name, nil
+	}
+	refused := func(err error) (Hold, string, error) {
+		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}, "", nil
+	}
+	tmpl, err := PickComponentRemoval(templates, left.Is.Type)
+	if err != nil {
+		return refused(err)
+	}
+	if tmpl == nil {
+		return Hold{Reason: tenancy.RemovalReleased}, "", nil
+	}
+	op.Spec.Template = TemplateReference(tmpl)
+	switch err := cli.Create(ctx, op); {
+	case apierrors.IsAlreadyExists(err):
+		if err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); err != nil {
+			return Hold{}, "", err
+		}
+		if !IsLeaving(op) || op.Spec.Removal.UID != app.UID {
+			return refused(fmt.Errorf("the Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name))
+		}
+	case err != nil:
+		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err))
+	}
+	ops[op.Name] = op
+	return standing(op), op.Name, nil
+}
+
+// overBefore reports whether op was for an earlier time its component left: app took that back, or op let go of it before what is
+// there now was made.
+func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made metav1.Time) bool {
+	if op.IsTerminal() && endedBy(op, app) {
+		return true
+	}
+	switch {
+	case op.Status.Skipped != nil:
+		return op.Status.Skipped.Time.Before(&made)
+	case op.Status.Phase == v2alpha1.OperationPhaseSucceeded && op.Status.CompletionTime != nil:
+		return op.Status.CompletionTime.Before(&made)
+	}
+	return false
+}
+
+// IsPrimary reports whether mr is of a component itself, rather than of a trait of it, which may be kept in another cluster.
+func IsPrimary(mr *v1beta1.ManagedResource) bool {
+	return !mr.Deleted && mr.Component != "" && (mr.Trait == "" || mr.Trait == definition.AuxiliaryWorkload)
+}
+
+// Placed is what app's trackers have component as, in cluster, for the revision that is rolled out.
+func Placed(trackers resourcetracker.Trackers, component, cluster string) []v1beta1.ManagedResource {
+	var out []v1beta1.ManagedResource
+	add := func(rt *v1beta1.ResourceTracker, is func(*v1beta1.ManagedResource) bool) {
+		if rt == nil || rt.DeletionTimestamp != nil {
+			return
+		}
+		for i := range rt.Spec.ManagedResources {
+			if mr := &rt.Spec.ManagedResources[i]; IsPrimary(mr) && mr.Component == component && clusterName(mr.Cluster) == clusterName(cluster) && is(mr) {
+				out = append(out, *mr)
+			}
+		}
+	}
+	add(trackers.Current, func(*v1beta1.ManagedResource) bool { return true })
+	if trackers.Current != nil {
+		now := trackers.Current.Labels[oam.LabelAppRevision]
+		add(trackers.Root, func(mr *v1beta1.ManagedResource) bool { return RecordedFor(trackers.Root, mr) == now })
+	}
+	return out
+}
+
+// stays is why op no longer removes its component: app, which rolls out rev, has it where it was. It is "" while that is not so.
+func stays(ctx context.Context, cli client.Client, op *v2alpha1.Operation, app *v1beta1.Application, rev *v1beta1.ApplicationRevision) (string, error) {
+	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
+	if err != nil {
+		return "", fmt.Errorf("find where Application %s is dispatched: %w", app.Name, err)
+	}
+	left := LeftOf(op)
+	for _, c := range rev.Spec.Application.Spec.Components {
+		if c.Name == left.Component && Back(trackers, left, c.Type) {
+			return fmt.Sprintf("%s is no longer to be removed from cluster %s: Application %s has it there again", left.Component, left.Cluster, app.Name), nil
+		}
+	}
+	return "", nil
+}
+
+// Back reports whether left, which is of an Application that is not being deleted, is placed where it was after all, as trackers
+// have it. now is the type the component is of.
+func Back(trackers resourcetracker.Trackers, left Left, now string) bool {
+	return SameType(left.Is.Type, now) && slices.ContainsFunc(Placed(trackers, left.Component, left.Cluster), func(mr v1beta1.ManagedResource) bool {
+		return mr.Namespace == left.Is.Namespace || left.Is.Namespace == ""
+	})
+}
+
+// RecordedFor is the revision that mr was applied for, as rt has it, or "". The root tracker outlives revisions, so there it
+// is what the resource itself says.
+func RecordedFor(rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource) string {
+	if rt.Spec.Type != v1beta1.ResourceTrackerTypeRoot {
+		return rt.Labels[oam.LabelAppRevision]
+	}
+	obj, err := mr.ToUnstructuredWithData()
+	if err != nil {
+		return ""
+	}
+	return obj.GetLabels()[oam.LabelAppRevision]
 }

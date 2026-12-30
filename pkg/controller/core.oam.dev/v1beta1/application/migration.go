@@ -333,7 +333,7 @@ func (m *migrations) applied(component, cluster string) []appliedBy {
 			if mr.Deleted || mr.Component != component || normaliseCluster(mr.Cluster) != cluster {
 				continue
 			}
-			a := appliedBy{revision: recordedFor(rt, mr), generation: rt.Spec.ApplicationGeneration, kept: rt == m.trackers.Root}
+			a := appliedBy{revision: operation.RecordedFor(rt, mr), generation: rt.Spec.ApplicationGeneration, kept: rt == m.trackers.Root}
 			if !slices.Contains(out, a) {
 				out = append(out, a)
 			}
@@ -370,19 +370,6 @@ func revisionIn(revisions []v1beta1.ApplicationRevision, name string) *v1beta1.A
 		}
 	}
 	return nil
-}
-
-// recordedFor is the revision that mr was applied for, as rt has it, or "". The root tracker outlives revisions, so there it
-// is what the resource itself says.
-func recordedFor(rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource) string {
-	if rt.Spec.Type != v1beta1.ResourceTrackerTypeRoot {
-		return rt.Labels[oam.LabelAppRevision]
-	}
-	obj, err := mr.ToUnstructuredWithData()
-	if err != nil {
-		return ""
-	}
-	return obj.GetLabels()[oam.LabelAppRevision]
 }
 
 // typeOf is component's type in rev, read from the API server.
@@ -676,7 +663,7 @@ func migratedApplication(_ context.Context, o client.Object) []reconcile.Request
 	if op.Spec.Upgrade != nil || op.Spec.Removal != nil && (op.Spec.Removal.Addon != nil || op.Spec.Removal.Application != nil) {
 		return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Namespace, op.Spec.Target)}}
 	}
-	if op.Spec.Migration == nil && (op.Status.Template == nil || !op.Status.Template.Spec.SuspendTargetReconciliation) {
+	if op.Spec.Migration == nil && !operation.IsLeaving(op) && (op.Status.Template == nil || !op.Status.Template.Spec.SuspendTargetReconciliation) {
 		return nil
 	}
 	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: op.Namespace, Name: op.Spec.Target.ApplicationName()}}}

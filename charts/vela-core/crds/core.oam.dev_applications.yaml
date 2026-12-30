@@ -688,6 +688,51 @@ spec:
                 - name
                 - revision
                 type: object
+              leaving:
+                description: |-
+                  Leaving are the components that a cluster still has only because an Operation has yet to let them go: they are no longer
+                  placed there, or the Application is being deleted.
+                items:
+                  description: LeavingComponent is a component that a cluster has
+                    until an Operation lets it go.
+                  properties:
+                    cluster:
+                      type: string
+                    component:
+                      type: string
+                    message:
+                      description: Message is what it waits for.
+                      type: string
+                    namespace:
+                      description: Namespace it is in there.
+                      type: string
+                    operation:
+                      description: Operation is the name of the Operation, in the
+                        Application's namespace. It is empty if there is none yet.
+                      type: string
+                    revision:
+                      description: Revision is the ApplicationRevision that dispatched
+                        it there last. It is kept for as long as this is.
+                      type: string
+                    state:
+                      description: LeavingState is how the Operation of a component
+                        that leaves a cluster stands.
+                      enum:
+                      - Waiting
+                      - Failed
+                      - Refused
+                      type: string
+                    type:
+                      description: Type it was there.
+                      type: string
+                  required:
+                  - cluster
+                  - component
+                  - revision
+                  - state
+                  - type
+                  type: object
+                type: array
               observedGeneration:
                 description: The generation observed by the application controller.
                 format: int64

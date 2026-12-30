@@ -281,6 +281,9 @@ func gatherUsingAppRevision(app *v1beta1.Application) map[string]bool {
 	if app.Status.LatestRevision != nil && len(app.Status.LatestRevision.Name) != 0 {
 		usingRevision[app.Status.LatestRevision.Name] = true
 	}
+	for _, l := range app.Status.Leaving {
+		usingRevision[l.Revision] = true
+	}
 	return usingRevision
 }
 

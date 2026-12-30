@@ -97,6 +97,8 @@ type AppHandler struct {
 	blueprintGates blueprintGates
 	// migrations are the components changing type through an Operation, or nil where there are none.
 	migrations *migrations
+	// leavings are the components that wait for an Operation before they leave a cluster, or nil where nothing does.
+	leavings *leavings
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).
 	madeDestinations sync.Map
 	// statusDetails are each component's status details as CUE typed them (StatusDetails).

@@ -30,6 +30,10 @@ import (
 // an Operation, and False once it goes. The controller that removes it writes it.
 const ConditionRemovalHeld = "RemovalHeld"
 
+// ConditionComponentRemovalHeld is on an Application a component of which waits for an Operation before it leaves a cluster:
+// True while one does, and False once none does. status.leaving has each, and the reasons are those of ConditionRemovalHeld.
+const ConditionComponentRemovalHeld = "ComponentRemovalHeld"
+
 // The reasons of ConditionRemovalHeld.
 const (
 	// RemovalWaitingForOthers is that something of the target's is being removed by itself, which comes first.

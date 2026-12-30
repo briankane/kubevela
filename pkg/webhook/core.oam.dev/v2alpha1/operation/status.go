@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/people"
+	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 )
@@ -264,16 +265,16 @@ func (v *Validator) restarterLacks(ctx context.Context, ns string, op *v2alpha1.
 	return fmt.Sprintf("operation %s would go on as %s, which may not in %s: %s", op.Name, who.GetName(), ns, strings.Join(lacks, ", ")), nil
 }
 
-// abandoned is why op, which migrates a component, has nothing left to do, or "".
+// abandoned is why op, which migrates a component or removes it from a cluster, has nothing left to do, or "".
 func (v *Validator) abandoned(ctx context.Context, ns string, op *v2alpha1.Operation) (string, error) {
-	if op.Spec.Migration == nil {
+	if op.Spec.Migration == nil && !oamoperation.IsLeaving(op) {
 		return "", nil
 	}
 	app := &v1beta1.Application{}
 	if err := v.Live.Get(ctx, client.ObjectKey{Namespace: ns, Name: op.Spec.Target.ApplicationName()}, app); err != nil {
 		return "", client.IgnoreNotFound(err)
 	}
-	why, err := oamoperation.Abandoned(ctx, v.Live, op, app)
+	why, err := oamoperation.Abandoned(ctx, velacache.PastCache(v.Client, v.Live), op, app)
 	return why, client.IgnoreNotFound(err)
 }
 

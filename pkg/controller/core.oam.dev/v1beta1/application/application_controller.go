@@ -910,6 +910,9 @@ func (r *Reconciler) gcOptions(ctx context.Context, handler *AppHandler) []resou
 	if keep := handler.leftovers(ctx); keep != nil {
 		options = append(options, keep)
 	}
+	if handler.leavings = handler.leavingsOf(ctx); handler.leavings != nil {
+		options = append(options, resourcekeeper.WaitGCOption(handler.leavings.ask))
+	}
 	if DisableAllApplicationRevision {
 		options = append(options, resourcekeeper.DisableRevisionGCOption{})
 	}
@@ -945,7 +948,15 @@ func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *
 
 	gcCtx := resourcekeeper.WithFailedRun(logCtx, phase == common.ApplicationWorkflowFailed)
 	gcCtx = resourcekeeper.WithRecordRefused(gcCtx, recordRefusedIn(&handler.app.Status))
+	leaving := len(handler.app.Status.Leaving)
+	if original, ok := originalAppFrom(logCtx); ok && original != nil {
+		leaving = max(leaving, len(original.Status.Leaving))
+	}
 	finished, waiting, err := handler.resourceKeeper.GarbageCollect(gcCtx, options...)
+	if len(handler.app.Status.Leaving) == 0 && leaving > 0 {
+		// A patch leaves a list alone that is empty.
+		statusUpdater = r.updateStatus
+	}
 	if err != nil {
 		logCtx.Error(err, "Failed to gc resourcetrackers")
 		cond := condition.Deleting()
@@ -954,6 +965,11 @@ func (r *Reconciler) gcResourceTrackers(logCtx monitorContext.Context, handler *
 		return r.result(statusUpdater(logCtx, handler.app, phase)).forApp(handler.app).ret()
 	}
 	clearStaleSyncedError(&handler.app.Status)
+	waiting = handler.leavings.others(waiting)
+	if !finished && len(waiting) == 0 && len(handler.app.Status.Leaving) > 0 {
+		// What is left waits for Operations, which wake the Application, and the condition for those says so.
+		return r.result(statusUpdater(logCtx, handler.app, phase)).requeue(removalRequeue).ret()
+	}
 	if !finished {
 		logDebug(logCtx, "GarbageCollecting resourcetrackers unfinished")
 		cond := condition.Deleting()

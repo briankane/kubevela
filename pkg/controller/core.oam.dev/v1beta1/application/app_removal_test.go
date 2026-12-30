@@ -286,13 +286,13 @@ var _ = Describe("Test the removal of an Application", Serial, func() {
 
 	It("is refused as the API says", func() {
 		op := operation.NewRemoval("x", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetApplication, Name: "x"}, v2alpha1.OperationRemoved{UID: "1", Namespace: team})
-		Expect(k8sClient.Create(ctx, op)).Should(MatchError(ContainSubstring("it is of an addon, of an Application, or of a Tenant or a Project")))
+		Expect(k8sClient.Create(ctx, op)).Should(MatchError(ContainSubstring("it is of an addon, of an Application, of a component, or of a Tenant or a Project")))
 		op.Spec.Removal.Application, op.Spec.Removal.Addon = &v2alpha1.OperationRemovedApplication{}, &v2alpha1.OperationRemovedAddon{}
-		Expect(k8sClient.Create(ctx, op)).Should(MatchError(ContainSubstring("it is of an addon, of an Application, or of a Tenant or a Project")))
+		Expect(k8sClient.Create(ctx, op)).Should(MatchError(ContainSubstring("it is of an addon, of an Application, of a component, or of a Tenant or a Project")))
 		tmpl := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: system, Name: "bad"}}
 		tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Hook: &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}}
 		tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: operation.RemoveStepType}}}
-		Expect(k8sClient.Create(ctx, tmpl)).Should(MatchError(ContainSubstring("hook.remove applies to scope Application, Tenant, Project or Addon only")))
+		Expect(k8sClient.Create(ctx, tmpl)).Should(MatchError(ContainSubstring("hook.remove of scope Component needs allowedComponentTypes")))
 		tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeTenant}
 		Expect(k8sClient.Create(ctx, tmpl)).Should(MatchError(ContainSubstring("give hook.remove or hook.upgrade")))
 	})

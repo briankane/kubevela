@@ -41,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	velaprocess "github.com/oam-dev/kubevela/pkg/cue/process"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -96,7 +97,7 @@ func (r *Reconciler) targetAt(ctx context.Context, op *v2alpha1.Operation, tmpl 
 	if err != nil {
 		return nil, err
 	}
-	if why, err := opoperation.Abandoned(ctx, r.APIReader, op, app); err != nil {
+	if why, err := opoperation.Abandoned(ctx, velacache.PastCache(r.Client, r.APIReader), op, app); err != nil {
 		return nil, err
 	} else if why != "" {
 		return nil, errors.New(why)

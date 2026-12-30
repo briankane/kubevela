@@ -488,9 +488,47 @@ type AppStatus struct {
 	// +optional
 	OperationStatus []ApplicationOperationStatus `json:"operationStatus,omitempty"`
 
+	// Leaving are the components that a cluster still has only because an Operation has yet to let them go: they are no longer
+	// placed there, or the Application is being deleted.
+	// +optional
+	Leaving []LeavingComponent `json:"leaving,omitempty"`
+
 	// PolicyStatus records the status of policy
 	// Deprecated This field is only used by EnvBinding Policy which is deprecated.
 	PolicyStatus []PolicyStatus `json:"policy,omitempty"`
+}
+
+// LeavingState is how the Operation of a component that leaves a cluster stands.
+// +kubebuilder:validation:Enum=Waiting;Failed;Refused
+type LeavingState string
+
+const (
+	// LeavingWaiting is that the Operation has yet to let it go.
+	LeavingWaiting LeavingState = "Waiting"
+	// LeavingFailed is that the Operation is over without having let it go. Somebody has to restart or skip it.
+	LeavingFailed LeavingState = "Failed"
+	// LeavingRefused is that the Operation could not be created.
+	LeavingRefused LeavingState = "Refused"
+)
+
+// LeavingComponent is a component that a cluster has until an Operation lets it go.
+type LeavingComponent struct {
+	Component string `json:"component"`
+	// Type it was there.
+	Type    string `json:"type"`
+	Cluster string `json:"cluster"`
+	// Namespace it is in there.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	// Revision is the ApplicationRevision that dispatched it there last. It is kept for as long as this is.
+	Revision string `json:"revision"`
+	// Operation is the name of the Operation, in the Application's namespace. It is empty if there is none yet.
+	// +optional
+	Operation string       `json:"operation,omitempty"`
+	State     LeavingState `json:"state"`
+	// Message is what it waits for.
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.

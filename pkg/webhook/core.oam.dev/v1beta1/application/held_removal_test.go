@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	velacommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -62,6 +63,8 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 		return tmpl
 	}
 	backup, drain := template("backup", v2alpha1.OperationAttachScopeApplication, ""), template("drain", v2alpha1.OperationAttachScopeAddon, "kafka")
+	dump := template("dump", v2alpha1.OperationAttachScopeComponent, "")
+	dump.Spec.Attach.AllowedComponentTypes = []string{"postgres"}
 	skipped := func(o *v2alpha1.Operation) {
 		o.Status.Phase, o.Status.Skipped = v2alpha1.OperationPhaseCancelled, &v2alpha1.OperationSkipped{}
 	}
@@ -76,6 +79,7 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 		refused   bool
 		warned    bool
 		keepsOurs bool
+		leaves    bool
 	}{
 		"by somebody":                         {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, refused: true},
 		"by who may skip the template":        {there: []client.Object{backup}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "backup"},
@@ -92,6 +96,10 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 		"of an addon by who may skip it":      {addon: true, there: []client.Object{drain}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "drain"},
 		"of an addon with no Operation yet":   {addon: true, there: []client.Object{drain}, refused: true},
 		"of an addon that no template is for": {addon: true, there: []client.Object{backup}},
+		"with a component held, by somebody":  {leaves: true, there: []client.Object{dump}, op: func(*v2alpha1.Operation) {}, refused: true},
+		"with one held, by who may skip it":   {leaves: true, there: []client.Object{dump}, op: func(*v2alpha1.Operation) {}, as: "ivy", template: "dump"},
+		"with one held by no Operation yet":   {leaves: true, there: []client.Object{dump}, as: "ivy", template: "backup", refused: true},
+		"with one held that is skipped":       {leaves: true, there: []client.Object{dump}, op: skipped},
 	} {
 		t.Run(name, func(t *testing.T) {
 			access.AccessMode = access.ModeEnforce
@@ -108,10 +116,19 @@ func TestAHeldApplicationKeepsItsFinalizer(t *testing.T) {
 				tc.held = corev1.ConditionTrue
 			}
 			if tc.held != corev1.ConditionUnknown {
-				app.Status.SetConditions(condition.Condition{Type: tenancy.ConditionRemovalHeld, Status: tc.held, Message: "waits for Operation team/remove-shop"})
+				by := tenancy.ConditionRemovalHeld
+				if tc.leaves {
+					by = tenancy.ConditionComponentRemovalHeld
+					app.Status.Leaving = []velacommon.LeavingComponent{{Component: "db", Type: "postgres", Cluster: "local", Revision: "shop-v1"}}
+				}
+				app.Status.SetConditions(condition.Condition{Type: condition.ConditionType(by), Status: tc.held, Message: "waits for Operation team/remove-shop"})
 			}
 			if tc.op != nil {
 				op := operation.NewRemoval(tc.there[0].GetName(), target, v2alpha1.OperationRemoved{UID: "1", Namespace: app.Namespace})
+				if tc.leaves {
+					op = operation.NewLeaving(tc.there[0].GetName(), app, operation.Left{Component: "db", Cluster: "local", Is: v2alpha1.OperationLeavingComponent{Type: "postgres", Revision: "shop-v1"}}, 0)
+					app.Status.Leaving[0].Operation = op.Name
+				}
 				tc.op(op)
 				tc.there = append(tc.there, op)
 			}
