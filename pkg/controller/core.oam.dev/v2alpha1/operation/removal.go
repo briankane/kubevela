@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -58,10 +57,11 @@ func (r *Reconciler) removal(own context.Context, op *v2alpha1.Operation) oampro
 func (r *Reconciler) leaving(own context.Context, op *v2alpha1.Operation) (oamprovidertypes.Outcome, error) {
 	left, app := opoperation.LeftOf(op), &v1beta1.Application{}
 	err := r.APIReader.Get(own, client.ObjectKey{Namespace: op.Namespace, Name: op.Spec.Target.ApplicationName()}, app)
-	if err != nil && !kerrors.IsNotFound(err) {
+	if client.IgnoreNotFound(err) != nil {
 		return oamprovidertypes.Outcome{}, fmt.Errorf("look for Application %s: %w", op.Spec.Target.ApplicationName(), err)
 	}
-	if err != nil || app.UID != op.Spec.Removal.UID {
+	// One that isn't there was read as empty, and has no UID.
+	if app.UID != op.Spec.Removal.UID {
 		return oamprovidertypes.Outcome{}, nil
 	}
 	there, err := opoperation.StillThere(own, velacache.PastCache(r.Client, r.APIReader), app, left)
