@@ -943,7 +943,9 @@ A composition's calls go through the guarded `vela/http`, which keeps them insid
 - **An API that asks to wait is waited for.** A 429 or 503 inside a composition run fails the call, so no
   template reads it as a missing object, and the part is held as long as `Retry-After` asks: 30s when it names
   none, an hour at most. A part held by a `#read` keeps what its last read found, healthy or not; nothing is
-  sent until the hold ends, even when a parent runs again. A preview counts the part as not previewed.
+  sent until the hold ends, even when a parent runs again. A preview counts the part as not previewed. The
+  same holds for a token endpoint or AWS STS asked for a credential on the way. The part's message gives the
+  wait in whole seconds, rounded up: "rate limited by api.github.com, trying again in 50s".
 - **Per-host limits.** `composition-settings`' `rateLimits` sets the requests a second compositions on a
   controller may send each host (`{host: api.github.com, perSecond: 5, burst: 10}`), so Applications sharing an
   API stay inside its limit. A call waits up to a second; a longer wait is the part's, as a 429's is, so no
