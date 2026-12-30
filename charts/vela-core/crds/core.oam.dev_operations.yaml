@@ -135,9 +135,9 @@ spec:
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
               removal:
-                description: Removal is what goes when the target Tenant, Project,
-                  addon or Application does, as it was when it was deleted. Only KubeVela
-                  writes it.
+                description: Removal is what goes when the target component, Application,
+                  Tenant, Project or addon does, as it was when it was deleted. Only
+                  KubeVela writes it.
                 properties:
                   addon:
                     description: Addon is the addon that goes.
@@ -177,10 +177,30 @@ spec:
                           type: object
                         type: array
                     type: object
+                  component:
+                    description: Component is the component that leaves the cluster
+                      the Operation runs in.
+                    properties:
+                      namespace:
+                        description: Namespace it is in there.
+                        type: string
+                      revision:
+                        description: Revision is the ApplicationRevision that dispatched
+                          it there last.
+                        minLength: 1
+                        type: string
+                      type:
+                        description: Type it was, as the Application wrote it.
+                        minLength: 1
+                        type: string
+                    required:
+                    - revision
+                    - type
+                    type: object
                   namespace:
                     description: |-
                       Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
-                      or that of the addon's.
+                      also for a component of it, or that of the addon's.
                     minLength: 1
                     type: string
                   projects:
@@ -234,18 +254,18 @@ spec:
                     minItems: 1
                     type: array
                   uid:
-                    description: UID of the target, since another of its name may
-                      come after it.
+                    description: UID of the target, or of the Application the component
+                      is in, since another of its name may come after it.
                     type: string
                 required:
                 - namespace
                 - uid
                 type: object
                 x-kubernetes-validations:
-                - message: it is of an addon, of an Application, or of a Tenant or
-                    a Project, which have a tenantPath
-                  rule: '[has(self.addon), has(self.application), has(self.tenantPath)].exists_one(given,
-                    given)'
+                - message: it is of an addon, of an Application, of a component, or
+                    of a Tenant or a Project, which have a tenantPath
+                  rule: '[has(self.addon), has(self.application), has(self.component),
+                    has(self.tenantPath)].exists_one(given, given)'
               retention:
                 description: Retention is how long the finished Operation is kept.
                 properties:
@@ -581,7 +601,7 @@ spec:
                             allowedComponentTypes:
                               description: |-
                                 AllowedComponentTypes are the component types this template may be invoked against. Component scope
-                                only; empty allows any.
+                                only; empty allows any. With hook.remove, they are the types it is for, and are required.
                               items:
                                 type: string
                               minItems: 1
@@ -687,8 +707,15 @@ spec:
                                   type: string
                                 remove:
                                   description: |-
-                                    Remove is the removal of a Tenant, a Project, an addon or an Application, whichever attach.scope says. All of it stays as
-                                    it is until the template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal, and
+                                    Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project or an addon, whichever
+                                    attach.scope says. All of it stays as it is until the template's remove-target step runs.
+
+                                    A component leaves a cluster when the Application is deleted, no longer has the component, no longer places it there, or
+                                    has it as a type nothing migrates it to. Its Operation runs in that cluster, against the component as it last was there.
+                                    One that stays and drops some of its objects has not left. A template in vela-system that no crate and no addon installed
+                                    goes before one that they did.
+
+                                    A Project removed with its Tenant is part of the Tenant's removal, and
                                     an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
                                     annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
                                     until only one does.
@@ -832,10 +859,12 @@ spec:
                               hook.remove or hook.upgrade'
                             rule: '!(self.scope in [''Tenant'', ''Project'', ''Addon''])
                               || (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))'
-                          - message: hook.remove applies to scope Application, Tenant,
-                              Project or Addon only
+                          - message: hook.remove does not apply to scope None
                             rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
-                              in [''Application'', ''Tenant'', ''Project'', ''Addon'']'
+                              != ''None'''
+                          - message: hook.remove of scope Component needs allowedComponentTypes
+                            rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
+                              != ''Component'' || has(self.allowedComponentTypes)'
                           - message: hook.upgrade goes with scope Addon
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
                               == ''Addon'''
@@ -1673,7 +1702,7 @@ spec:
                           allowedComponentTypes:
                             description: |-
                               AllowedComponentTypes are the component types this template may be invoked against. Component scope
-                              only; empty allows any.
+                              only; empty allows any. With hook.remove, they are the types it is for, and are required.
                             items:
                               type: string
                             minItems: 1
@@ -1779,8 +1808,15 @@ spec:
                                 type: string
                               remove:
                                 description: |-
-                                  Remove is the removal of a Tenant, a Project, an addon or an Application, whichever attach.scope says. All of it stays as
-                                  it is until the template's remove-target step runs. A Project removed with its Tenant is part of the Tenant's removal, and
+                                  Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project or an addon, whichever
+                                  attach.scope says. All of it stays as it is until the template's remove-target step runs.
+
+                                  A component leaves a cluster when the Application is deleted, no longer has the component, no longer places it there, or
+                                  has it as a type nothing migrates it to. Its Operation runs in that cluster, against the component as it last was there.
+                                  One that stays and drops some of its objects has not left. A template in vela-system that no crate and no addon installed
+                                  goes before one that they did.
+
+                                  A Project removed with its Tenant is part of the Tenant's removal, and
                                   an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
                                   annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
                                   until only one does.
@@ -1924,10 +1960,12 @@ spec:
                             or hook.upgrade'
                           rule: '!(self.scope in [''Tenant'', ''Project'', ''Addon''])
                             || (has(self.hook) && (has(self.hook.remove) || has(self.hook.upgrade)))'
-                        - message: hook.remove applies to scope Application, Tenant,
-                            Project or Addon only
+                        - message: hook.remove does not apply to scope None
                           rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
-                            in [''Application'', ''Tenant'', ''Project'', ''Addon'']'
+                            != ''None'''
+                        - message: hook.remove of scope Component needs allowedComponentTypes
+                          rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
+                            != ''Component'' || has(self.allowedComponentTypes)'
                         - message: hook.upgrade goes with scope Addon
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
                             == ''Addon'''

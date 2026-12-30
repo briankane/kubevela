@@ -67,13 +67,13 @@ func TestOnlyKubeVelaRemoves(t *testing.T) {
 		"of one nobody deleted":              {live: deletedTenant(false), refused: "Tenant acme is not being deleted"},
 		"of one there was":                   {change: func(op *v2alpha1.Operation) { op.Spec.Removal.UID = "older" }, refused: "Tenant acme is not being deleted"},
 		"of one there is not":                {change: func(op *v2alpha1.Operation) { op.Spec.Target.Name = "risk" }, refused: "Tenant risk is not being deleted"},
-		"of nothing":                         {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of a Tenant, a Project, an addon or an Application"},
+		"of nothing":                         {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of a component, an Application, a Tenant, a Project or an addon"},
 		"of a component": {change: func(op *v2alpha1.Operation) {
 			op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"}
-		}, refused: "it is of a Tenant, a Project, an addon or an Application"},
+		}, refused: "it goes with a target of kind Component"},
 		"that migrates too": {change: func(op *v2alpha1.Operation) {
 			op.Spec.Migration = &v2alpha1.OperationMove{From: "a", To: "b", Revision: "v1"}
-		}, refused: "it is of a Tenant, a Project, an addon or an Application"},
+		}, refused: "it is of a component, an Application, a Tenant, a Project or an addon"},
 		"in the Tenant":               {change: func(op *v2alpha1.Operation) { op.Namespace = "payments-prod" }, refused: "it runs in vela-system"},
 		"on a joined cluster":         {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"prod-us"} }, refused: "a removal runs in the hub"},
 		"with a template not there":   {change: func(op *v2alpha1.Operation) { op.Spec.Template = "none" }, refused: "no OperationTemplate none"},
@@ -357,4 +357,121 @@ func TestARemovalIsCheckedWhenItIsWritten(t *testing.T) {
 	require.Empty(t, ask(reads))
 	reads.Spec.Workflow.Steps[0].If = "$(context.removal.why == 'cost')"
 	require.Contains(t, ask(reads), "why")
+}
+
+func leavingTemplate(name string, labels map[string]string, of ...string) *v2alpha1.OperationTemplate {
+	tmpl := removalTemplate(name, v2alpha1.OperationAttachScopeComponent)
+	tmpl.Labels, tmpl.Spec.RunAs, tmpl.Spec.Attach.AllowedComponentTypes = labels, nil, of
+	return tmpl
+}
+
+func leaving(template string) *v2alpha1.Operation {
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-prod", Name: "payments", UID: "live"}}
+	return oamoperation.NewLeaving(template, app, oamoperation.Left{Component: "db", Cluster: "prod-eu",
+		Is: v2alpha1.OperationLeavingComponent{Type: "postgres", Revision: "payments-v2", Namespace: "payments-prod"}}, 0)
+}
+
+func TestOnlyKubeVelaStartsTheOperationOfAComponentThatLeaves(t *testing.T) {
+	enforced(t)
+	for name, tc := range map[string]struct {
+		who     string
+		deleted bool
+		change  func(*v2alpha1.Operation)
+		refused string
+	}{
+		"as the Application controller starts it": {},
+		"once its Application is deleted":         {deleted: true},
+		"by anyone else":                          {who: "alice", refused: "only KubeVela writes it"},
+		"of an Application there was":             {change: func(op *v2alpha1.Operation) { op.Spec.Removal.UID = "older" }, refused: "Application payments is not there"},
+		"with one for another type":               {change: func(op *v2alpha1.Operation) { op.Spec.Template = "drain" }, refused: "OperationTemplate drain is not for the removal of a component of type postgres"},
+		"with one that is no hook of it":          {change: func(op *v2alpha1.Operation) { op.Spec.Template = "last-backup" }, refused: "OperationTemplate last-backup is not for the removal"},
+		"in another namespace":                    {change: func(op *v2alpha1.Operation) { op.Spec.Removal.Namespace = "team" }, refused: "it runs in the Application's own namespace"},
+		"in vela-system":                          {change: func(op *v2alpha1.Operation) { op.Namespace, op.Spec.Removal.Namespace = "vela-system", "vela-system" }, refused: "the platform's own"},
+		"in two clusters":                         {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"prod-eu", "prod-us"} }, refused: "a component leaves one cluster at a time"},
+		"of its Application": {change: func(op *v2alpha1.Operation) {
+			op.Spec.Target.Kind, op.Spec.Target.Application = v2alpha1.OperationTargetApplication, ""
+		}, refused: "it goes with a target of kind"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := payments()
+			app.SetUID("live")
+			app.SetFinalizers([]string{"app.oam.dev/resource-tracker-finalizer"})
+			if tc.deleted {
+				now := metav1.Now()
+				app.SetDeletionTimestamp(&now)
+			}
+			op, who := leaving("backup"), vela
+			if tc.who != "" {
+				who = tc.who
+			}
+			op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who, Groups: []string{"payments-oncall"}}
+			if tc.change != nil {
+				tc.change(op)
+			}
+			last := removalTemplate("last-backup", v2alpha1.OperationAttachScopeApplication)
+			hub := authorClient(t, nil, app, leavingTemplate("backup", nil, "postgres"), leavingTemplate("drain", nil, "kafka"), last)
+			req := created(who, op)
+			req.Namespace = op.Namespace
+			resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+			if tc.refused == "" {
+				require.True(t, resp.Allowed, resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, tc.refused)
+		})
+	}
+}
+
+func TestTheOperationOfAComponentThatLeavesIsAnsweredForByWhoeverMayOperateOnIt(t *testing.T) {
+	enforced(t)
+	backup := leavingTemplate("backup", nil, "postgres")
+	ask := func(action v2alpha1.OperationAction, granted ...string) string {
+		was := leaving("backup")
+		was.Spec.Invoker = &v2alpha1.OperationInvoker{User: vela}
+		was.Status = v2alpha1.OperationStatus{Phase: v2alpha1.OperationPhaseFailed, Template: taken(backup)}
+		is, now := was.DeepCopy(), metav1.Now().Rfc3339Copy()
+		is.Status.Request = &v2alpha1.OperationRequest{Action: action, By: "ann", Time: &now, Force: action == v2alpha1.OperationActionRestart}
+		if action == v2alpha1.OperationActionRestart {
+			is.Status.Request.Invoker = &v2alpha1.OperationInvoker{User: "ann", Groups: []string{"payments-oncall"}}
+		}
+		req := created("ann", is)
+		req.Operation, req.SubResource, req.OldObject = admissionv1.Update, "status", created("ann", was).Object
+		allow := map[string]bool{}
+		for _, g := range granted {
+			allow[g] = true
+		}
+		hub := childHub(t, backup)
+		resp := (&Validator{Client: hub, Live: hub, Decider: &grants{allow: allow}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+		if resp.Allowed {
+			return ""
+		}
+		return resp.Result.Message
+	}
+	app, eu := "operate applications/payments in payments-prod", "operate virtualclusters/prod-eu in payments-prod"
+	require.Empty(t, ask(v2alpha1.OperationActionRestart, app, eu))
+	require.Contains(t, ask(v2alpha1.OperationActionRestart, eu), "ann may not operate on Application payments")
+	require.Contains(t, ask(v2alpha1.OperationActionRestart, app), "prod-eu")
+	require.NotEmpty(t, ask(v2alpha1.OperationActionSkip, app, eu), "to operate on it is not to go on without the Operation")
+	require.Empty(t, ask(v2alpha1.OperationActionSkip, "skip operationtemplates/vela-system.backup in payments-prod"))
+}
+
+func TestTheTemplateOfAComponentThatLeavesIsCheckedWhenItIsWritten(t *testing.T) {
+	may := map[string]bool{"get workflowstepdefinitions/remove-target in vela-system": true}
+	ask := func(tmpl *v2alpha1.OperationTemplate, there ...client.Object) string {
+		c := authorClient(t, may, append(there, stepDefinition("vela-system", oamoperation.RemoveStepType, nil))...)
+		return (&TemplateValidator{Client: c}).Handle(context.Background(), templateRequest(t, tmpl, nil)).Result.Message
+	}
+	crate := map[string]string{"definition.oam.dev/crate": "data"}
+	theirs := leavingTemplate("theirs", crate, "postgres")
+	require.Empty(t, ask(leavingTemplate("ours", nil, "postgres"), theirs), "the platform's goes before a crate's")
+	require.Contains(t, ask(leavingTemplate("more", crate, "mysql", "postgres"), theirs), "OperationTemplate theirs runs when a component of type mysql or postgres is removed")
+	require.Contains(t, ask(leavingTemplate("ours", nil, "postgres"), leavingTemplate("first", nil, "postgres")), "OperationTemplate first runs when")
+	require.Contains(t, ask(leavingTemplate("ours", nil)), "spec.attach.allowedComponentTypes")
+
+	reads := leavingTemplate("ours", nil, "postgres")
+	reads.Spec.Workflow.Steps[0].If = "$(context.removal.type == 'postgres' && context.removal.component != '' && context.appName != '' && context.componentName != '')"
+	require.Empty(t, ask(reads))
+	reads.Spec.Workflow.Steps[0].If = "$(context.removal.version != '')"
+	require.Contains(t, ask(reads), "version")
 }

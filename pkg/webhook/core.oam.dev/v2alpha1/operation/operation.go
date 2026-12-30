@@ -394,10 +394,10 @@ func (v *Validator) answererRefusals(ctx context.Context, req admission.Request,
 // refusals are the checks of KEP-2.37 the invoker fails, for op and for all it may dispatch, which reached is. Whoever is
 // told a template is not there is told nothing else.
 //
-// Of a migration, or the removal of an Application, only the Application and the clusters are asked about: its template is
-// granted to nobody, and whoever may change the component's type, or delete the Application, sets off as much.
+// Of a migration, or the removal of an Application or a component, only the Application and the clusters are asked about: its template is
+// granted to nobody, and whoever may change the Application, or delete it, sets off as much.
 func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2alpha1.Operation, tmpl *v2alpha1.OperationTemplate, reached []*v2alpha1.OperationTemplate) (field.ErrorList, error) {
-	if op.Spec.Removal != nil && op.Spec.Removal.Application == nil {
+	if op.Spec.Removal != nil && op.Spec.Removal.Application == nil && op.Spec.Removal.Component == nil {
 		return v.changerRefusals(ctx, req, op, "delete")
 	}
 	if op.Spec.Upgrade != nil {

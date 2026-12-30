@@ -80,9 +80,11 @@ func TestWhatARemovalMaySay(t *testing.T) {
 		"of an Application, dispatching once it is gone": {func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication
 			o.Spec.Workflow.Steps = append(o.Spec.Workflow.Steps, plain(DispatchStepType))
-		}, "spec.workflow.steps[2]: Forbidden: the Application is gone"},
-		"of a component": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeComponent },
-			"attach.hook.remove is for scope Application, Tenant, Project or Addon"},
+		}, "spec.workflow.steps[2]: Forbidden: the Application, or all of it"},
+		"of any component": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeComponent },
+			"spec.attach.allowedComponentTypes: Required"},
+		"of nothing": {func(o *v2alpha1.OperationTemplate) { o.Spec.Attach.Scope = v2alpha1.OperationAttachScopeNone },
+			"attach.hook.remove is for scope Component, Application, Tenant, Project or Addon"},
 		"scope of a Tenant with no hook": {func(o *v2alpha1.OperationTemplate) {
 			o.Spec.Attach.Hook, o.Spec.Workflow.Steps = nil, o.Spec.Workflow.Steps[:1]
 		}, "give attach.hook.remove"},

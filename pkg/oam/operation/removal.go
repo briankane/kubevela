@@ -50,7 +50,7 @@ func HookOnly(scope v2alpha1.OperationAttachScope) bool {
 	return scope == v2alpha1.OperationAttachScopeTenant || scope == v2alpha1.OperationAttachScopeProject || scope == v2alpha1.OperationAttachScopeAddon
 }
 
-// removalOf is what the removal tmpl is for is called: a Tenant, a Project, an Application, or an addon by name.
+// removalOf is what a removal of scope is called: a Tenant, a Project, an Application, or an addon by name.
 func removalOf(scope v2alpha1.OperationAttachScope, addon string) string {
 	switch scope { //nolint:exhaustive // the rest take no name and no "an"
 	case v2alpha1.OperationAttachScopeAddon:
@@ -63,6 +63,9 @@ func removalOf(scope v2alpha1.OperationAttachScope, addon string) string {
 
 // RemovalOf is what is removed when KubeVela runs a template with attach, a hook of a removal.
 func RemovalOf(attach *v2alpha1.OperationAttach) string {
+	if Scope(attach) == v2alpha1.OperationAttachScopeComponent {
+		return componentOf(attach.AllowedComponentTypes...)
+	}
 	return removalOf(Scope(attach), attach.Hook.Remove.Addon)
 }
 
@@ -83,9 +86,10 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 		return nil
 	}
 	var errs field.ErrorList
-	ofApplication := scope == v2alpha1.OperationAttachScopeApplication
+	ofComponent := scope == v2alpha1.OperationAttachScopeComponent
+	ofApplication := scope == v2alpha1.OperationAttachScopeApplication || ofComponent
 	if !HookOnly(scope) && !ofApplication {
-		errs = append(errs, field.Forbidden(at, "attach.hook.remove is for scope Application, Tenant, Project or Addon"))
+		errs = append(errs, field.Forbidden(at, "attach.hook.remove is for scope Component, Application, Tenant, Project or Addon"))
 	} else if named := tmpl.Spec.Attach.Hook.Remove.Addon != ""; named != (scope == v2alpha1.OperationAttachScopeAddon) {
 		addon := spec.Child("attach", "hook", "remove", "addon")
 		if named {
@@ -96,6 +100,9 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	}
 	if r := tmpl.Spec.RunAs; !ofApplication && (r == nil || r.ServiceAccountName == "") {
 		errs = append(errs, field.Required(spec.Child("runAs", "serviceAccountName"), "a removal runs in no project, so it has none to run as"))
+	}
+	if ofComponent && len(tmpl.Spec.Attach.AllowedComponentTypes) == 0 {
+		errs = append(errs, field.Required(spec.Child("attach", "allowedComponentTypes"), "say which types it is for: one for every type would hold every component"))
 	}
 	if ofApplication {
 		errs = append(errs, checkNoneAfter(tmpl)...)
@@ -122,7 +129,7 @@ func checkNoneAfter(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	return errs
 }
 
-const goneBy = "the Application is gone after its " + RemoveStepType + " step, and has no components to dispatch to"
+const goneBy = "the Application, or all of it that is to go, is gone after the " + RemoveStepType + " step, and has no components to dispatch to"
 
 // FindApplicationRemoval is the template that runs when app, which is no addon, is removed, or nil.
 func FindApplicationRemoval(ctx context.Context, cli client.Reader, app *v1beta1.Application) (*v2alpha1.OperationTemplate, error) {
@@ -183,6 +190,9 @@ func Removes(attach *v2alpha1.OperationAttach, target *v2alpha1.OperationTarget)
 // RemovesAlso is the name of another template for the removal tmpl is for, or "". Of two that are for Applications, both may
 // match only some, so that is for whoever deletes one to be told: see RemovesAnyAlso.
 func RemovesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
+	if tmpl.Spec.Attach.Removal() && Scope(&tmpl.Spec.Attach) == v2alpha1.OperationAttachScopeComponent {
+		return leavesAlso(ctx, cli, tmpl)
+	}
 	if !tmpl.Spec.Attach.Removal() || Scope(&tmpl.Spec.Attach) == v2alpha1.OperationAttachScopeApplication {
 		return "", nil
 	}
@@ -307,9 +317,9 @@ func Removing(op *v2alpha1.Operation) bool {
 	return waitingStep(op, RemoveStepType) != ""
 }
 
-// Outlives reports whether op removes an Application and has let it go, so that it goes on without one.
+// Outlives reports whether op removes an Application, or a component of one, and has let it go, so that it goes on without it.
 func Outlives(op *v2alpha1.Operation) bool {
-	return op.Spec.Removal != nil && op.Spec.Removal.Application != nil && slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
+	return op.Spec.Removal != nil && (op.Spec.Removal.Application != nil || IsLeaving(op)) && slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
 		return slices.ContainsFunc(stepsOfType(&ws, RemoveStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})
@@ -357,6 +367,9 @@ func RemovalContextSchema(scope v2alpha1.OperationAttachScope) string {
 	if scope == v2alpha1.OperationAttachScopeAddon {
 		return `close({namespace: string, addon: string, version: string, clusters: [...string]})`
 	}
+	if scope == v2alpha1.OperationAttachScopeComponent {
+		return `close({namespace: string, component: string, type: string})`
+	}
 	if scope == v2alpha1.OperationAttachScopeApplication {
 		return `close({namespace: string, components: [...close({name: string, type: string})], clusters: [...string]})`
 	}
@@ -384,6 +397,9 @@ func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemov
 	}
 	if r.Addon != nil {
 		return map[string]interface{}{"namespace": r.Namespace, "addon": target.Name, "version": r.Addon.Version, "clusters": list(r.Addon.Clusters)}
+	}
+	if r.Component != nil {
+		return map[string]interface{}{"namespace": r.Namespace, "component": target.Name, "type": r.Component.Type}
 	}
 	if r.Application != nil {
 		components := make([]interface{}, 0, len(r.Application.Components))

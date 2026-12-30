@@ -161,7 +161,7 @@ type OperationSpec struct {
 	// +optional
 	Migration *OperationMove `json:"migration,omitempty"`
 
-	// Removal is what goes when the target Tenant, Project, addon or Application does, as it was when it was deleted. Only KubeVela writes it.
+	// Removal is what goes when the target component, Application, Tenant, Project or addon does, as it was when it was deleted. Only KubeVela writes it.
 	// +optional
 	Removal *OperationRemoved `json:"removal,omitempty"`
 
@@ -190,14 +190,14 @@ type OperationMove struct {
 	ChangedBy string `json:"changedBy,omitempty"`
 }
 
-// OperationRemoved is a Tenant, a Project, an addon or an Application that is being removed, with what the steps read of it in
+// OperationRemoved is a component, an Application, a Tenant, a Project or an addon that is being removed, with what the steps read of it in
 // context.tenant, context.project and context.removal, also once it is gone.
-// +kubebuilder:validation:XValidation:rule="[has(self.addon), has(self.application), has(self.tenantPath)].exists_one(given, given)",message="it is of an addon, of an Application, or of a Tenant or a Project, which have a tenantPath"
+// +kubebuilder:validation:XValidation:rule="[has(self.addon), has(self.application), has(self.component), has(self.tenantPath)].exists_one(given, given)",message="it is of an addon, of an Application, of a component, or of a Tenant or a Project, which have a tenantPath"
 type OperationRemoved struct {
-	// UID of the target, since another of its name may come after it.
+	// UID of the target, or of the Application the component is in, since another of its name may come after it.
 	UID types.UID `json:"uid"`
 	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
-	// or that of the addon's.
+	// also for a component of it, or that of the addon's.
 	// +kubebuilder:validation:MinLength=1
 	Namespace string `json:"namespace"`
 	// TenantPath is the Tenant, or the Project's, below those above it.
@@ -216,6 +216,23 @@ type OperationRemoved struct {
 	// Application is the Application that goes, where it is no addon's.
 	// +optional
 	Application *OperationRemovedApplication `json:"application,omitempty"`
+	// Component is the component that leaves the cluster the Operation runs in.
+	// +optional
+	Component *OperationLeavingComponent `json:"component,omitempty"`
+}
+
+// OperationLeavingComponent is a component that leaves a cluster, as it last was there. Its properties are left out, since
+// they may hold credentials.
+type OperationLeavingComponent struct {
+	// Type it was, as the Application wrote it.
+	// +kubebuilder:validation:MinLength=1
+	Type string `json:"type"`
+	// Revision is the ApplicationRevision that dispatched it there last.
+	// +kubebuilder:validation:MinLength=1
+	Revision string `json:"revision"`
+	// Namespace it is in there.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // OperationRemovedApplication is an Application that is being removed. The properties of its components are left out, since
