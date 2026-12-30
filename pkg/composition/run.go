@@ -70,7 +70,8 @@ func (r *run) rateLimited() (wait time.Duration, message string, ok bool) {
 	if wait <= 0 {
 		wait = DefaultRateLimitWait
 	}
-	wait = min(wait, MaxRateLimitWait)
+	// Whole seconds, rounded up, so the message reads as Retry-After does.
+	wait = min((wait + time.Second - 1).Truncate(time.Second), MaxRateLimitWait)
 	return wait, fmt.Sprintf("rate limited by %s, trying again in %s", host, wait), true
 }
 

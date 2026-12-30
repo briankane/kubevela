@@ -108,3 +108,12 @@ func TestAnObserveErrorIsNotAMissingObject(t *testing.T) {
 	require.Contains(t, r.Message, "returned 500")
 	require.Equal(t, []string{"GET x"}, f.api.take(), "no #apply")
 }
+
+func TestAWaitIsGivenInWholeSeconds(t *testing.T) {
+	r := &run{}
+	r.backoff.Note("api.example.com", 49921*time.Millisecond)
+	wait, msg, ok := r.rateLimited()
+	require.True(t, ok)
+	require.Equal(t, 50*time.Second, wait)
+	require.Equal(t, "rate limited by api.example.com, trying again in 50s", msg)
+}
