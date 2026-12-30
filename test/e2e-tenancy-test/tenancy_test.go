@@ -1992,6 +1992,168 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(removalOf(id)).Should(BeNil())
 	})
 
+	It("has a component wait for its Operation in each cluster it leaves, and nothing else", func() {
+		applyFile("testdata/operation-clusters.yaml")
+		applyFile("testdata/operation-component-removal.yaml")
+		clusters := map[string]client.Client{"local": hub, spokeName: spoke}
+		thing := func(name string) *corev1.ConfigMap {
+			return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: name}}
+		}
+		DeferCleanup(func() {
+			for _, f := range []string{"testdata/operation-component-removal.yaml", "testdata/operation-clusters.yaml"} {
+				for _, obj := range readFile(f) {
+					Expect(client.IgnoreNotFound(hub.Delete(ctx, obj))).Should(Succeed())
+				}
+			}
+			for _, c := range clusters {
+				for _, name := range []string{"hold-backup", "backup-tables", "backup-seats", "farewell-tables-local", "farewell-tables-" + spokeName, "farewell-seats-local", "farewell-seats-" + spokeName} {
+					Expect(client.IgnoreNotFound(c.Delete(ctx, thing(name)))).Should(Succeed())
+				}
+			}
+			Expect(hub.DeleteAllOf(ctx, &v2alpha1.Operation{}, client.InNamespace(webNS))).Should(Succeed())
+		})
+		dev := as("e2e-dev", "e2e-devs", "system:authenticated")
+		uidOf := func(g Gomega, in, name string) string {
+			cm := thing(name)
+			g.Expect(clusters[in].Get(ctx, client.ObjectKeyFromObject(cm), cm)).Should(Succeed(), in+" "+name)
+			return string(cm.UID)
+		}
+		gone := func(g Gomega, in, name string) {
+			err := clusters[in].Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, &corev1.ConfigMap{})
+			g.Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "%s %s %v", in, name, err)
+		}
+		a := app(webNS, "seating", "e2e-db", named("environment", "default"))
+		a.Spec.Components = []common.ApplicationComponent{{Name: "tables", Type: "e2e-db"}, {Name: "seats", Type: "e2e-db"}}
+		running := func(g Gomega) {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(a), a)).Should(Succeed())
+			g.Expect(a.Status.Phase).Should(Equal(common.ApplicationRunning), "%v", a.Status.Conditions)
+			g.Expect(a.Status.ObservedGeneration).Should(Equal(a.Generation))
+		}
+		change := func(to func(*v1beta1.Application)) {
+			GinkgoHelper()
+			Eventually(func() error {
+				if err := dev.Get(ctx, client.ObjectKeyFromObject(a), a); err != nil {
+					return err
+				}
+				to(a)
+				return dev.Update(ctx, a)
+			}, time.Minute, time.Second).Should(Succeed())
+		}
+		in := func(where v1beta1.AppPolicy) func(*v1beta1.Application) {
+			return func(a *v1beta1.Application) { a.Spec.Policies = []v1beta1.AppPolicy{where} }
+		}
+		// leaves waits until just those of want are leaving, each as "component cluster state".
+		leaves := func(want ...string) map[string]string {
+			GinkgoHelper()
+			ops := map[string]string{}
+			Eventually(func(g Gomega) {
+				g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(a), a)).Should(Succeed())
+				said := []string{}
+				for _, l := range a.Status.Leaving {
+					said = append(said, fmt.Sprintf("%s %s %s", l.Component, l.Cluster, l.State))
+					ops[l.Component+" "+l.Cluster] = l.Operation
+				}
+				g.Expect(said).Should(ConsistOf(want), "%v", a.Status.Leaving)
+			}, 2*time.Minute, time.Second).Should(Succeed())
+			return ops
+		}
+		operation := func(name string) *v2alpha1.Operation {
+			GinkgoHelper()
+			op := &v2alpha1.Operation{}
+			Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: name}, op)).Should(Succeed())
+			return op
+		}
+		restart := v2alpha1.OperationRequest{Action: v2alpha1.OperationActionRestart}
+		backedUp := func(in, name, uid string) {
+			GinkgoHelper()
+			cm := thing("backup-" + name)
+			Expect(clusters[in].Get(ctx, client.ObjectKeyFromObject(cm), cm)).Should(Succeed(), in)
+			Expect(cm.Data).Should(Equal(map[string]string{"of": uid, "cluster": in}))
+		}
+
+		By("deploying two databases to both clusters")
+		Eventually(func() error { return dev.Create(ctx, a) }, time.Minute).Should(Succeed())
+		Eventually(running, 2*time.Minute, time.Second).Should(Succeed())
+		was := map[string]string{}
+		for c := range clusters {
+			for _, name := range []string{"tables", "seats"} {
+				was[name+" "+c] = uidOf(Default, c, name)
+			}
+		}
+
+		By("keeping both in the hub, which they are taken out of, while their backups fail there")
+		Expect(hub.Create(ctx, thing("hold-backup"))).Should(Succeed())
+		change(in(named("targets", []string{"eu"})))
+		ops := leaves("tables local Failed", "seats local Failed")
+		Expect(a.Status.GetCondition(tenancy.ConditionComponentRemovalHeld).Status).Should(Equal(corev1.ConditionTrue))
+		Expect(a.Status.Phase).Should(Equal(common.ApplicationRunning), "the change is out where it applies")
+		for at, uid := range was {
+			name, c, _ := strings.Cut(at, " ")
+			Expect(uidOf(Default, c, name)).Should(Equal(uid), at)
+		}
+		op := operation(ops["tables local"])
+		Expect(op.Spec.Template).Should(Equal("e2e-db-goodbye"))
+		Expect(op.Spec.Clusters).Should(Equal([]string{"local"}))
+		Expect(op.OwnerReferences).Should(BeEmpty(), "it outlives the Application")
+		Expect(op.Status.Resolved.RunAs).Should(Equal("system:serviceaccount:" + webNS + ":vela-project"))
+
+		By("letting one go once its Operation is restarted, and not the other")
+		Expect(hub.Delete(ctx, thing("hold-backup"))).Should(Succeed())
+		Expect(veloperation.Ask(ctx, dev, op, restart)).Should(Succeed())
+		leaves("seats local Failed")
+		gone(Default, "local", "tables")
+		backedUp("local", "tables", was["tables local"])
+		Expect(uidOf(Default, spokeName, "tables")).Should(Equal(was["tables "+spokeName]), "where it stays")
+		Eventually(func(g Gomega) {
+			g.Expect(operation(op.Name).Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded))
+			told := thing("farewell-tables-local")
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(told), told)).Should(Succeed())
+			g.Expect(told.Data).Should(Equal(map[string]string{"type": "e2e-db", "app": "seating"}))
+		}, time.Minute, time.Second).Should(Succeed())
+
+		By("keeping the other where the change is taken back")
+		change(in(named("environment", "default")))
+		leaves()
+		Eventually(running, 2*time.Minute, time.Second).Should(Succeed())
+		Expect(uidOf(Default, "local", "seats")).Should(Equal(was["seats local"]), "it never left")
+		Expect(operation(ops["seats local"]).IsTerminal()).Should(BeTrue())
+		was["tables local"] = uidOf(Default, "local", "tables")
+
+		By("backing up a component that is taken out of the Application, in each cluster")
+		change(func(a *v1beta1.Application) { a.Spec.Components = a.Spec.Components[:1] })
+		Eventually(func(g Gomega) {
+			for c := range clusters {
+				gone(g, c, "seats")
+			}
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		leaves()
+		for c := range clusters {
+			backedUp(c, "seats", was["seats "+c])
+			Expect(uidOf(Default, c, "tables")).Should(Equal(was["tables "+c]))
+		}
+
+		By("holding a deleted Application only for what is not backed up")
+		Expect(client.IgnoreNotFound(hub.Delete(ctx, thing("backup-tables")))).Should(Succeed())
+		Expect(spoke.Create(ctx, thing("hold-backup"))).Should(Succeed())
+		Expect(dev.Delete(ctx, a.DeepCopy())).Should(Succeed())
+		ops = leaves("tables " + spokeName + " Failed")
+		gone(Default, "local", "tables")
+		backedUp("local", "tables", was["tables local"])
+		Expect(uidOf(Default, spokeName, "tables")).Should(Equal(was["tables "+spokeName]))
+		stripped := a.DeepCopy()
+		stripped.Finalizers = nil
+		Expect(dev.Patch(ctx, stripped, client.MergeFrom(a))).Should(MatchError(ContainSubstring("e2e-db-goodbye")))
+		op = operation(ops["tables "+spokeName])
+		Expect(spoke.Delete(ctx, thing("hold-backup"))).Should(Succeed())
+		Expect(veloperation.Ask(ctx, dev, op, restart)).Should(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKeyFromObject(a), a))).Should(BeTrue(), "%v", a.Status.Leaving)
+			gone(g, spokeName, "tables")
+			g.Expect(operation(op.Name).Status.Phase).Should(Equal(v2alpha1.OperationPhaseSucceeded), "it finishes without the Application")
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		backedUp(spokeName, "tables", was["tables "+spokeName])
+	})
+
 	It("deletes an Application with its namespace, whatever its removal would run", func() {
 		applyFile("testdata/operation-clusters.yaml")
 		applyFile("testdata/operation-app-removal.yaml")
