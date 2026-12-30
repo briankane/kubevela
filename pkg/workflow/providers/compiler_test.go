@@ -103,6 +103,6 @@ func TestWorkflowPackages(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{
 		"op", "ql", "email", "http", "kube", "metrics", "time", "util", "builtin",
-		"multicluster", "config", "helm", "oam", "operation", "query", "terraform", "addon", "crate", "registry", "velaconfig", "access", "fleet", "composition", "semver",
+		"multicluster", "config", "helm", "oam", "operation", "query", "terraform", "addon", "crate", "registry", "velaconfig", "access", "fleet", "composition", "semver", "application", "cluster", "platform",
 	}, names)
 }

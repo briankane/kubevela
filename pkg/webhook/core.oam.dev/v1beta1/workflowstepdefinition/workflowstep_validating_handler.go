@@ -130,10 +130,12 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	// denies unless the stored definition carries the same value.
 	var warnings []string
 	specUnchanged := false
+	storedTemplate := ""
 	restrictAnnotationUnchanged := false
 	if req.Operation == admissionv1.Update {
 		stored := &v1beta1.WorkflowStepDefinition{}
 		if err := h.Decoder.DecodeRaw(req.OldObject, stored); err == nil {
+			storedTemplate = webhookutils.CUETemplateOf(stored.Spec.Schematic)
 			specUnchanged = apiequality.Semantic.DeepEqual(obj.Spec, stored.Spec)
 			restrictAnnotationUnchanged = obj.Annotations[oam.AnnotationRestrictNamespaces] == stored.Annotations[oam.AnnotationRestrictNamespaces]
 		}
@@ -179,6 +181,13 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 			if resp, denied := refuse(err.Error()); denied {
 				return resp
+			}
+		} else if obj.Spec.Schematic.CUE.Template != storedTemplate {
+			// A stored template that calls a missing function keeps running,
+			// so only a changed one is held to this.
+			if err := webhookutils.CheckWorkflowStepFunctions(ctx, cueTemplate); err != nil {
+				logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template uses functions its packages do not have")
+				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 			}
 		}
 		logger.WithStep("validate-cue").WithSuccess(true).Debug("CUE template validation completed successfully - template is syntactically correct")
