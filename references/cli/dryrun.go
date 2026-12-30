@@ -248,6 +248,11 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		ctx = oamutil.SetNamespaceInCtx(ctx, app.Namespace)
 	}
 
+	if !cmdOption.OfflineMode {
+		in, _ := ctx.Value(oamutil.AppDefinitionNamespace).(string)
+		writeLeaversNotice(ctx, newClient, in, app, &buff)
+	}
+
 	if cmdOption.mayRenderOnHub() {
 		dc, err := openViews(c)
 		switch {

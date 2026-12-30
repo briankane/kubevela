@@ -125,7 +125,7 @@ func (opt *DeleteOptions) DeleteApp(f velacmd.Factory, cmd *cobra.Command, app *
 		if tmpl, err := removalTemplate(ctx, f.Client(), app); err != nil && !kerrors.IsForbidden(err) {
 			return err
 		} else if tmpl != nil {
-			return fmt.Errorf("OperationTemplate %s runs before anything of application %s/%s goes: delete it without --interactive", tl(tmpl.Name), app.Namespace, app.Name)
+			return fmt.Errorf("OperationTemplate %s runs first when application %s/%s is deleted: delete it without --interactive", tl(tmpl.Name), app.Namespace, app.Name)
 		}
 		if err := opt.interactiveDelete(ctx, f, cmd, app); err != nil {
 			return err

@@ -51,8 +51,12 @@ func TestDeleteSaysWhatAnApplicationWaitsFor(t *testing.T) {
 		phase          common.ApplicationPhase
 		orphan, unread bool
 		gone, without  bool
+		leaving        corev1.ConditionStatus
 		want           string
 	}{
+		"held for a component":                            {there: []client.Object{componentRemovalOf("dump", "postgres")}, phase: common.ApplicationDeleting, leaving: corev1.ConditionTrue, want: "db is still in cluster local"},
+		"with nothing to run for others":                  {there: []client.Object{componentRemovalOf("dump", "redis")}},
+		"KubeVela has not seen, with one for a component": {there: []client.Object{componentRemovalOf("dump", "postgres")}, want: "OperationTemplate dump runs first, and KubeVela has not started it"},
 		"held":                        {there: []client.Object{backup}, held: corev1.ConditionTrue, want: waits},
 		"let go":                      {there: []client.Object{backup}, held: corev1.ConditionFalse},
 		"gone already":                {there: []client.Object{backup}, gone: true},
@@ -66,7 +70,11 @@ func TestDeleteSaysWhatAnApplicationWaitsFor(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "shop"}}
+			app.Spec.Components = []common.ApplicationComponent{{Name: "db", Type: "postgres@v1"}}
 			app.Status.Phase = tc.phase
+			if tc.leaving != "" {
+				app.Status.SetConditions(condition.Condition{Type: tenancy.ConditionComponentRemovalHeld, Status: tc.leaving, Message: "db is still in cluster local"})
+			}
 			if tc.held != "" {
 				app.Status.SetConditions(condition.Condition{Type: tenancy.ConditionRemovalHeld, Status: tc.held, Message: waits})
 			}

@@ -28,6 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	commontypes "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -39,13 +40,16 @@ import (
 // removalSaid is how long to wait for the controller to say whether the removal of an addon waits for an Operation.
 var removalSaid = 10 * time.Second
 
-// removalHeld is what the removal of the addon with status waits for, or "".
+// removalHeld is what the removal of the Application with status waits for, or "": its own Operation, or else those of its
+// components.
 func removalHeld(status *commontypes.AppStatus) string {
 	if status == nil {
 		return ""
 	}
-	if held := status.GetCondition(tenancy.ConditionRemovalHeld); held.Status == corev1.ConditionTrue {
-		return held.Message
+	for _, of := range []condition.ConditionType{tenancy.ConditionRemovalHeld, tenancy.ConditionComponentRemovalHeld} {
+		if held := status.GetCondition(of); held.Status == corev1.ConditionTrue {
+			return held.Message
+		}
 	}
 	return ""
 }

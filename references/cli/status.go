@@ -229,6 +229,7 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 		table.AddRow("  Access:", cmdutil.SanitizeTerminalLine(lost.Message))
 	}
 	cmd.Printf("%s\n\n", table.String())
+	printLeaving(ioStreams, app)
 	if err := printWorkflowStatus(c, ioStreams, appName, namespace, detail); err != nil {
 		return err
 	}

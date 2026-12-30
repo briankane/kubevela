@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -31,24 +32,45 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
-// removalTemplate is the template that runs when app is deleted, or nil. One whose workloads stay has none.
+// removalTemplate is the template that runs when app is deleted, or nil: its own, or else the first of those for its components.
+// One whose workloads stay has none.
 func removalTemplate(ctx context.Context, cli client.Client, app *v1beta1.Application) (*v2alpha1.OperationTemplate, error) {
 	var tmpl *v2alpha1.OperationTemplate
 	var err error
 	if target := operation.AddonTarget(app); target != nil {
 		tmpl, err = operation.FindRemoval(ctx, cli, target)
 	} else if !slices.Contains(app.Finalizers, oam.FinalizerOrphanResource) {
-		tmpl, err = operation.FindApplicationRemoval(ctx, cli, app)
+		if tmpl, err = operation.FindApplicationRemoval(ctx, cli, app); err == nil && tmpl == nil {
+			tmpl, err = componentRemovalTemplate(ctx, cli, app)
+		}
 	}
 	if meta.IsNoMatchError(err) {
 		return nil, nil
 	}
 	return tmpl, err
+}
+
+func componentRemovalTemplate(ctx context.Context, cli client.Client, app *v1beta1.Application) (*v2alpha1.OperationTemplate, error) {
+	if app.Namespace == types.DefaultKubeVelaNS {
+		return nil, nil
+	}
+	all, err := operation.ComponentRemovals(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range app.Spec.Components {
+		typ, _, _ := strings.Cut(c.Type, "@")
+		if tmpl, err := operation.PickComponentRemoval(all, typ); err != nil || tmpl != nil {
+			return tmpl, err
+		}
+	}
+	return nil, nil
 }
 
 // removalWaits is what the removal of app, which was just deleted, waits for, or "". Where a template is for it, or whoever
