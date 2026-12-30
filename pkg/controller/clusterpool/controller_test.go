@@ -97,6 +97,8 @@ type world struct {
 	refuse func() error
 	// given has the blueprint of a member that is looked at brought to what the member asks for, or say why not.
 	given func(sc *v1beta1.SpokeCluster)
+	// component is what the shop has on a member, or "" where its tracker doesn't say.
+	component string
 	// data are the members with a bound volume claim, and away those that do not answer.
 	data, away map[string]bool
 }
@@ -325,6 +327,9 @@ func (w *world) track(a *v1beta1.Application) {
 			continue
 		}
 		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"namespace": a.Namespace, "name": sc.Name}}}
+		if w.component != "" {
+			o.SetLabels(map[string]string{oam.LabelAppComponent: w.component})
+		}
 		oam.SetCluster(o, sc.Name)
 		require.NoError(w, keeper.Dispatch(context.Background(), []*unstructured.Unstructured{o}, nil))
 	}
@@ -452,6 +457,29 @@ func TestAMemberWaitsForWhatIsBeingRemoved(t *testing.T) {
 	require.Len(t, w.spokes(), 2)
 	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
 	hold(false)
+	w.turn(6)
+	require.Len(t, w.spokes(), 1)
+	require.Equal(t, 1, w.where())
+}
+
+// What placement moves is taken off by the Application's own controller, which may have it wait.
+func TestAMemberWaitsForWhatIsMovedOff(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Hour} })
+	w.component = "db"
+	w.turn(8)
+	all := []string{w.spokes()[0].Name, w.spokes()[1].Name}
+	leaving := func(names ...string) {
+		shop := w.app("team", "shop")
+		shop.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "place", Leaving: names}, {Component: "web", Topology: "place", Leaving: all}}
+		require.NoError(t, w.Status().Update(context.Background(), shop))
+	}
+	leaving(all...)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(8)
+	require.Len(t, w.spokes(), 2)
+	require.Equal(t, 2, w.where())
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
+	leaving()
 	w.turn(6)
 	require.Len(t, w.spokes(), 1)
 	require.Equal(t, 1, w.where())

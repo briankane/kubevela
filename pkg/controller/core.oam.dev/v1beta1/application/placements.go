@@ -203,6 +203,7 @@ func (r *recordedPlacements) over(was []common.ComponentPlacement) []common.Comp
 			for _, b := range before {
 				if b.Topology == p.Topology && b.Component == p.Component {
 					p.Leaving = left(slices.Concat(b.Clusters, b.Leaving, p.Leaving), p.Clusters)
+					p.LeavingSince = sinceOf(b.LeavingSince, p.Leaving)
 					p.WithoutData = both(b.WithoutData, p.Clusters)
 				}
 			}
@@ -221,6 +222,20 @@ func left(was, now []string) []string {
 		}
 	}
 	slices.Sort(out)
+	return out
+}
+
+// sinceOf are those of since that are about leaving, or nil.
+func sinceOf(since map[string]metav1.Time, leaving []string) map[string]metav1.Time {
+	var out map[string]metav1.Time
+	for _, c := range leaving {
+		if at, ok := since[c]; ok {
+			if out == nil {
+				out = map[string]metav1.Time{}
+			}
+			out[c] = at
+		}
+	}
 	return out
 }
 
@@ -290,8 +305,8 @@ func both(a, b []string) []string {
 	return out
 }
 
-// leaveClusters removes what components still have on clusters they left, now that they are up where they went, and says
-// whether any of it is still there.
+// leaveClusters removes what components still have on clusters they left, now that they are up where they went, but for what is
+// to wait (frees), and says whether any of it is still there. It is for after the garbage collection, which says what waits.
 func (h *AppHandler) leaveClusters(ctx context.Context, af *appfile.Appfile, status *common.AppStatus) (still bool, err error) {
 	if !slices.ContainsFunc(status.Placements, func(p common.ComponentPlacement) bool { return len(p.Leaving) > 0 }) {
 		return false, nil
@@ -326,6 +341,12 @@ func (h *AppHandler) leaveClusters(ctx context.Context, af *appfile.Appfile, sta
 				leaving = append(leaving, c)
 				continue
 			}
+			if _, ok := p.LeavingSince[c]; !ok {
+				if p.LeavingSince == nil {
+					p.LeavingSince = map[string]metav1.Time{}
+				}
+				p.LeavingSince[c] = metav1.Now().Rfc3339Copy()
+			}
 			gone, err := h.leave(ctx, p.Component, c)
 			if err != nil {
 				return true, fmt.Errorf("removing component %s from cluster %s: %w", p.Component, c, err)
@@ -334,7 +355,7 @@ func (h *AppHandler) leaveClusters(ctx context.Context, af *appfile.Appfile, sta
 				leaving, still = append(leaving, c), true
 			}
 		}
-		p.Leaving = leaving
+		p.Leaving, p.LeavingSince = leaving, sinceOf(p.LeavingSince, leaving)
 	}
 	return still, nil
 }
@@ -387,7 +408,7 @@ func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool
 			return false, err
 		}
 		gone = false
-		if live.GetDeletionTimestamp() == nil {
+		if live.GetDeletionTimestamp() == nil && (h.frees == nil || h.frees(mr)) {
 			remove = append(remove, mr.ToUnstructured())
 		}
 	}

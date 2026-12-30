@@ -1208,6 +1208,14 @@ spec:
                                     items:
                                       type: string
                                     type: array
+                                  leavingSince:
+                                    additionalProperties:
+                                      format: date-time
+                                      type: string
+                                    description: LeavingSince is when each of Leaving
+                                      came to be there. One that is not here may yet
+                                      turn out to stay.
+                                    type: object
                                   minClusters:
                                     description: MinClusters is how many clusters
                                       the component needs.

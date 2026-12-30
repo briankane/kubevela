@@ -636,12 +636,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 
 	handler.reportReadPlaces(appFile, &app.Status, true)
 	lookAgain := handler.lookForData(logCtx, appFile, &app.Status)
-	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
-	if err != nil {
-		logCtx.Error(err, "Failed to remove components from clusters they left")
-		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
-	}
-
 	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
 	// A composition the Application no longer asks for runs its #delete
@@ -662,6 +656,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
 	}
 	logDebug(logCtx, "Successfully garbage collect")
+	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
+	if err != nil {
+		logCtx.Error(err, "Failed to remove components from clusters they left")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
+	}
 	r.Recorder.Event(app, event.Normal(velatypes.ReasonDeployed, velatypes.MessageDeployed))
 	// Use Update instead of Patch when components were removed to properly clear status arrays
 	result, gcErr := r.gcResourceTrackers(logCtx, handler, phase, true, componentsRemoved)
