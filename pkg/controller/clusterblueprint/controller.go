@@ -161,8 +161,8 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, Finalizer, controllerutil.RemoveFinalizer))
 	}
-	if r.Operations && shared == nil && !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer) {
-		if err := r.finalizer(ctx, sc, v1beta1.SpokeClusterRemovalFinalizer, controllerutil.AddFinalizer); err != nil {
+	if shared == nil {
+		if err := r.mayHold(ctx, sc); err != nil {
 			return reconcile.Result{}, client.IgnoreNotFound(err)
 		}
 	}
@@ -896,7 +896,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			CreateFunc: func(event.CreateEvent) bool { return false }, UpdateFunc: func(event.UpdateEvent) bool { return false },
 			GenericFunc: func(event.GenericEvent) bool { return false }}))
 	if r.Operations && !r.Shared {
-		b = b.Watches(&v2alpha1.Operation{}, handler.EnqueueRequestsFromMapFunc(removedCluster))
+		b = b.Watches(&v2alpha1.Operation{}, handler.EnqueueRequestsFromMapFunc(removedCluster)).
+			Watches(&v2alpha1.OperationTemplate{}, handler.EnqueueRequestsFromMapFunc(r.heldBy))
 	}
 	return b.Complete(r)
 }

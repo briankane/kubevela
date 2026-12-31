@@ -31,12 +31,49 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
+
+// mayHold puts the finalizer on sc that has its deletion wait, where some template is for that, and otherwise takes it off, so
+// that a hub that has none deletes clusters without KubeVela's core controller.
+func (r *Reconciler) mayHold(ctx context.Context, sc *v1beta1.SpokeCluster) error {
+	holds := false
+	if r.Operations {
+		var err error
+		if holds, err = operation.HoldsClusterRemoval(ctx, r.Client, sc); err != nil {
+			return err
+		}
+	}
+	switch has := controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer); {
+	case holds && !has:
+		return r.finalizer(ctx, sc, v1beta1.SpokeClusterRemovalFinalizer, controllerutil.AddFinalizer)
+	case has && !holds:
+		return r.finalizer(ctx, sc, v1beta1.SpokeClusterRemovalFinalizer, controllerutil.RemoveFinalizer)
+	}
+	return nil
+}
+
+// heldBy are the clusters whose deletion o, an OperationTemplate, may be for: every one, where it is for that of clusters.
+func (r *Reconciler) heldBy(ctx context.Context, o client.Object) []reconcile.Request {
+	tmpl, ok := o.(*v2alpha1.OperationTemplate)
+	if !ok || tmpl.Namespace != oam.SystemDefinitionNamespace || !tmpl.Spec.Attach.Removal() || operation.Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeCluster {
+		return nil
+	}
+	all, err := r.mine(ctx, "")
+	if err != nil {
+		return nil
+	}
+	out := make([]reconcile.Request, len(all))
+	for i := range all {
+		out[i].NamespacedName = client.ObjectKeyFromObject(&all[i])
+	}
+	return out
+}
 
 // holdRemoval is whether sc, which is being deleted, waits for an Operation, which it starts. Nothing of sc may go until then.
 // The finalizer says that it was not let go yet: once it is off, sc is never held again, since some of it may be gone.

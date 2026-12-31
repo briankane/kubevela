@@ -26,6 +26,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
@@ -189,6 +191,37 @@ func TestARemovalNothingHolds(t *testing.T) {
 			require.Empty(t, e.removals())
 		})
 	}
+}
+
+// Only a cluster whose deletion some template is for needs KubeVela's core controller to be deleted.
+func TestWhichClustersHaveTheRemovalFinalizer(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.r.Operations = true
+	has := func(want bool, why string) {
+		t.Helper()
+		e.once()
+		require.Equal(t, want, controllerutil.ContainsFinalizer(e.spoke(), v1beta1.SpokeClusterRemovalFinalizer), why)
+	}
+	has(false, "no template")
+	tmpl := e.exported()
+	require.Contains(t, e.r.heldBy(ctx, tmpl), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(e.spoke())})
+	has(true, "one for it")
+	e.change(func(sc *v1beta1.SpokeCluster) { sc.Labels["test"] = "another" })
+	has(false, "one for others")
+	e.change(func(sc *v1beta1.SpokeCluster) { sc.Labels["test"] = e.ns })
+	has(true, "for it again")
+	e.r.Operations = false
+	has(false, "Operations turned off")
+	e.r.Operations = true
+	has(true, "turned on")
+	require.NoError(t, e.Delete(ctx, tmpl))
+	has(false, "the template is gone")
+
+	tmpl.Spec.Attach.Scope = v2alpha1.OperationAttachScopeApplication
+	require.Empty(t, e.r.heldBy(ctx, tmpl))
+	tmpl.Spec.Attach.Scope, tmpl.Namespace = v2alpha1.OperationAttachScopeCluster, e.ns
+	require.Empty(t, e.r.heldBy(ctx, tmpl))
 }
 
 func TestARemovalTwoTemplatesAreFor(t *testing.T) {

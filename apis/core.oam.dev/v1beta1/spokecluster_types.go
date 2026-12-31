@@ -87,8 +87,8 @@ const (
 	SpokeClusterConditionPlatformAccessReady = "PlatformAccessReady"
 )
 
-// SpokeClusterRemovalFinalizer is on a SpokeCluster where Operations are enabled. vela-core takes it off once no Operation holds
-// the removal, and until then the cluster stays connected, with all that is on it.
+// SpokeClusterRemovalFinalizer is on a SpokeCluster that an OperationTemplate is for the removal of. vela-core takes it off once
+// no Operation holds the removal, and until then the cluster stays connected, with all that is on it.
 const SpokeClusterRemovalFinalizer = "cluster.oam.dev/removal"
 
 // SpokeClusterAccessFinalizer is on a SpokeCluster while KubeVela keeps access for the platform's people on the spoke. Once the
