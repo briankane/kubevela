@@ -2,7 +2,7 @@
 
 # KEP-2.34: Addon and Definition Interfaces: References, Capabilities, Markers and Lifecycle
 
-**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, six open questions (see [Decisions](#decisions)), and 22 [proposed choices](spec.md#proposed-choices) not yet agreed
+**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, D5, D9 and D14 changed on 2026-12-31, six open questions (see [Decisions](#decisions)), and 19 [proposed choices](spec.md#proposed-choices) not yet agreed
 **Target:** KubeVela 1.14 (phases 1 to 3, markers and `inUse` first); `+require` and `+inject` for addons next (phase 4); ordinary Applications, `+perCluster` and abstract definitions later. Nothing in 1.13. Phase 0 is catalog only and works on 1.12
 **Parent:** [vNext Roadmap](../README.md)
 **In this folder:** this file is the design; [spec.md](spec.md) is how to build it (types, flows, settings, messages, files, tests); [contracts.md](contracts.md) holds the contract schemas. Where spec.md proposes something different from a decision here, this file says so beside it
@@ -34,7 +34,7 @@ their lifecycle, declared as data that KubeVela enforces.
 | **A requirement** | `// +require` on a contract-typed field in an addon's template | finds or creates one (a bucket, a database) with whichever provider the platform has, and fills its details in |
 | **An injection** | `// +inject=<scope>:<name>` on the same kind of field | looks up the one the platform mapped to that name and fills its details in; creates nothing |
 | **A dependency** | `dependencies` in `metadata.cue`, by addon or by capability | resolves across registries by version range, per scenario, waits on health, refuses a disable or upgrade that breaks a dependent |
-| **A compiler marker** | `+sensitive`, `+secretRef`, `+immutable`, `+confirm`, `+platformOnly`, `+perCluster` on fields; `clusterOutputs` on definitions | refused at admission or render, not just drawn differently in VelaUX |
+| **A compiler marker** | `+sensitive`, `+secretRef`, `+immutable`, `+confirm`, `+platformOnly`, `+perCluster` on fields | refused at admission or render, not just drawn differently in VelaUX |
 | **A lifecycle declaration** | `lifecycle` in `metadata.cue`: `inUse`, `retention`, `existing` | refuses a disable while in use, says what's kept, adopts or refuses an existing install |
 
 ```cue
@@ -75,7 +75,7 @@ domain check, the free-text issuer) goes.
             ┌──────────── what it takes ────────────┐      ┌──────── what it gives ────────┐
  consumer   │ +ref=kind:...   +ref=config:...       │      │ provides: capability (Config)  │   provider
  (addon or  │ +ref=capability:...  +secretRef       │◄─────│ outputs meeting a contract     │   (addon,
- definition)│ dependencies: addon | capability      │      │ clusterOutputs (StorageClass)  │   component,
+ definition)│ dependencies: addon | capability      │      │                                │   component,
             └───────────────────────────────────────┘      └────────────────────────────────┘   or a Config)
             ┌──────────── what it guards ───────────┐
             │ +sensitive +immutable +confirm        │   checked at admission and render,
@@ -88,7 +88,7 @@ domain check, the free-text issuer) goes.
 
 One rule shapes the syntax: **fields get markers, definitions and addons get data.** A marker is a comment on a
 parameter field (the place `+usage` and `+ui:` already sit), because that's where an author describes a field. A
-declaration about a whole definition (`clusterOutputs`, `provides`) is an `attributes` field, and one about a whole
+declaration about a whole definition (`provides`) is an `attributes` field, and one about a whole
 addon is a `metadata.cue` block, so each is stored and validated as data rather than parsed out of comments.
 
 ## Motivation
@@ -163,7 +163,7 @@ whatever health those give the target. It adds no health rules of its own.
 | `// +immutable` | `pkg/webhook/.../application/immutable.go` | refuses a changed definition parameter in an Application (bypass `app.oam.dev/force-param-mutations: "true"`, every field at once) | not addon parameters, not Config properties |
 | `checkAddonHasBeenUsed` | `pkg/addon/utils.go` | refuses a disable while Applications use the addon's definitions | definitions only, not the objects the tool manages |
 | ConfigTemplate `sensitive` | `config.oam.dev` | the whole Config in a Secret | all or nothing; VelaUX still echoes; a template left `sensitive: false` over a password is returned by `#ReadConfig` (a sensitive one is refused) |
-| `definition.oam.dev/allowed-cluster-scoped-types` on a system definition | 1.12, `pkg/scopeconfine`, off unless `controllerArgs.enableDefinitionClusterScopedTypes` | the cluster-scoped kinds a definition may render for Applications anywhere | it does; see [`clusterOutputs`](#clusteroutputs) |
+| `definition.oam.dev/allowed-cluster-scoped-types` on a system definition | 1.12, `pkg/scopeconfine`, off unless `controllerArgs.enableDefinitionClusterScopedTypes` | the cluster-scoped kinds a definition may render for Applications anywhere | it does; see [cluster-scoped outputs](#cluster-scoped-outputs) |
 | `spec.restrictions.namespaces` on definitions | 1.12 | a definition usable only from named namespaces | whole definitions only |
 | KEP-2.42's `#CheckDependencies` / `#CheckDependents` | drafted | a step and admission over the addon graph | proposed for promotion pipelines; not wired into enable, upgrade or disable |
 
@@ -219,7 +219,6 @@ What each piece is and why. The exact grammar, types, order of work and messages
 | `+confirm=<text>` | a parameter | change to a non-default needs the text | admission, addon enable and upgrade | typed confirmation |
 | `+platformOnly` | a parameter | a non-default refused outside the platform | admission | hidden outside the platform |
 | `+perCluster` | an addon parameter | overlaid per cluster through `clusters: [{name, parameters}]` | addon render | a per-cluster table |
-| `attributes.clusterOutputs` | a definition | cluster-scoped kinds it may render | resource keeper admission | |
 | `attributes.provides` | a definition | capabilities its outputs meet | definition admission, render | listed as a candidate |
 | `provides` | `metadata.cue` | capabilities the addon provides | enable, lint, docs | "Provides" on the addon page |
 | `dependencies[].capability`, `.registry` | `metadata.cue` | extends KEP-2.33's entries | enable, upgrade, disable | "Needs" on the addon page |
@@ -256,8 +255,8 @@ them as two parameters: `datastore.name=platform-db datastore.namespace=vela-sys
 consumer's own or `vela-system` needs KEP-2.37's `read` grant ([Security](#security)); until 2.37 lands, those two
 are the only ones resolved, and another is refused at admission.
 
-A sibling has a field of its own so that it can't be taken for a Config of the same name (proposed, P3; D14 had `{name}`
-for both).
+A sibling has a field of its own so that it can't be taken for a Config of the same name (D14, which
+first had `{name}` for both).
 
 The marker checks the shape: lint refuses a `+ref` on a string field, and a `namespace` on a cluster-scoped
 target. A `+ref` has no default: a consumer that wants a provider chosen for it uses [`+require`](#requirements-and-injection).
@@ -445,7 +444,7 @@ P1; this KEP first had it as `attributes.provides[].from`).
 
 vela-core writes the Config `<component>-<capability>` in the Application's namespace (or `vela-system` for an Application
 there), labelled with the Application and component, recorded in its ResourceTracker, and deleted with the component. It isn't
-named after the component alone (proposed, P2): a Config writes a Secret of its own name, and a component's own Secret often
+named after the component alone (D5): a Config writes a Secret of its own name, and a component's own Secret often
 has that one, as the catalog's Valkey does. It checks the mapping against the contract with KEP-2.35's rule: unify at definition admission (fits, does not fit,
 unknown), and at render against the value, where render is the authority.
 
@@ -818,32 +817,21 @@ Until KEP-2.37: "the platform" is an Application in `vela-system`. With KEP-2.37
 privileged grant. A whole definition that only the platform may use needs no marker: that's
 `spec.restrictions.namespaces: [vela-system]` today, and KEP-2.37's privileged label after it.
 
-#### `clusterOutputs`
+#### Cluster-scoped outputs
 
-> **Proposed: build nothing here (P4).** 1.12 has this already, as the annotation
-> `definition.oam.dev/allowed-cluster-scoped-types` on a definition in `vela-system`, once the platform sets
-> `controllerArgs.enableDefinitionClusterScopedTypes`. rook-ceph's definitions would take the annotation. What follows is D9
-> as decided, kept until that's settled.
+rook-ceph's `block-pool` and `filesystem` render a StorageClass, which KubeVela refuses from an Application outside
+`vela-system`. 1.12 already has the way round it, so this KEP adds nothing (D9): the definition carries the annotation
 
-```cue
-"block-pool": {
-	type: "component"
-	attributes: clusterOutputs: ["storage.k8s.io/StorageClass", "snapshot.storage.k8s.io/VolumeSnapshotClass"]
-	...
-}
+```yaml
+definition.oam.dev/allowed-cluster-scoped-types: StorageClass.v1.storage.k8s.io,VolumeSnapshotClass.v1.snapshot.storage.k8s.io
 ```
 
-The resource keeper's admission lets a component of this definition dispatch these cluster-scoped kinds from an
-Application in any namespace the definition is usable from, and only these. It's honoured only on definitions in
-`vela-system`, since it widens what a definition's users may write: an author bounds what their definitions do from
-where they write them, KEP-2.37's rule. A StorageClass made this way is labelled with its Application, so two
-Applications naming one class conflict at dispatch, as any two owners do.
+- It's honoured on definitions in `vela-system` only, so a team can't grant it to itself.
+- The platform turns it on with `controllerArgs.enableDefinitionClusterScopedTypes: true`; it's off by default. An addon that
+  needs it says so in its docs.
 
-| Decision O1 | |
-| --- | --- |
-| **Decided (D9)** | `attributes.clusterOutputs`, data on the definition, honoured on definitions in `vela-system` only |
-| Rejected: a field marker `+outputs=<kinds>` (as first sketched) | it describes the definition, not a parameter; and `outputs` already names the CUE field the objects come from |
-| Rejected: a global flag | that's `--legacy-cluster-scoped-writes`, all or nothing |
+A field of its own, `attributes.clusterOutputs`, was decided first and dropped on 2026-12-31: it would be a second way to do the
+same thing.
 
 #### `+perCluster`
 
@@ -1105,7 +1093,6 @@ PVs on its drivers) and stops. Moving loki to S3 later is `vela config create aw
 | `+confirm` | | needs the annotation | | dialog | `--acknowledge` | case for both |
 | `+platformOnly` | | refused outside the platform | | hidden | | case for both |
 | `+perCluster` | override per cluster | | | a row per cluster | `--cluster-parameter <cluster>.<path>=` | |
-| `clusterOutputs` | | definition admission: only in `vela-system` | resource keeper admits the kinds | | | |
 | `attributes.provides` | the mapping checked against the contract | unify at definition admission | writes and deletes the Config | candidate | | case asserts the Config |
 | `provides`, `dependencies` | | addon Application admission: dependents check | `check-addon-dependencies` step | Provides / Needs | enable, upgrade, disable | lint both ways |
 | `lifecycle.inUse` | | DELETE of the addon Application refused | finalizer holds a delete admission never saw | disable dialog, `InUse` condition | disable refused; `--force` | |
@@ -1137,7 +1124,7 @@ PVs on its drivers) and stops. Moving loki to S3 later is `vela config create aw
 - **A provider Config redirects data.** Whoever writes an `object-store` Config can point backups at a bucket they
   read. A component writes its Config in its own Application's namespace, never in `vela-system` unless the
   Application is there, so a project can provide to itself, not to the platform.
-- **`clusterOutputs` and `+platformOnly` widen or narrow from the platform's side only.** Both are honoured on
+- **The cluster-scoped annotation and `+platformOnly` widen or narrow from the platform's side only.** Both are honoured on
   definitions in `vela-system`; a project can't grant itself a StorageClass by writing a definition.
 - **`inUse` lists with vela-core's identity at delete time.** The list is by kind across every namespace, which is
   what the per-addon VAPs did, but in one place and only when a disable is asked for. Under
@@ -1169,7 +1156,7 @@ placement waits on kubevela#7970's cross-cluster reads, and is refused until the
 | 1.12, an addon using phase 0 only (contracts addon, Configs, `+ui:optionsFrom`) | works: nothing new is read |
 | 1.12 or 1.13, an addon with `provides`, `lifecycle` or a new `dependencies` field | refused: the `metadata.cue` reader refuses unknown blocks (`checkBlocks`) and unknown entry fields. Such addons set `system.vela: ">=1.14.0"` (this answers the first draft's open question 4) |
 | 1.12 or 1.13, a definition with a new marker | not enforced: the field keeps its declared type. Safe to ship, though the marker's line shows in the field's description |
-| 1.12 or 1.13, a definition with `attributes.provides` or `clusterOutputs` | `vela` refuses the unknown field; an API server given the YAML drops it. Ship it in a 1.14 line of the crate |
+| 1.12 or 1.13, a definition with `attributes.provides` | `vela` refuses the unknown field; an API server given the YAML drops it. Ship it in a 1.14 line of the crate |
 
 ### Addons in the catalog
 
@@ -1214,7 +1201,7 @@ definitions; capabilities are one of them.
 | **Changed:** open question 4 (does 1.12 refuse unknown `metadata.cue` keys?) | answered: it does (`checkBlocks`), so addons using the new blocks set `system.vela: ">=1.14.0"` |
 | **Dropped:** a separate `requires` block | capability entries in `dependencies` |
 | **Dropped:** `hack/addon-check`'s secret-value scan as the only guard | `+sensitive` and the contract's shape; the scan stays as lint |
-| **Added:** typed references to kinds and Configs, dependencies across registries, the field markers, `clusterOutputs`, `lifecycle` | the rest of this KEP |
+| **Added:** typed references to kinds and Configs, dependencies across registries, the field markers, `lifecycle` | the rest of this KEP |
 
 ## Changes on 2026-12-22
 
@@ -1254,7 +1241,7 @@ Nothing ships in 1.13 (D17). The order inside 1.14 keeps the small, standalone p
 | 0 | 1.12, catalog only | the first draft's phase 1: the `capabilities` addon with `object-store` (then `postgres`, `certificate-issuer`), seaweedfs and rook-ceph writing Configs, loki and velero consuming through `+ui:optionsFrom` | none |
 | 1 | 1.14 | `+sensitive`, `+secretRef` (admission shape, render existence check), `+immutable` on addon parameters and Config properties; `lifecycle.inUse` with both guards; `dependencies[].registry` (range and registry are already resolved together since 1.12) | `pkg/schema` markers, the Application webhook and controller, `pkg/addon`, addon Application admission, VelaUX masks and locks |
 | 2 | 1.14 | `+ref` with `{name, namespace}` and `context.refs`, its states and the picker; `provides` and capability `dependencies`; `+confirm`; field `+platformOnly` | the render path, VelaUX's picker, `pkg/addon` |
-| 3 | 1.14 if it fits, else the release after | `attributes.provides` with vela-core writing the Config; `clusterOutputs`; `check-addon-dependencies` the dependents check on upgrade and for capabilities (phase 1 has the disable half); `lifecycle.retention` and `existing`; cross-project references through KEP-2.37 | the definition CRDs, the resource keeper, the addon graph |
+| 3 | 1.14 if it fits, else the release after | `attributes.provides` with vela-core writing the Config; the `check-addon-dependencies` step; the dependents check on upgrade and for capabilities (phase 1 has the disable half); `lifecycle.retention` and `existing`; cross-project references through KEP-2.37 | the definition CRDs, the addon graph |
 | 4 | the release after phase 3 | [Requirements and injection](#requirements-and-injection) for addons: `+require` with offerings and the generated parameter, `+inject=platform:`, `secret.ref`; first contracts `object-store`, `postgres` and `secret` | `vela/intf` in both compilers, `pkg/addon`, the render path, VelaUX's enable form |
 | 5 | later | `secret.value`; `+require` and `+inject` in ordinary Applications; `tenant:` and `project:` (KEP-2.36); `+perCluster` (`clusters: [{name, parameters}]`); abstract definitions per contract (the first draft's phase 3) | |
 
@@ -1306,16 +1293,16 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions), D24 to
 | D2 | How a consumer reads what it references | `context.refs`, resolved before render | a source per contract; `$(component.x)` |
 | D3 | Missing versus wrong type | Missing waits (with a timeout to failed, still checking); wrong type fails; admission warns on missing | refuse missing at admission; wait on both |
 | D4 | Capability base | the first draft whole: contracts as ConfigTemplates, providers are Configs | a Capability CRD |
-| D5 | Component providers | vela-core writes the Config from `attributes.provides` | the definition renders it; no Config |
+| D5 | Component providers | vela-core writes the Config from `attributes.provides`, named `<component>-<capability>` (the name settled 2026-12-31) | the definition renders it; no Config; the component's name alone, which its own Secret often has |
 | D6 | Dependency entries | extend `dependencies` with `capability`, `parameter`, `registry`, `optional` | a `requires` block |
 | D7 | Marker and dependency | explicit both ways, lint refuses either alone | derived |
 | D8 | Secrets | `+secretRef` and `+sensitive` | a lifting webhook; values allowed but untracked |
-| D9 | Cluster-scoped outputs | `attributes.clusterOutputs`, honoured in `vela-system` only | a `+outputs` marker; a global flag |
+| D9 | Cluster-scoped outputs | 1.12's `definition.oam.dev/allowed-cluster-scoped-types` annotation; nothing new (2026-12-31) | `attributes.clusterOutputs`, decided first; a `+outputs` marker; a global flag |
 | D10 | In-use refusal | both: admission refuses the DELETE naming what's in use, and the `in-use-guard` finalizer holds a delete admission never saw; one report per cause; `--force` releases both | admission alone; a finalizer alone; generated VAPs |
 | D11 | `+confirm` | reuse 2.33's `--acknowledge`; an annotation per path for Applications | a new flag |
 | D12 | Who may reference across boundaries | KEP-2.37's `read`; shared providers in `vela-system` readable by all | a per-Config allow-list |
 | D13 | The first draft's place | rewritten in place as KEP-2.34, its history in [Changes from the first draft](#changes-from-the-first-draft) | a new KEP superseding it |
-| D14 | `+ref` value | `{name, namespace?}` from the start; no default provider per capability (**the second half reopened by D24**; it still holds for `+ref`) | a string now, an object later |
+| D14 | `+ref` value | `{name, namespace?}` from the start, and `{component}` for a sibling (2026-12-31); no default provider per capability (**the second half reopened by D24**; it still holds for `+ref`) | a string now, an object later |
 | D15 | Contracts in phase 0 | a catalog `capabilities` addon owns them | each shipped by its first provider |
 | D16 | `+perCluster` shape | `clusters: [{name, parameters}]`, parameters overlaid per cluster, the same shape in YAML, the CLI and VelaUX | `name@cluster=value`; a map keyed by cluster |
 | D17 | Phasing | nothing in 1.13; phases 1 to 3 in 1.14 in that order, phase 3 spilling to the release after if it must | phase 1 in 1.13 |
@@ -1331,9 +1318,9 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions), D24 to
 | D27 | Named injection | addons register, the platform maps names, scope always written (`platform:`, `tenant:`, `project:`), no fallback | unprefixed names; searching upwards |
 | D28 | Order | addons first, ordinary Applications after | both at once |
 
-Five of these would change if the [proposed choices](spec.md#proposed-choices) are agreed: D5 (where the mapping is written, and
-the Config's name), D9 (`clusterOutputs`), D14 (how a sibling is named), D18 (who says a parameter only warns) and D22 (the
-backfill).
+D5, D9 and D14 changed on 2026-12-31: a component's Config is named `<component>-<capability>`, cluster-scoped kinds use 1.12's
+annotation, and a sibling is named by `component`. The [proposed choices](spec.md#proposed-choices) would change three more: D5
+again (where the mapping is written), D18 (who says a parameter only warns) and D22 (the backfill).
 
 ## Open questions
 

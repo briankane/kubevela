@@ -498,7 +498,7 @@ for each +secretRef set in the component's and its traits' final properties:
 {component: string}                  // a component in the same Application
 ```
 
-**A sibling is named by `component`, not `name`** (P3). With `{name}` for both, a sibling and a Config of one name can't
+**A sibling is named by `component`, not `name`** (D14). With `{name}` for both, a sibling and a Config of one name can't
 be told apart, and adding a component would silently move a consumer to another provider. Exactly one of `name` and
 `component` is set. An unset `namespace` is the Application's namespace, whatever `scope` says: `scope` limits which
 namespaces are accepted and what a picker lists, and never searches.
@@ -692,7 +692,7 @@ Config <component>-<capability>, in the Application's namespace
 dispatch through resourceKeeper on the hub, so the ResourceTracker records it and garbage collection removes it
 ```
 
-- **It's named `<component>-<capability>`** (P2), not `<component>`. A Config writes a Secret of its own name, and a
+- **It's named `<component>-<capability>`** (D5), not `<component>`. A Config writes a Secret of its own name, and a
   component often makes one named after itself: the catalog's Valkey component keeps its password in one.
 - An object of that name the Application doesn't own is refused, as any dispatch conflict is.
 - It's written again whenever the result changes. A component that turns unhealthy keeps its Config, so consumers don't
@@ -704,8 +704,7 @@ dispatch through resourceKeeper on the hub, so the ResourceTracker records it an
 renders, in the annotation `definition.oam.dev/allowed-cluster-scoped-types`
 (`StorageClass.v1.storage.k8s.io,VolumeSnapshotClass.v1.snapshot.storage.k8s.io`), honoured with
 `controllerArgs.enableDefinitionClusterScopedTypes: true`, off by default. It refuses what a tenant definition rendered
-and what a trait patched. That is what `attributes.clusterOutputs` set out to do, so **this file builds nothing for
-`clusterOutputs`** (P4): rook-ceph's `block-pool` and `filesystem` take the annotation.
+and what a trait patched. So **nothing is built here** (D9): rook-ceph's `block-pool` and `filesystem` take the annotation.
 
 ## Dependencies
 
@@ -1038,15 +1037,12 @@ output: {
 
 ## Proposed choices
 
-What this file had to settle beyond D1 to D28. **None is agreed yet.** The first five change something a decision or the
-README's design said.
+What this file had to settle beyond D1 to D28. **None is agreed yet.** P2, P3 and P4 are missing because
+they were agreed on 2026-12-31, and are now part of D5, D14 and D9.
 
 | # | Choice | Instead of | Because |
 | --- | --- | --- | --- |
 | **P1** | the provider's mapping is a `provides` block in the template; `attributes` only declares | `attributes.provides[].from` (D5) | `attributes` is compiled without the template and can't read `parameter` or `context` |
-| **P2** | the Config is `<component>-<capability>` | `<component>` (D5's text) | its Secret takes the same name, which a component's own often has |
-| **P3** | a sibling is `{component: x}` | `{name: x}` (D14) | a sibling and a Config of one name look the same |
-| **P4** | no `clusterOutputs`; use 1.12's `definition.oam.dev/allowed-cluster-scoped-types` | D9 | it exists and does the same |
 | **P5** | a component on several clusters isn't a provider | unsaid | one Config, several answers |
 | P6 | a DELETE webhook of its own, 30s, and a check of 20s | the Application webhook, a check of 30s (D19's text) | the check has to finish inside the webhook's timeout, and Kubernetes caps that at 30s |
 | P7 | phase 1's two gates are on by default, the rest off | unsaid | each only acts where an author asked for it |
