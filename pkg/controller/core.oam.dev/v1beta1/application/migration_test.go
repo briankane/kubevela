@@ -35,6 +35,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -120,6 +121,14 @@ func (s *shop) moves(from, to string) *shop {
 	return s
 }
 
+// replaces installs the definition by, which replaces was.
+func (s *shop) replaces(was, by string) *shop {
+	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: by,
+		Labels: map[string]string{naming.ReplacesLabel(was): "true"}, Annotations: map[string]string{naming.AnnoReplacesKey: was}}}
+	s.objs = append(s.objs, def)
+	return s
+}
+
 func (s *shop) hub() client.Client {
 	sch := runtime.NewScheme()
 	require.NoError(s.t, v1beta1.AddToScheme(sch))
@@ -158,7 +167,28 @@ func TestWhichChangeOfTypeIsMigrated(t *testing.T) {
 		"pinned to a version": {shop: func(s *shop) *shop {
 			return s.rev("v1", aws+"@1.0.0", 1).put("v1", 1, "").rev("v2", gcp+"@v2", 0).moves(aws, gcp)
 		}, from: aws, revision: "v1"},
-		"no template": {shop: func(s *shop) *shop { return s.rev("v1", aws, 1).put("v1", 1, "").rev("v2", gcp, 0).moves(web, gcp) }},
+		"no template": {shop: func(s *shop) *shop { return s.rev("v1", aws, 1).put("v1", 1, "").rev("v2", gcp, 0).moves(web, gcp) },
+			says: "a component can't change from aws/v1/bucket to gcp/v1/bucket, as no migration covers it"},
+		"no template at all": {shop: func(s *shop) *shop { return s.rev("v1", aws, 1).put("v1", 1, "").rev("v2", gcp, 0) },
+			says: "a component can't change from aws/v1/bucket to gcp/v1/bucket, as no migration covers it"},
+		"no template, for an addon's": {shop: func(s *shop) *shop {
+			s.app.Namespace, s.app.Labels = "vela-system", map[string]string{oam.LabelAddonName: "shop"}
+			s.rev("v1", aws, 1).put("v1", 1, "").rev("v2", gcp, 0)
+			for _, o := range s.objs {
+				if o.GetNamespace() != "" {
+					o.SetNamespace("vela-system")
+				} else {
+					o.GetLabels()[oam.LabelAppNamespace] = "vela-system"
+				}
+			}
+			return s
+		}},
+		"no template, for the one that replaces it": {shop: func(s *shop) *shop {
+			return s.rev("v1", "store", 1).put("v1", 1, "").rev("v2", "bucket", 0).replaces("store", "bucket")
+		}},
+		"no template, back to the one it replaces": {shop: func(s *shop) *shop {
+			return s.rev("v1", "bucket", 1).put("v1", 1, "").rev("v2", "store", 0).replaces("store", "bucket")
+		}},
 		"another version": {shop: func(s *shop) *shop {
 			return s.rev("v1", gcp+"@v1", 1).put("v1", 1, "").rev("v2", gcp+"@v2", 0).moves(aws, gcp)
 		}},
@@ -186,7 +216,7 @@ func TestWhichChangeOfTypeIsMigrated(t *testing.T) {
 		}},
 		"left from two rollouts ago": {shop: func(s *shop) *shop {
 			return s.rev("v1", aws, 1).put("v1", 1, "").rev("v2", web, 2).put("v2", 2, "").rev("v3", gcp, 0).moves(aws, gcp)
-		}},
+		}, says: "a component can't change from webservice to gcp/v1/bucket"},
 		"back at an earlier revision, and on": {shop: func(s *shop) *shop {
 			return s.rev("v2", gcp, 2).rev("v1", aws, 3).put("v1", 3, "").rev("v3", gcp, 0).moves(aws, gcp)
 		}, from: aws, revision: "v1"},
@@ -208,7 +238,7 @@ func TestWhichChangeOfTypeIsMigrated(t *testing.T) {
 			from: aws, revision: "v1"},
 		"one that came after the last to finish": {shop: func(s *shop) *shop {
 			return s.rev("v1", web, 1).put("v1", 1, "").rev("v2", aws, 0).put("v2", 2, "").rev("v3", gcp, 0).moves(aws, gcp)
-		}, from: aws, revision: "v2"},
+		}, says: "a component can't change from webservice to gcp/v1/bucket"},
 		"the latest of the same type": {shop: func(s *shop) *shop {
 			return s.rev("v1", aws, 1).put("v1", 1, "").rev("v2", aws, 0).put("v2", 2, "").rev("v3", gcp, 0).moves(aws, gcp)
 		}, from: aws, revision: "v2"},
@@ -240,7 +270,7 @@ func TestWhichChangeOfTypeIsMigrated(t *testing.T) {
 		}, from: aws, revision: "shop-v2"},
 		"a composition left from two rollouts ago": {shop: func(s *shop) *shop {
 			return s.rev("shop-v1", aws, 1).composed(aws, "shop-v1").rev("shop-v2", web, 2).put("shop-v2", 2, "").rev("shop-v3", gcp, 0).moves(aws, gcp)
-		}},
+		}, says: "a component can't change from webservice to gcp/v1/bucket"},
 		"a composition of the type it is now": {shop: func(s *shop) *shop {
 			return s.rev("shop-v1", gcp, 1).composed(gcp, "shop-v1").rev("shop-v2", gcp, 0).moves(aws, gcp)
 		}},
@@ -409,12 +439,14 @@ func TestAnUnwantedMigrationIsEnded(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*shop)
 		until  string
+		// says is why it is not applied once that has ended, if it is not.
+		says string
 	}{
 		"put back": {change: func(s *shop) { s.now = s.objs[0].(*v1beta1.ApplicationRevision) }, until: "to end"},
 		"a type past it": {change: func(s *shop) {
 			s.now = s.now.DeepCopy()
 			s.now.Name, s.now.Spec.Application.Spec.Components[0].Type = "v3", web
-		}, until: "to end"},
+		}, until: "to end", says: "can't change from aws/v1/bucket to webservice"},
 		"component taken out": {change: func(s *shop) {
 			s.now = s.now.DeepCopy()
 			s.now.Name, s.now.Spec.Application.Spec.Components = "v3", nil
@@ -434,7 +466,9 @@ func TestAnUnwantedMigrationIsEnded(t *testing.T) {
 				require.Contains(t, m.run(s.files(), ""), tc.until, "what it still does and the rollout would get in each other's way")
 			}
 			setPhase(t, cli, v2alpha1.OperationPhaseCancelled, "")
-			require.Empty(t, s.find(cli).run(s.files(), ""))
+			why := s.find(cli).run(s.files(), "")
+			require.Contains(t, why, tc.says)
+			require.Equal(t, tc.says == "", why == "")
 		})
 	}
 }

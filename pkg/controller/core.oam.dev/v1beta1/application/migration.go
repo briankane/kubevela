@@ -88,7 +88,7 @@ type migrationPlan struct {
 }
 
 // findMigrations reads what tells which components change type. It is nil where the gate is off, no rollout is under way,
-// or there is nothing that could migrate any of them.
+// or none of them has ever been of another.
 func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || h.currentAppRev == nil {
 		return nil, nil
@@ -113,7 +113,12 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 		return nil, err
 	}
 	if len(m.ops) == 0 && !slices.ContainsFunc(m.now.Spec.Application.Spec.Components, func(c common.ApplicationComponent) bool { return m.reachable(c.Type) }) {
-		return nil, nil
+		if m.revisions, err = appkeeper.ListApplicationRevisions(ctx, h.Client, h.app.Name, h.app.Namespace); err != nil {
+			return nil, fmt.Errorf("list the Application's revisions: %w", err)
+		}
+		if !m.changed() {
+			return nil, nil
+		}
 	}
 	if m.ops, err = migrationsOf(ctx, m.cli, h.app); err != nil {
 		return nil, err
@@ -166,6 +171,21 @@ func (m *migrations) reachable(typ string) bool {
 	return slices.ContainsFunc(m.templates, func(t *v2alpha1.OperationTemplate) bool { return operation.SameType(t.Spec.Attach.Migration().To, typ) })
 }
 
+// changed reports whether a component is of another type in an earlier revision.
+func (m *migrations) changed() bool {
+	return slices.ContainsFunc(m.now.Spec.Application.Spec.Components, func(c common.ApplicationComponent) bool {
+		return slices.ContainsFunc(m.revisions, func(rev v1beta1.ApplicationRevision) bool {
+			was, there := typeIn(&rev, c.Name)
+			return there && !sameType(was, c.Type)
+		})
+	})
+}
+
+// unbackedError is that a component changed type with nothing to migrate it.
+type unbackedError struct{ from, to string }
+
+func (e unbackedError) Error() string { return "not applied: " + operation.NoMigration(e.from, e.to) }
+
 // run is why comp may not be applied in cluster yet, or "". It starts comp's migration there if there is one to start.
 func (m *migrations) run(comp common.ApplicationComponent, cluster string) string {
 	return m.see(comp, cluster, true)
@@ -184,7 +204,8 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	defer m.mu.Unlock()
 	cluster = normaliseCluster(cluster)
 	plan, err := m.plan(comp, cluster)
-	if err != nil {
+	unbacked := unbackedError{}
+	if err != nil && !errors.As(err, &unbacked) {
 		return fmt.Sprintf("not applied, since what it had before may need migrating: %s", err)
 	}
 	for _, op := range m.open() {
@@ -195,6 +216,9 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 			return err.Error()
 		}
 		return fmt.Sprintf("waits for Operation %s, which was migrating it to %s, to end", op.Name, op.Spec.Migration.To)
+	}
+	if err != nil {
+		return unbacked.Error()
 	}
 	if plan == nil {
 		return ""
@@ -230,7 +254,16 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	}
 }
 
-// plan is how comp is to be migrated in cluster, or nil if it is not.
+// mayChange reports whether a component may go from one type to another that no template migrates it to. Without
+// ApplicationRevisions there are no migrations, and so no such rule.
+func (m *migrations) mayChange(from, to string) (bool, error) {
+	if DisableAllApplicationRevision || operation.ChangesTypeFreely(m.app) {
+		return true, nil
+	}
+	return operation.SameComponentType(m.here(), m.cli, m.app.Namespace, from, to)
+}
+
+// plan is how comp is to be migrated in cluster, or nil if it is not. It is an error if comp may not be what it is now.
 func (m *migrations) plan(comp common.ApplicationComponent, cluster string) (*migrationPlan, error) {
 	// A type an override policy gives a placement is not the component's.
 	if typ, there := typeIn(m.now, comp.Name); !there || typ != comp.Type {
@@ -253,6 +286,13 @@ func (m *migrations) plan(comp common.ApplicationComponent, cluster string) (*mi
 				return nil, err
 			}
 			if p.tmpl == nil {
+				may, err := m.mayChange(p.move.From, p.move.To)
+				if err != nil {
+					return nil, err
+				}
+				if !may {
+					return nil, unbackedError{from: p.move.From, to: p.move.To}
+				}
 				continue
 			}
 		}
