@@ -29,7 +29,7 @@ Component dispatch is a concept with a working prototype. Nothing here is a rele
 | vela-agent as its own binary, image and chart | Proposed | README phase 2 |
 | Pull delivery (OCM, agent pull) | Proposed | README phase 3 |
 | Component-level lifecycle workflows | Proposed | no engine in vela-agent |
-| KEP-2.15 Operation steps on a dispatched cluster | Proposed | nothing runs them (see section 8) |
+| KEP-2.15 Operation steps for a dispatched cluster | Not part of this KEP | KEP-2.15 runs them on the hub through cluster-gateway; nothing on the dispatched cluster runs them (see section 8) |
 | Configurable resync and health-recheck intervals | Partly built | fields on `Reconciler`, no flag sets them |
 
 ---
@@ -1091,7 +1091,7 @@ set writes the same status.
 | 2.5 keys | hub writes, agent reads | `vela-component-trust`, `vela-component-trust-root`, `vela-component-trust-accepted` (agent writes) | Trust is read live on every reconcile; with a root pinned only root-signed lists count |
 | 2.5 keys | agent writes, hub reads | `vela-agent-status-key` ConfigMap, `status.signature` | The agent always signs; the hub verifies only for clusters joined `--dispatch-only` |
 | 2.5 retirement | hub reads | `spec.signature.keyID`, `status.sealedWith` | A key either names is still held |
-| 2.15 Operations | none | | Nothing on a dispatched cluster runs Operation steps |
+| 2.15 Operations | none | | Every Operation step runs on the hub; nothing on a dispatched cluster runs them, and a pull-only cluster cannot be operated on |
 
 ---
 
@@ -1225,7 +1225,7 @@ Still open:
 - `Resync` and `HealthRecheck` exposed as flags.
 - PostDispatch outputs vela-agent renders are not run through the hub's per-resource admission check, which covers
   payload resources only.
-- Component-level lifecycle workflows, and where KEP-2.15 Operation steps run for a dispatched component.
+- Component-level lifecycle workflows. (KEP-2.15 Operation steps run on the hub, so they are not open here.)
 - The dispatch-only credential reads every Secret on the spoke (hub side, deferred).
 
 ---

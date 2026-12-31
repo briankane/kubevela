@@ -282,7 +282,7 @@ Application workflows run on the hub, in the Application controller, as they do 
 
 **Component-level workflows are planned as a later addition**: lifecycle steps a definition author attaches to a component (create, upgrade, delete), which earlier drafts of this KEP placed on the spoke. Where they run, how they relate to a Component's revisions, and what state they persist are left to that work. Until then, a step that needs a component's live state reads `status.observed` through `spec.observe`.
 
-The KEP-2.15 Operations model, which runs steps spoke-side, is unresolved against this. In what is built, no Operation or workflow step runs on a dispatched cluster: `--agent-only` registers no workflow, WorkflowRun or Operation controller, and a Component carries no steps.
+KEP-2.15 Operations agree with this: every Operation step runs on the hub, in vela-core's embedded workflow engine, and reaches a cluster through cluster-gateway. No Operation or workflow step runs on a dispatched cluster: `--agent-only` registers no workflow, WorkflowRun or Operation controller, and a Component carries no steps. So a cluster the hub cannot reach through cluster-gateway, one that only pulls, cannot be operated on.
 
 ---
 
@@ -303,5 +303,5 @@ Either way, the controller needs RBAC to apply what Components carry, which is b
 - **Hub pipeline**: rendering, signing and dispatching Components, [KEP-2.3](../2.3-hub-controller/README.md).
 - **Dispatchers**: how a Component is delivered and its status read back, [KEP-2.4](../2.4-dispatchers/README.md).
 - **Signing and keys**: [KEP-2.5](../2.5-credential-model/README.md).
-- **Operations**: conflicting spoke-side execution, [KEP-2.15](../2.15-operations/README.md).
+- **Operations**: every step runs on the hub, none on a dispatched cluster, [KEP-2.15](../2.15-operations/README.md).
 - **WorkflowRun controller**: standalone WorkflowRun bundling, [KEP-2.7](../2.7-workflowrun/README.md).
