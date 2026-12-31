@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -274,7 +275,9 @@ func (m *migrations) had(component, typ, cluster string) ([]hadType, error) {
 	applied := m.applied(component, cluster)
 	last, after := operation.LastFinished(m.revisions), int64(-1)
 	var out []hadType
+	lastNum := -1
 	if last != nil {
+		lastNum, _ = oamutil.ExtractRevisionNum(last.Name, "-")
 		for _, rt := range m.trackers.History {
 			if rt.Labels[oam.LabelAppRevision] == last.Name {
 				after = max(after, rt.Spec.ApplicationGeneration)
@@ -292,6 +295,17 @@ func (m *migrations) had(component, typ, cluster string) ([]hadType, error) {
 		}
 	}
 	for _, a := range applied {
+		if a.composed != "" {
+			rev := latestAs(m.revisions, component, a.composed)
+			if rev == nil || sameType(a.composed, typ) {
+				continue
+			}
+			if n, _ := oamutil.ExtractRevisionNum(rev.Name, "-"); n > lastNum {
+				out = slices.DeleteFunc(out, func(h hadType) bool { return sameType(h.typ, a.composed) })
+				out = append(out, hadType{typ: a.composed, revision: rev.Name})
+			}
+			continue
+		}
 		if last != nil && (a.kept || a.generation <= after) {
 			continue
 		}
@@ -323,6 +337,8 @@ type appliedBy struct {
 	generation int64
 	// kept is whether it is in the root tracker, which outlives revisions.
 	kept bool
+	// composed is the type component is there as a composition, whose entry has that itself, or "".
+	composed string
 }
 
 // applied are what the trackers have of component in cluster, the oldest first.
@@ -343,12 +359,22 @@ func (m *migrations) applied(component, cluster string) []appliedBy {
 			}
 		}
 	}
+	if m.trackers.Root != nil {
+		for _, e := range m.trackers.Root.Spec.Compositions {
+			if e.Path == component && normaliseCluster(e.Cluster) == cluster {
+				out = append(out, appliedBy{revision: e.AppRevision, kept: true, composed: e.Type})
+			}
+		}
+	}
 	return out
 }
 
 // by reports whether a applied component as was. It is taken to have if its revision is gone, since that is older than the
 // last to finish.
 func (m *migrations) by(a appliedBy, component, was string) bool {
+	if a.composed != "" {
+		return sameType(a.composed, was)
+	}
 	rev := m.revision(a.revision)
 	if rev == nil {
 		return true
@@ -365,6 +391,21 @@ func (m *migrations) migrates(component, typ, cluster string, last *v1beta1.Appl
 
 func (m *migrations) revision(name string) *v1beta1.ApplicationRevision {
 	return revisionIn(m.revisions, name)
+}
+
+// latestAs is the newest of revisions that has component as typ, or nil.
+func latestAs(revisions []v1beta1.ApplicationRevision, component, typ string) *v1beta1.ApplicationRevision {
+	var last *v1beta1.ApplicationRevision
+	newest := -1
+	for i := range revisions {
+		if is, there := typeIn(&revisions[i], component); !there || !sameType(is, typ) {
+			continue
+		}
+		if n, _ := oamutil.ExtractRevisionNum(revisions[i].Name, "-"); n > newest {
+			last, newest = &revisions[i], n
+		}
+	}
+	return last
 }
 
 func revisionIn(revisions []v1beta1.ApplicationRevision, name string) *v1beta1.ApplicationRevision {
@@ -619,6 +660,35 @@ func (h *AppHandler) leftovers(ctx context.Context) resourcekeeper.KeepGCOption 
 		}
 		return false, nil
 	}
+}
+
+// keepsComposed says which compositions that the Application no longer asks for are let go of, with all they made, rather than
+// deleted: those that a component was migrated from by a template that keeps what is left over.
+func (h *AppHandler) keepsComposed(ctx context.Context) (func(v1beta1.CompositionEntry) bool, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		return func(v1beta1.CompositionEntry) bool { return false }, nil
+	}
+	cli := h.Client
+	if h.apiReader != nil {
+		cli = cache.PastCache(h.Client, h.apiReader)
+	}
+	ops, err := migrationsOf(ctx, cli, h.app)
+	if err != nil {
+		return nil, err
+	}
+	return func(e v1beta1.CompositionEntry) bool {
+		// One that went back to that type is as any component again.
+		if slices.ContainsFunc(h.app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == e.Path && sameType(c.Type, e.Type) }) {
+			return false
+		}
+		for _, op := range ops {
+			if op.LetsGo() && keepsLeftovers(op) && op.Spec.Target.Name == e.Path && sameType(op.Spec.Migration.From, e.Type) &&
+				slices.Contains(op.Spec.Clusters, normaliseCluster(e.Cluster)) {
+				return true
+			}
+		}
+		return false
+	}, nil
 }
 
 // keepsLeftovers reports whether op's template keeps what the old type leaves over. One skipped before it had read its

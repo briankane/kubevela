@@ -99,6 +99,14 @@ func (s *shop) put(rev string, generation int64, clusters ...string) *shop {
 	return s
 }
 
+// composed has the root tracker have files in the hub as a composition of type typ, which rev last ran.
+func (s *shop) composed(typ, rev string) *shop {
+	s.put("root", 0)
+	rt := s.objs[len(s.objs)-1].(*v1beta1.ResourceTracker)
+	rt.Spec.Compositions = []v1beta1.CompositionEntry{{Path: "files", Type: typ, AppRevision: rev, Cluster: "local", Namespace: "prod"}, {Path: "files/part", Type: web, Cluster: "local"}}
+	return s
+}
+
 func inTracker(component, cluster string) v1beta1.ManagedResource {
 	mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: component}}
 	mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Cluster = "v1", "ConfigMap", "prod", component, cluster
@@ -219,6 +227,26 @@ func TestWhichChangeOfTypeIsMigrated(t *testing.T) {
 		"a third type half way": {shop: func(s *shop) *shop {
 			return s.rev("v1", web, 1).put("v1", 1, "").rev("v2", aws, 0).put("v2", 2, "").rev("v3", gcp, 0).moves(aws, gcp).moves(web, gcp)
 		}, says: "it was half way from webservice to aws/v1/bucket when it was changed to gcp/v1/bucket"},
+		"a composition": {shop: func(s *shop) *shop {
+			return s.rev("shop-v1", aws, 1).composed(aws, "shop-v1").rev("shop-v2", gcp, 0).moves(aws, gcp)
+		},
+			from: aws, revision: "shop-v1"},
+		"a composition whose rollout never finished": {shop: func(s *shop) *shop {
+			return s.rev("shop-v1", aws, 0).composed(aws, "").rev("shop-v2", gcp, 0).moves(aws, gcp)
+		},
+			from: aws, revision: "shop-v1"},
+		"a composition that came after the last to finish": {shop: func(s *shop) *shop {
+			return s.rev("shop-v1", web, 1).rev("shop-v2", aws, 0).composed(aws, "shop-v2").rev("shop-v3", gcp, 0).moves(aws, gcp)
+		}, from: aws, revision: "shop-v2"},
+		"a composition left from two rollouts ago": {shop: func(s *shop) *shop {
+			return s.rev("shop-v1", aws, 1).composed(aws, "shop-v1").rev("shop-v2", web, 2).put("shop-v2", 2, "").rev("shop-v3", gcp, 0).moves(aws, gcp)
+		}},
+		"a composition of the type it is now": {shop: func(s *shop) *shop {
+			return s.rev("shop-v1", gcp, 1).composed(gcp, "shop-v1").rev("shop-v2", gcp, 0).moves(aws, gcp)
+		}},
+		"a composition, the latest of the same type": {shop: func(s *shop) *shop {
+			return s.rev("shop-v1", aws, 1).rev("shop-v2", aws, 0).composed(aws, "shop-v2").rev("shop-v3", gcp, 0).moves(aws, gcp)
+		}, from: aws, revision: "shop-v2"},
 		"nobody knows what it was": {shop: func(s *shop) *shop { return s.put("gone", 1, "").rev("v2", gcp, 0).moves(aws, gcp) },
 			says: "is not there to say which type it was"},
 		"nobody knows, and nothing migrates to it": {shop: func(s *shop) *shop {

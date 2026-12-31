@@ -126,7 +126,7 @@ func (l *leavings) hasComposition(e v1beta1.CompositionEntry) bool {
 	return l.has(resourcetracker.CompositionResource(e))
 }
 
-// composedGoing are the components that are compositions, and that the Application no longer asks for. As with any other, they
+// composedGoing are the components that are compositions, and that the Application no longer asks for where they are. As with any other, they
 // go once the new revision is rolled out, and those that waited already still do while a later one is.
 func (l *leavings) composedGoing() []v1beta1.CompositionEntry {
 	if l.trackers.Root == nil {
@@ -134,7 +134,7 @@ func (l *leavings) composedGoing() []v1beta1.CompositionEntry {
 	}
 	var out []v1beta1.CompositionEntry
 	for _, e := range l.trackers.Root.Spec.Compositions {
-		if resourcetracker.IsPart(e) || e.Orphan || operation.KeepsComposition(l.app, e, l.now) {
+		if resourcetracker.IsPart(e) || e.Orphan || operation.KeepsComposition(l.app, e, l.now) && !l.movedOff(resourcetracker.CompositionResource(e)) {
 			continue
 		}
 		waited := slices.ContainsFunc(l.app.Status.Leaving, func(c common.LeavingComponent) bool {
@@ -152,7 +152,8 @@ func (l *leavings) composedGoing() []v1beta1.CompositionEntry {
 func (l *leavings) asDoomed(e v1beta1.CompositionEntry) resourcekeeper.Doomed {
 	rev := revisionIn(l.revisions, e.AppRevision)
 	if e.AppRevision == "" {
-		rev = l.lastWith(e)
+		// Its first deploy failed.
+		rev = latestAs(l.revisions, e.Path, e.Type)
 	}
 	of := &v1beta1.ResourceTracker{Spec: v1beta1.ResourceTrackerSpec{Type: v1beta1.ResourceTrackerTypeVersioned}}
 	if rev != nil {
@@ -172,22 +173,6 @@ func (l *leavings) asDoomed(e v1beta1.CompositionEntry) resourcekeeper.Doomed {
 	obj := &unstructured.Unstructured{}
 	obj.SetCreationTimestamp(made)
 	return resourcekeeper.Doomed{Tracker: of, Resource: resourcetracker.CompositionResource(e), Object: obj}
-}
-
-// lastWith is the newest revision that has e's component as what e is: no revision is on an entry whose first deploy failed.
-func (l *leavings) lastWith(e v1beta1.CompositionEntry) *v1beta1.ApplicationRevision {
-	var last *v1beta1.ApplicationRevision
-	newest := -1
-	for i := range l.revisions {
-		rev := &l.revisions[i]
-		if typ, there := typeIn(rev, e.Path); !there || !sameType(typ, e.Type) {
-			continue
-		}
-		if n, _ := oamutil.ExtractRevisionNum(rev.Name, "-"); n > newest {
-			last, newest = rev, n
-		}
-	}
-	return last
 }
 
 // holdParts has the parts of compositions that wait do so too, with the resources they have.
