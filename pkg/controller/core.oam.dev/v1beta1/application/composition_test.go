@@ -497,6 +497,18 @@ var _ = Describe("Compositions", Ordered, func() {
 				app := running(name, compositionComponent(name, "comp-pair", srv.URL))
 				key := client.ObjectKeyFromObject(app)
 				app.Spec.Components[0] = common.ApplicationComponent{Name: name, Type: "comp-cm", Properties: &runtime.RawExtension{Raw: []byte(`{"v":"k"}`)}}
+				plans, err := PlanApplication(ctx, k8sClient, app, nil)
+				Expect(err).NotTo(HaveOccurred())
+				var text strings.Builder
+				WriteCompositionPlans(&text, name, nil, plans)
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(text.String()).To(ContainSubstring("- " + name + "." + name + ".a (comp-thing)"))
+					Expect(text.String()).To(ContainSubstring("DELETE " + srv.URL + "/things/a"))
+				} else {
+					Expect(text.String()).To(ContainSubstring("! " + name + "." + name + ".a (comp-thing): its migration keeps it, only its record goes"))
+					Expect(text.String()).NotTo(ContainSubstring("DELETE"))
+				}
+				api.take()
 				Expect(k8sClient.Update(ctx, app)).To(Succeed())
 				reconcileUntil(key, func(*v1beta1.Application) bool { return len(operations(name)) > 0 })
 				for range 3 {
@@ -517,7 +529,7 @@ var _ = Describe("Compositions", Ordered, func() {
 				}, 20*time.Second, 300*time.Millisecond).Should(BeEmpty())
 				Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)).To(Succeed())
 				Expect(operations(name)).To(HaveLen(1), "its migration stands for its removal")
-				err := k8sClient.Get(ctx, part, cm)
+				err = k8sClient.Get(ctx, part, cm)
 				if leftovers == v2alpha1.OperationLeftoversDelete {
 					Expect(api.take()).To(Equal([]string{"DELETE a"}))
 					Expect(err).To(Satisfy(apierrors.IsNotFound))

@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // Plan actions, as terraform show -json spells them.
@@ -215,15 +216,37 @@ func (e *Engine) waiting(plan *callmode.Plan) []string {
 }
 
 // PlanPrune reports what deleting the components wanted does not hold for
-// would do, as Prune would, changing nothing.
-func (e *Engine) PlanPrune(ctx context.Context, wanted func(entry v1beta1.CompositionEntry) bool) (*PlanResult, error) {
+// would do, as Prune would, changing nothing. One that keep holds for is let
+// go of instead, since its migration to another type says so.
+func (e *Engine) PlanPrune(ctx context.Context, wanted, keep func(entry v1beta1.CompositionEntry) bool) (*PlanResult, error) {
 	pe, before, plan := e.planner()
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
+	kept := map[string]bool{}
+	for _, entry := range pe.Store.List() {
+		if resourcetracker.IsPart(entry) || wanted != nil && wanted(entry) || keep == nil || !keep(entry) {
+			continue
+		}
+		kept[partKey(entry.Path, entry.Cluster)] = true
+		if err := pe.LetGo(ctx, entry.Path, entry.Cluster, releaseNothing); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := pe.Prune(ctx, wanted); err != nil {
 		return nil, err
 	}
-	return pe.changes(before, plan), nil
+	res := pe.changes(before, plan)
+	for i := range res.Changes {
+		if c := &res.Changes[i]; kept[partKey(componentOf(c.Path), c.Cluster)] {
+			c.Action, c.Reason = ActionForget, migrationKeeps
+		}
+	}
+	return res, nil
 }
+
+// migrationKeeps is why a plan forgets what a component of another type made.
+const migrationKeeps = "its migration keeps it"
+
+func releaseNothing(context.Context, []common.ClusterObjectReference) error { return nil }
 
 // PlanRetired reports what becomes of what component was before it was of
 // another type, once plans, which are its own at each placement, are applied:
@@ -254,8 +277,7 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 		}
 		was = append(was, entry)
 		if entry.Path == component && keep(entry.Retired) {
-			release := func(context.Context, []common.ClusterObjectReference) error { return nil }
-			if err := pe.OfRetired(entry.Retired).LetGo(ctx, entry.Path, entry.Cluster, release); err != nil {
+			if err := pe.OfRetired(entry.Retired).LetGo(ctx, entry.Path, entry.Cluster, releaseNothing); err != nil {
 				return nil, err
 			}
 		}
@@ -276,7 +298,7 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 		c := Change{Path: entry.Path, Cluster: entry.Cluster, Type: entry.Type, Action: ActionDelete, Calls: calls[key]}
 		switch {
 		case keep(entry.Retired):
-			c.Action, c.Reason = ActionForget, "its migration keeps it"
+			c.Action, c.Reason = ActionForget, migrationKeeps
 		case entry.Orphan && len(entry.Records) > 0:
 			c.Action = ActionForget
 		}
