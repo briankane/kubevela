@@ -301,6 +301,70 @@ type ApplicationResourceTrackerSpec struct {
 	Type                  string            `json:"type,omitempty"`
 	ApplicationGeneration int64             `json:"applicationGeneration"`
 	ManagedResources      []TrackedResource `json:"managedResources,omitempty"`
+	// Compositions are the parts of its compositions, without what they were given, passed on or keep.
+	Compositions []TrackedPart `json:"compositions,omitempty"`
+}
+
+// TrackedPart is one part of a composition, in a ResourceTracker's shape. A value it was given, passed on or keeps can
+// be a credential, so none is here.
+type TrackedPart struct {
+	// Path is the component's name, then each inner part's, joined by "/".
+	Path      string `json:"path"`
+	Cluster   string `json:"cluster,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	// Type is the ComponentDefinition it is made from.
+	Type    string `json:"type"`
+	Settled bool   `json:"settled,omitempty"`
+	Healthy bool   `json:"healthy,omitempty"`
+	Failed  bool   `json:"failed,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Records are the objects outside the cluster it made or adopted.
+	Records  []TrackedRecord     `json:"records,omitempty"`
+	Observed *TrackedObservation `json:"observed,omitempty"`
+	Children []TrackedChild      `json:"children,omitempty"`
+	// Objects are what it applied to a cluster.
+	Objects []TrackedObject `json:"objects,omitempty"`
+	// DriftHold is there while its drift is reported and no longer corrected.
+	DriftHold *TrackedDriftHold `json:"driftHold,omitempty"`
+	// Orphan is whether what it made stays when it goes.
+	Orphan bool `json:"orphan,omitempty"`
+}
+
+// TrackedRecord is one object outside the cluster.
+type TrackedRecord struct {
+	Kind string `json:"kind"`
+	// ID is what names it there, and At where it is read from.
+	ID *runtime.RawExtension `json:"id,omitempty"`
+	At string                `json:"at,omitempty"`
+}
+
+// TrackedObservation is what was last read of a part's object.
+type TrackedObservation struct {
+	ObservedAt string `json:"observedAt,omitempty"`
+	Exists     bool   `json:"exists,omitempty"`
+	// Drift names the fields found changed.
+	Drift []string `json:"drift,omitempty"`
+}
+
+// TrackedChild is an inner part a composition asked for.
+type TrackedChild struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// TrackedObject is an object a part applied.
+type TrackedObject struct {
+	Cluster    string `json:"cluster,omitempty"`
+	APIVersion string `json:"apiVersion,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name,omitempty"`
+}
+
+// TrackedDriftHold is why a part's drift is no longer corrected.
+type TrackedDriftHold struct {
+	Fields []string    `json:"fields,omitempty"`
+	Since  metav1.Time `json:"since,omitempty"`
 }
 
 // TrackedResource is one object the Application applied.
@@ -338,8 +402,40 @@ type Render struct {
 // RenderStatus is what the render produced.
 type RenderStatus struct {
 	Objects []RenderedObject `json:"objects,omitempty"`
+	// Compositions are what each composition would do at each cluster, one with no changes included.
+	Compositions []CompositionPlan `json:"compositions,omitempty"`
 	// Warnings are what --access-mode=enforce would refuse, under audit.
 	Warnings []string `json:"warnings,omitempty"`
+}
+
+// CompositionPlan is what a composition would do at a cluster, or, with no component, what removing those the
+// Application no longer has would. Only its reads were sent.
+type CompositionPlan struct {
+	Component string          `json:"component,omitempty"`
+	Cluster   string          `json:"cluster,omitempty"`
+	Changes   []PlannedChange `json:"changes,omitempty"`
+	// Waiting names the parts the plan could not see past, and why.
+	Waiting []string `json:"waiting,omitempty"`
+	// Errors names the parts that failed, and why, which applying would not answer.
+	Errors []string `json:"errors,omitempty"`
+}
+
+// PlannedChange is what one part would do.
+type PlannedChange struct {
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	Type    string `json:"type"`
+	// Action is create, update, delete or forget.
+	Action string `json:"action"`
+	// Fields name the parameters an update changes.
+	Fields []string      `json:"fields,omitempty"`
+	Calls  []PlannedCall `json:"calls,omitempty"`
+}
+
+// PlannedCall is a call a part would make, without what it would send.
+type PlannedCall struct {
+	Method string `json:"method"`
+	URL    string `json:"url"`
 }
 
 // RenderedObject is one object a component, trait or policy rendered.

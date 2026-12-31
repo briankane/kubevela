@@ -17,6 +17,7 @@ limitations under the License.
 package app
 
 import (
+	"context"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -35,7 +36,7 @@ import (
 // not follow the controller's restarts or leader changes (KEP-2.38).
 func newAPIServerCommand() *cobra.Command {
 	o := apiserver.NewOptions()
-	workflow := config.NewWorkflowConfig()
+	workflow, cue := config.NewWorkflowConfig(), config.NewCUEConfig()
 	cmd := &cobra.Command{
 		Use:          "apiserver",
 		Short:        "Serve vela.oam.dev, what each project may use and renders as the project, as an aggregated API",
@@ -43,6 +44,7 @@ func newAPIServerCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := server.SetupSignalContext()
 			workflow.SyncToWorkflowGlobals()
+			cue.SyncToCUEGlobals(ctx)
 			restCfg, err := ctrl.GetConfig()
 			if err != nil {
 				return err
@@ -51,7 +53,7 @@ func newAPIServerCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := guardOutboundHTTP(ctx, cli, workflow.HTTPDenyConfigTemplateName, resolveControllerNamespace(""), 30*time.Second); err != nil {
+			if err := prepareRenders(ctx, cli, workflow.HTTPDenyConfigTemplateName); err != nil {
 				return err
 			}
 			return apiserver.Run(ctx, o)
@@ -60,7 +62,15 @@ func newAPIServerCommand() *cobra.Command {
 	o.AddFlags(cmd.Flags())
 	// A render makes the calls a reconcile would, within the same bounds.
 	workflow.AddFlags(cmd.Flags())
+	cue.AddFlags(cmd.Flags())
 	controller.AddAdmissionFlags(cmd.Flags())
 	utilfeature.DefaultMutableFeatureGate.AddFlag(cmd.Flags())
 	return cmd
+}
+
+// prepareRenders gives a render what a reconcile has: what reads Configs and registries for a definition, and the bounds
+// on what it may call.
+func prepareRenders(ctx context.Context, cli client.Reader, denyTemplate string) error {
+	bootstrapProviderRegistry()
+	return guardOutboundHTTP(ctx, cli, denyTemplate, resolveControllerNamespace(""), 30*time.Second)
 }
