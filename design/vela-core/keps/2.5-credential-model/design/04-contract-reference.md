@@ -2,7 +2,7 @@
 
 **Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md). [Credential Providers](01-credential-providers.md) says what this is and why; this page is every name, field, default and message.
 
-Code on this page is quoted from cluster-gateway at `913322f`, the head of [#224](https://github.com/oam-dev/cluster-gateway/pull/224), with the follow-on that replaces a refused credential on top of it (`5a42d21`). What belongs to the follow-on is marked.
+Code on this page is quoted from cluster-gateway at `913322f`, the head of [#224](https://github.com/oam-dev/cluster-gateway/pull/224), with the follow-on that replaces a refused credential on top of it (`4f44c60`). What belongs to the follow-on is marked.
 
 | Section | For |
 | --- | --- |

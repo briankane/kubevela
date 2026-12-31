@@ -7,7 +7,7 @@
 | Part | Where | State |
 | --- | --- | --- |
 | Gateway, SDK, contract | [cluster-gateway #224](https://github.com/oam-dev/cluster-gateway/pull/224), `913322f` | Open. Changes asked for |
-| Replacing a refused credential | `fix/refresh-refused-credentials` on a fork, `5a42d21` | Built on #224, to follow it |
+| Replacing a refused credential | `fix/refresh-refused-credentials` on a fork, `4f44c60` | Built on #224, to follow it |
 | `ExecCredentials` off by default | [cluster-gateway #242](https://github.com/oam-dev/cluster-gateway/pull/242), `b5cde96` | Open |
 | Signed image, no shell | [cluster-gateway #244](https://github.com/oam-dev/cluster-gateway/pull/244), `e8c2260` | Open |
 | Non-root, read-only | [kubevela #8099](https://github.com/kubevela/kubevela/pull/8099), `d4b13ee` | Open |

@@ -2,7 +2,7 @@
 
 **Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md). What they agree on is [The Contract in Full](04-contract-reference.md). This page is the algorithms, and the rules that are easy to get wrong.
 
-Code is quoted from cluster-gateway at `5a42d21`: [#224](https://github.com/oam-dev/cluster-gateway/pull/224) at `913322f` with the follow-on for refused credentials.
+Code is quoted from cluster-gateway at `4f44c60`: [#224](https://github.com/oam-dev/cluster-gateway/pull/224) at `913322f` with the follow-on for refused credentials.
 
 ## Rules that are easy to get wrong
 
@@ -1025,8 +1025,8 @@ func (s *service) GetCredential(ctx context.Context, r *v1alpha1.CredentialReque
 		Method: MethodGetCredential, Cluster: req.Cluster, ConfigJSON: req.ConfigJSON,
 		Endpoint: req.Endpoint, RequestID: req.RequestID, TriggeredBy: req.TriggeredBy,
 	}, c); err != nil {
-		if status.Code(err) == codes.PermissionDenied {
-			s.creds.Drop(key) // only a refusal drops; stale-serve needs the entry through an outage
+		if code := status.Code(err); code == codes.PermissionDenied || code == codes.InvalidArgument {
+			s.creds.Drop(key) // stale-serve needs the entry through an outage
 		}
 		return nil, err
 	}
@@ -1067,8 +1067,7 @@ func (s *service) check(ctx context.Context, c *call, configJSON []byte, fields 
 ```
 
 - **`Authorize` runs before the cache.** An allowlist that got shorter holds from the next call.
-- **Only a denial drops the entry.** An error in `Authorize` that is marked `Unavailable` leaves it.
-- **An invalid config from the provider's own code does not drop it either**, though the gateway drops its own. The gateway then asks again and may be given what the SDK still holds, for as long as that is fresh. **A gap in the follow-on:** if this answer came after a `401`, the next request asks without the hash, and gets the refused credential back once more. Dropping on `InvalidConfig` too would close it.
+- **Only an outage keeps the entry.** A denial or an invalid config drops it, from `Authorize` or from the provider's own code, as the gateway drops its own. A refused credential the SDK kept would be given out again, since the next request asks without the hash. Dropping on an invalid config is part of the follow-on: at `913322f` only a denial drops.
 - **The caller's metadata is taken off the context** before the provider's code gets it, and with it the gateway's token.
 - **A panic becomes `Unavailable`.** Shared calls run in a goroutine of their own, where a panic would end the process. Its value is not logged, since it may hold a credential.
 - **One log line per call**, with fields cut to 256 characters. A caller who is not authenticated gets none of theirs logged, and a schema failure is logged without its text.
@@ -1111,16 +1110,16 @@ func (c *Credentials[V]) GetUnless(ctx context.Context, key Key, refused func(V)
 }
 
 // failed serves the cached value while StaleGrace of its life is left if the cloud is
-// unavailable, and forgets the entry if the cloud refused.
+// unavailable, and forgets the entry on any other error.
 func (c *Credentials[V]) failed(key Key, err error) (minted[V], error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.classes.IsDenied(err) {
+	if !c.classes.IsUnavailable(err) {
 		delete(c.entries, key)
 		return minted[V]{}, err
 	}
 	e, ok := c.entries[key]
-	if ok && c.classes.IsUnavailable(err) && e.expiry.Sub(c.clk.Now()) >= StaleGrace {
+	if ok && e.expiry.Sub(c.clk.Now()) >= StaleGrace {
 		return minted[V]{v: e.v, fromCache: true}, nil
 	}
 	return minted[V]{}, err
