@@ -106,6 +106,20 @@ func (c *WebhookConfig) AddFlags(fs *pflag.FlagSet) {
 		"The CRDs whose conversion webhook vela-core points at its webhook Service. Use with --webhook-tls-secret.")
 	fs.StringVar(&c.ClientCAFile, "webhook-client-ca-file", c.ClientCAFile,
 		"A PEM file of CAs. If set, the webhook server requires every caller to present a client cert signed by one of them (mutual TLS), so only a kube-apiserver given such a cert in its AdmissionConfiguration kubeconfig can call the admission webhooks. Read at startup. Cannot be used with --webhook-conversion-crds: the API server calls conversion webhooks without a client cert. If it is empty (the default), any caller that can reach the webhook port is served.")
+	c.AddEvalFlags(fs)
+	fs.StringSliceVar(&applicationrevision.RevisionWriters, "revision-writers", applicationrevision.RevisionWriters,
+		"Users, or groups as group:<name>, besides vela-core that may create ApplicationRevisions or change their spec, owner references or app.oam.dev/* labels, such as a backup tool's service account that restores them.")
+	legacy.Register(fs, "revision-writes", &applicationrevision.LegacyRevisionWrites, legacy.Off,
+		"Lets users other than vela-core and --revision-writers create ApplicationRevisions or change their spec, owner references or app.oam.dev/* labels.")
+}
+
+// startSelfTest starts the child self-test. A variable so that tests can see
+// it called without spawning.
+var startSelfTest = subproc.StartSelfTest
+
+// AddEvalFlags registers how submitted CUE, and Helm post-render CUE, is evaluated: those of the flags that a process
+// serving no webhook takes too.
+func (c *WebhookConfig) AddEvalFlags(fs *pflag.FlagSet) {
 	fs.BoolVar(&c.AdmissionEvalIsolation, "admission-eval-isolation", c.AdmissionEvalIsolation,
 		"Evaluate the CUE submitted to the definition and ConfigTemplate webhooks (templates, and the kstatus blocks of health policies), Applications whose parameters exceed --admission-eval-application-threshold, and Helm post-render CUE templates (in admission and in the controller), in a child process first, under --admission-eval-memory and --admission-eval-timeout, and refuse a request (or fail a post-render) that exceeds them. Turning it off lets one request exhaust vela-core's memory or CPU.")
 	fs.Var(&c.AdmissionEvalMemory, "admission-eval-memory",
@@ -116,15 +130,7 @@ func (c *WebhookConfig) AddFlags(fs *pflag.FlagSet) {
 		"The cost of an Application's render, in bytes of parameters (component, trait, policy, workflow step and source properties, plus a tenth of the size of the Application's labels and annotations; with several components or traits, plus a tenth of the components' and metadata's size for each component and trait past the first, as every component's and trait's render carries them), as a quantity (e.g. 64Ki), above which its admission render runs in the child process first. Rendering costs memory and time in proportion to it; below the threshold it runs in-process only. Lower it to bound smaller Applications too, at the cost of a child process and a turn at the Application child slot for each such write; 0 sends every Application with parameters to the child. Raising it lets larger renders run unbounded in-process.")
 	fs.Var(&c.AdmissionRenderBudget, "admission-render-budget",
 		"How many bytes of Application parameters admission renders in-process at once, as a quantity (e.g. 256Ki); a request waits up to 3s for room and is then refused with a retry message. Each byte holds about 1KiB of memory while it renders. 0 (the default) derives it from the container's limits: a quarter of the memory the evaluation children leave and 4 renders at the threshold per core, whichever is less, and never less than 256Ki.")
-	fs.StringSliceVar(&applicationrevision.RevisionWriters, "revision-writers", applicationrevision.RevisionWriters,
-		"Users, or groups as group:<name>, besides vela-core that may create ApplicationRevisions or change their spec, owner references or app.oam.dev/* labels, such as a backup tool's service account that restores them.")
-	legacy.Register(fs, "revision-writes", &applicationrevision.LegacyRevisionWrites, legacy.Off,
-		"Lets users other than vela-core and --revision-writers create ApplicationRevisions or change their spec, owner references or app.oam.dev/* labels.")
 }
-
-// startSelfTest starts the child self-test. A variable so that tests can see
-// it called without spawning.
-var startSelfTest = subproc.StartSelfTest
 
 // SyncToAdmissionEvalGlobals applies the admission evaluation settings to
 // subproc. It can only turn the guard off: vela-core's main enables it, as only

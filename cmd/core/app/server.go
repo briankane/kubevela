@@ -189,24 +189,7 @@ func run(ctx context.Context, coreOptions *options.CoreOptions) error {
 	if err != nil {
 		return fmt.Errorf("failed to create the Helm registry watch client: %w", err)
 	}
-	helmprovider.WatchRegistries(ctx, registryClient)
-
-	// The vela/addon CueX provider is registered on the compilers unconditionally
-	// (the addon ComponentDefinition imports it and could not compile otherwise), but
-	// it only does anything once a renderer is installed. Wire that up here, after
-	// flags have been parsed, so it can be gated.
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableAddonComponent) {
-		addonservice.Register()
-		klog.InfoS("Addon-as-component enabled, registered the addon render service")
-	}
-
-	// Same shape for the vela/crate CueX provider: always on the compilers,
-	// inert until a renderer is installed, so the gate decides whether type: crate
-	// works rather than whether the package compiles.
-	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCrateComponent) {
-		crateservice.Register(pkgaddon.HubInstalledCrate())
-		klog.InfoS("Crate-as-component enabled, registered the crate render service")
-	}
+	registerRenderers(ctx, registryClient)
 
 	// Start profiling server
 	klog.V(2).InfoS("Starting profiling server in background")
@@ -472,6 +455,28 @@ func setupMultiCluster(ctx context.Context, kubeConfig *rest.Config, multiCluste
 	}
 
 	return nil
+}
+
+// registerRenderers wires up what components of type helmchart, addon and crate render with.
+func registerRenderers(ctx context.Context, cs kubernetes.Interface) {
+	helmprovider.WatchRegistries(ctx, cs)
+
+	// The vela/addon CueX provider is registered on the compilers unconditionally
+	// (the addon ComponentDefinition imports it and could not compile otherwise), but
+	// it only does anything once a renderer is installed. Wire that up here, after
+	// flags have been parsed, so it can be gated.
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableAddonComponent) {
+		addonservice.Register()
+		klog.InfoS("Addon-as-component enabled, registered the addon render service")
+	}
+
+	// Same shape for the vela/crate CueX provider: always on the compilers,
+	// inert until a renderer is installed, so the gate decides whether type: crate
+	// works rather than whether the package compiles.
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCrateComponent) {
+		crateservice.Register(pkgaddon.HubInstalledCrate())
+		klog.InfoS("Crate-as-component enabled, registered the crate render service")
+	}
 }
 
 // configureFeatureGates sets up feature-dependent configurations
