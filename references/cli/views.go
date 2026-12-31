@@ -85,12 +85,22 @@ func renderOnHub(ctx context.Context, dc dynamic.Interface, ns string, app *v1be
 		m, _ := o.(map[string]interface{})
 		component, _ := m["component"].(string)
 		from, _ := m["from"].(string)
-		header := fmt.Sprintf("Component(%s)", component)
+		topology, _ := m["topology"].(string)
+		destinations, _, _ := unstructured.NestedStringSlice(m, "destinations")
+		name, header := app.Name, fmt.Sprintf("Component(%s)", component)
 		if from == "policy" {
 			header = "Policy"
 		}
+		if topology != "" {
+			name += " with topology " + topology
+		}
+		header = fmt.Sprintf("---\n# Application(%s) -- %s\n", name, header)
+		if topology != "" && len(destinations) > 0 {
+			header += "# Deploys to " + strings.Join(destinations, ", ") + "\n"
+		}
+		header += "---\n\n"
 		if header != last {
-			fmt.Fprintf(buff, "---\n# Application(%s) -- %s\n---\n\n", app.Name, header)
+			buff.WriteString(header)
 			last = header
 		}
 		b, err := yaml.Marshal(m["object"])

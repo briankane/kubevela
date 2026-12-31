@@ -17,4 +17,5 @@ limitations under the License.
 // Package v1alpha1 is vela.oam.dev/v1alpha1, the views vela-core's API server serves per project (KEP-2.38):
 // what a project may use, and a render as the project. They are derived on every read, with no storage.
 // +k8s:openapi-gen=true
+// +k8s:openapi-model-package=dev.oam.vela.v1alpha1
 package v1alpha1

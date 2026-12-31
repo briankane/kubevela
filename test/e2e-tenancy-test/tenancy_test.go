@@ -596,6 +596,55 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(text).Should(ContainSubstring("local." + devNS))
 	})
 
+	It("explains its kinds to kubectl", func() {
+		for _, kind := range []string{"renders", "destinations", "definitions.vela.oam.dev", "roleoptions"} {
+			text, err := kubectlAsDev("", "explain", kind)
+			Expect(err).Should(Succeed(), "%s: %s", kind, text)
+			Expect(text).Should(ContainSubstring("GROUP:      vela.oam.dev"), kind)
+		}
+		text, err := kubectlAsDev("", "explain", "renders.status.objects")
+		Expect(err).Should(Succeed(), text)
+		Expect(text).Should(And(ContainSubstring("destinations"), ContainSubstring("topology")))
+	})
+
+	It("renders what a developer creates with kubectl, with the controller's settings, for each place it goes", func() {
+		region := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "e2e-region"}, Data: map[string]string{"region": "eu"}}
+		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, region))).Should(Succeed())
+		spec := `
+  sources: [{name: where, type: e2e-shared-region}]
+  components: [{name: echo, type: e2e-echo, properties: {value: "$(source.where.region)"}}]
+  policies:
+    - {name: test, type: topology, properties: {environment: dev}}
+    - {name: live, type: topology, properties: {targets: [eu]}}
+    - {name: loud, type: override, properties: {components: [{name: echo, properties: {value: LOUD}}]}}
+  workflow:
+    steps:
+      - {name: test, type: deploy, properties: {policies: [test]}}
+      - {name: live, type: deploy, properties: {policies: [live, loud]}}
+`
+		doc := "metadata: {name: placed, namespace: " + webNS + ", annotations: {app.oam.dev/cel-expressions: \"true\"}}\nspec:" + spec
+		render := "apiVersion: vela.oam.dev/v1alpha1\nkind: Render\n" + doc
+		_, err := kubectl(render, "create", "-o", "yaml", "-f", "-")
+		Expect(err).Should(Succeed(), "kubectl checks it by the hub's schema")
+		_, err = kubectl(strings.Replace(render, "\nspec:", "\nspecs:", 1), "create", "-f", "-")
+		Expect(err).Should(MatchError(ContainSubstring("unknown field \"specs\"")))
+		// kubectl lists CRDs before it checks a kind that is only created, which a developer may not: Kubernetes' own
+		// SelfSubjectAccessReview needs the same of them.
+		text, err := kubectlAsDev(render, "create", "--validate=false", "-o", "yaml", "-f", "-")
+		Expect(err).Should(Succeed())
+		Expect(text).Should(ContainSubstring("value: eu"), "expressions are on for the controller, so they are here")
+		Expect(text).Should(And(ContainSubstring("value: LOUD"), ContainSubstring("topology: live"), ContainSubstring("/"+webNS)))
+
+		file := GinkgoT().TempDir() + "/app.yaml"
+		Expect(os.WriteFile(file, []byte("apiVersion: core.oam.dev/v1beta1\nkind: Application\n"+doc), 0o600)).Should(Succeed())
+		text, err = vela("dry-run", "-f", file, "-n", webNS)
+		Expect(err).Should(Succeed(), text)
+		Expect(text).Should(And(
+			ContainSubstring("# Application(placed with topology test) -- Component(echo)\n# Deploys to local/e2e-pay-web-dev\n"),
+			ContainSubstring("# Application(placed with topology live) -- Component(echo)\n# Deploys to "),
+			ContainSubstring("value: eu"), ContainSubstring("value: LOUD")))
+	})
+
 	It("migrates VelaUX's datastore, selector restrictions and spoke privileges (KEP-2.37, Migration)", func() {
 		applyFile("testdata/migrate.yaml")
 		reader := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "kubevela:reader:binding"},

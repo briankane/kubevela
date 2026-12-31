@@ -293,7 +293,9 @@ func TestAMembersDryRunIsTheirProjects(t *testing.T) {
 	dc.PrependReactor("create", "renders", func(a clienttesting.Action) (bool, runtime.Object, error) {
 		renderedIn = a.GetNamespace()
 		return true, &unstructured.Unstructured{Object: map[string]interface{}{"status": map[string]interface{}{"objects": []interface{}{
-			map[string]interface{}{"component": "web", "from": "output", "object": map[string]interface{}{"kind": "Deployment"}}}}}}, nil
+			map[string]interface{}{"component": "web", "from": "output", "object": map[string]interface{}{"kind": "Deployment"}},
+			map[string]interface{}{"component": "web", "from": "output", "topology": "prod", "destinations": []interface{}{"eu/shop", "us/shop"}, "object": map[string]interface{}{"kind": "StatefulSet"}},
+			map[string]interface{}{"component": "web", "from": "output", "topology": "test", "destinations": []interface{}{"local/shop"}, "object": map[string]interface{}{"kind": "DaemonSet"}}}}}}, nil
 	})
 	openViews = func(common.Args) (dynamic.Interface, error) { return dc, nil }
 	raw, err := args.GetClient()
@@ -318,7 +320,9 @@ func TestAMembersDryRunIsTheirProjects(t *testing.T) {
 	o := &DryRunCmdOptions{ApplicationFiles: []string{file}}
 	out, err := DryRunApplication(o, args, "", "payments-api")
 	require.NoError(t, err)
-	require.Contains(t, out.String(), "kind: Deployment")
+	require.Contains(t, out.String(), "# Application(shop) -- Component(web)\n---\n\nkind: Deployment")
+	require.Contains(t, out.String(), "# Application(shop with topology prod) -- Component(web)\n# Deploys to eu/shop, us/shop\n---\n\nkind: StatefulSet")
+	require.Contains(t, out.String(), "# Application(shop with topology test) -- Component(web)\n# Deploys to local/shop\n---\n\nkind: DaemonSet")
 	require.Equal(t, "payments-api", renderedIn)
 	require.Equal(t, "payments-api", validatedIn)
 	require.True(t, o.rendersOnHub(args), "so no settings are read")
