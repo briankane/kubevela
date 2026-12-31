@@ -30,6 +30,7 @@ Contents:
 9. [Releases and release watches](#9-releases-and-release-watches)
 10. [SCIM](#10-scim)
 11. [Running several replicas](#11-running-several-replicas)
+12. [Sign-in](#12-sign-in)
 
 ---
 
@@ -186,6 +187,11 @@ func migrateWritingRoleGroups(ctx context.Context, p *rbacServiceImpl) error {
 }
 ```
 
+`writingRolesWithoutTheirGroup` lists the platform roles with a writing permission
+(`writesToCluster`) for which the hub has no ClusterRoleBinding named
+`kubevela:ux:role:<role>`. `bindGroup(group, role)` creates or updates the ClusterRoleBinding
+named after the group, binding that group to ClusterRole `role`.
+
 ### Rules
 
 1. Impersonation happens only when the request context carries a user; kubevela's
@@ -218,7 +224,7 @@ func migrateWritingRoleGroups(ctx context.Context, p *rbacServiceImpl) error {
     as "the name exists".
 11. VelaUX writes to the cluster at start even with impersonation off: ClusterRoles
     `kubevela:writer`, `kubevela:writer:application`, `kubevela:writer:binding`, the report
-    ConfigMaps, `velaux-rbac-cm`, `dex-config` and the signing Secret. An install on a borrowed
+    ConfigMaps, the group mappings ConfigMap, the Dex config Secret and the signing Secret. An install on a borrowed
     cluster has to allow those.
 12. The KubeVela version is read from the controller's Deployment in `vela-system`, which needs
     `list` on Deployments there; without it the version reads empty and the 1.12 release gate
@@ -280,8 +286,11 @@ func migrateWritingRoleGroups(ctx context.Context, p *rbacServiceImpl) error {
    (`withinKeySets`). A pass marks the limit (`limit.Pass()`).
 7. A container filter, `KeyReachesOnlyChecked`, wraps every handler: a call with a limit that no
    check has passed is refused with 403 26016. Lists that filter by project in the handler (the
-   application list, enabled addons) pass through `KeyMayList`; All Hubs routes pass in
-   `enabledUser`.
+   application list, enabled addons) carry a route filter, `KeyMayList`, which passes the limit
+   when one of the key's sets allows `list` on that resource in the project the query names, or
+   in every project, and answers 26016 otherwise. All Hubs routes carry `enabledUser`, which
+   refuses a caller who no longer exists (401) or is disabled (14012) and passes the limit, since
+   each hub holds the call to the key's sets itself.
 8. **Rotation.** `POST /api/v1/service_keys/self/rotate`, made with the key itself, adds a
    successor whose ID is `hex(sha256("rotated:"+id)[:8])`. It keeps every limit and the old
    key's original life capped at the current lifetime. The old key gets `RotatedTo` and ends an
@@ -292,16 +301,30 @@ func migrateWritingRoleGroups(ctx context.Context, p *rbacServiceImpl) error {
    used; its keys are kept and work again when switched back, until they expire. Portal keys and
    integrations are never switched off.
 10. **Read-only keys.** The same record names users and groups whose keys may only read. It is
-    judged per call against the key's creator: an action outside `list`, `detail`, `health`,
-    `status`, `resources`, `schema` and `spec` is refused. `properties` is not a read.
+    judged per call against the key's creator (`keysReadOnly`): the creator's name is in
+    `ReadOnlyUsers`, or one of the creator's `Groups` (sign-in groups and SCIM groups together)
+    is in `ReadOnlyGroups`, both matched exactly. Then an action outside `list`, `detail`,
+    `health`, `status`, `resources`, `schema` and `spec` is refused. `properties` is not a read.
 11. **Last use.** `recordUse` writes `vela_last_use` (`servicekey-<id>`), at most once a minute
     for the same address, at once for a new address. Revoking the key deletes it.
-12. **Rate limits.** `callAllowed` counts once per request. Background calls (portal key plus
-    `X-VelaUX-Background: true`) count in `background\x00<keyID>`; key calls in
-    `user\x00<user>\x00<keyID>`; others in `user\x00<user>`. A user's `callLimit`, set on the
-    Users API, replaces the server rate for that user (cached 30s). Sign-in tries count per name
-    and address, then per address. A refusal is 429 29001 with `Retry-After`. Limits are per
-    replica. Numbers are in [reference.md](reference.md).
+12. **Rate limits.** `callAllowed` counts once per request, after `authenticate`. Each count is
+    a token bucket keyed as below:
+
+    | Caller | Bucket key | Rate |
+    |---|---|---|
+    | Portal key with `X-VelaUX-Background: true` | `background\x00<keyID>` | the server's (`allowed`) |
+    | Any other call with a key | `user\x00<user>\x00<keyID>` | the user's own, else the server's (`allowedFor`) |
+    | A session or provider token | `user\x00<user>` | the user's own, else the server's (`allowedFor`) |
+    | `POST /api/v1/auth/login` with a name | `<name>\x00<address>`, then `<address>` | the sign-in rates (`signInAllowed`) |
+    | `POST /api/v1/auth/login` with no name (a Dex code) | `<address>` | the per-address sign-in rate |
+
+    `allowed` takes one token from the bucket at the server's rate. `allowedFor` does the same at
+    the user's own `callLimit` where one is set on the Users API (re-read every 30s per replica);
+    `perSecond: 0` there is no limit. The background share always runs at the server's rate,
+    whatever the user's own limit. Every sign-in try counts, before the password is checked, and
+    a success resets nothing; a try refused for its name costs the address bucket nothing. A
+    refusal is 429 29001 with `Retry-After` in whole seconds. Limits are per replica. Numbers are
+    in [reference.md](reference.md).
 
 ### Code
 
@@ -404,6 +427,28 @@ func (s *serviceKeyServiceImpl) RotateServiceKey(ctx context.Context, id string)
 }
 ```
 
+Called above, in `service_key.go`:
+
+- `hashSecret`: hex sha256 of the secret.
+- `knownScope`: the scope is `personal`, `service` or `portal`.
+- `checkKeysOn`: refuses a personal key while personal keys are off (403 26026) and a service
+  key while service keys are off (403 26022); a portal key always passes.
+- `checkHolder`: the holder (creator of a personal key, account of a service key) exists, is not
+  disabled (14012), was made no later than the key and, for a service key, is a service account
+  made here (`Service && !FromPortal`); each other failure is 401 26001 with the reason logged. A
+  portal key has no holder and passes.
+- `allowsFrom`: no `AllowedFrom` lets every address in; otherwise the caller's address must
+  parse as an IP and fall in one of the CIDRs. Go's `IPNet.Contains` matches an IPv4-mapped IPv6
+  address against an IPv4 network.
+- `recordUse`: writes `vela_last_use` for the key unless this replica wrote the same address
+  within the interval (a minute) or the stored record already says so; a lost add to another
+  replica is taken as done.
+- `successorID`: `hex(sha256("rotated:"+id)[:8])`.
+- `addKeyAs`: adds the key under that ID with a new 32-byte hex secret; the store refuses an ID
+  already taken.
+- `successorLifetime`: the old key's own life (`ExpiresAt - CreateTime`) when that is known and
+  shorter than `--service-key-lifetime`, else the full lifetime.
+
 `pkg/server/domain/service/rbac.go` at 764a4728:
 
 ```go
@@ -445,6 +490,12 @@ func (p *rbacServiceImpl) creatorAllows(ctx context.Context, ra *RequestResource
 	return ra.Match(permissions), nil
 }
 ```
+
+`allowsUser` is whether the acting user's permissions allow the call, held to any portal ceiling
+(section 5, step 7). `GetUserPermissions(ctx, user, project, withPlatform)` is the permissions of
+the user's roles in `project`, plus their platform roles' when `withPlatform` is true; the creator
+is judged with both. `keysReadOnly` is step 10's check. `readActions` is the seven read actions
+of step 10.
 
 `pkg/server/interfaces/api/key_gate.go` at 764a4728:
 
@@ -570,6 +621,16 @@ func (l *KeyLimit) ReachesHubs() bool {
 }
 ```
 
+Called above, in `permission_set.go`:
+
+- `builtInSet`: the built-in set of that name, or nil.
+- `setPermissions(set, project)`: each rule of the set as a permission named `set:<name>`, with
+  `{projectName}` replaced by `project`; with `model.AllProjects` (`*`) every rule is kept, and
+  in one project only the rules `onProject` passes.
+- `onProject`: every resource of the rule is `project` or starts `project:{projectName}/`, and
+  there is at least one.
+- `hubManagementSets`: `hubs-read`, `hubs-write`, `hubs-delete` and `hubs-join`.
+
 ### Rules
 
 1. A set is checked in every project (`{projectName}` becomes `*`) and the account's own roles
@@ -621,18 +682,33 @@ func (l *KeyLimit) ReachesHubs() bool {
    match and why, signing nothing in.
 9. **Installed integrations.** The chart's or addon's `tokenIntegrations` render a ConfigMap
    (`velaux-token-integrations`, or `velaux-portal-token-integrations` on a portal), read by
-   `--token-integrations-configmap` at start and every 5 minutes. `ApplyInstalled`:
+   `--token-integrations-configmap` at start and every 5 minutes. Its key `integrations` is a
+   YAML list of the API's `TokenIntegration` (name, alias, type, issuer, audience, jwksURL,
+   caBundle, disabled, rules), unmarshalled strictly, so an unknown field fails the whole list
+   and nothing changes until it is fixed. A missing key is an error too, not an empty list; the
+   chart always writes the key, `[]` for none. Each rule is the API's `TokenRule`: `claims`
+   (`claim`, `op`, `value`), `account`, `permissions`, `rules`, `hubLabels`. The server needs
+   `op` on every claim; the chart's template fills `op: equals` where a value leaves it out. A
+   rule's account is declared only by naming it in `account`; there is no separate account list.
+   `ApplyInstalled` then:
    1. refuses names declared twice or already made by hand;
    2. makes each rule's account as `{Service, Installed, no roles}`, re-enables one the install
-      retired, and leaves an admin-disabled one disabled;
-   3. saves each integration with `Installed = true`, rule IDs `r1`, `r2`... by default;
+      retired, and leaves an admin-disabled one disabled; an account of that name made by hand,
+      or not a service account, refuses every integration whose rules name it;
+   3. saves each integration with `Installed = true`, rule IDs `r1`, `r2`... by position where a
+      rule has no `id`; each rule is checked as an API save checks it;
    4. grants each account each rule set in every project, with ID
       `installed-<hex(sha256(account\0set)[:12])>` and creator `install`, and removes install-made
-      grants no longer declared;
+      grants no longer declared; a set renamed in the values is a new grant ID, so the old
+      grant goes and the new one is added on the same pass;
    5. deletes installed integrations no longer declared, disables refused ones, and disables
       and marks `RetiredByInstall` installed accounts no longer named.
 
-   Installed integrations and accounts are read-only through the API (28008, 14021).
+   Every failure is logged as one joined warning and the rest is applied. Installed integrations
+   and accounts are read-only through the API (28008, 14021).
+10. **Type.** `type` is one of `okta`, `github`, `kubernetes` or `oidc`. It is checked on save,
+    stored and shown, and nothing else reads it: issuer, audience and JWKS handling are the same
+    for every type.
 
 ### Code
 
@@ -749,7 +825,7 @@ sequenceDiagram
   F->>F: authTokenCheck: portal user, key limit, job token
   F->>I: IdentityFor(user, keyID)
   I-->>F: IdP ID token, or portal-signed identity
-  F->>I: GroupsFor(user, keyID), LimitFor(sets, rules, keyID)
+  F->>I: GroupsFor(user, keyID): SCIM groups; LimitFor(sets, rules, keyID)
   I-->>F: signed groups, signed limit
   F->>H: Authorization vsk_ key, X-VelaUX-Identity, -Groups, -Limit, -Job
   H->>H: VerifyServiceKey, Identify, user made if new
@@ -767,16 +843,37 @@ sequenceDiagram
 3. A service account otherwise gets `{sub: account, svc: true}`, signed and cached.
 4. An SSO user (`DexSub` set) gets their own ID token, renewed by refresh grant at 80% of its
    life, one renewal per user at a time. Refresh and ID tokens live in Secret
-   `velaux-login-<20 hex>` in the datastore namespace. If the SSO sign-in has ended and the
-   session signed in by password, it falls through to step 5; otherwise 26013, sign in again.
+   `velaux-login-<hex(sha256(user)[:10])>` in the datastore namespace (keys `refreshToken` and
+   `idToken`, label `velaux.oam.dev/login: "true"`, annotation `velaux.oam.dev/user`). The
+   portal writes it at every Dex sign-in (`KeepLogin`, a portal only; a hub keeps none), and
+   rewrites it on each renewal. Only deleting the user deletes it (`ForgetLogin`); signing out
+   and a password sign-in leave it. The SSO sign-in has ended (`ErrIdentityExpired`) when the
+   Secret is missing, when the kept ID token is past 80% of its life and there is no refresh
+   token, when the refresh grant fails, or when the answer carries no ID token. Then a session
+   that signed in by password falls through to step 5; any other gets 26013, sign in again.
 5. A person with no email is refused (26012). Otherwise the portal signs
    `{sub: user, email: email}` and reuses it until 80% of its life.
 6. Every portal-signed token is compact JWS, one EdDSA signature, `iss: velaux-portal`,
    `aud: <hub key ID>`, `iat`, `exp`, at most 5 minutes. The signing key is the Ed25519 seed in
    Secret `velaux-portal-signing`, made on first use; replicas racing to make it take the one
    that went in.
-7. `GroupsFor` signs `{use: groups, for: email, groups}` for a person with an email. `LimitFor`
-   signs `{use: limit, sets, rules}` when the caller's key or rule carries a limit.
+7. `GroupsFor` signs `{use: groups, for: email, groups}`, where `groups` is the portal user's
+   SCIM groups (`ScimGroups`), `[]` when there are none. A service account or a user with no
+   email gets no groups token, so jobs and service accounts never send one. `LimitFor` signs
+   `{use: limit, sets, rules}` when the caller's key or rule carries a limit. A separate call,
+   `GroupsOf`, is the IdP groups in the user's kept ID token and whether the user is held to
+   groups at all; the portal's own closed-hub check uses it (section 7, step 6).
+
+   | Token | Cached on the portal by | Reused until |
+   |---|---|---|
+   | Job identity | not cached | signed each call |
+   | Service-account identity | account and hub key | 80% of its 5 minutes |
+   | Portal-signed person | user and hub key | 80% of its 5 minutes |
+   | SSO user's ID token | user | 80% of its own life, then refreshed |
+   | Groups | user, hub key and the SCIM groups | 80% of its 5 minutes, or the groups change |
+   | Limit | not cached | signed each call |
+
+   The cache is in memory, per replica.
 
 **On the hub** (`serviceKeyCheck`, then `Identify`):
 
@@ -804,6 +901,14 @@ sequenceDiagram
      C2 -- yes --> U4[user by email; ceiling]
    ```
 
+   On the IdP path the connector is read from the ID token's `sub`, which Dex writes as base64
+   protobuf with the connector ID in field 2 (`dexConnector`); an empty one counts as `local`,
+   Dex's password database. Required groups are checked against the token's `groups` claim. The
+   token's groups then become the user's `SignInGroups` (replaced whole, SCIM groups kept), with
+   the platform and project roles this hub maps them to (`syncGroups`, step 8), once per token:
+   the sha256 of the token is remembered for 2h, and a failed sync is forgotten so the next call
+   tries again. A portal-signed person carries no connector claim and is checked as `local`.
+
 3. **Matching by email.** `userByEmail` lists users by email and takes a case-insensitive match.
    A newcomer is made as `portal-<hex(HMAC-SHA256(InstallID, lower(email)))[:12]>`, with no
    roles and `ViaPortal` set. If that name belongs to someone with another email, the 24-hex
@@ -817,27 +922,61 @@ sequenceDiagram
    account if it is in `JobAccounts`; pinning an account makes it on the hub. Otherwise the
    identity is treated as any portal service account.
 6. A disabled user is refused (14012).
-7. **Ceiling.** For portal-signed people and service accounts, `ceiling(PortalRoles, roles)`:
-   `""` when the user has no platform roles or the level takes them whole; `view` at `view`;
-   `project` otherwise, where platform roles allow nothing. `allows` then needs the user's own
-   roles and either the ceiling or the user's project roles in that project. With any ceiling,
-   no platform role goes to impersonation or the Cloud Shell admin group.
+7. **Ceiling.** For portal-signed people and service accounts, `ceiling(PortalRoles, roles)`
+   picks one of three:
+
+   | Trust's `PortalRoles` | User's platform roles | Ceiling |
+   |---|---|---|
+   | any | none | `""`, taken whole |
+   | `all` | any | `""` |
+   | `view` | every allowing permission of every role is view-only (`takesRoles`) | `""` |
+   | `view` | any other | `view` |
+   | `""` (default) | any | `project` |
+
+   `takesRoles` reads each role and its permissions from the store; a role or permission it
+   can't read makes it false. View-only means only `list` and `detail` on the viewable resources
+   (the excerpt below); a Deny is skipped. The ceiling is applied inside `allowsUser`, the first
+   step of `allows` (section 2), so before the creator check and the key sets. With a ceiling, a
+   call the user's permissions allow passes only if the ceiling allows it too (`withinCeiling`:
+   at `view`, the call's actions are all `list` or `detail` and its resource is viewable; at
+   `project`, never), or else if the user's project roles alone allow it in the call's project
+   (`GetUserPermissions(..., false)`). A call outside a project then fails. With any ceiling,
+   `allowsUser` hands on no platform roles, so none goes to impersonation or the Cloud Shell
+   admin group.
 8. **Groups.** `X-VelaUX-Groups` is read only beside an identity and only when the hub holds a
-   portal key. `TakeGroups` verifies it, checks `for` equals the user's email, and applies it
-   once per token and the user's current sign-in groups, remembered 2h: SCIM groups are set on
-   the user, platform roles synced through the group mappings (`syncGroups`), project roles
-   through `SyncPortalUserGroupMappings`. A platform role only a portal group grants is dropped
-   unless the IdP groups grant it too or `PortalRoles` takes it; a project role only a portal
-   group grants is held by `PortalProjectRoles` (none by default; at `view`, only roles whose
-   every allowing permission is `list` or `detail`).
+   portal key. `TakeGroups` verifies it (EdDSA by the trust's portal key, `aud` this key,
+   `use: groups`, at most 5 minutes) and checks `for` equals the user's email, case-insensitive;
+   a failure is 401 26009. It applies the token once: the memo key is
+   `sha256("scim\0" + token + "\0" + the user's SignInGroups joined)`, kept 2h per replica and
+   pruned as new keys go in. Since the portal reuses one groups token for about four minutes,
+   this is about one sync per user, hub and four minutes, and a change of IdP groups syncs again
+   at once. Nothing is undone when a memo entry lapses; the next token simply syncs again. A sync
+   sets the token's groups as the user's `ScimGroups`, then:
+   - **platform roles** (`syncGroups`): the roles the group mappings give `Groups` (sign-in and
+     SCIM together), less any role that the `SignInGroups` alone don't grant and that
+     `takesRoles(PortalRoles)` refuses; the result goes through `syncGroupPlatformRoles`
+     (section 12), which keeps roles given by hand apart from `GroupPlatformRoles`. A role
+     the IdP's groups granted at an earlier sign-in stays only while some group still grants it.
+     Nothing changes when the mapping declares no `platformRoles` at all;
+   - **project roles** (`SyncPortalUserGroupMappings`): as the Dex sign-in sync (section
+     12), except a role a group outside `SignInGroups` grants is given only where
+     `PortalProjectRoles` takes it (none by default; at `view`, only roles whose every allowing
+     permission is `list` or `detail`).
+
+   The user is saved only if groups or roles changed.
 9. **Limit.** `X-VelaUX-Limit` is verified for this key; its sets and rules go on the context,
-   and a set the hub lacks is 31009.
+   and a set the hub lacks is 31009. It is read on every portal-key call, act-as included, so an
+   act-as call is held to a limit as an identity call is.
 10. **Background.** `X-VelaUX-Background: true` marks the call for the background rate-limit
     share.
 11. **Act-as.** `X-VelaUX-Act-As` is honoured only when the trust's `AllowNames` is on (off by
-    default, switched off on joining). The named user is found or made with no roles
-    (`GetOrCreateActingUser`); a service account is refused (14013). An identity wins when both
-    are sent. A refused act-as is 401 26008; no identity and no act-as is 401 26003.
+    default, switched off on joining). `GetOrCreateActingUser` finds the named user, or makes
+    them with no roles if the name is a valid user name (else 400 26027); a lost add re-reads
+    the record. A service account is refused (14013), whether found or made by the other call.
+    An identity wins when both are sent. Act-as with `AllowNames` off is 401 26008; no identity
+    and no act-as is 401 26003. Act-as carries no groups and no ceiling, but a limit applies.
+    Every portal-key call that names a user is logged as
+    `service key <id> acts as "<user>": <method> <path>`.
 12. The hub caches its trust for 10s per replica, so a trust change can take that long to apply.
 
 ### Code
@@ -881,9 +1020,30 @@ func (p *portalIdentityServiceImpl) IdentityFor(ctx context.Context, user, keyID
 }
 ```
 
-`pkg/server/interfaces/api/authentication.go` at 764a4728 (the portal-key half of `serviceKeyCheck`):
+`pkg/server/interfaces/api/authentication.go` at 764a4728 (`serviceKeyCheck`; personal and
+service keys leave at the scope switch, and everything after it is the portal key's path).
+`actAs` starts as the header's value and is set to the found user's name before it goes on
+the context, so the identity path acts as the user `Identify` returned:
 
 ```go
+func serviceKeyCheck(req *http.Request, res http.ResponseWriter, token string) bool {
+	...
+	key, err := serviceKeys.VerifyServiceKey(req.Context(), token, callerAddress(req))
+	if err != nil {
+		bcode.ReturnHTTPError(req, res, err)
+		return false
+	}
+	switch key.Scope {
+	case model.ServiceKeyScopePersonal:
+		return limitedKeyCheck(req, res, key, key.Creator)
+	case model.ServiceKeyScopeService:
+		return limitedKeyCheck(req, res, key, key.Account)
+	}
+	identity, actAs := req.Header.Get(IdentityHeader), req.Header.Get(ActAsHeader)
+	if identity == "" && actAs == "" && keyOnly(req) {
+		*req = *req.WithContext(context.WithValue(req.Context(), &apis.CtxKeyServiceKey, key.ID))
+		return true
+	}
 	if job := req.Header.Get(JobHeader); job != "" {
 		*req = *req.WithContext(service.WithJobToken(req.Context(), job))
 	}
@@ -901,7 +1061,11 @@ func (p *portalIdentityServiceImpl) IdentityFor(ctx context.Context, user, keyID
 	default:
 		err = bcode.ErrActAsRequired
 	}
-	...
+	if err != nil {
+		bcode.ReturnHTTPError(req, res, err)
+		return false
+	}
+	actAs = user.Name
 	if user.Disabled {
 		bcode.ReturnHTTPError(req, res, bcode.ErrUserDisabled)
 		return false
@@ -915,6 +1079,7 @@ func (p *portalIdentityServiceImpl) IdentityFor(ctx context.Context, user, keyID
 		...
 		ctx = service.WithKeyLimit(ctx, sets, rules)
 	}
+	klog.Infof("service key %s acts as %q: %s %s", key.ID, actAs, req.Method, req.URL.Path)
 	ctx = context.WithValue(ctx, &apis.CtxKeyUser, actAs)
 	ctx = context.WithValue(ctx, &apis.CtxKeyServiceKey, key.ID)
 	if ceiling != "" {
@@ -923,7 +1088,16 @@ func (p *portalIdentityServiceImpl) IdentityFor(ctx context.Context, user, keyID
 	if req.Header.Get(service.BackgroundHeader) == flagOn {
 		ctx = service.WithBackground(ctx)
 	}
+	*req = *req.WithContext(ctx)
+	return true
+}
 ```
+
+`limitedKeyCheck(req, res, key, user)` puts on the context the key's sets and rules
+(`WithKeyLimit`), its hub labels (`WithHubLabels`), its creator (`WithKeyCreator`), `user` as
+`CtxKeyUser` and the key ID, and logs the call. `keyOnly` is whether the route is one of the four
+key-only routes. `KeyLimit` is the limit token's sets and rules, verified as `TakeGroups` verifies
+a groups token, with `use: limit`.
 
 `pkg/server/domain/service/portal_trust.go` at 764a4728:
 
@@ -979,6 +1153,11 @@ func (p *portalTrustServiceImpl) ceiling(ctx context.Context, level string, role
 	return PortalCeilingProject
 }
 ```
+
+`portalPublicKey` decodes the trust's base64 Ed25519 public key. `portalUserID(ctx, email, long)`
+is `portal-` plus the first 6 bytes (12 hex), or 12 bytes (24 hex) when `long`, of
+`HMAC-SHA256(key: InstallID, lower(email))`. `takesRoles` is the ceiling table's third row
+(step 7).
 
 `viewable` in `portal_ceiling.go` at 764a4728 defines `view` by permission shape:
 
@@ -1098,17 +1277,20 @@ sequenceDiagram
 
 **Portal side.**
 
-1. A join token is minted by `hubs-join`. It carries the minting key's hub labels, and may be
-   bound to a hub name and URL (`CreateJoinTokenFor`, used for the local hub). Format
-   `vjt_<16 hex>_<64 hex>`; only the secret part is stored, hashed. It lasts an hour.
+1. A join token is minted by `hubs-join` (`POST /api/v1/hubs/join_tokens`, which reads no
+   body). It carries the minting key's hub labels. Only the local-hub keeper binds a token to a
+   hub name and URL (`CreateJoinTokenFor`, creator `local-hub`); a token minted through the API
+   or the UI is never bound. Format `vjt_<16 hex>_<64 hex>`; only the secret part is stored,
+   hashed. It lasts an hour.
 2. `JoinHub` (`hub_join.go`) checks the token, that the request carries the token's labels
    (26017), and the bound name and URL. It claims the token by deleting it, then reads the hub's
    `/system_info` with the brought key (10s). On failure it puts the token back and answers 502
    27005 with the reason. Then `CreateHub` stores the record and the key. A failure there puts
    the token back too.
 3. The answer is `TrustForHubs`: the portal's public key always; issuer and audience only when
-   the portal's login type is Dex and `dex-config` holds an issuer and a static client (the
-   audience is `StaticClients[0].ID`).
+   the portal's login type is Dex and the portal's Dex config Secret (`--dex-config-secret`)
+   holds an issuer and a static client (the audience is `StaticClients[0].ID`). The health
+   loop's drift check compares each hub against the same answer.
 
 **Hub side.**
 
@@ -1125,20 +1307,40 @@ sequenceDiagram
    the hub trying unless the token comes from a file or Secret, which may change. The wait
    starts at 10s and doubles to a minute. A refused join deletes the key it made.
 5. On success the hub saves the portal's trust with `AllowNames` off and its own connectors and
-   required groups kept, records the join, and deletes the key of any earlier join.
+   required groups kept, records the join, and deletes the key of any earlier join. The save is
+   `UpdatePortalTrust`, the same call as the hub's trust page: it refuses (26011) an issuer that
+   is not https or loopback http, or has no audience, a portal key that is not a base64 Ed25519
+   public key, a level other than `""`, `view` or `all`, a job issuer without an audience, a job
+   account that exists and is not a service account, and blank connectors or groups; it refuses
+   (26024) connectors or groups that differ from those the install sets. It then makes any job
+   account the hub lacks, replaces the whole trust record, and drops the 10s cache.
+6. The source is read on each attempt (`attempt`): the token from `$VELAUX_PORTAL_JOIN_TOKEN`,
+   replaced by `--portal-join-token-file` when that flag is set and then by the Secret when
+   `--portal-join-token-secret` is set, even where they read empty; the portal CA from
+   `--portal-ca-bundle` or `$VELAUX_PORTAL_CA_BUNDLE`, replaced by the file, then the Secret,
+   only where those are non-empty. A missing file or Secret reads as empty, not as an error,
+   and an empty token stops the attempt with `ErrNoJoinToken`, which is retried. `retriesRefusals` is
+   true when the token comes from a file or a Secret. The hub's own CA comes from
+   `servingtls.CAOf`, the `ca.crt` of its serving Secret, empty if there is none.
 
 **Key renewal** (portal, in the 30s health loop, for each reachable hub):
 
 1. `renewKey` reads `key-expires-at` and `key-created-at` from Secret `velaux-hub-<name>`. If
    unknown, it asks `GET /api/v1/service_keys/self` and records them.
 2. A key with no end is never renewed. An unknown start is taken as end minus 90 days.
-3. At `--hub-key-renew-at` percent of the key's life (67 by default; 0 or 100 and above fall back
-   to 67) it calls `POST /api/v1/service_keys/self/rotate` and stores the new key. If storing
+3. At `--hub-key-renew-at` percent of the key's life (67 by default; `Validate`
+   refuses anything outside 1 to 99, so the code's fallback to 67 for 0 or 100 and above is
+   never reached from the flag) it calls `POST /api/v1/service_keys/self/rotate` and stores the new key. If storing
    fails, the old key still ends within the hour; the error says to mint a new key on the hub.
 4. Then `checkTrust` reads `GET /api/v1/service_keys/self/trust` and flags drift: an IdP issuer or
    audience that differs from the portal's, a portal key that differs, `AllowNames` on, or
    `PortalRoles` at `all`. A 404 means the hub is too old to say and is not flagged. It also
    records the hub's required groups.
+5. No replica holds a hub key in memory. `HubConnection` (the hub record and its key) reads
+   Secret `velaux-hub-<name>` on every call: forwarding, All Hubs, health and renewal. So when
+   two replicas both find a key due, the first rotate wins and stores its successor; the second
+   gets 409 26007, logs it and changes nothing, and every later call on any replica reads the
+   winner's key from the Secret. The old key keeps working for its last hour either way.
 
 **Local hub on one cluster.**
 
@@ -1153,8 +1355,12 @@ sequenceDiagram
    `https://velaux-portal-server.vela-system.svc:8443`.
 4. Each install has its own group mappings and branding ConfigMaps (`--rbac-configmap`,
    `--customisation-configmap`) and its own session signing key
-   (`velaux-token-signing-key-<sha256(installID)[:8]>`). The portal's Dex config is
-   `velaux-portal-dex-config`. `dex-config` itself is shared on purpose.
+   (`velaux-token-signing-key-<hex(sha256(installID)[:8])>`, 16 hex). The old shared
+   `velaux-token-signing-key` is never read, so every session ends on the upgrade. Every reader and writer of the Dex
+   config (sign-in, Platform settings, the setup page, `TrustForHubs`) uses the one Secret
+   `--dex-config-secret` names (default `dex-config`). The chart passes `dex-config` on a hub,
+   the Secret the dex addon reads, and `velaux-portal-dex-config` on a portal, so a hub and a
+   portal on one cluster never write the same one; `dexConfigSecret` overrides either.
 
 **TLS.** `--tls-secret` serves https on `--tls-bind-addr` (8443) beside http on 8000. A missing
 Secret is created with a new ECDSA CA (10 years) and certificate (1 year); an empty one (made by
@@ -1197,6 +1403,10 @@ func (h *hubServiceImpl) JoinHub(ctx context.Context, req apisv1.JoinHubRequest)
 	return h.TrustForHubs(ctx)
 }
 ```
+
+`carries(labels, want)` is whether `labels` holds every `key=value` in `want`. `reach` is
+`reachHub` (a test can swap it): `GET /api/v1/system_info` with the brought key, where a 401 or
+403 reads as "the hub refused the portal's service key".
 
 `pkg/server/domain/service/hub_join.go` at 764a4728 (hub):
 
@@ -1290,7 +1500,10 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
    URL makes a hub that shows as down for good.
 2. The join token is claimed by `Store.Delete`, so two joins with one token join one hub; a
    check-then-mark lets both through.
-3. A join token takes any content type; the hub posts it from a plain HTTP client.
+3. Minting a join token (`POST /api/v1/hubs/join_tokens`) takes any content type, since it reads
+   no body, so a script needs no body or content type to mint one. Using one
+   (`POST /api/v1/hub_join`) takes JSON only, and the hub posts it with
+   `Content-Type: application/json`.
 4. A join token never replaces an existing hub's key; `hubs-join` would otherwise act as
    `hubs-write`. To move a hub, remove it on the portal and join again with a new token.
 5. A hub joins again only for a different token or a different portal URL, and then deletes the
@@ -1308,12 +1521,15 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
 10. The local hub reads the join token and CA Secrets through the API, not as mounts; webservice
     can't mark a Secret volume optional, so a hub enabled first would hang. The token Secret is
     emptied once joined, not deleted, and only the portal's install owns it.
-11. A local-hub token nobody holds is revoked, and `Keep` checks the stored token is unused, not
-    only within its time; otherwise a removed local hub can't rejoin for up to an hour.
+11. A local-hub token nobody holds is revoked, and `Keep` (one pass of `keepLocalHubToken`)
+    checks the stored token is unused, not only within its time; otherwise a removed local hub
+    can't rejoin for up to an hour.
 12. Each install on one cluster has its own group mappings, branding and Dex config names, and
     its own session signing key; shared names make a portal and a hub on one cluster contend for
-    them, and a shared signing key lets sessions cross installs. `dex-config` stays shared on
-    purpose: one issuer, one password list.
+    them, and a shared signing key lets sessions cross installs. A hub keeps `dex-config`, which
+    it shares with the dex addon, so SSO through that addon needs no setting; a portal that signs
+    in through the dex addon sets `dexConfigSecret=dex-config` and then shares it with the hub's
+    VelaUX on that cluster.
 13. The portal's Dex config is `velaux-portal-dex-config`, so it never overwrites a hub's
     `dex-config`; the dex addon reads only `dex-config`, so SSO through it needs
     `dexConfigSecret=dex-config`.
@@ -1364,7 +1580,7 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
      PUB -- no --> A{authTokenCheck on the portal}
      A -- refused --> X1[the portal's refusal]
      A -- ok --> C
-     C -- no such hub --> X2[404 27001]
+     C -- no such hub, or outside the caller's hub labels --> X2[404 27001]
      C --> PUB2{public?}
      PUB2 -- yes --> FW[forward with no key and no identity]
      PUB2 -- no --> CL{ClosedTo: user outside the hub's required groups?}
@@ -1381,6 +1597,24 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
      H -- yes --> OK[answer, Set-Cookie stripped]
    ```
 
+   - **Hub labels.** A personal or service key, or a token rule, with hub labels puts them on
+     the context (`WithHubLabels`). Every hub lookup (`get`) then treats a hub that lacks any of
+     them as missing, so the forwarder answers 404 27001, not a 403: the caller learns nothing
+     of hubs outside its labels. The hub list, All Hubs and releases list only hubs carrying
+     them, silently. Creating or updating a hub with labels outside them is 403 26017, and so
+     is joining with a token whose labels the hub lacks. A portal session or a portal key has no
+     hub labels.
+   - **Closed to the user** (`ClosedTo`). The input is the hub's required groups as last read by
+     the trust check, and the portal user's groups from `GroupsOf`: the `groups` claim of their
+     kept SSO ID token, read without verifying it again. A service account is never held to
+     groups. A password user, or an SSO user whose sign-in has ended while the session signed in
+     by password, is held with no groups, so any required group shuts them out. SCIM groups are
+     not consulted. A hub whose required groups are not known yet is open.
+   - **Groups refusal** (`refusedForGroups`). On a 403 answer, the forwarder reads up to 64 KiB
+     of the body, puts it back for the browser, and parses it as a VelaUX error; only business
+     code 26025 counts. `HubRefusedGroups` then re-reads that hub's trust in the background,
+     at most once every 10s per hub; other 403s change nothing.
+
    The rewrite drops `Authorization`, `Cookie` and six headers (`X-VelaUX-Act-As`, `-Identity`,
    `-Job`, `-Background`, `-Limit`, `-Groups`) from the browser's request, then sets the hub's
    own. Go's `Rewrite` mode also drops inbound `Forwarded` and `X-Forwarded-*`. The path is the
@@ -1390,13 +1624,25 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
    https with no path, or http to loopback. Labels follow Kubernetes label syntax.
    `HubSettings` (`hubs`) holds the label key to group by (`region` when unset) and the release
    path. Hub lists are sorted in Go.
+
+   `CreateHub` (by hand or from a join) checks only what it can without the hub: the key starts
+   `vsk_` (else 27003; its ID and secret are not parsed), the URL as above (27004), the labels
+   (27007) and the caller's hub labels (26017). It never calls the hub; only a join reaches it
+   first. The record is added (27002 if the name is taken), then the Secret written; a failed
+   Secret write deletes the record again. `UpdateHub` checks the same, and a new key replaces
+   the Secret and forgets the known key end. `DeleteHub` deletes the Secret, forgets that hub's
+   health, key end, trust issues and required groups on this replica, then deletes the record.
+   It leaves the key on the hub, other replicas' in-memory entries for it (unused, since every
+   read starts from the record), and All Hubs cache entries, which age out.
 5. **Health.** Every 30s, on every replica, `CheckHubs` checks all hubs in parallel. `check`
    reads `GET /api/v1/system_info` with the key alone (10s). A reachable hub then has its key
    renewed and its trust checked (section 6). `record` keeps `lastSeen` and the last KubeVela
    version while a hub is down. Health lives in memory, per replica.
 6. **Closed hubs.** Required groups learned in the trust check mark a hub closed to users outside
-   them (`MarkClosed`, `ClosedTo`); the hub list marks it, the picker hides it, and All Hubs
-   leaves it out. A 403 26025 from a hub triggers a re-read at most every 10s per hub.
+   them, by the rule in step 3. `MarkClosed` sets `closed` on each hub of a list for the user;
+   `ClosedTo` refuses one hub with 403 26025, the hub's alias (or name) in the message and the
+   groups only in the log. The hub list marks it, the picker hides it, and All Hubs leaves it
+   out. A 403 26025 from a hub triggers a re-read at most every 10s per hub.
 7. **What stays on the portal.** Auth, its own users, roles, permission sets, service keys,
    token integrations, customisation, system info, hubs and hub settings, All Hubs, releases,
    artifact registries, release watches, SCIM and its secrets and settings.
@@ -1568,7 +1814,10 @@ sequenceDiagram
    with `/api/v1/all/{resource}/{name}/versions/{id}` for one version's detail. They need only a
    signed-in, enabled user (`enabledUser`), since each hub decides what it returns.
 2. Each hub read goes through `CallAs` with the hub's key, the user's identity, groups, limit and
-   job token, as a forwarded call would. `eachHub` runs at most 25 reads at once; each has 15s.
+   job token, as a forwarded call would. `CallAs` runs `ClosedTo` first, then sends the call; it
+   maps a 429 to `HubBusyError`, a 403 with no VelaUX error or with 403 `ErrForbidden` to "your
+   roles on this hub do not allow it", a 26025 to its message (and a trust re-read), and any
+   other error body to its message. `eachHub` runs at most 25 reads at once; each has 15s.
 3. `hubReadCache.read` (per replica) decides per key (`user, sign-in kind, key sets and rules,
    job hash, hub, path`):
    - `fresh=true` within 10s of the last good read is served from the cache;
@@ -1580,14 +1829,33 @@ sequenceDiagram
 4. `RunRefresh` ticks every second: entries at least 30s old that someone used in the last 10
    minutes are refreshed in the background, those used in the last 45s (on screen) first,
    within the 25 slots. Background reads carry `X-VelaUX-Background`.
-5. A 429 is `HubBusyError`: a user's read waits once if `Retry-After` is at most 2s, else
-   reports the hub busy; a background refresh keeps the last good answer and sets `notBefore`.
-6. Paged reads wait at most 3s, list hubs not yet answered as `pending`, and let their reads
-   finish into the cache under `context.WithoutCancel`. The cursor is (hub, name), so a late hub
-   doesn't move earlier rows. A page is at most 500.
+5. A 429 is `HubBusyError`, carrying the hub's `Retry-After` in seconds (a second when it gives
+   none): a user's read waits once if that is at most 2s and tries again, else reports the hub
+   busy; a background refresh keeps the last good answer and sets `notBefore`.
+6. A read is paged only when it names `limit`. Above 500 it is taken as 500; below 1, not a
+   number, a cursor that doesn't decode, or an `order` or `group` other than `name` is 400
+   27009.
+   Without `limit` the whole answer comes back unpaged; with `stream=true` the stream wins and
+   nothing is paged. Paged reads wait at most 3s, list hubs not yet answered as `pending`, and
+   let their reads finish into the cache under `context.WithoutCancel`. The cursor is
+   base64url of the JSON `{"h": hub, "n": name}` (plus `"b": true` with `order=name`), so a
+   late hub doesn't move earlier rows. Filters run on the portal, over what each hub answered:
+
+   | Parameter | Matches |
+   |---|---|
+   | `q` | substring, any case, of name, alias or description (trimmed) |
+   | `hubLabels` | hubs carrying every `key=value`, comma-separated; hubs are left out before any read |
+   | `labels` | applications carrying every `key=value`, exactly; VelaUX's internal labels never count |
+   | `health` | the application's `status.health` as the hub gives it, exactly, or `undeployed` where it gives none; empty or `all` is every one |
+
+   The page's `health` counts are taken after `q` and `labels` and before `health`, so the chips
+   always show every state.
 7. Definitions and addons are grouped by name. A definition's version is the first 7 hex of
-   sha256 over the canonical JSON (numbers kept, keys sorted) of its type's spec fields; the
-   spec itself is fetched on demand.
+   sha256 over the canonical JSON (keys sorted, no spacing, numbers kept as the hub wrote them)
+   of an object holding only the item's spec field from the hub's `/api/v1/definitions` list:
+   whichever of `component`, `trait`, `policy`, `workflowStep` and `source` the item carries.
+   An addon's version is its `version` field. The spec itself is fetched on demand. A
+   definition release's `version` is the same 7-hex ID (section 9).
 8. `?stream=true` answers NDJSON, a hub per line, as hubs answer.
 9. The cache is bounded by `--all-hubs-cache-size` (512 MiB), dropping the least recently used
    entries (not the one just kept or those in flight) until under the bound; entries older than
@@ -1710,19 +1978,67 @@ stateDiagram-v2
    switched off) and watches are paused.
 2. **Path.** `HubSettings.ReleasePath` is a list of steps, each a name and `key=value` labels. A
    hub belongs to the first step whose labels it carries all of, and no later one.
-3. **Stage.** A release is a whole definition (Component, Trait, Policy or WorkflowStep) or an
-   addon or crate with a name, version and the hub-side registry. Staging needs a path (27016),
+3. **Stage.** A release is one of two shapes (`releaseOf`), 27013 for anything else:
+
+   | Request | Kept as | `type` | `version` |
+   |---|---|---|---|
+   | `object`: a whole definition object; only `kind`, `metadata.name` and `spec` are read | `kind: definition` | from the object's `kind`: `ComponentDefinition` is `component`, `TraitDefinition` `trait`, `PolicyDefinition` `policy`, `WorkflowStepDefinition` `workflowstep` | the 7-hex All Hubs version of the spec (section 8, step 7) |
+   | `install`: `kind` (`addon` or `crate`), `name` (a DNS label), `version`, `registry` (the hub-side registry name), `properties` (addons only) | `kind` and `type` both the install kind | the install kind | the tag as given |
+
+   A request with both is refused. Staging needs a path (27016), gives the release a 12-hex ID,
    assigns hubs to steps, marks each hub `Skipped` if its KubeVela is unknown, unreadable or
    below 1.12 (major.minor, so prereleases count), adds an `in-flight/<id>` conflict for every
    other release of the same kind, type and name not done or stopped, and dry-runs every step as
-   the staging user. The state is `staged`, step -1.
-4. **Hub side.** A definition goes to `PUT /api/v1/definitions/<name>`, an install to
-   `PUT /api/v1/release_installs/<kind>/<name>`, each with `?dryRun=true` when staging. An install
-   is an Application `vela-system/portal-<kind>-<name>` with take-over, annotated
-   `velaux.oam.dev/release` and `velaux.oam.dev/release-digest`; its dry run is server-side, after
-   checking the named registry serves the version. The answer carries `result`, `differs` and
-   `drift`: `unreleased` (the hub holds something no release put there) or `changed` (changed
-   since release `<id>`).
+   the staging user. The state is `staged`, step -1. Hubs that answer in the dry run keep
+   `result` and `differs`; one that refuses keeps the reason as its error and becomes a
+   `wont-apply` conflict.
+4. **Hub side.** A definition goes to `PUT /api/v1/definitions/<name>` with
+   `{type, spec, release: <release ID>}`, an install to
+   `PUT /api/v1/release_installs/<kind>/<name>` with `{version, registry, properties, release}`,
+   each with `?dryRun=true` when staging or checking.
+
+   ```mermaid
+   flowchart TD
+     P[PUT from the portal] --> E{object on the hub?}
+     E -- no --> N[result created; install: drift unreleased if the addon's or crate's own Application exists, made some other way]
+     E -- yes --> D[differs: dotted paths where the hub's spec or properties and the release's differ, zero values left out]
+     D --> Z{any paths?}
+     Z -- no --> U[result unchanged]
+     Z -- yes --> C[result changed]
+     C --> R{release stamp on the hub's object?}
+     R -- none --> DU[drift unreleased]
+     R -- yes --> G{stamped digest equals the digest of what the hub holds now?}
+     G -- no --> DC[drift changed, heldRelease names the stamp]
+     G -- yes --> ND[no drift: an earlier release, untouched since]
+   ```
+
+   - **Definition** (`ApplyDefinition`). `type` maps to a kind as everywhere in VelaUX
+     (`component`, `trait`, `policy`, `workflowstep`, `source`; anything else is refused). The
+     spec replaces the hub's whole; labels and annotations stay the hub's. Every real apply
+     naming a release then stamps the definition as the hub now holds it, unless the stamp
+     already says so.
+   - **Install** (`ApplyInstall`). The kind must be `addon` or `crate`, the name a DNS label,
+     and `version` and `registry` set (27021). The hub then needs the kind's
+     ComponentDefinition in `vela-system`, its KubeVela feature gate (`EnableAddonComponent` or
+     `EnableCrateComponent`) on (both 27022), the named registry (27023), and the version
+     readable from it the way KubeVela's component reads it (27034). The Application is
+     `vela-system/portal-<kind>-<name>`: one component named `<name>` of type `<kind>` with
+     properties `{<kind>: <name>, version, registry}` plus `properties` for an addon, and one
+     policy `take-over` of type `take-over` with
+     `{"rules":[{"selector":{"resourceTypes":["Application"]}}]}`, so it takes over the
+     addon's or crate's own Application (`<kind>-<name>`) if something else made it. A dry run
+     is a server-side dry run of the create or update, so the hub's admission webhook answers.
+     An update that changes nothing, under the same release, writes nothing.
+   - **Stamp.** Annotations `velaux.oam.dev/release` (the release ID) and
+     `velaux.oam.dev/release-digest`. The digest is base64url, unpadded, of the first 12 bytes
+     of sha256 over the JSON of the spec (definition) or the component properties (install),
+     with zero values left out (empty strings, objects and lists, `false`, `0`, `null`). It is
+     not the release's `version`.
+   - **Answer** (`ApplyDefinitionResponse`): `result` is `created`, `changed` or `unchanged`;
+     `differs` lists dotted paths such as `schematic.cue.template` (a whole value where it is not
+     an object, so a list differs as one path); `heldRelease` is the stamp found; `drift` is
+     `unreleased` or `changed`, set only when the request names a release and something
+     differs, or (install) when it creates beside an Application made some other way.
 5. **Conflicts.** Each is `drift/<hub>`, `in-flight/<id>` (step -1, every step) or
    `wont-apply/<hub>` (the hub's refusal). Acknowledging records who and when.
 6. **Deploy and promote** (`advance`): deploy only from `staged` to step 0; promote from
@@ -1730,7 +2046,25 @@ stateDiagram-v2
    recomputed from current labels (`rejoin`), conflicts for that step and step -1 found again
    (acknowledgements kept by ID), and any unacknowledged one saves the release and answers 409
    27015. Then each hub is applied, 8 at once, as the user giving the go. Any hub error makes the
-   release `failed`; the last step makes it `done`; otherwise `deployed`.
+   release `failed`; the last step makes it `done`; otherwise `deployed`. In detail:
+   - `rejoin` sets the target step's hubs to every hub whose labels place it in that step now
+     (by the path the release was staged with). A hub already there keeps what it recorded
+     (applied, by, result, error); a new one starts empty; one that has left is dropped. Each
+     has `Skipped` worked out again. Other steps are not touched, so a hub relabelled into a
+     step already done is never applied there.
+   - The check is a dry run of the step plus the in-flight list (`inFlight`, other releases of
+     the same kind, type and name that are neither done nor stopped). `refreshConflicts`
+     replaces every conflict of the target step and of step -1 with what was found, keeping the
+     acknowledgement of any whose ID was found before, so drift found again on the same hub
+     stays acknowledged. Conflicts of other steps stay as they were.
+   - `applyStep` calls every hub of the step that is not skipped, including hubs applied by an
+     earlier try; an unchanged hub answers `unchanged` and writes nothing. A refusal on the real
+     apply is the hub's error, never a conflict. A refusal in a dry run (staging, or the check
+     before applying) is a `wont-apply/<hub>` conflict with the reason. That covers the
+     portal's own refusals as much as the hub's: `CallAs` refuses a hub the stager's groups
+     are shut out of (26025, `ClosedTo`) before calling it.
+   - `stepFailed` is any hub of the step with an error. A skipped hub is never called, so it
+     does not fail the step by being skipped.
 7. **Stop** ends a release that is not done or stopped.
 8. **Watches.** Only the replica holding Lease `<lock-name>-release-watches` in `vela-system`
    polls (15s lease, 10s renew, 2s retry). Every 30s it checks each watch whose interval
@@ -1739,7 +2073,21 @@ stateDiagram-v2
    newest semver tag above `LastVersion` within `Range` (prereleases only when a range is set),
    find a release another replica already staged for it or stage one as the watch's `runAs`
    service account, and record `LastVersion`, `LastRelease`, `LastChecked` and `LastError`.
-   Deploying stays with people.
+   Deploying stays with people. In detail:
+   - `<prefix>` is the path of the artifact registry's URL (empty for a bare host).
+     `repository` defaults to the watch's `artifact`.
+   - `newestTag` parses each tag with Masterminds semver, so a `v` prefix is taken; tags that
+     don't parse are skipped. With no range, prereleases are skipped. The highest version wins;
+     between two tags of equal version (`1.2.0` and `v1.2.0`) the first listed is kept.
+   - `staged` lists the releases whose `watch` is this watch's name and takes one with the same
+     version, artifact name and kind.
+   - `StageWatchedRelease` is staging as step 3 does, as the watch's `runAs` account, with the
+     watch's name recorded on the release (`watch`); `StageRelease` is the same with none.
+   - `stageRequest` is an install: kind, `name` the artifact, the version, `registry` the
+     watch's `hubRegistry`, and the watch's `properties`.
+   - A failure to read tags or to stage is kept in `LastError` (and logged); `LastVersion` moves
+     only on a stage, so the next check tries the same version again.
+   - Watches poll only while the `releases` experimental feature is on.
 
 ### Code
 
@@ -1866,6 +2214,9 @@ func (s *releaseWatchServiceImpl) check(ctx context.Context, w *model.ReleaseWat
 14. **Known gap:** with every hub in a step skipped, promote moves to that step with nobody
     applied.
 15. **Known gap:** staging takes JSON only; a definition in CUE (`vela def`) format is refused.
+16. **Known gap:** `rejoin` keeps a hub's recorded error when it marks the hub skipped, and
+    `stepFailed` reads errors only, so a hub that failed a try and is skipped on the retry (its
+    version now unreadable) keeps the step failed until it answers again.
 
 ---
 
@@ -1876,20 +2227,49 @@ func (s *releaseWatchServiceImpl) check(ctx context.Context, w *model.ReleaseWat
 1. Each VelaUX serves SCIM 2.0 at `/scim/v2`, authenticated by a SCIM secret `vsc_<id>_<secret>`
    (sha256 at rest, at most two live, 32003; expiry in the future, 32004). A SCIM secret is
    refused everywhere else (32006). Errors under `/scim/v2` are SCIM error bodies.
-2. A hub whose trust has an issuer or a portal key refuses to make SCIM secrets (409 32005); the
-   provider is pointed at the portal instead.
+2. A hub whose trust has an issuer or a portal key refuses to make new SCIM secrets (409 32005);
+   the provider is pointed at the portal instead. A secret made before the hub joined keeps
+   working.
 3. Every SCIM write (user create, replace, patch, delete; group create, replace, patch, delete;
    settings) takes the `scim-writes` lease first (section 11). Busy after 20s is 503 32008.
-4. **Users.** A create finds the user by `externalId`, then by email; no two users share an
-   email. A user it doesn't find is made as `scim-<12 random hex>` with the alias from the name.
-   SCIM reaches only users it made, or adopted by a create naming their email. Deactivating
-   disables the user and ends their sessions; delete disables. The last admin who can sign in
-   is kept.
-5. **Groups.** SCIM groups (`vela_scim_group`) hold members by user name; a member's SCIM groups
-   are set on the user beside sign-in groups. Platform roles come from the group mappings
-   ConfigMap's `platformRoles` key; project roles from group mappings are recorded as
-   group-given (`ProjectUser.GroupRoles`), so leaving a group takes them away and roles given by
-   hand stay. The sync runs with zero groups too.
+4. **Users.** The wire format (filters, PATCH paths, attribute names, discovery documents,
+   paging) is in [scim.md](scim.md); this step is what a call does to VelaUX's users.
+   - **Create.** `userName` and an email are required (400 `invalidValue`). The user is found
+     by `externalId`, then by email (case-insensitive, masked users never match). A found user
+     the provider already manages and hasn't deleted is 409 `uniqueness`; any other found user
+     (made by hand, by sign-in, or deleted by the provider earlier) is adopted: marked
+     `Provisioned`, `ScimDeleted` cleared, and saved as below. A user not found is made as
+     `scim-<12 random hex>`, drawn again until no user holds the name (`newUserID`), with the
+     platform roles and default projects a Dex newcomer gets (`DexUserDefaultPlatformRoles`,
+     `DexUserDefaultProjects`).
+   - **Save** (create, replace and patch alike). Email must be no other unmasked user's (409
+     `uniqueness`). `userName` goes to `ScimUserName`, `externalId` to `ExternalID`. The alias
+     is `displayName`; failing that `name.formatted`, then `name.givenName` and
+     `name.familyName` joined, marked `AliasFromName`; failing all, the alias stays (a replace
+     clears it). Personal details are kept only as the settings allow (step 6). The user name
+     never changes.
+   - **Active.** On create, `active: false` makes the user disabled. Afterwards
+     `active: false` is `DisableUser`, which raises `TokenGeneration`, so every session and
+     refresh token of the user ends at once (12013); `active: true` enables them, and they sign
+     in again. Disabling the last admin who can sign in is 400 `mutability`.
+   - **Delete** disables the user first (the same refusal for the last admin), then marks
+     `ScimDeleted`, then by `onDelete`: `keep` leaves the details, `clear` (the default) clears
+     the personal details, `mask` clears them and masks alias and email (`J*** M***`,
+     `j***@example.com`) with `Masked` set. Then the user leaves every SCIM group. The user
+     record stays, so their name keeps owning what they made.
+   - SCIM reaches only users with `Provisioned` set, not deleted, and not service accounts.
+5. **Groups.** SCIM groups (`vela_scim_group`) hold members by user name. After each group write
+   every member added or removed is synced (`syncMembers`): their SCIM groups become the names
+   of the groups that hold them, `Groups` is recomputed (sign-in groups, then SCIM groups not
+   among them), and roles follow:
+   - platform roles from the platform-role mapping (section 12), through
+     `syncGroupPlatformRoles`, so roles given by hand stay;
+   - project roles from the group mappings, recorded as group-given (`ProjectUser.GroupRoles`),
+     so leaving a group takes them away and roles given by hand stay; a membership left with no
+     role at all is deleted.
+
+   The sync runs with zero groups too, so leaving the last group takes everything group-given.
+   A group write or delete that would leave no admin able to sign in is 400 `mutability`.
 6. **Personal details.** `SystemInfo.Scim`: `storeDetails` (off by default), `fields`
    (`givenName`, `familyName`, `formatted`, `title`, `department`) and `onDelete` (`keep`,
    `clear` by default, `mask`). The advertised schema follows the settings.
@@ -2004,6 +2384,10 @@ func holdLease(ctx context.Context, store datastore.DataStore, name string, time
 }
 ```
 
+`takeOverEnded` clears an ended lease once: the replica that adds the claim record
+`<name>-takeover-<token>` deletes the lease if its token is unchanged, then deletes ended claims.
+`releaseLease` deletes the lease only while the token is still the holder's.
+
 `pkg/server/domain/service/system_info.go` at 764a4728:
 
 ```go
@@ -2073,3 +2457,227 @@ func leadReleaseWatches(ctx context.Context, lock resourcelock.Interface, timing
 8. **Known gap:** every portal replica runs its own health loop, so each may try to rotate a hub
    key; the derived successor ID makes all but one fail with 26007, which is logged.
 9. **Known gap:** the release `running` guard is per replica (section 9).
+
+---
+
+## 12. Sign-in
+
+Every VelaUX, hub or portal, signs people in the same way. The portal needs SSO for identities a
+hub can verify (section 5), and an install needs to set sign-in without anyone clicking through
+Platform settings. These changes ship in the same merge, but most are outside this KEP's scope: build.md lists the
+sign-in hardening (`--sso`, `--disable-password-login`, `--public-url`, `--init-admin-secret`, the password sign-in
+switch, login set by the install) as work to leave out. They are described here because the portal's sign-in relies
+on them; build them with this KEP only where a portal or hub needs them.
+
+### Flow
+
+1. **Sign-in kinds.** A session is one of two kinds, carried in every access and refresh token
+   as the `via` claim, with the time it signed in as `signedInAt`:
+
+   | Constant | Value | Meaning |
+   |---|---|---|
+   | `model.SignInPassword` | `password` | VelaUX's own password, or Dex's password database (connector `local`) |
+   | `model.SignInSSO` | `sso` | any other Dex connector |
+
+   A token without `via` counts as `password`; without `signedInAt`, its `nbf` is used. The
+   user record keeps how they last signed in, `User.SignIn`: `password`, or `sso:<connector>`
+   (for example `sso:github`). Dex's connector is read from the ID token's `sub` (section 5).
+2. **Install flags.** `--sso`, `--disable-password-login` and `--public-url` set the login mode
+   at every start (`LoginMode`), overriding Platform settings:
+
+   | `--sso` | `--disable-password-login` | Mode | Login type | `SSOOnly` |
+   |---|---|---|---|---|
+   | not given | not given | `""`, Platform settings decide | as stored | as stored |
+   | `false` | any | `local` | `local` | false |
+   | `true` | not given or `false` | `dex` | `dex` | false |
+   | `true` | `true` | `sso-only` | `dex` | true |
+
+   `Validate` refuses `--disable-password-login` without `--sso`, and `--sso` without
+   `--public-url` (the address Dex sends users back to). With a mode set, start-up
+   (`applyInstallLogin`) writes the login type and `SSOOnly`, and for `dex` and `sso-only`
+   writes the Dex config with the connectors found, `--public-url` as the address, and the
+   admins' passwords only while password sign-in is allowed. No Dex connector stops the start.
+   Moving to `sso-only` ends every password session (step 5). `loginSetByInstall` in
+   `/api/v1/system_info` is true whenever a mode is set; Platform settings then refuse to change
+   the login type, and the password switch refuses outright, both with 400 12018.
+3. **Signing in** (`POST /api/v1/auth/login`, rate-limited as section 2, step 12). The handler
+   is Dex when the login type is `dex` or the request carries only a code, else local. Then:
+
+   ```mermaid
+   flowchart TD
+     L[login request] --> H{handler}
+     H -- local --> PW[check name and password, refuse service accounts]
+     H -- dex --> DX[exchange code, verify ID token, find user by email then by sub, or make one]
+     DX --> GR[sync platform roles and project roles from the token's groups]
+     PW --> DIS{disabled or service account?}
+     GR --> DIS
+     DIS -- yes --> X1[refused 14012 or 14013]
+     DIS -- no --> K[on a portal: keep the Dex tokens, section 5]
+     K --> SO{SSOOnly and the sign-in is password?}
+     SO -- yes --> X2[400 12016]
+     SO -- no --> T[issue access token 1h and refresh token 24h, with via and signedInAt]
+   ```
+
+   A Dex newcomer is named from the lower-cased `sub`, gets `DexUserDefaultPlatformRoles` and
+   joins `DexUserDefaultProjects`. A Dex user whose groups grant `admin` gets the default
+   project, target and env while there is no project at all, as the setup page gives the first
+   admin.
+4. **Every authenticated request** and every refresh checks the session (`SessionAllowed`): a
+   `password` session that signed in before `PasswordSessionsEndedAt` while `SSOOnly` is on is
+   401 12017. Tokens also end on a raised `TokenGeneration` (12013), which sign-out, disabling a
+   user and SCIM deactivation do. A refresh carries `via` and `signedInAt` forward, so a session
+   keeps its kind and start however often it refreshes.
+5. **Switching password sign-in** (`PUT /api/v1/system_info/password_sign_in`,
+   `{allowed, endSessions}`):
+   - refused with 12018 when the install sets the mode;
+   - `allowed: false` needs login type `dex` (else 12014) and an enabled admin whose
+     `User.SignIn` starts `sso:` (else 12015), so someone can still sign in as admin;
+   - with login type `dex`, the Dex config is rewritten with password sign-in on or off and the
+     admins' passwords in it only while allowed (Dex refuses a password entry with no hash);
+   - `SSOOnly` becomes `!allowed`. `allowed: true` clears `PasswordSessionsEndedAt`.
+     `allowed: false, endSessions: true` sets it to now, so every password session already
+     signed in is refused from its next call (12017). `allowed: false, endSessions: false`
+     leaves it, so those sessions keep working until they stop refreshing.
+
+   While `SSOOnly` is on, a password sign-in is 12016, and so is a Platform settings change to
+   any login type but `dex`. The last-admin checks (deleting, disabling, SCIM) then count only
+   admins who last signed in through SSO.
+6. **First admin.** `--init-admin-secret <namespace>/<name>` names a Secret with keys
+   `username`, `password` and `email`. At start, while there is no person (service accounts and
+   portal visitors with no role don't count), VelaUX makes that admin with the default project,
+   target and env. A bad name, password (8 to 16 characters with a letter and a number) or email,
+   or a missing Secret, is logged and nobody is made. With the flag set, or with mode `dex` or
+   `sso-only`, `/api/v1/auth/admin_configured` always says configured, so the setup page is never
+   offered: the first admin comes from the Secret or the identity provider.
+7. **Platform roles from groups.** The platform-role mapping is the `platformRoles` key of the
+   ConfigMap in `vela-system` that `--platform-roles-configmap` names, or of the group mappings
+   ConfigMap (`--rbac-configmap`, default `velaux-rbac-cm`) when that flag is empty. The chart
+   always sets it: `velaux-platform-roles` on a hub, `velaux-portal-platform-roles` on a portal,
+   from the `platformRoles` value. The install owns it; the UI writes only the `groups` key.
+   Its value is a YAML map of group to platform roles:
+
+   ```yaml
+   platformRoles: |
+     platform-admins: [admin]
+     auditors: [audit-viewer]
+   ```
+
+   `PlatformRolesFor(groups)` is the union of the roles the user's groups map to, and whether
+   the key exists at all. At a Dex sign-in the groups are the token's `groups`, or the user's
+   `Groups` (sign-in and SCIM together) when they have SCIM groups. When the key exists,
+   `syncGroupPlatformRoles` runs:
+   - roles given by hand are the user's `UserRoles` not in `GroupPlatformRoles`, and stay;
+   - the granted roles not among them are added, and that list becomes `GroupPlatformRoles`;
+   - a role in the old `GroupPlatformRoles` that no group grants any more is dropped, and
+     logged.
+
+   So a sign-in both adds and removes roles, but only roles it gave. A role an admin gives by
+   hand that a group also grants counts as given by hand. A missing key changes nothing, and a
+   key that doesn't parse is logged and changes nothing.
+8. **Project roles from groups.** `SyncUserGroupMappings` reads the `groups` key of the group
+   mappings ConfigMap (group to `{project, role}` list) and, for each project, sets the
+   membership's roles to those given by hand (not in `ProjectUser.GroupRoles`) plus those the
+   groups grant now, recording the latter as `GroupRoles`. A project the groups newly grant
+   gets a membership; a membership left with no role is deleted; a project that doesn't exist
+   is skipped. With no groups it still runs, so leaving every group takes every group-given
+   role. A sync error is logged and never fails the sign-in.
+
+### Code
+
+`pkg/server/domain/service/authentication.go` at 764a4728:
+
+```go
+func (a *authenticationServiceImpl) Login(ctx context.Context, loginReq apisv1.LoginRequest) (*apisv1.LoginResponse, error) {
+	...
+	userBase, err := handler.login(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if userBase.Disabled {
+		return nil, bcode.ErrUserDisabled
+	}
+	if userBase.Service {
+		return nil, bcode.ErrServiceAccountSignIn
+	}
+	if dex, ok := handler.(*dexHandlerImpl); ok && a.PortalIdentityService != nil {
+		if err := a.PortalIdentityService.KeepLogin(ctx, userBase.Name, dex.token); err != nil {
+			klog.Warningf("keeping %q's sign-in for reading hubs: %s", userBase.Name, err.Error())
+		}
+	}
+	if sysInfo.SSOOnly && handler.via() == model.SignInPassword {
+		return nil, bcode.ErrPasswordSignInOff
+	}
+	...
+	accessToken, refreshToken, err := a.issueTokens(user, session{via: handler.via(), signedInAt: time.Now().Unix()})
+	...
+}
+
+func (a *authenticationServiceImpl) SessionAllowed(ctx context.Context, claims *model.CustomClaims) error {
+	info, err := a.SysService.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if info.SSOOnly && claims.SignedInVia() == model.SignInPassword && claims.SignInTime() < info.PasswordSessionsEndedAt {
+		return bcode.ErrPasswordSessionEnded
+	}
+	return nil
+}
+```
+
+`pkg/server/domain/service/group_mapping.go` at 764a4728:
+
+```go
+func syncGroupPlatformRoles(user *model.User, granted []string) {
+	roles, fromGroups := groupPlatformRoles(user, granted)
+	for _, role := range user.GroupPlatformRoles {
+		if !slices.Contains(fromGroups, role) {
+			klog.Infof("user %s no longer holds platform role %s through their groups", user.Name, role)
+		}
+	}
+	user.UserRoles, user.GroupPlatformRoles = roles, fromGroups
+}
+
+func groupPlatformRoles(user *model.User, granted []string) (roles, fromGroups []string) {
+	var byHand []string
+	for _, role := range user.UserRoles {
+		if !slices.Contains(user.GroupPlatformRoles, role) {
+			byHand = append(byHand, role)
+		}
+	}
+	roles = byHand
+	for _, role := range granted {
+		if !slices.Contains(byHand, role) {
+			roles = append(roles, role)
+			fromGroups = append(fromGroups, role)
+		}
+	}
+	return roles, fromGroups
+}
+```
+
+`handler.via()` is `password` for the local handler and for Dex's `local` connector, else `sso`.
+`KeepLogin` writes the `velaux-login-*` Secret on a portal and does nothing on a hub.
+
+### Rules
+
+1. A session's kind and start are claims in its tokens, carried through every refresh; read from
+   the user record instead, a later SSO sign-in would let an ended password session back in.
+2. Ending password sessions is a time cut-off, not a generation bump; raising every user's
+   generation would also sign out the SSO sessions the switch is meant to keep.
+3. Password sign-in can be switched off only by an admin who can still sign in through SSO;
+   otherwise the switch locks every admin out.
+4. Dex's own password database counts as password sign-in; otherwise switching passwords off
+   leaves them on through Dex. The admins' passwords leave the Dex config while it is off.
+5. Settings the install sets are refused through the API (12018), not overwritten at the next
+   start; a change that reverts on restart reads as a bug.
+6. Group-given roles are recorded apart from roles given by hand (`GroupPlatformRoles`,
+   `ProjectUser.GroupRoles`), so a sync takes away only what a sync gave; syncing the whole list
+   wipes hand-given roles, and adding only never takes a role away.
+7. The install owns the platform-role mapping in its own ConfigMap, and the UI writes only the
+   `groups` key; a group granting `admin` is an install decision, not a form field.
+8. With an init admin Secret or an SSO install the setup page is never offered; otherwise the
+   first visitor to a fresh install becomes its admin.
+9. **Known gap:** a portal keeps the Dex tokens even for a sign-in that `SSOOnly` then refuses,
+   and keeps them after sign-out; only deleting the user deletes them.
+10. **Known gap:** `endSessions: false` leaves password sessions working for as long as they keep
+    refreshing, since a refresh issues a new 24h refresh token.

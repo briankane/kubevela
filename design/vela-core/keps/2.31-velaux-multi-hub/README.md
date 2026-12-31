@@ -12,11 +12,31 @@ unmerged. Data residency is proposed only. See [Status](#status) for each part.
 | This README | What and why, the shape, each part in outline, interfaces with other KEPs, decisions, status |
 | [design.md](design.md) | Each flow step by step, with diagrams, the code that carries it, and the rules that are easy to get wrong |
 | [reference.md](reference.md) | The contract: datastore models, REST API, flags, chart values, headers, token formats, RBAC, error codes |
+| [route-access.txt](route-access.txt) | Every route's access in each mode, the route golden at `764a4728` |
+| [scim.md](scim.md) | The SCIM endpoint in full |
 | [build.md](build.md) | Dependencies, files map, build order, VelaUX pages, CLI |
 | [testing.md](testing.md) | Tests by area and the live scenarios to rerun, with commands |
 | [images/](images/) | Screenshots of the merged build |
 
 Everything here describes velaux at `764a4728` unless it says otherwise.
+
+### Rebuilding from this KEP
+
+This KEP is written so the feature can be built again from it alone. Read it this way:
+
+- **"The same behaviour" means the behaviour as designed**, not every detail of `764a4728`. Where the code and the
+  design differ, design.md, build.md and this README mark the difference **Known gap**. A Known gap is a bug, not
+  behaviour to copy; [Known gaps](#known-gaps-in-the-merged-code) gives a proposed fix for each, not yet agreed. Where a
+  fix changes an answer (a route's access, an error's text, a scenario's expected result), update the route golden and
+  the scenario with it.
+- **Scope is KEP-2.31 only.** The squash carried other features. build.md lists, by file, what is KEP-2.31, what rides
+  along because KEP-2.31 relies on it, and what to leave out.
+- **Fork-only work is not part of it.** `--hub-identity`, `WithOwnGroups` and `--portal-catalog-account` are on velaux
+  fork branches, not in `764a4728` (Interfaces, below). Leave them out.
+- **Counts in testing.md are what the original runs found**, not pass marks. A scenario passes when each expected
+  statement holds.
+- **The catalog side is outlined, not written out.** The `velaux` addon's narrow role and the `velaux-portal` addon are
+  on an unmerged branch; build.md gives their parameters and resources, not their CUE.
 
 ## What it gives people
 
@@ -289,17 +309,25 @@ chosen by hub labels, such as `env=dev` then `env=prod`. A hub goes in the first
 
 ```mermaid
 stateDiagram-v2
-  [*] --> staged: stage (dry run on every hub in the path)
-  staged --> deployed: deploy, first step applied
-  staged --> failed: deploy, a hub refused
-  deployed --> deployed: promote, next step applied
-  deployed --> failed: promote, a hub refused
+  [*] --> staged: stage (dry run on every step)
+  staged --> staged: deploy refused, 409 until conflicts are acknowledged
+  staged --> deployed: deploy, first step applied cleanly
+  staged --> failed: deploy, a hub errored
+  staged --> done: deploy, path of one step
+  deployed --> deployed: promote to the next step
+  deployed --> failed: promote, a hub errored
+  deployed --> done: promote, last step applied
   failed --> deployed: promote retries the same step
-  deployed --> done: promote past the last step
+  failed --> done: promote retries the last step
   staged --> stopped: stop
   deployed --> stopped: stop
   failed --> stopped: stop
+  done --> [*]
+  stopped --> [*]
 ```
+
+Stop only marks a release stopped: nothing on any hub changes, and there is no route that deletes a release or what it
+installed.
 
 1. Staging dry-runs on each hub (server-side, so the hub's webhook answers) and lists conflicts: drift from the last
    release, another release in flight, or a hub it won't apply on. Each must be acknowledged; new ones found at a later
@@ -316,7 +344,7 @@ settings. The UI calls them Rollouts; the API says release.
 ### SCIM
 
 Each VelaUX serves SCIM 2.0 at `/scim/v2`, with its own bearer secrets (`vsc_...`, at most two live). Behind a portal
-the provider points at the portal: a hub that trusts a portal refuses to make SCIM secrets, and the portal's groups reach
+the provider points at the portal: a hub that trusts a portal refuses to make SCIM secrets (32005; one made before it joined keeps working), and the portal's groups reach
 each hub on every request in `X-VelaUX-Groups`. Group roles a hub gives are recorded as given by groups, so leaving a
 group takes them away and roles given by hand stay. Personal details beyond name, email and groups are dropped unless an
 admin keeps them field by field; on delete they are cleared by default.
@@ -367,6 +395,9 @@ roles, so its row is empty for him until us-east's admin adds him to a project.
 | CLI parity plan | `vela login`, `vela hub`, `vela release`, `vela service-key`, `vela user`, `vela pipeline` call VelaUX's REST API | One portal token reaches every hub; the kubeconfig context picks the hub | Agreed as a later stage, not started |
 | Backstage catalog | `--portal-catalog-account` reads All Hubs for Backstage | | velaux fork branch `feat/backstage-catalog`, not upstream |
 
+`--hub-identity`, `WithOwnGroups` and `--portal-catalog-account` are not in `764a4728` and not part of KEP-2.31. A
+rebuild leaves them out; they are named here only for the seams they will meet.
+
 ## Decisions
 
 ### Chosen
@@ -390,6 +421,7 @@ roles, so its row is empty for him until us-east's admin adds him to a project.
 | VelaUX serves TLS itself, self-signing when no certificate | A hub on the portal's cluster joins over its Service |
 | "Global Portal" over "Management Cluster" | Cluster API uses that for each hub |
 | Hub labels in Kubernetes label syntax, the portal picks a group key | Regions are one label among many |
+| Each install has its own Dex config Secret: `dex-config` on a hub, `velaux-portal-dex-config` on a portal (chart `dexConfigSecret`, flag `--dex-config-secret`). A portal and a hub share `dex-config` only when the portal signs in through the dex addon, which reads that Secret alone. | Each VelaUX writes its own static client and connectors into the Secret, so two installs on one Secret contend for it, as they would for one group mappings ConfigMap or signing key |
 
 ### Rejected
 
@@ -420,6 +452,7 @@ roles, so its row is empty for him until us-east's admin adds him to a project.
 | Runtime API base, hub picker, per-hub capabilities, All Hubs pages and cache | Merged |
 | SCIM, personal details | Merged |
 | Releases, release watches, artifact registries | Merged, experimental behind `EnableRollouts` |
+| Sign-in hardening (SSO from the first start, password sign-in off, init admin Secret, login set by the install) | Merged in the same squash; not KEP-2.31 (build.md) |
 | Data residency | Proposed, not built |
 | Hub identity through the portal (KEP-2.37 seam) | Not settled, see Interfaces |
 | CLI | Not built; planned |
@@ -427,26 +460,33 @@ roles, so its row is empty for him until us-east's admin adds him to a project.
 
 ### Known gaps in the merged code
 
-| Gap | Where |
-| --- | --- |
-| With `--portal-required-groups` set, every portal-signed person is refused (portal SCIM groups are not consulted) | `portal_trust.go` |
-| The portal hides a hub for a missing group, not for a refused connector | `hub_groups.go` |
-| Error 26006 says "a service key may live at most 90 days" whatever `--service-key-lifetime` is | `bcode/026_service_key.go` |
-| Personal and service keys can't reach `/service_keys/self/rotate` (no permission filter on the route) | `service_key.go`; unverified by test |
-| A definition release applies on a hub without `EnableRollouts`: `PUT /api/v1/definitions/{name}` is ungated | `release.go` |
-| The running guard on a release is per replica, so two replicas can move one release at once | `release.go` |
-| Plugin logos load from the root, not under `/hubs/<hub>` | `plugin-card`, `AppRootPage` |
-| The Permission Sets menu is missing on the portal, though its API is served | `MenuService.tsx` |
-| Webhook and Dex URLs on hub pages are built from the browser's address | `TriggerList`, `PlatformSetting` |
-| The picker shows no reachability badge | `HubPicker` |
+Each is a bug in `764a4728`: don't copy it. The right-hand column is the proposed fix, not yet agreed; where it says "not settled", leave the behaviour open. design.md marks more Known gaps in place, each
+in the same sense.
+
+| Gap | Where | Proposed fix |
+| --- | --- | --- |
+| With `--portal-required-groups` set, every portal-signed person is refused (portal SCIM groups are not consulted) | `portal_trust.go`; no test covers it | Not settled: Open question 5 |
+| The portal hides a hub for a missing group, not for a refused connector | `hub_groups.go` | Hide and refuse a hub whose connectors refuse the person, as for a missing group |
+| Error 26006 says "a service key may live at most 90 days" whatever `--service-key-lifetime` is | `bcode/026_service_key.go` | The message names the lifetime in force |
+| Personal and service keys can't reach `/service_keys/self/rotate` (no permission filter on the route) | `service_key.go`; no test covers it | Every kind of key may rotate itself there |
+| A definition release applies on a hub without `EnableRollouts`: `PUT /api/v1/definitions/{name}` is ungated | `release.go` | A release's definition apply is refused where `EnableRollouts` is off, as release installs are |
+| The running guard on a release is per replica, so two replicas can move one release at once | `release.go` | One move of a release at a time across replicas, held by a lease as watches and SCIM writes are |
+| Plugin logos load from the root, not under `/hubs/<hub>` | `plugin-card`, `AppRootPage` | Logos go through `hubPath()` |
+| The Permission Sets menu is missing on the portal, though its API is served | `MenuService.tsx` | The menu has `portal: 'also'` |
+| Webhook and Dex URLs on hub pages are built from the browser's address | `TriggerList`, `PlatformSetting` | Not settled: Open question 1 |
+| The picker shows no reachability badge | `HubPicker` | The picker shows each hub's reachability, as the portal home does |
+| Removing a hub on the portal deletes the portal's key Secret but leaves the key on the hub, where it works until it expires or is revoked there | `hub.go` | Removing a hub also revokes its portal key on the hub, or the UI says to revoke it there |
+| The chart's `dbType` takes `mysql`, but `Validate` refuses any datastore type but `kubeapi`, `mongodb` and `postgres`, so a MySQL install never starts | `pkg/server/config/config.go` | `Validate` takes `mysql`, which the server already opens |
 
 ## Open questions
 
 1. Webhook and Dex URLs on hub pages need the hub's own address from the registry.
 2. The KEP-2.37 seam above: which name a person acting through the portal has on a hub with hub identity on.
-3. Should a portal and a hub share `dex-config` on one cluster, or should each have its own issuer?
-4. Direct OIDC as the default sign-in, with Dex optional: agreed in direction, not planned.
-5. With every hub in a step skipped, "Promote" promotes to nobody; should it skip the step?
+3. Direct OIDC as the default sign-in, with Dex optional: agreed in direction, not planned.
+4. With every hub in a step skipped, "Promote" promotes to nobody; should it skip the step?
+5. With `--portal-required-groups` set, should a hub count the SCIM groups the portal signs (`X-VelaUX-Groups`) for a
+   portal-signed person, or keep counting only groups a login provider signed, and so refuse every portal-signed person?
+   Today it refuses them.
 
 ### Answered
 
@@ -457,3 +497,4 @@ roles, so its row is empty for him until us-east's admin adds him to a project.
 | Does the portal need roles of its own? | It uses VelaUX's RBAC: hubs, releases, release watches, portal trust, keys, integrations and permission sets are resources like any other. Everyone may list hubs; All Hubs pages need only a signed-in user, since each hub decides what it returns. |
 | May a hub have integrations beside the portal's? | Yes: each VelaUX has its own. Through the portal, the portal signs for the account, so hubs need none for that. |
 | Does Cloud Shell go through the portal? | It links out to the hub's own VelaUX |
+| Should a portal and a hub on one cluster share `dex-config`? | No, by default: each install has its own Dex config Secret (Decisions). They share it only when the portal signs in through the dex addon. |

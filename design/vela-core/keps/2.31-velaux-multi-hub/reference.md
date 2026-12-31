@@ -10,6 +10,12 @@ which is **not merged** and has no PR; upstream catalog has no `velaux-portal` a
 `addons/velaux`. Where the code differs from what a reader would expect, a line says so. Claims not checked against
 the code are marked "unverified".
 
+Two files sit beside this one. [route-access.txt](route-access.txt) is the permission every route checks, copied from
+the code (section 2.0). [scim.md](scim.md) is the SCIM contract in full (section 2.11).
+
+"New" below means not in the parent commit `3d8c4ec8`; "existing" means it was there and is unchanged unless the line
+says how.
+
 The same merge also carries work that is not KEP-2.31 (config distribution, defkit, addon plans and upgrades,
 definition redirects, the application list). This page leaves that out except where it touches the feature.
 
@@ -163,26 +169,100 @@ type LastUse struct {
 
 Integrations are keyed by issuer and audience together: a second integration with the same pair is refused (28011).
 
-Built-in permission sets (`pkg/server/domain/service/permission_set.go`, upserted by `Init`, `BuiltIn: true`):
+Built-in permission sets are these, exactly (`pkg/server/domain/service/permission_set.go`; `resourceProject` is
+`project:{projectName}`, `resourceDefinitions` `definition:*`, `resourceProjectDefinitions`
+`project:{projectName}/definition:*`, `resourceHubs` `hub:*`; an empty `Effect` is Allow):
 
-| Set | Alias | Allows |
-|---|---|---|
-| `health-reader` | Health Reader | projects list/detail; `project:{projectName}/application:*` list, health |
-| `catalog-reader` | Catalog Reader | projects list/detail; applications list/detail/health; environments list/detail |
-| `schema-reader` | Schema Reader | definitions and config templates (platform and project) list, schema |
-| `applications-read` | Applications (read) | applications and everything under them (components, traits, env bindings and records, policies, revisions, sources, triggers, workflows and records): list, detail |
-| `projects-read` | Projects (read) | projects list, detail |
-| `clusters-read` | Clusters (read) | `cluster:*` list, detail |
-| `definitions-read` | Definitions (read) | definitions and `release:*` list, detail |
-| `addons-read` | Addons (read) | `addon:*` list, detail; `status` denied |
-| `definitions-write` | Definitions (roll out) | definitions `apply`; `release:*` create, update |
-| `hubs-read` | Hubs (read) | hubs list, detail |
-| `hubs-write` | Hubs (add and edit) | hubs create, update |
-| `hubs-delete` | Hubs (remove) | hubs delete |
-| `hubs-join` | Hubs (join tokens) | hubs `join` |
+```go
+var builtInPermissionSets = []*model.PermissionSet{
+	{Name: "health-reader", Alias: "Health Reader",
+		Description: "Each application's health, and the projects it is in.",
+		Rules: []model.PermissionRule{
+			{Resources: []string{resourceProject}, Actions: []string{actionDetail, actionList}},
+			{Resources: []string{"project:{projectName}/application:*"}, Actions: []string{actionList, actionHealth}},
+		}},
+	{Name: "catalog-reader", Alias: "Catalog Reader",
+		Description: "Projects, applications and environments as entities, with their health; no specs or values.",
+		Rules: []model.PermissionRule{
+			{Resources: []string{resourceProject}, Actions: []string{actionDetail, actionList}},
+			{Resources: []string{"project:{projectName}/application:*"}, Actions: []string{actionList, actionDetail, actionHealth}},
+			{Resources: []string{"project:{projectName}/environment:*"}, Actions: []string{actionList, actionDetail}},
+		}},
+	{Name: "schema-reader", Alias: "Schema Reader",
+		Description: "Definition and config template schemas, for forms and validation.",
+		Rules: []model.PermissionRule{
+			{Resources: []string{resourceDefinitions}, Actions: []string{actionList, actionSchema}},
+			{Resources: []string{"configTemplate:*"}, Actions: []string{actionList, actionSchema}},
+			{Resources: []string{resourceProjectDefinitions}, Actions: []string{actionList, actionSchema}},
+			{Resources: []string{"project:{projectName}/configTemplate:*"}, Actions: []string{actionList, actionSchema}},
+		}},
+}
 
-Whether the first three belong to this feature or to the Backstage catalog work in the same squash is unverified. The
-old permission names map to the sets as `applications:read` to `applications-read` and so on (`keySetNames`).
+// keySets stand for what keys could name before sets; init appends them to builtInPermissionSets.
+var keySets = []*model.PermissionSet{
+	{Name: "applications-read", Alias: "Applications (read)",
+		Description: "Read applications and everything under them; nothing that changes them.",
+		Rules: []model.PermissionRule{
+			{Resources: []string{"project:{projectName}/application:*"}, Actions: []string{actionList, actionDetail}},
+			{Resources: []string{
+				"project:{projectName}/application:*/component:*",
+				"project:{projectName}/application:*/component:*/trait:*",
+				"project:{projectName}/application:*/envBinding:*",
+				"project:{projectName}/application:*/envBinding:*/record:*",
+				"project:{projectName}/application:*/policy:*",
+				"project:{projectName}/application:*/revision:*",
+				"project:{projectName}/application:*/source:*",
+				"project:{projectName}/application:*/trigger:*",
+				"project:{projectName}/application:*/workflow:*",
+				"project:{projectName}/application:*/workflow:*/record:*",
+			}, Actions: []string{actionList, actionDetail}},
+		}},
+	{Name: "projects-read", Alias: "Projects (read)", Description: "Read projects, not their members, configs or secrets.",
+		Rules: []model.PermissionRule{{Resources: []string{resourceProject}, Actions: []string{actionList, actionDetail}}}},
+	{Name: "clusters-read", Alias: "Clusters (read)", Description: "Read clusters.",
+		Rules: []model.PermissionRule{{Resources: []string{"cluster:*"}, Actions: []string{actionList, actionDetail}}}},
+	{Name: "definitions-read", Alias: "Definitions (read)", Description: "Read definitions and releases.",
+		Rules: []model.PermissionRule{{Resources: []string{resourceDefinitions, "release:*"}, Actions: []string{actionList, actionDetail}}}},
+	{Name: "addons-read", Alias: "Addons (read)", Description: "Read addons and which are enabled, not their status, which holds their args.",
+		Rules: []model.PermissionRule{
+			{Resources: []string{"addon:*"}, Actions: []string{actionList, actionDetail}},
+			{Resources: []string{"addon:*"}, Actions: []string{actionStatus}, Effect: permissionDeny},
+		}},
+	{Name: "definitions-write", Alias: "Definitions (roll out)", Description: "Apply a global definition's spec, and stage and move releases.",
+		Rules: []model.PermissionRule{
+			{Resources: []string{resourceDefinitions}, Actions: []string{actionApply}},
+			{Resources: []string{"release:*"}, Actions: []string{"create", "update"}},
+		}},
+	{Name: "hubs-read", Alias: "Hubs (read)", Description: "Read a Global Portal's hubs.",
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{actionList, actionDetail}}}},
+	{Name: "hubs-write", Alias: "Hubs (add and edit)", Description: "Add and edit a Global Portal's hubs.",
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{"create", "update"}}}},
+	{Name: "hubs-delete", Alias: "Hubs (remove)", Description: "Remove a Global Portal's hubs.",
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{"delete"}}}},
+	{Name: "hubs-join", Alias: "Hubs (join tokens)", Description: "Mint the tokens hubs join a Global Portal with.",
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{"join"}}}},
+}
+```
+
+All thirteen are part of this feature: `permission_set.go` does not exist at `3d8c4ec8`, and no built-in set did. A
+rebuild ships all of them, `health-reader`, `catalog-reader` and `schema-reader` included. As built, no route checks
+`health`, `schema` or `spec` (section 2.0), so `health-reader` reaches only the project and application lists, and
+`schema-reader` only the definition and config template lists.
+
+How sets behave:
+
+- `Init` upserts every built-in set at each start: missing ones are added, and an existing record has its alias,
+  description and rules overwritten and `BuiltIn` set. Built-in sets cannot be changed or deleted (31004).
+- A set that is still granted cannot be deleted (31005). A grant names a set that exists, a project (`*` for all) and a
+  subject; the subject itself is not checked, so a grant to a user who does not exist is accepted.
+- A grant in one project carries only the set's rules whose every resource is `project:{projectName}` or starts
+  `project:{projectName}/` (`onProject`), with `{projectName}` replaced. A grant on `*` carries every rule, with
+  `{projectName}` replaced by `*`. Platform checks see only `*` grants (`grantedPermissions(..., withPlatform)`).
+- A `user` grant matches a person of that name, never a service account; a `serviceAccount` grant matches only a
+  service account; a `group` grant matches when the group is in `User.Groups` (`grantedTo`).
+- `KeySetFor` maps the old key permission names to sets (`applications:read` to `applications-read`, `hubs:join` to
+  `hubs-join` and so on, `keySetNames`); any other name is taken as a set name. The `hubs-*` sets
+  (`hubManagementSets`) may be named only by keys made on a portal.
 
 ### 1.3 Portal trust and join tokens
 
@@ -324,6 +404,33 @@ type ArtifactRegistry struct {
 
 A release watch stages only the newest matching tag at each check, not every tag it has not seen.
 
+Release fields, as `releaseOf` and the step code fill them (`pkg/server/domain/service/release.go`):
+
+| Field | Definition release | Install release |
+|---|---|---|
+| `Kind` | `definition` | `addon` or `crate` |
+| `Type` | the hub's type for the kind: `component`, `trait`, `policy`, `workflowstep` (see section 2.8) | the install kind again (`addon` or `crate`) |
+| `Name` | `metadata.name` of the staged object | the addon or crate name, a DNS-1123 label |
+| `Version` | the All Hubs version id: the first 7 hex characters of `sha256` over the canonical JSON of `{"<field>": <spec>}`, where `<field>` is `component`, `trait`, `policy` or `workflowStep` (section 2.7) | the tag, as given |
+| `Spec` | the object's `spec`, as given | `ApplyInstallRequest{version, registry, properties}` as JSON (no `release`) |
+
+- `ID` is `randomHex(6)` (12 hex characters). `Step` is `-1` until the first deploy. `Steps` has one entry per release
+  path step, in path order; each hub sits in the first step whose labels it carries all of (`stepOf`), and a hub
+  matching no step is in none.
+- `ReleaseHub.Result` is the hub's `ApplyDefinitionResponse.result` (`created`, `changed`, `unchanged`) from the last
+  call, dry run or not; `Differs` likewise. `Error` is the hub's refusal text, `Applied` and `By` are set only by a real
+  apply. A step has failed when any of its hubs has an `Error` (`stepFailed`); skipped hubs are never called.
+- Conflict IDs are `<kind>/<hub>` for `drift` and `wont-apply`, and `in-flight/<releaseID>` for `in-flight`, so the
+  acknowledge route's `{conflictKind}/{conflictOf}` is the conflict ID split at its slash: `conflictOf` is a hub name,
+  or for `in-flight` the other release's ID. `in-flight` conflicts have `Step` `-1` and block every step; another
+  release conflicts when it has the same `Name`, `Type` and `Kind` and is neither `done` nor `stopped`.
+- `wont-apply` is raised only by a dry run (staging, or the check before a deploy or promote). A real apply that a hub
+  refuses leaves the step `failed`; promoting a failed release applies the same step again, to every hub in it.
+- Before each deploy or promote the target step's hubs are worked out again from the current hubs and labels
+  (`rejoin`): hubs that now belong are added, hubs that no longer do are dropped, and the rest keep their results. Its
+  conflicts are then found again, keeping the acknowledgement of any conflict with the same ID.
+- There is no delete. `stop` only sets `stopped`: nothing is uninstalled or rolled back on any hub.
+
 ### 1.5 Leases and SCIM
 
 ```go
@@ -363,7 +470,7 @@ type ScimSettings struct { // held in SystemInfo.Scim
 
 | Field | Go type | Meaning |
 |---|---|---|
-| `SignIn` | `string` | How the user last signed in: `SignInPassword`, or `sso:` and the Dex connector. |
+| `SignIn` | `string` | How the user last signed in: `password` (`SignInPassword`), or `sso:` and the Dex connector ID, such as `sso:okta-eu`. |
 | `GroupPlatformRoles` | `[]string` | Platform roles held through IdP groups, kept in step at every sign-in. |
 | `Groups` | `[]string` | `SignInGroups`, then any `ScimGroups` not among them; what group grants read. |
 | `SignInGroups` | `[]string` | IdP groups at the last sign-in. |
@@ -374,7 +481,6 @@ type ScimSettings struct { // held in SystemInfo.Scim
 | `Installed` | `bool` | Service account the install declares for its token integrations. |
 | `RetiredByInstall` | `bool` | Installed account disabled because the install stopped naming it; the only disable the install undoes. |
 | `CallLimit` | `*CallLimit{PerSecond float64, Burst int}` | The user's own call limit; nil is the server's; `PerSecond` 0 is no limit. |
-| `TokenGeneration` | `int64` | Only tokens issued at the current generation are accepted; raising it ends every session. |
 | `Provisioned` | `bool` | Managed by an IdP over SCIM. |
 | `ScimUserName`, `ExternalID` | `string` | The provider's userName and id. |
 | `ScimDeleted` | `bool` | Deleted by the provider: disabled and kept, gone from SCIM. |
@@ -383,25 +489,138 @@ type ScimSettings struct { // held in SystemInfo.Scim
 | `AliasFromName` | `bool` | Alias SCIM made from the name when the provider gave no displayName. |
 | `Masked` | `bool` | Deleted user whose alias and email are masked. |
 
-`CustomClaims` (VelaUX session JWT) gains `via` (`SignInPassword` or `SignInSSO`), `signedInAt` (kept through refresh) and
-`generation` (the user's `TokenGeneration` at issue).
+`TokenGeneration` (only tokens issued at the user's current generation are accepted) and the session JWT's
+`generation` claim are existing, not new.
+
+`User.Groups` is kept by `SetSignInGroups` and `SetScimGroups`: `SignInGroups` in order, then each `ScimGroups` entry
+not already there. `ScimGroups` is stored sorted.
+
+`CustomClaims` (VelaUX session JWT) gains `via`, `password` (`SignInPassword`) or `sso` (`SignInSSO`), read as
+`password` when absent, and `signedInAt` (Unix seconds, kept through refresh, read as `nbf` when absent).
+
+`pkg/server/domain/model/project.go`: `ProjectUser` gains `GroupRoles []string` (`json:"groupRoles,omitempty"`, JSON
+serializer), the subset of `UserRoles` that group mappings gave. A group sync keeps every role in `UserRoles` that is
+not in `GroupRoles` (given by hand), then adds what the groups grant now, and records those it added as the new
+`GroupRoles`; a membership left with no roles is removed (`groupProjectRoles`). Platform roles work the same way
+through `User.UserRoles` and `User.GroupPlatformRoles` (`groupPlatformRoles`). Reads use `UserRoles` alone, which
+already holds both.
 
 `pkg/server/domain/model/system_info.go` gains `ExperimentalFeatures []string`, `SSOOnly bool`,
-`PasswordSessionsEndedAt int64` and `Scim ScimSettings`.
+`PasswordSessionsEndedAt int64` (Unix seconds) and `Scim ScimSettings`. `UpdateDexConfig` gains
+`PasswordSignIn *bool`, which turns Dex's password database on or off.
+
+### 1.7 Migrations
+
+Migrations are recorded by name in the existing `vela_migration` table and run once each, in this order, at RBAC
+`Init` (`permissionMigrations`, `pkg/server/domain/service/rbac.go`). The first three are existing; the four below are
+new:
+
+| Name | What it does |
+|---|---|
+| `2026-11-25-config-view-properties` | Every `config-view` permission (platform and project) that has `detail` and lacks `properties` gains `properties`. |
+| `2026-11-25-role-management-permission-sets` | Every `role-management` permission gains `permissionSet:*` (platform) or `project:<p>/permissionSet:*` (project). |
+| `2026-11-25-key-permission-sets` | Every service key's `Permissions`, and every token rule's, are mapped through `KeySetFor` and sorted. |
+| `2026-11-30-writing-role-groups` | On a hub only: binds `kubevela:ux:role:<role>` to `cluster-admin`, where no ClusterRoleBinding of that name exists, for each platform role but `admin` that writes to the cluster. A role writes when one of its Allow permissions has an action other than `detail`, `list` or `properties` on a resource whose type is `*`, `cluster`, `addon`, `addonRegistry`, `config`, `definition`, `sharedWorkflow`, `defkit` or `package` (`writesToCluster`, `role_groups.go`). |
+
+The defaults also change for new installs: `config-view` has `detail, list, properties`, and both `role-management`
+templates name `permissionSet:*`. Every user, whatever their roles, also holds `hub:*` `list` (`hub-list`, added in
+`GetUserPermissions` beside the existing `cloudshell` default), so anyone signed in to a portal can list hubs.
 
 ## 2. REST API
 
 All routes are under `/api/v1` unless they start `/scim/v2` or `/hubs/`. The permission column is
-`resource:action` as recorded in `pkg/server/interfaces/api/testdata/route_access.txt`; `signed-in` means no RBAC filter,
+`resource:action` as recorded in [route-access.txt](route-access.txt) (section 2.0); `signed-in` means no RBAC filter,
 `public` no sign-in, `scim-secret` a SCIM secret as bearer. No built-in role but `admin` holds any of the new resources
-(comments in `ResourceMaps`, `pkg/server/domain/service/rbac.go`). Request and response types are in
-`pkg/server/interfaces/api/dto/v1/types.go` and `dto/v1/scim.go`.
+(comments in `ResourceMaps`, `pkg/server/domain/service/rbac.go`), with one exception: every user holds `hub:*`
+`list` (section 1.7). Request and response types are in `pkg/server/interfaces/api/dto/v1/types.go` and
+`dto/v1/scim.go`.
 
 Mode is decided by `InitAPIBean(mode)` (`pkg/server/interfaces/api/interfaces.go:77`). A portal registers only:
 authentication, users, system info, RBAC, permission sets, hubs, hub settings, hub join, service keys, token
 integrations, customisation, All Hubs, releases, artifact registries, release watches, SCIM secrets, SCIM settings and
 SCIM. A hub registers everything it had, plus service keys, token integrations, SCIM, portal trust, permission sets
 and release installs.
+
+### 2.0 Route permissions and the action vocabulary
+
+[route-access.txt](route-access.txt) is `pkg/server/interfaces/api/testdata/route_access.txt` at `764a4728`, unchanged:
+416 lines, 307 for a hub and 109 for a portal. `TestEveryRouteAsksForAPermission` (`route_auth_test.go`) writes it
+with `-update-route-access` and fails when the routes differ from it, so it is the access of every route, existing
+and new. A rebuild that matches it has the same 403s. Each line is:
+
+```text
+<mode> <METHOD> <path> <access>
+```
+
+- `<mode>` is `hub` or `portal`: the routes `InitAPIBean(mode)` registers in that mode.
+- `<path>` is the route as registered, with go-restful path parameters (`{appName}`). The parameter names matter:
+  RBAC reads a resource's name from the parameter its `ResourceMaps` entry names (`pathName`).
+- `<access>` is one or more `resource:action` pairs, one per permission filter on the route, separated by spaces;
+  every one must pass. A `resource` with a slash is a path in `ResourceMaps` (`project/config` is `config` under
+  `project`). `signed-in`, `public` and `scim-secret` are as above. The test records each filter's permission with the
+  request unauthenticated, so a filter that chooses between two checks shows the one it falls back to: the config
+  template reads show `config:<action>` but pass first on `configTemplate:<action>` where the caller holds it
+  (`templateCheck`, `config.go`), and the release install routes show the real-apply check, not the dry-run one
+  (section 2.8).
+
+`public` routes are listed with a reason in `publicRoutes` (`route_auth_test.go`); the new one is
+`POST /api/v1/hub_join/`: "a hub joining a portal, authenticated by the single-use join token it carries". `signed-in`
+routes must be in `signedInRoutes`; the new ones and their reasons:
+
+| Route | Reason |
+|---|---|
+| `GET /api/v1/permission_actions` | the actions there are, for the role editor |
+| `GET /api/v1/system_info/` | the version, mode and sign-in settings every page reads |
+| `GET /api/v1/service_keys/self` | the key the caller came with |
+| `GET /api/v1/service_keys/self/trust` | what the hub takes from the key the caller came with |
+| `POST /api/v1/service_keys/self/rotate` | rotates the key the caller came with |
+| `GET /api/v1/hub_settings/` | how the hub picker groups hubs |
+| `GET /api/v1/all/applications`, `GET /api/v1/all/{resource}` | asks each hub as the caller, so each hub's own permissions apply |
+| `GET /api/v1/all/{resource}/{name}/versions/{id}` | asks the hub as the caller, so its own permissions apply |
+
+SCIM routes are recognised by the `/scim/v2` prefix and need no entry.
+
+**Actions.** An action is any string a route's `CheckPerm`, or a handler's `Allows`, names for a resource; each is
+registered as it is named (`registerResourceAction`) and listed by `GET /permission_actions` (signed-in, both modes,
+`[]PermissionAction{resource, actions, implies}`, sorted by resource, actions sorted). The base had the actions its
+routes named; this merge adds:
+
+| Action | On | Checked by |
+|---|---|---|
+| `status` | `addon`, `envBinding` | `GET /addons/{addonName}/status`; `GET /applications/{appName}/status` and `.../envs/{envName}/status`. All three checked `detail` at `3d8c4ec8`. |
+| `resources` | `envBinding` | `GET .../envs/{envName}/resources` and `.../envs/{envName}/resource-tree`, which checked `detail` at `3d8c4ec8`. |
+| `health`, `schema`, `spec` | any | No route at `764a4728`. They exist as parts of `detail` and in the built-in sets. |
+| `properties` | `config`, `project/config` | Registered at start (`init` in `rbac.go`) and checked inside the handler, not by a route: `GET /configs/`, `GET /configs/{configName}` and `GET /projects/{projectName}/configs/{configName}` return a config's `properties` only to a caller holding `properties` on it, and drop them otherwise (`readsValues`, `config.go`); `?properties=exclude` drops them without a check. |
+| `apply` | `definition` | `PUT /definitions/{definitionName}`, dry run included. |
+| `join` | `hub` | `POST /hubs/join_tokens`. |
+| `grant` | `permissionSet`, `project/permissionSet` | `POST` and `DELETE` on `/permission_sets/{setName}/grants...`. |
+| `create`, `update`, `delete`, `list`, `detail` | the new resources below | their routes, as route-access.txt gives them. |
+
+Implied actions (`impliedParts`): `detail` also allows or denies `health`, `status`, `resources`, `schema` and `spec`;
+`update` also allows or denies `apply`. `properties` is not part of `detail`. `PermissionAction.implies` maps
+`detail` and `update` to their parts on each resource that has them.
+
+**Resources.** New in `ResourceMaps`, each with the path parameter that names it:
+
+| Resource | Parent | `pathName` |
+|---|---|---|
+| `serviceKey` | top level | `serviceKeyID` |
+| `portalTrust` | top level | none |
+| `tokenIntegration` | top level | `integrationName` |
+| `permissionSet` | top level | `setName` |
+| `permissionSet` | `project` | `setName` |
+| `configTemplate` | `project` | `templateName` |
+| `hub` | top level | `hubName` |
+| `release` | top level | `releaseID` |
+| `artifactRegistry` | top level | `registryName` |
+| `releaseWatch` | top level | `watchName` |
+
+**Keys.** A call made with a personal or service key, or forwarded by a portal with `X-VelaUX-Limit`, carries a key
+limit. `KeyReachesOnlyChecked` (`key_gate.go`) wraps every handler: such a call reaches it only once a permission
+check, or a `KeyMayList` filter, has passed it, and otherwise gets 26016. So every `signed-in` route is shut to these
+calls, `GET /system_info/` and the `/service_keys/self` routes included. `KeyMayList` guards the two lists that filter
+by the account's projects themselves, `GET /applications` and the addon list: one of the key's sets must allow `list`
+on the resource in the `?project=` named, or in every project.
 
 ### 2.1 Access keys (`pkg/server/interfaces/api/service_key.go`)
 
@@ -415,10 +634,17 @@ and release installs.
 | DELETE | `/service_keys/{serviceKeyID}` | `serviceKey:delete` | | `EmptyResponse` | both |
 
 `ServiceKeyBase{id, name, scope, creator, createTime, expiresAt, lastUsedAt, lastUsedFrom, allowedFrom, account,
-permissions, rules, hubLabels}`. Rotation is only self-rotation by the key. Personal and service keys appear unable to
-rotate, since `KeyReachesOnlyChecked` (`pkg/server/interfaces/api/key_gate.go`) lets a limited key reach a handler only
-after a permission check passed it, and these routes have none (inferred from code; no test, unverified). The UI has
-no rotate action.
+permissions, rules, hubLabels}`; `ListServiceKeysResponse{keys: ServiceKeyBase[], maxLifetimeHours}`, where
+`lastUsedAt` and `lastUsedFrom` come from the key's `LastUse` record (section 1.2) and `maxLifetimeHours` is
+`--service-key-lifetime` in hours. `CreateServiceKeyResponse` is `ServiceKeyBase` plus `key`.
+
+The four `/service_keys/self` and `/system_info/` reads are the `keyOnly` calls (`authentication.go`): a **portal** key
+with neither `X-VelaUX-Identity` nor `X-VelaUX-Act-As` reaches exactly `GET /api/v1/system_info`,
+`GET /api/v1/service_keys/self`, `POST /api/v1/service_keys/self/rotate` and `GET /api/v1/service_keys/self/trust`
+(trailing slash ignored) as itself, naming no user. Any other call with a portal key must name a user. Personal and
+service keys never take this path: they act as their user and carry a key limit, and these routes have no permission
+check, so `KeyReachesOnlyChecked` refuses them with 26016 (from the code; no test covers it). As built, rotation is
+therefore only for portal keys. The UI has no rotate action.
 
 ### 2.2 Permission sets and grants (`pkg/server/interfaces/api/permission_set.go`, `rbac.go`, `project.go`)
 
@@ -435,6 +661,14 @@ no rotate action.
 | GET | `/projects/{projectName}/permission_sets` | `project/permissionSet:list` | | `ListGrantsResponse` | hub |
 | GET | `/effective_permissions?kind=user\|serviceAccount\|group\|serviceKey&name=&project=` | `role:list` (the project's with `project`) | | `EffectivePermissions{subject, project, from[], rules[], account, keySets[{name, rules, missing}], keyRules}` | both |
 
+`EffectivePermissions.from[]` is `PermissionSource{kind, name, via, project}`: `{kind: "role", via: "platform"}` for
+each platform role, `{kind: "role", via: "project", project}` for each role in the asked project, and
+`{kind: "permissionSet", via: "direct" | "group:<group>", project: <p or *>}` for each grant that applies. For a
+`group` subject only the group's own grants are listed, never its members' roles. `rules` is every rule of all of
+those, as permissions. For `serviceKey`, `name` is the key ID: `subject` is `{kind: "serviceKey", name: <id>}`,
+`account` the user it acts as, `keySets` each set it names with its rules (`missing` when this VelaUX does not hold
+it), and `keyRules` its own rules; a portal key answers 31010. An unknown user or key answers 31008.
+
 `PermissionSet` response adds `builtIn`, `grants` (a count), `createTime`, `updateTime`. `PermissionRule.effect` is
 validated `oneof=Allow Deny`. `GrantSubject.kind` is `oneof=user group serviceAccount`. The grant's project comes from
 `?project=`; none or `*` is every project (`grantProject`).
@@ -445,7 +679,7 @@ validated `oneof=Allow Deny`. `GrantSubject.kind` is `oneof=user group serviceAc
 |---|---|---|---|---|---|
 | GET | `/token_integrations/` | `tokenIntegration:list` | | `ListTokenIntegrationsResponse` | both |
 | POST | `/token_integrations/` | `tokenIntegration:create` | `TokenIntegration` | `TokenIntegration` | both |
-| POST | `/token_integrations/test_token` | `tokenIntegration:list` | `TestTokenRequest` | `TokenTestResult{integration, verified, problem, rule (1-based, 0 none), account, permissions, rules, hubLabels, claims}` | both |
+| POST | `/token_integrations/test_token` | `tokenIntegration:list` | `TestTokenRequest{token}` | `TokenTestResult{integration, verified, problem, rule (1-based, 0 none), account, permissions, rules, hubLabels, claims}` | both |
 | GET | `/token_integrations/machine_access` | `tokenIntegration:list` | | `MachineAccess` | both |
 | PUT | `/token_integrations/machine_access` | `tokenIntegration:update` | `MachineAccess` | `MachineAccess` | both |
 | GET | `/token_integrations/{integrationName}` | `tokenIntegration:detail` | | `TokenIntegration` | both |
@@ -456,7 +690,7 @@ validated `oneof=Allow Deny`. `GrantSubject.kind` is `oneof=user group serviceAc
 `TokenIntegration` DTO: `name, alias, type, issuer, audience, jwksURL, caBundle, disabled, installed, rules,
 createTime, lastUsedAt, lastUsedBy`; `TokenRule{id, claims, account, permissions, rules, hubLabels}`.
 
-A rule acts as an existing service account. The install's integrations (section 3.6) are the exception: they make,
+A rule acts as an existing service account. The install's integrations (section 3.7) are the exception: they make,
 grant (including `*` grants) and retire their own accounts.
 
 ### 2.4 Portal trust (`pkg/server/interfaces/api/service_key.go`)
@@ -468,7 +702,13 @@ grant (including `*` grants) and retire their own accounts.
 
 `PortalTrust` DTO (`types.go:3068`): `issuer, audience, portalKey, allowNames, portalRoles, portalProjectRoles,
 jobIssuers[{issuer, audience}], jobAccounts, allowedConnectors, connectorsSetByInstall, requiredGroups,
-groupsSetByInstall`, all optional. There is no act-as endpoint: act-as is the `X-VelaUX-Act-As` header, honoured only
+groupsSetByInstall`, all optional. `PUT` checks (else 26011): an `issuer` is https, or http to `localhost` or a
+loopback IP (`issuerURL`), and has an `audience`; `portalKey` decodes as a base64 Ed25519 public key; the two role
+levels are `""`, `view` or `all`; each job issuer has an issuer URL by the same rule and an audience; each
+`jobAccounts` name is an existing service account, or a valid user name, which is then made as a service account
+from the portal (`FromPortal`); no connector or group is blank. Nothing is required, so a trust with only
+`allowNames` passes. While the install sets connectors or groups, a `PUT` must repeat them exactly, else 26024. There
+is no act-as endpoint: act-as is the `X-VelaUX-Act-As` header, honoured only
 with `allowNames`.
 
 ### 2.5 Hubs, join tokens, hub settings (`pkg/server/interfaces/api/hub.go`)
@@ -477,21 +717,43 @@ with `allowNames`.
 |---|---|---|---|---|---|
 | GET | `/hubs/` | `hub:list` | | `ListHubsResponse` (`HubBase[]`, `closed` marked for the caller) | portal |
 | POST | `/hubs/` | `hub:create` | `CreateHubRequest{name, alias, labels, url, caBundle, key}` | `HubBase` | portal |
-| POST | `/hubs/join_tokens` | `hub:join` | none (`Consumes("*/*")`, body ignored) | `CreateJoinTokenResponse{token, expiresAt}` | portal |
+| POST | `/hubs/join_tokens` | `hub:join` | none (`Consumes("*/*")`: any content type, body ignored) | `CreateJoinTokenResponse{token, expiresAt}` | portal |
 | GET | `/hubs/{hubName}` | `hub:detail` | | `HubBase` | portal |
 | PUT | `/hubs/{hubName}` | `hub:update` | `UpdateHubRequest` (empty `key` keeps it) | `HubBase` | portal |
 | DELETE | `/hubs/{hubName}` | `hub:delete` | | `EmptyResponse` | portal |
-| POST | `/hub_join/` | public (the token stands in for sign-in) | `JoinHubRequest{token, name, alias, labels, url, key, caBundle}` | `PortalTrust` (only `issuer`, `audience`, `portalKey` set) | portal |
+| POST | `/hub_join/` | public (the token stands in for sign-in) | `JoinHubRequest{token, name, alias, labels, url, key, caBundle}`, `application/json` only | `PortalTrust` (only `issuer`, `audience`, `portalKey` set) | portal |
 | GET | `/hub_settings/` | signed-in | | `HubSettings{groupBy, releasePath}` | portal |
 | PUT | `/hub_settings/` | `hub:update` | `HubSettings` (only `groupBy` is read) | `HubSettings` | portal |
 | PUT | `/hub_settings/release_path` | `hub:update` | `ReleasePathRequest{steps}` | `HubSettings` | portal |
 | GET | `/hub_settings/trust` | `hub:create` | | `PortalTrust` (from `TrustForHubs`: what a hub should trust) | portal |
-| GET | `/system_info/` | with a key and no identity header, key only | | `SystemInfoResponse` (the join reachability and health read) | hub |
 
 `HubBase`: `name, alias, labels, url, caBundle, createTime, updateTime, health (HubHealth{reachable, checkedAt,
 lastSeen, kubeVelaVersion, error}), keyExpiresAt, keyNeverEnds, trustIssues, trustChecked, requiredGroups, closed`.
-The portal keeps no VelaUX version or capability list per hub. A key with hub labels may create, update and mint join
-tokens only within its labels (26017).
+`ListHubsResponse{hubs}` is sorted by name. `UpdateHubRequest{alias, labels, url, caBundle, key}`: everything but
+`key` is replaced as given; an empty `key` keeps the stored one. `ReleasePathRequest{steps: ReleaseStep[]}`.
+
+The portal keeps no VelaUX version or capability list per hub. It reads a hub's version from the hub's
+`GET /api/v1/system_info/`, which the hub answers to the portal key with no identity header (section 2.1).
+
+What the hub routes check, in order (`hub.go`, `hub_join.go`):
+
+- `CreateHub`: the key starts `vsk_` (else 27003; nothing else about it is checked, and the hub is not called); the
+  URL is http or https with a host, no path, no query, and http only to `localhost` or a loopback IP (27004); labels
+  follow Kubernetes label syntax (27007); a key with hub labels may only create a hub carrying all of them (26017);
+  the name is new (27002). The key goes into Secret `velaux-hub-<name>`, with no expiry annotations until the health
+  check reads the key.
+- `UpdateHub`: the same checks, with the key optional.
+- `DeleteHub`: deletes Secret `velaux-hub-<name>`, then forgets the hub's health, key end, trust issues and required
+  groups, then the record. The key on the hub is left alone.
+- A key with hub labels sees only hubs carrying all of them: others are missing from the list and answer 27001 on
+  get, update, delete and forwarding; All Hubs leaves them out without an error.
+- `JoinHub`: the token is `vjt_<id>_<secret>` for a stored token whose hash matches and which has not expired (else
+  27008); the hub's labels carry all of the token's (26017); the name and URL match the token's where it names them
+  (27008). The token is then claimed by deleting it. The portal calls the hub with the key it brought (27005, with the
+  message in section 4.2, on failure) and creates the hub as `CreateHub` would; on either failure the token is put
+  back. The answer is `TrustForHubs`.
+- A join token records the minting key's hub labels. The API always mints an open token (no hub name or URL); only
+  the local hub's token, minted by the portal itself, is bound to `--local-hub` and `--local-hub-url`.
 
 ### 2.6 Hub forwarding paths (`pkg/server/server.go` `ServeHTTP` 548-558, `pkg/server/interfaces/api/hub_forward.go`)
 
@@ -524,8 +786,34 @@ key's limits are passed to the hubs.
 `stream=true` answers `application/x-ndjson`, one response per hub as it answers, with `Cache-Control: no-store`.
 `HubPart{name, alias, labels, kubeVelaVersion, count, error, readAt, pending}`. Hub paths read: applications
 `/api/v1/applications?withStatus=true&addons=exclude` plus `/api/v1/envs` and `/api/v1/targets`; projects
-`/api/v1/projects`; clusters `/api/v1/clusters`; definitions `/api/v1/definitions?type=` (component, trait, policy,
-workflow-step, source); addons `/api/v1/enabled_addon`.
+`/api/v1/projects`; clusters `/api/v1/clusters`; definitions `/api/v1/definitions?type=` (`type` is one of
+`component`, `trait`, `policy`, `workflowstep`, `source`); addons `/api/v1/enabled_addon`.
+
+Shapes (`dto/v1/types.go`):
+
+- `HubApplication{hub, hubAlias, application: ApplicationBase, envClusters}`: `application` is the hub's own
+  `ApplicationBase` from its list; `envClusters` maps each of the application's env names to the clusters that env's
+  targets name, joined from the hub's `/envs` and `/targets` answers.
+- `AllHubsListResponse{hubs: HubPart[], items: HubItem{hub, item}[], groups: HubGroup[], page}`. `item` is the hub's
+  own JSON for one entry, unchanged. With `group=name` (definitions and addons only) each name appears once in
+  `groups` as `HubGroup{name, item, versions: HubVersion{id, hubs, differs}[]}`, where `differs` is the dotted paths
+  where that version differs from the first one, and `item` is one copy with its versioned fields left out.
+- A version id: for definitions, the first 7 hex characters of `sha256` over the canonical JSON of the item's
+  `component`, `trait`, `policy`, `workflowStep` and `source` fields, those present, as one object; canonical JSON is
+  `encoding/json` with numbers kept as written (`UseNumber`), keys sorted and no spacing. For addons, the id is the
+  item's `version` field itself. `HubVersionSpec{id, hubs, spec}` is one version's canonical spec.
+- `differs` (here and in release results) is dotted paths, sorted, compared object by object; a list or scalar is
+  compared whole, so a changed list element shows as the list's path. At most 10000 version pairs are remembered.
+- `page` is `HubPageInfo{total, next, health, labels}`, present when `limit` or `cursor` is given. `limit` of 0 or
+  more than 500 is 500. `cursor` is base64url (no padding) of the JSON `{"h": <hub>, "n": <name>, "b": <by name>}` of
+  the last item; a cursor that does not decode, or names no hub, is 27009. Pages sort by hub then name, or by name then
+  hub with `order=name` or `group=name`.
+- `q` is trimmed, lower-cased and matched as a substring of name, alias and description, also lower-cased.
+  `hubLabels` (`key=value`, repeated) reads only hubs carrying all of them. On applications, `labels` keeps
+  applications carrying all of them, among their own labels (VelaUX's internal labels left out), and `health` keeps
+  those whose `status.health` equals it; an application with no health is `undeployed`, and `all` or empty keeps
+  every one. `page.health` counts each health before the health filter, and `page.labels` lists the labels found
+  before the label filter.
 
 ### 2.8 Releases (`pkg/server/interfaces/api/release.go`, `release_install.go`, `definition.go`)
 
@@ -551,6 +839,85 @@ hubs at once. A hub on KubeVela before 1.12, or whose version is not known, is s
 `ReleaseHub.Skipped`. A release install makes or updates Application `portal-<kind>-<name>` in `vela-system`
 (`pkg/server/domain/service/release_install.go`).
 
+**Staging.** `StageReleaseRequest` takes exactly one of `object` or `install` (else 27013):
+
+- `object` is a whole definition as `kubectl` would apply it. Only `kind`, `metadata.name` and `spec` are read; the
+  kind is `ComponentDefinition`, `TraitDefinition`, `PolicyDefinition` or `WorkflowStepDefinition` (a
+  `SourceDefinition` is refused), the name is set, and `spec` is a JSON object. Labels, annotations and namespace are
+  ignored.
+- `install` is `StageInstall{kind: addon | crate, name (DNS-1123 label), version, registry, properties}`; `version` and
+  `registry` are required. `registry` is the name of a registry on each hub, not on the portal.
+- The portal must have a release path (27016). Every step is then dry-run as the stager.
+- `POST /deploy`, `/promote`, `/stop` and `/acknowledge` take any content type and no body. Any of them while another
+  request moves the same release on this replica answers 27012.
+
+**What a release calls on each hub** (`hubCall`), as the user moving it, through the forwarder:
+
+| Release | Call |
+|---|---|
+| definition | `PUT /api/v1/definitions/<name>[?dryRun=true]` with `ApplyDefinitionRequest{type: Release.Type, spec: Release.Spec, release: Release.ID}` |
+| addon or crate | `PUT /api/v1/release_installs/<kind>/<name>[?dryRun=true]` with `ApplyInstallRequest{version, registry, properties, release: Release.ID}` |
+
+**Definition apply on a hub** (`ApplyDefinition`, `definition_apply.go`). `type` maps to a kind (`getKindAndVersion`):
+`component` to ComponentDefinition, `trait` to TraitDefinition, `workflowstep` to WorkflowStepDefinition, `policy` to
+PolicyDefinition, `source` to SourceDefinition, all `core.oam.dev/v1beta1`; anything else is the existing
+`ErrDefinitionTypeNotSupport`. `spec` must be a JSON object (70007). The definition is in vela-system.
+
+- None there: `result` `created`; unless a dry run, it is created with that spec, then stamped.
+- There: `differs` is the dotted paths where the held spec and the new one differ, both with zero values pruned
+  (empty strings, objects and lists, `false`, `0` and `null` dropped, recursively, `pruneZero`). `result` is
+  `changed` when any differ, else `unchanged`. Unless a dry run, a changed spec replaces `spec` whole; labels and
+  annotations stay. Then it is stamped.
+- `heldRelease` is the held `velaux.oam.dev/release` annotation. With a `release` in the request and some `differs`,
+  `drift` is `unreleased` when no release annotation is held, or `changed` when the held
+  `velaux.oam.dev/release-digest` is not the digest of the spec held now (a hand edit since); otherwise empty.
+- Stamping, only with a `release`: annotations `velaux.oam.dev/release: <release ID>` and
+  `velaux.oam.dev/release-digest: <digest of the spec now held>`, written by an update unless both already match.
+- The digest (`specDigest`) is base64url without padding of the first 12 bytes of `sha256` over `encoding/json` of the
+  pruned spec (keys sorted): 16 characters. It is not `Release.Version`.
+- A dry run needs `definition:apply` too, and is answered without calling the API server.
+
+**Install apply on a hub** (`ApplyInstall`). Checked first, in order: the kind is `addon` or `crate`, the name a DNS-1123
+label, and `version` and `registry` set (27021); `properties` (addon only) is a JSON object (27021); ComponentDefinition
+`<kind>` exists in vela-system (27022, message "this hub has no <kind> component definition; installing one needs
+KubeVela v1.12.0-alpha.3 or later with EnableAddonComponent or EnableCrateComponent"); the matching KubeVela gate is
+on in the library VelaUX links (27022, message "this hub's KubeVela has the <gate> feature gate off, so it would not
+install the <kind>"); the registry exists among the hub's addon or crate registries (27023); the version can be read
+from it as KubeVela's component would (27034, the base message, then ": " and the error). The Application, when it is
+made:
+
+```go
+&v1beta1.Application{
+	ObjectMeta: metav1.ObjectMeta{Name: "portal-" + kind + "-" + name, Namespace: "vela-system",
+		Annotations: map[string]string{ // only when the request names a release
+			"velaux.oam.dev/release":        release,
+			"velaux.oam.dev/release-digest": specDigest(props), // props as below, through a JSON round trip
+		}},
+	Spec: v1beta1.ApplicationSpec{
+		Components: []common.ApplicationComponent{{Name: name, Type: kind,
+			// {"addon": name} or {"crate": name}, then "version" and "registry"; "properties" for an addon when given
+			Properties: &runtime.RawExtension{Raw: props}}},
+		Policies: []v1beta1.AppPolicy{{Name: "take-over", Type: "take-over",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"rules":[{"selector":{"resourceTypes":["Application"]}}]}`)}}},
+	},
+}
+```
+
+- None there: `result` `created`. With a `release`, `drift` is `unreleased` when Application `<kind>-<name>` already
+  exists in vela-system and is not labelled `app.oam.dev/name: portal-<kind>-<name>`,
+  `app.oam.dev/namespace: vela-system` (installed some other way). A dry run is a server-side dry-run create, so the
+  hub's admission webhooks answer it.
+- There: `differs` compares the first component's properties, pruned, with the new ones; `result` `changed` or
+  `unchanged`; `heldRelease` and `drift` as for a definition, with the digest over the held properties. When nothing
+  differs and (a dry run, or the held release is this one) nothing is written; otherwise the first component's
+  properties are replaced, the Application stamped, and updated (dry-run update on a dry run). Only the first
+  component is touched; the policies of an existing Application are left as they are.
+
+On the portal, `drift` becomes a `drift` conflict with detail "the hub holds a version no release put there"
+(definition, `unreleased`), "installed on the hub outside rollouts; deploying takes it over" (install, `unreleased`) or
+"changed on the hub since release <heldRelease>" (`changed`). A refused dry run becomes a `wont-apply` conflict whose
+detail is the hub's refusal (section 4.8).
+
 ### 2.9 Artifact registries (`pkg/server/interfaces/api/artifact_registry.go`)
 
 | Method | Path | Permission | Request | Response | Mode |
@@ -572,7 +939,20 @@ hubs at once. A hub on KubeVela before 1.12, or whose version is not known, is s
 | POST | `/release_watches/{watchName}/check` | `releaseWatch:update` | | `ReleaseWatch` | portal |
 | POST | `/release_watches/{watchName}/stage` | `release:create` | `StageWatchedVersionRequest` | `Release` | portal |
 
-Watches are polled by one portal replica, chosen by a client-go leader election (section 3.8). A per-replica map of
+- `repository` defaults to `artifact`; it is lower-case path segments with no `..`. The tags read are of
+  `<host>/<registry URL path>/<repository>`, the registry URL's path being its prefix.
+- `name` and `artifact` are DNS-1123 labels, `kind` is `addon` or `crate`, `hubRegistry` is required, `range` parses as
+  a Masterminds semver constraint, and `intervalSeconds` of 0 is 5 minutes, else at least 60 (27027). `runAs` is an
+  existing service account on the portal (27028); `registry` is a registry on the portal (27018). `ReleaseWatch` DTO: the request fields plus `lastVersion`,
+  `lastRelease`, `lastChecked`, `lastError`.
+- A check picks the newest tag that parses as semver, is within `range` when set, and is newer than `lastVersion` when
+  set. Prereleases count only when a `range` is set and admits them. Ties go to the first tag listed.
+- It stages `install{kind, name: artifact, version: <tag>, registry: hubRegistry, properties}` as `runAs`, with
+  `Release.Watch` the watch's name, unless a release of that watch with the same version, name and kind already exists
+  (another replica's), which it records instead.
+- `POST /stage` with `StageWatchedVersionRequest{version}` stages that tag, which must be in the repository (27029).
+
+Watches are polled by one portal replica, chosen by a client-go leader election (section 3.9). A per-replica map of
 running releases means two replicas can still move one release at once.
 
 ### 2.11 SCIM, SCIM secrets and SCIM settings (`pkg/server/interfaces/api/scim.go`, `scim_secret.go`, `scim_settings.go`)
@@ -585,16 +965,26 @@ running releases means two replicas can still move one release at once.
 | GET, PUT | `/scim_settings/` | `systemSetting:update` | `ScimSettings` | `ScimSettingsResponse` | both |
 | GET | `/scim/v2/ServiceProviderConfig`, `/scim/v2/ResourceTypes`, `/scim/v2/ResourceTypes/{name}`, `/scim/v2/Schemas`, `/scim/v2/Schemas/{id}` | `scim-secret` | | SCIM documents | both |
 | GET, POST | `/scim/v2/Users` | `scim-secret` | `ScimUser` | `ScimListResponse`, `ScimUser` | both |
-| GET, PUT, PATCH, DELETE | `/scim/v2/Users/{id}` | `scim-secret` | `ScimUser`, `ScimPatch` | `ScimUser` | both |
+| GET, PUT, PATCH, DELETE | `/scim/v2/Users/{id}` | `scim-secret` | `ScimUser`, `ScimPatch` | `ScimUser` (DELETE: 204, no body) | both |
 | GET, POST | `/scim/v2/Groups` | `scim-secret` | `ScimGroup` | `ScimListResponse`, `ScimGroup` | both |
-| GET, PUT, PATCH, DELETE | `/scim/v2/Groups/{id}` | `scim-secret` | `ScimGroup`, `ScimPatch` | `ScimGroup` | both |
+| GET, PUT, PATCH, DELETE | `/scim/v2/Groups/{id}` | `scim-secret` | `ScimGroup`, `ScimPatch` | `ScimGroup` (PATCH and DELETE: 204, no body) | both |
 | POST | `/scim/v2/Users/.search`, `/scim/v2/Groups/.search` | `scim-secret` | `ScimSearchRequest` | `ScimListResponse` | both |
 | POST | `/scim/v2/.search` | `scim-secret` | | 501 | both |
 
-Media type `application/scim+json`. Bulk, sort, etag and changePassword are not offered; a filter returns at most 200
-(`ScimMaxResults`). Errors use SCIM bodies (`urn:ietf:params:scim:api:messages:2.0:Error`, `status` as a string,
-`detail`); a 401 also sets `WWW-Authenticate: Bearer`. A hub behind a portal refuses SCIM secrets (32005). Every SCIM
-write holds the `scim-writes` lease.
+[scim.md](scim.md) is the full SCIM contract: filters, paging, PATCH, attribute mapping, aliases and user names,
+masking, the discovery documents, the portal's groups and every error body. In short: requests take
+`application/scim+json` or `application/json`, responses are always `application/scim+json`. Bulk, sort, etag and
+changePassword are not offered. Every list, filtered or not, `.search` included, returns at most 200
+(`ScimMaxResults`); a larger `count` is cut without an error. Errors use SCIM bodies
+(`urn:ietf:params:scim:api:messages:2.0:Error`, `status` as a string, `detail`); a bcode reaching a SCIM route keeps
+its HTTP status and message but not its business code; a 401 also sets `WWW-Authenticate: Bearer`. SCIM routes skip
+`authCheckFilter`, so the call limits do not apply to them. Every SCIM write holds the `scim-writes` lease.
+
+A hub counts as behind a portal when its `PortalTrust` has an `issuer` or a `portalKey`. As built, only
+`POST /scim_secrets/` refuses then (32005): a secret made before the trust keeps working, and SCIM keeps writing
+`User.ScimGroups` beside what the portal's `X-VelaUX-Groups` sets. `ListScimSecretsResponse{secrets, behindPortal}`.
+`expiresAt` and `lastUsedAt` are `time.Time` with `omitempty`, which Go never omits, so a secret that never ends shows
+`"0001-01-01T00:00:00Z"`.
 
 ### 2.12 System info additions (`pkg/server/interfaces/api/system_info.go`)
 
@@ -604,8 +994,33 @@ write holds the `scim-writes` lease.
 | PUT | `/system_info/experimental_features/{feature}` | `systemSetting:update` | `ExperimentalFeatureRequest{enabled}` | `SystemInfo` | both |
 | PUT | `/system_info/password_sign_in` | `systemSetting:update` | `PasswordSignInRequest{allowed, endSessions}` | `SystemInfo` | both |
 
-`SystemInfoResponse` adds `mode` (`hub` or `portal`), `capabilities` (`ControllerCapabilities{velaCoreVersion,
-reconcileInterval, workflowRestart, workflowLoops, globalSharedWorkflows}`) and `systemVersion.kubeVelaVersion`.
+`GET /system_info/` is one route, signed-in, on both modes; a portal key with no identity header may also read it
+(section 2.1), which is how a portal checks a hub's health and version.
+
+`SystemInfoResponse` adds `mode` (`hub` or `portal`) and `systemVersion.kubeVelaVersion`. `capabilities` is existing
+(`velaCoreVersion`, `reconcileInterval`, `workflowRestart`); this merge adds `workflowLoops` and
+`globalSharedWorkflows`, which belong to other features in the squash and do not affect this one.
+
+`kubeVelaVersion` (`kubevela_version.go`) is the KubeVela controller's version in vela-system without a leading `v`:
+the first that parses as semver 1.0 or later of the `core.oam.dev/kubevela-version` annotation on ConfigMap
+`kubevela-feature-gates`, the controller Deployment's `app.kubernetes.io/version` label, and the image tag of its
+`kubevela` container (or of any container where none is so named). Failing those, the first that is not empty;
+failing that, empty. The Deployment is found by the controller label, or by name for older charts. It is cached for
+one minute in a single process-wide entry, kept for the last client it was read with (a read through another client
+reads again). `velaCoreVersion` is still the existing image-tag read. The release gate (section 2.8) reads
+`kubeVelaVersion`, through the portal's health check.
+
+`PUT /system_info/password_sign_in` with `{allowed, endSessions}` (`SetPasswordSignIn`): refused while the install
+sets the login (`--sso` or `--disable-password-login` given, 12018). Turning it off needs the dex login mode (12014) and an enabled admin whose
+last sign-in was SSO (12015). With dex, Dex's password database is rewritten: every enabled admin with a password
+while allowed, nothing otherwise. `ssoOnly` becomes `!allowed`. `PasswordSessionsEndedAt` is cleared when allowed,
+set to now when off with `endSessions`, and left as it was otherwise. While `ssoOnly`, a password sign-in is refused
+(12016), and a password session that signed in before `PasswordSessionsEndedAt` is refused on every call (12017);
+an SSO session is never ended by it. A system info update (`PUT /system_info/`) that changes the login type while the
+install sets it answers 12018, and one that leaves dex while `ssoOnly` answers 12016.
+
+`PUT /system_info/experimental_features/{feature}` with `{enabled}`: an unknown feature is 27030, one whose gate is
+off is 27032. A feature switched on is kept while its gate is off, and reads as off.
 `SystemInfo` adds `experimentalFeatures`, `experimentalAvailable`, `ssoOnly`, `loginSetByInstall`. The only
 experimental feature is `releases` (`service.ExperimentalReleases`), available when VelaUX runs with `EnableRollouts`.
 Capabilities (`pkg/server/domain/service/capabilities.go`): `reconcileInterval` and `workflowRestart` from KubeVela
@@ -614,6 +1029,9 @@ v1.11.0, `workflowLoops` and `globalSharedWorkflows` from v1.12.0-alpha.1; an un
 ## 3. Settings
 
 ### 3.1 Server flags (`pkg/server/config/config.go`, defaults from `NewConfig`, checks in `Validate`)
+
+Every flag below is new except those marked (existing). `Validate` returns every error at once, each as quoted; a
+flag with no check there is checked only where it is used, as its row says.
 
 | Flag | Default | Range or check | Meaning |
 |---|---|---|---|
@@ -632,31 +1050,32 @@ v1.11.0, `workflowLoops` and `globalSharedWorkflows` from v1.12.0-alpha.1; an un
 | `--token-integrations-configmap` | `""` | | ConfigMap in vela-system whose key `integrations` lists the install's token integrations; applied at start and every 5 minutes. |
 | `--portal-url` | `""` | needs `--hub-name` and `--hub-url`, hub mode only, else "--portal-url needs --hub-name and --hub-url, and a hub to join it"; https, http only on loopback | Hub: the portal to join at start. |
 | `--hub-name`, `--hub-alias`, `--hub-url` | `""` | | Hub as the portal lists it. |
-| `--hub-labels` | none | `key=value` pairs | Hub labels in the portal. |
+| `--hub-labels` | none | `key=value` pairs, parsed by pflag (`StringToString`), whose own message refuses a pair without `=`; the portal checks label syntax at join (27007) | Hub labels in the portal. |
 | `--hub-ca-bundle` | `""` | | The CA the **portal** checks the **hub's** certificate against; unset is the hub's own CA from `--tls-secret`. The name reads the other way round. |
 | `--portal-ca-bundle` | `""` | | The CA the hub checks the portal against; unset reads `$VELAUX_PORTAL_CA_BUNDLE`. |
 | `--portal-ca-bundle-file` | `""` | | File with that CA, reread at each attempt; wins over the flag and env. |
 | `--portal-ca-secret` | `""` | | Secret in vela-system, key `ca.crt`, reread at each attempt; wins over the file. |
 | `--portal-join-token-file` | `""` | | File with the join token, reread at each attempt; wins over the env var. |
 | `--portal-join-token-secret` | `""` | | Secret in vela-system, key `token`, read at each attempt; wins over the file and env. |
-| `--hub-key-allowed-from` | `[]` | CIDRs | Networks the Portal Access Key the hub makes on joining may be used from. |
-| `--hub-key-renew-at` | `67` | 1 to 99, else "--hub-key-renew-at %d is not a percentage from 1 to 99" | Portal: percent of a hub key's life at which it is replaced. |
+| `--hub-key-allowed-from` | `[]` | not in `Validate`; each a CIDR or IP, checked when the join makes the key (26005, logged as a failed join) | Networks the Portal Access Key the hub makes on joining may be used from. |
+| `--hub-key-renew-at` | `67` | 1 to 99, else "--hub-key-renew-at %d is not a percentage from 1 to 99"; 0 is refused, and leaving the flag out (the chart's `null`) is 67 | Portal: percent of a hub key's life at which it is replaced. The fallback to 67 in `dueForRenewal` (section 3.9) only guards a service built in code; no flag value reaches it. |
 | `--portal-allowed-connectors` | `[]` | | Hub: portal connectors whose users it takes (`local` is the portal's password users). Applied at each start; locks the field. |
 | `--portal-required-groups` | `[]` | | Hub: one of these groups is required. Applied at each start; locks the field. |
 | `--local-hub`, `--local-hub-token-secret` | `""` | set together, portal only, else "--local-hub and --local-hub-token-secret go together, on a portal" | Portal: the hub on this cluster, and the Secret (key `token`) its join token is kept in. |
-| `--local-hub-url` | `https://velaux-server.vela-system.svc:8443` | | The only URL the local hub's token joins. |
+| `--local-hub-url` | `https://velaux-server.vela-system.svc:8443` | none | The only URL the local hub's token joins. |
 | `--all-hubs-cache-size` | `512` (MiB) | not checked by `Validate`; the chart wants >= 1 | Hub answers kept per portal replica, passed as bytes (`<< 20`). |
-| `--rbac-configmap` | `velaux-rbac-cm` | | Group mappings ConfigMap in vela-system. |
-| `--platform-roles-configmap` | `""` | | ConfigMap whose key `platformRoles` maps groups to platform roles. |
+| `--rbac-configmap` | `velaux-rbac-cm` | | Group mappings ConfigMap in vela-system: key `groups` (existing, written by the UI) and, unless `--platform-roles-configmap` is set, key `platformRoles`. |
+| `--platform-roles-configmap` | `""` | | When set, the ConfigMap in vela-system whose key `platformRoles` is read instead of the one in `--rbac-configmap`. Unset reads `platformRoles` from `--rbac-configmap`. |
 | `--customisation-configmap` | `velaux-configuration` | | Branding ConfigMap in vela-system. |
-| `--dex-server` | `http://dex.vela-system:5556` | | Dex's Service, proxied at `/dex`. |
-| `--dex-config-secret` | `dex-config` | | Dex config Secret in vela-system. A portal reads its issuer and first static client for the trust it gives hubs. |
-| `--init-admin-secret` | `""` | `namespace/name` | Secret with `username`, `password`, `email` for the first admin. |
+| `--dex-server` (existing) | `http://dex.vela-system:5556` | | Dex's Service, proxied at `/dex`. |
+| `--dex-config-secret` | `dex-config` | | Dex config Secret in vela-system, which VelaUX writes and Dex reads. It replaces the base's fixed `dex-config` everywhere: it sets the process-wide `service.DexConfigSecret`, which every reader and writer uses (sign-in settings, the Dex config written on login changes, `TrustForHubs`). A portal reads its issuer and first static client for the trust it gives hubs. |
+| `--init-admin-secret` | `""` | `namespace/name`, not checked by `Validate` | Secret with `username`, `password`, `email` for the first admin. |
 | `--sso` | unset | bool, `NoOptDefVal` true; needs `--public-url` | Sign in through Dex, applied at each start and locked. |
 | `--disable-password-login` | unset | bool; needs `--sso` | No password sign-in anywhere. |
 | `--public-url` | `""` | | The address users reach VelaUX at. |
 | `--lock-name` (existing) | `apiserver-lock` | | The portal's release-watch Lease is `<lock-name>-release-watches`. |
 | `--datastore-database` (existing) | | | On a portal, the namespace holding login, signing key, hub key and registry Secrets. |
+| `--datastore-type` (existing) | `kubeapi` | unchanged: kubeapi, mongodb or postgres, else "not support datastore type %s" | As built, `Validate` refuses `mysql`, which the chart's `validate.yaml` lets through (section 3.4). |
 
 ### 3.2 Env vars
 
@@ -748,7 +1167,7 @@ The portal headers are read only in `serviceKeyCheck` after a `portal` key; pers
 |---|---|---|
 | Service key | `vsk_<id>_<secret>`: id 8 random bytes hex (16 chars), secret 32 bytes hex (64 chars); stored as hex SHA-256 of the secret, compared in constant time | `ServiceKeyPrefix`, `pkg/server/domain/service/service_key.go:41` |
 | Rotated key ID | `hex(sha256("rotated:"+oldID)[:8])` | `successorID` |
-| Join token | `vjt_<id>_<secret>`, same sizes; lasts 1h; one use (claimed by delete) | `JoinTokenPrefix`, `pkg/server/domain/service/hub_join.go:42` |
+| Join token | `vjt_<id>_<secret>`, same sizes; lasts 1h; one use (claimed by delete, put back if the join is then refused) | `JoinTokenPrefix`, `pkg/server/domain/service/hub_join.go:42` |
 | SCIM secret | `vsc_<id>_<secret>`, same sizes; at most 2 live | `ScimSecretPrefix`, `pkg/server/domain/service/scim_secret.go:35` |
 | Portal-signed token | compact JWS, one signature, `alg: EdDSA`, `iss: velaux-portal`, `aud: <keyID>` (a string), `iat`, `exp`; `exp - iat` <= 300s; `iat` up to 60s ahead; must re-serialise to itself | `portalClaims`, `verifyPortalSigned`, `pkg/server/domain/service/portal_trust.go` |
 | Identity claims | person `{sub, email}`; service account `{sub, svc: true}`; CI job `{sub, svc: true, job: base64url(sha256(jobToken))}` | `portal_trust.go` |
@@ -770,16 +1189,32 @@ encoding, in `PortalTrust.portalKey`. Provider tokens may be signed RS256/384/51
 | Secret `velaux-local-hub-join` | vela-system | `token`; annotation `velaux.oam.dev/join-token-expires` (RFC3339); emptied, not deleted, once joined; made empty by the chart |
 | Secret `velaux-server-tls` / `velaux-portal-server-tls` | vela-system | `tls.crt`, `tls.key`, `ca.crt`, `ca.key`; annotation `velaux.oam.dev/generated-tls: "true"` when VelaUX made it |
 | Secret `<dexConfigSecret>` | vela-system | Dex config; on a portal made empty by the chart |
-| ConfigMap `velaux-token-integrations` / `velaux-portal-token-integrations` | vela-system | `integrations`: YAML list of `TokenIntegration`, strictly unmarshalled; always rendered (`[]` when none); a ConfigMap without the key is an error |
-| ConfigMap `velaux-rbac-cm` / `velaux-portal-rbac-cm` | vela-system | group mappings |
-| ConfigMap `velaux-platform-roles` / `velaux-portal-platform-roles` | vela-system | `platformRoles` |
+| ConfigMap `velaux-token-integrations` / `velaux-portal-token-integrations` | vela-system | `integrations`: YAML list of the `TokenIntegration` DTO (section 2.3), `yaml.UnmarshalStrict`, so an unknown field fails the whole list; always rendered (`[]` when none); a ConfigMap without the key is an error, and so is one that is missing (logged, nothing applied) |
+| ConfigMap `velaux-rbac-cm` / `velaux-portal-rbac-cm` | vela-system | `groups` (existing group mappings); `platformRoles` when no platform roles ConfigMap is set |
+| ConfigMap `velaux-platform-roles` / `velaux-portal-platform-roles` | vela-system | `platformRoles`: YAML map of group name to a list of platform role names, such as `platform-admins: [admin]`; a parse error is the existing group-mapping error |
+| Secret `velaux-token-signing-key-<16 hex>` | the datastore namespace on a portal, else vela-system | `key`; annotation `velaux.oam.dev/install: <installID>`. The hex is the first 8 bytes of `sha256(installID)`. It replaces the base's `velaux-token-signing-key`, which is never read, so every session from before the upgrade ends |
 | ConfigMap `velaux-configuration` / `velaux-portal-configuration` | vela-system | branding; on a portal made empty by the chart |
 | Lease `apiserver-lock-release-watches` | vela-system | release-watch leader; made by the chart |
-| Application `portal-<addon\|crate>-<name>` | hub vela-system | release install; annotations `velaux.oam.dev/release`, `velaux.oam.dev/release-digest` |
+| Application `portal-<addon\|crate>-<name>` | hub vela-system | release install (shape in section 2.8); annotations `velaux.oam.dev/release`, `velaux.oam.dev/release-digest` |
+| Definition annotations | hub vela-system | `velaux.oam.dev/release`, `velaux.oam.dev/release-digest` on a definition a release applied (section 2.8) |
 
 Chart objects carry `velaux.labels` (`app.kubernetes.io/name: velaux`, `instance`, `managed-by`, `helm.sh/chart`).
 `templates/portal-made.yaml` makes the empty Secrets, the branding ConfigMap and the Lease with
-`helm.sh/resource-policy: keep`, skipping any that exist and belong to another release.
+`helm.sh/resource-policy: keep`, skipping any that exist and belong to another release: it `lookup`s each and renders
+it only when it is absent or its `meta.helm.sh/release-name` annotation is this release.
+
+Install declarations (`ApplyInstalled`, `token_integration_installed.go`), applied at start and every 5 minutes:
+
+- A name declared twice, or held by an integration made through the API, is refused; so is an integration a rule of
+  which names an account that cannot be used. A refused integration that the install made earlier is disabled.
+- Each rule's `account` is made as a service account (`Service`, `Installed`, no roles) when missing, enabled again
+  when the install had retired it, and refused when it exists but is a person or was made through the API.
+- A rule with no `id` gets `r<n>`, its 1-based place in the list.
+- Each account is granted each set its rules name (through `KeySetFor`) on `*`, grant ID
+  `installed-` + hex of the first 12 bytes of `sha256(account + "\x00" + set)`, creator `install`. Grants with that
+  prefix that are no longer declared are deleted, so renaming a set swaps the grant.
+- Installed integrations no longer declared are deleted; installed accounts no longer named are disabled and marked
+  `RetiredByInstall`.
 
 ### 3.8 RBAC
 
@@ -927,7 +1362,7 @@ var uxReaderRules = []rbacv1.PolicyRule{
 | Local hub token | renewed 15 minutes before expiry; loop every 5 minutes | `localTokenRenewBefore`, `keepLocalHubToken` |
 | Health checks | every 30s; 10s per hub | `RunHealthChecks`, `hubCheckTimeout`, `hub_health.go` |
 | Hub transport | 60s response header timeout | `HubTransport` |
-| Hub key renewal | at 67% of its life (0 or >= 100 falls back to 67); a key with no known start is taken to have lived 90 days | `DefaultHubKeyRenewAt`, `dueForRenewal` |
+| Hub key renewal | at `--hub-key-renew-at`, default 67% of its life (a value of 0 or >= 100, which `Validate` never lets through, falls back to 67); a key with no known start is taken to have lived 90 days | `DefaultHubKeyRenewAt`, `dueForRenewal` |
 | Required groups re-read after a 403 | at most every 10s per hub | `hubRereadEvery`, `hub_groups.go` |
 | All Hubs read | 15s per hub, 25 at once (also the background refresh slots) | `hubReadTimeout`, `maxHubReads`, `all_hubs.go` |
 | All Hubs cache | fresh 30s, stale up to 60s age, refresh after 30s, kept warm 10m, on screen 45s, failure kept 30s, `fresh=true` within 10s of a good read served from cache, LRU by bytes up to 512 MiB | `hubRead*`, `hubFreshEvery`, `DefaultHubCacheBytes` |
@@ -986,9 +1421,13 @@ Defined in `pkg/server/utils/bcode/`. Messages are exact.
 to. 26001 covers every key refusal that must not say which check failed (format, unknown or case-different ID, hash,
 scope, holder gone or remade, not a service account made here, outside allowed networks, expired); a disabled holder
 gives 14012 instead. On the portal, `ClosedTo` rewrites 26025 as "<hub alias or name> takes only members of certain
-groups, and you are in none of them"; groups are logged, never returned. With `--portal-required-groups` set, every
-portal-signed person is refused with 26025, since only IdP groups from an SSO ID token are checked, not SCIM groups
-(inferred from code, unverified by test).
+groups, and you are in none of them"; groups are logged, never returned. 26025 is the only hub refusal the portal
+rewrites: every other hub answer is passed through as the hub wrote it, by the forwarder and, as the message alone, by
+All Hubs. As built, with required groups set (by `--portal-required-groups` or in the trust), every portal-signed
+person is refused with 26025: `Identify` checks a portal-signed identity against no groups at all
+(`inRequiredGroups(t, nil)`), before `X-VelaUX-Groups` is read, so only IdP groups in an SSO ID token can pass (from the
+code; no test covers it). A portal-signed person counts as connector `local` for `allowedConnectors`; an SSO ID
+token's connector is read from its Dex `sub`.
 
 ### 4.2 `027_hub.go`
 
@@ -1015,7 +1454,7 @@ portal-signed person is refused with 26025, since only IdP groups from an SSO ID
 | `ErrArtifactRegistryExists` | 400 | 27019 | a registry with this name already exists |
 | `ErrArtifactRegistryInvalid` | 400 | 27020 | a registry is a lower-case name and an oci:// address (host, optional path, no query); plain http only for localhost |
 | `ErrInstallInvalid` | 400 | 27021 | a release install is an addon or a crate, with a name, a version and a registry |
-| `ErrInstallUnsupported` | 400 | 27022 | this hub has no component definition of that kind; installing addons and crates as components needs KubeVela v1.12.0-alpha.3 or later with EnableAddonComponent or EnableCrateComponent |
+| `ErrInstallUnsupported` | 400 | 27022 | this hub has no component definition of that kind; installing addons and crates as components needs KubeVela v1.12.0-alpha.3 or later with EnableAddonComponent or EnableCrateComponent (never sent as is: section 2.8 gives the two messages it is replaced with) |
 | `ErrInstallRegistryMissing` | 400 | 27023 | this hub has no registry of that name for that kind |
 | `ErrArtifactRegistryInUse` | 400 | 27024 | a release watch reads this registry; remove the watch first |
 | `ErrReleaseWatchNotFound` | 404 | 27025 | no such release watch |
@@ -1088,7 +1527,7 @@ portal-signed person is refused with 26025, since only IdP groups from an SSO ID
 
 SCIM route messages that are not bcodes: "a SCIM secret is required as the bearer token", "the SCIM secret is
 invalid"; 500 detail "the request failed; the cause is in VelaUX's log"; `/.search` 501 "searching every resource type
-at once is not offered; search /Users/.search or /Groups/.search".
+at once is not offered; search /Users/.search or /Groups/.search". Every other SCIM error detail, and go-restful's own 404, 405, 415 and 406 texts, are in [scim.md](scim.md) section 12.
 
 ### 4.7 Added to existing files
 
@@ -1121,4 +1560,30 @@ user now gets 14012.
 | Release conflicts | drift: "the hub holds a version no release put there" (definition), "installed on the hub outside rollouts; deploying takes it over" (install), "changed on the hub since release <id>"; in-flight: the other release's ID; wont-apply: the hub's refusal |
 | Release watch `lastError` | "reading the registry: ..."; "staging <v>: ..." |
 | Lease | "another replica is doing this; try again shortly" (`errLeaseBusy`, internal) |
+| Chart `validate.yaml` | "install VelaUX into vela-system: it reads its Dex config and its serving and join Secrets there"; "mode %q: use hub or portal"; "dbType %q: use kubeapi, mongodb, mysql or postgres"; "this release installed a %s: install a %s as a release of its own"; "a portal's datastore namespace is its own: VelaUX holds every Secret in it, and vela-system holds KubeVela's"; "joinLocalPortal, portal, portalAllowedConnectors and portalRequiredGroups are for a hub: set them on the hub's release"; "localHub, hubKeyRenewAt and allHubsCacheSize are for a portal: set them on the portal's release, with mode: portal"; "joinLocalPortal joins the portal on this cluster, portal another one: set one"; "portal needs url, hubName, hubURL and joinTokenSecret" |
 | Config `Validate` | as quoted in section 3.1, plus "--disable-password-login needs --sso: local sign-in is passwords" and "--sso needs --public-url, the address Dex sends users back to" |
+
+### 4.9 Log lines
+
+Logged with klog; the ones that record who did what are part of the contract, since the KEP's tests and an operator
+read them.
+
+| Where | Line |
+|---|---|
+| Hub, every call with a portal key that names a user | `service key %s acts as %q: %s %s` (key ID, user, method, path) |
+| Hub, every call with a personal or service key | `service key %s (%s) acts as %q: %s %s` (key ID, scope, user, method, path) |
+| Hub, portal-signed person held to a ceiling | `portal-signed identity for %q held to %s: platform roles %v, portal roles %q` |
+| Hub, portal-signed person taken whole | `portal-signed identity for %q taken with platform roles %v (portal roles: %s)` |
+| Hub, platform role left out | `user %q not given platform role %s: only portal groups grant it, and portal roles are %q` |
+| Hub, refused identities | `identity token from %s refused: %s`; `identity token refused: ` then the issuer text in section 4.8; `identity token for %s refused: signed in through %q, not one of %v`; `identity token for %s refused: in none of the required groups %v`; `portal-signed identity refused: %s`; `portal-signed identity for %s refused: the portal's own users are not among %v`; `portal-signed identity for %s refused: it carries no groups, and this hub requires one of %v` |
+| Hub, CI jobs | `job %q from %s acts as %q, as the portal maps it`; `job %q from %s refused: the portal maps it to %q, which this hub does not allow`; `job token from %s refused: %s`; `portal-signed job identity for %q refused: the job token is missing or another` |
+| Hub, users made | `user %q created, with no roles, for %s signed in through the portal`; `service account %q created, with no roles, for the portal's account of that name`; `portal service account %q refused: this hub has a user of that name of its own` |
+| Hub, limits | `portal-signed limit refused: %s`; `a portal key's call names permission set %q, which this hub does not hold` |
+| Hub, trust | `portal trust set: issuer %q, audience %q, portal key set %t, names allowed %t, platform roles on the portal's word %q, project roles %q, job issuers %v, job accounts %v, connectors %v, required groups %v` |
+| Hub, joining | `joining the portal at %s, trying again in %s: %s`; `not joining the portal at %s: %s` |
+| Hub, keys | `service key %s refused: %q no longer exists`; `service key %s refused: %q was made again after the key`; `service key %s refused: %q is not a service account made here` |
+| Portal, hubs | `join token %s made by %s`; `hub %s joined with join token %s`; `hub %s not joined, the portal cannot reach it at %s: %s`; `hub %s at %s refused: join token %s is for hub %s at %s`; `the portal's key for hub %s was replaced; the new one ends %s`; `renewing the portal's key for hub %s: %s` |
+| Portal, local hub | `the local hub %s has joined`; `keeping the join token of the local hub %s: %s` |
+| Portal, releases | `release %s of %s %s at %s staged by %q with %d conflicts`; `release %s %s at step %s by %q`; `release %s stopped by %q`; `release %s conflict %s acknowledged by %q`; `release watch %s staged %s %s %s as release %s`; `release watch %s: %s` |
+| Hub, release applies | `definition %s %s created`; `definition %s %s changed at %v`; `%s %s installed at %s`; `%s %s pinned to %s, changing %v` |
+| Either, install declarations | `token integration %s removed: the install no longer declares it`; `token integration %s disabled: the install's declaration of it cannot be applied`; `service account %s made for the install's token integrations`; `service account %s enabled again: the install names it again` |

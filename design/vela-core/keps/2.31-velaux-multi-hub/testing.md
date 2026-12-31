@@ -136,7 +136,7 @@ the PR unless marked (M), modified.
 
 | File | Behaviour covered |
 | --- | --- |
-| `svc/sso_only_test.go`, `authentication_refusals_test.go`, `install_login_test.go`, `init_admin_secret_test.go`, `last_admin_test.go`, `token_signing_key_test.go`, `signing_key_test.go`, `dex_config_test.go` (M) | SSO-only sign-in, refusals, install-owned settings, first and last admin, per-install signing key, Dex client secret. |
+| `svc/sso_only_test.go`, `authentication_refusals_test.go`, `install_login_test.go`, `init_admin_secret_test.go`, `last_admin_test.go`, `token_signing_key_test.go`, `signing_key_test.go`, `dex_config_test.go` (M) | SSO-only sign-in, refusals, install-owned settings, first and last admin, per-install signing key, Dex client secret. `sso_only_test.go`, `install_login_test.go` and `init_admin_secret_test.go` test sign-in hardening, which is not KEP-2.31 (build.md, What in the squash is KEP-2.31); the rest ride along. |
 | `svc/group_admins_test.go`, `group_mapping_*_test.go`, `project_group_test.go`, `user_login_time_test.go`, `user_info_test.go` | Group roles and sign-in bookkeeping. |
 | `pkg/server/infrastructure/datastore/add_race_test.go`, `mongodb/add_race_test.go` | Concurrent Add of one key lets one in, on every store. |
 | `.../datastore/sql/schema_test.go` | Every model has a SQL schema. |
@@ -163,14 +163,33 @@ the PR unless marked (M), modified.
 | `pages/ServiceKeys/permissions.test.ts` | Built-in sets first, hub sets only on a portal, which key kinds are offered. |
 | `pages/PlatformSetting/components/Scim/scim.test.ts` | Endpoint, live secrets, expiry, group origins, erasures. |
 
+Each `describe` and `it` name states one behaviour, so the case names are the list of what a file covers. For example
+`hubBase.test.ts`'s 26 cases are, by function: `hubBase` (2), `hubPath` (3), `switchHubPath` (2), `isPortalRoot` (2),
+`menuAt` (5), `whenServerMode` (1), `allHubsPath` and `hubPathFromAllHubs` (3), `pageMode` (5), `hubOwnPage` (2),
+`hubName` (1). The rules they check are written out in build.md (Menus, Hub picker as built).
+
 There are no React component tests for the new pages, and no e2e tests: `e2e-test/` holds only an application and a
-config test.
+config test. What a page shows rests on build.md (All Hubs pages, UI text) and the screenshots.
 
 ### Golden: `testdata/route_access.txt`
 
 `pkg/server/interfaces/api/testdata/route_access.txt` has one line per route per mode,
 `<mode> <METHOD> <path> <access>`, where access is the RBAC `resource:action` the route's filters ask for, `signed-in`,
-`public` or `scim-secret`. It has 416 lines: 307 hub, 109 portal. `TestEveryRouteAsksForAPermission`
+`public` or `scim-secret`. It has 416 lines: 307 hub, 109 portal. A copy at `764a4728` is beside this file:
+[route-access.txt](route-access.txt). It is the statement of every route's access; a rebuild compares against it.
+
+The test keeps a reason for each exception. `public` routes (`publicRoutes`) answer without a token; KEP-2.31 adds one:
+
+| Route | Reason |
+| --- | --- |
+| `POST /api/v1/hub_join/` | a hub joining a portal, authenticated by the single-use join token it carries |
+
+Every route under `/scim/v2` is `scim-secret`: it takes only a live `vsc_` secret, and every other route refuses one
+(`TestEveryOtherRouteRefusesAScimSecret`). `signed-in` routes (`signedInRoutes`) answer for the caller alone; KEP-2.31
+adds `GET /api/v1/service_keys/self` ("the key the caller came with"), `GET /api/v1/service_keys/self/trust` ("what the
+hub takes from the key the caller came with"), `POST /api/v1/service_keys/self/rotate` ("rotates the key the caller came
+with"), `GET /api/v1/hub_settings/` ("how the hub picker groups hubs"), and the three `GET /api/v1/all/...` routes ("asks
+each hub as the caller, so each hub's own permissions apply"). `TestEveryRouteAsksForAPermission`
 (`api/route_auth_test.go`) builds both modes' routes and compares. It guards three things:
 
 - a route that asks for no permission at all;
@@ -187,23 +206,43 @@ Rewrite it with `go test ./pkg/server/interfaces/api -run TestEveryRouteAsksForA
 | Unit | Everything above; 77% coverage of the 113 changed Go files at the time. | `make unit-test-server-local` |
 | Fuzz | 15 targets, 5 minutes each. They found 5 bugs, among them case-blind key IDs and malleable portal-signed token text. | `go test ./pkg/server/domain/service -run '^$' -fuzz '^FuzzScimPatchGroup$' -fuzztime 5m`, one target at a time. |
 | Race | The whole suite under `-race`; it found 3 concurrency bugs, now covered by the concurrency tests. | `go test -race -gcflags=all=-l ./pkg/...` |
-| Mutation | A go/ast mutator over 10 trust files, about 1400 mutants; survivors were killed by the `*_mutants_test.go` files. The mutator itself does not ship. | Rewrite: mutate one operator, condition or return at a time in the files below, run their tests, list survivors. |
+| Mutation | A go/ast mutator over the trust code, about 1400 mutants; survivors were killed by the `*_mutants_test.go` files: in `svc/` `portal_ceiling`, `portal_identity`, `portal_trust`, `scim_secret`, `scim_users`, `service_key`, `user_id`; in `api/` `authentication`, `hub_forward`. The mutator and its list of mutants do not ship, so this tier can't be rerun as it was; the mutants tests stay, and run in the unit tier. | To redo it: mutate one operator, condition or return at a time in the files those tests cover, run their tests, list survivors. |
 
-Fuzz targets:
+Fuzz targets and what each holds to. Seeds are the `f.Add` calls in each file; `FuzzScimPatchGroup` also has a saved
+corpus in `svc/testdata/fuzz/FuzzScimPatchGroup/`.
 
-| File | Targets |
+| Target | Holds |
 | --- | --- |
-| `svc/portal_token_fuzz_test.go` | `FuzzPortalTokenTamper`, `FuzzPortalTokenBytes`, `FuzzPortalTokenKinds`, `FuzzPortalTokenExpiry` |
-| `svc/scim_fuzz_test.go` | `FuzzScimUserFilter`, `FuzzScimGroupFilter`, `FuzzScimFilterValue`, `FuzzApplyScimUserOp`, `FuzzScimPatchUser`, `FuzzApplyScimGroupOp`, `FuzzScimPatchGroup` (corpus in `svc/testdata/fuzz/FuzzScimPatchGroup/`) |
-| `svc/secret_token_fuzz_test.go` | `FuzzVerifyScimSecret`, `FuzzVerifyServiceKey` |
-| `pkg/server/infrastructure/datastore/kubeapi/label_fuzz_test.go` | `FuzzVerifyValue` |
-| `api/authentication_fuzz_test.go` | `FuzzAuthenticateClassifies` |
+| `FuzzPortalTokenTamper` | A portal token altered in one byte, or with one byte inserted, never verifies as anything it did not say before. |
+| `FuzzPortalTokenBytes` | Arbitrary text never verifies as any portal token, and never panics. |
+| `FuzzPortalTokenKinds` | Each kind of token verifies only as its own kind, only for its own key id, and only from the portal's key. |
+| `FuzzPortalTokenExpiry` | Each kind verifies only from 60s before it was issued until it ends, and only when it lasts at most the identity lifetime (5 minutes). |
+| `FuzzScimUserFilter`, `FuzzScimGroupFilter` | A filter is refused with 400 `invalidFilter`, or returns a subset, each item matching it. |
+| `FuzzScimFilterValue` | A value written as a JSON string, as providers send it, is the value the filter matches on. |
+| `FuzzApplyScimUserOp` | One PATCH operation never panics, is refused only with a 4xx SCIM error, and never touches the user's id. |
+| `FuzzScimPatchUser` | A whole PATCH, saved, is refused only with a 4xx SCIM error and never changes the user's name, `Provisioned`, `Service` or roles. |
+| `FuzzApplyScimGroupOp` | One group PATCH operation never panics and is refused only with a 4xx SCIM error. |
+| `FuzzScimPatchGroup` | A whole group PATCH, saved, is refused only with a 4xx SCIM error, keeps the group's id, and leaves it only members who are people here. |
+| `FuzzVerifyScimSecret` | Only the live SCIM secret, exactly as issued, verifies; every other string is refused as an invalid SCIM secret. |
+| `FuzzVerifyServiceKey` | Only the live service key, exactly as issued, verifies; every other string, a SCIM secret among them, is refused as an invalid service key. |
+| `FuzzVerifyValue` (`datastore/kubeapi/label_fuzz_test.go`) | Every index value becomes a valid label value, the same one each time whatever its case, and two values meant to differ never share one. |
+| `FuzzAuthenticateClassifies` (`api/authentication_fuzz_test.go`) | Every `Authorization` header goes to at most one check, the one its token's shape names, and a token every check refuses never authenticates. |
+
+The four portal token targets are in `svc/portal_token_fuzz_test.go`, the SCIM ones in `svc/scim_fuzz_test.go`, the two
+verify ones in `svc/secret_token_fuzz_test.go`.
 
 
 ## 2. Live scenarios
 
 These were run by hand against real clusters, and the results given are what those runs found. They are written here so
 they can be run again. The S numbers name the original runs each scenario merges.
+
+The harness scripts (`run.sh`, `upgrade.sh`, the L9 fake fleet, the stand-in OIDC and CI issuers, the L16 harnesses,
+`walk.js`, and the recorded Okta and Entra sequences) are not in the velaux repo or this KEP. Each scenario gives the
+steps and what to expect, which is what a rebuilt harness must do. Counts (calls, checks, timings, "about 70 OK") are
+what the original runs found on their machines: a scenario passes when each expected statement holds, not when a count
+matches. Where an expected result rests on a Known gap, the scenario says so; a rebuild that fixes the gap expects the
+fixed behaviour there instead.
 
 The cluster set-up commands, the request bodies for adding a hub by hand and for a portal key, and the stand-in issuers
 and registry (L10, L11, L17) are rebuilt from what the original runs did, not copied from their scripts. Run each once
@@ -284,7 +323,7 @@ kubectl create clusterrolebinding kubevela:ux --clusterrole=cluster-admin --grou
 Without them every call is refused; start-up says which group to bind.
 
 Add a hub to the portal by hand (before joining exists, or to skip it): on the hub, make a key of scope `portal` on the
-Access Keys page (it needs `portalTrust:*` update), set Portal trust to the portal's Ed25519 public key (shown under What
+Service Keys page (it needs `portalTrust:*` update), set Portal trust to the portal's Ed25519 public key (shown under What
 each hub should trust on the portal's Manage Hubs), then on the portal:
 
 ```bash
@@ -323,8 +362,9 @@ The harness script `run.sh <admin|narrow|ux-none>` did this, in order:
 
 Then walk the UI as admin and as a project member (L21's walker) under the narrow role.
 
-Expected: the baseline and narrow runs pass the same calls (about 290 to 294 OK, with 30 known failures unrelated to
-RBAC in the baseline), and the ServiceAccount is refused nothing, for anyone. The member walk shows no refusal of the
+Expected: the baseline and narrow runs pass the same calls (the original runs: about 290 to 294 OK, with 30 failures
+unrelated to RBAC that fail in the baseline too), and the ServiceAccount is refused nothing, for anyone. The check is
+that the two runs agree call by call, not a count. The member walk shows no refusal of the
 ServiceAccount (it once found platform definitions read as the user, and a project-less VelaQL read as the ServiceAccount).
 
 ### L2. Upgrading the `kubevela:ux` split
@@ -377,8 +417,9 @@ The harness `upgrade.sh` (45 checks) took an old binary (velaux `24d0cf0a`) and 
 On a lone hub (`8222`, datastore `kubevela-keys`):
 
 1. As admin, make a service key for the admin account and call `GET /api/v1/applications` with it. Expect 200.
-2. Make a portal-scope key and call with `X-VelaUX-Act-As: aoife`, where trust allows names. Expect `aoife` made with no
-   roles, and the call 403.
+2. Make a portal-scope key. Let the trust take names: `PUT /api/v1/portal_trust` with `{"allowNames": true}` (a trust
+   with no issuer and no portal key is valid; 26011 checks only what is given). Call with the portal key and
+   `X-VelaUX-Act-As: aoife`. Expect `aoife` made with no roles, and the call 403.
 3. Call with the portal key and no identity or act-as on a user route. Expect 401, code 26003.
 4. Change one character of the secret. Expect 401, 26001.
 5. Revoke the key and call again. Expect 401 at once.
@@ -410,8 +451,8 @@ the time: plugin logos (still open, see [build.md](build.md)) and sign-in calls 
 
 Hubs `eu` (1.12) and `us` (1.11.2) on the portal. Open All Hubs Definitions and Addons.
 
-Expected: `cron-task` shows "Differs" (its `schematic.cue.template` differs between versions); an addon enabled on one
-hub shows "On 1 of 2".
+Expected: on Definitions, `cron-task` shows "2 versions", and its version table lists `schematic.cue.template` under
+"Differs from version 1 in"; on Addons, an addon enabled on one hub shows "On 1 of 2".
 
 ### L7. Joining (S9)
 
@@ -455,7 +496,7 @@ curl -s -X POST "$PORTAL/api/v1/hubs" -H "Authorization: Bearer $T" -H 'Content-
 curl -s -X DELETE "$PORTAL/api/v1/hubs/fake-07" -H "Authorization: Bearer $T"
 ```
 
-then label them (`region` cycling five regions, `env` prod, prod, staging, dev, `group` payments, retail, platform) with
+Adding a hub checks only the key's `vsk_` prefix and never calls the hub, so a fake key is taken. Then label them (`region` cycling five regions, `env` prod, prod, staging, dev, `group` payments, retail, platform) with
 `PUT /api/v1/hubs/<name>`. Seed `eu` and `us` with real applications (`shop-web` on two envs, `billing`, `shop-api`, and
 `checkout` with a broken image).
 
@@ -476,12 +517,15 @@ full"; the two refusing hubs' reasons kept.
 
 ### L11. The portal roles ceiling and CI jobs (S14, S15)
 
-1. On `eu` and `us`, set Platform roles on the Global Portal's word to View only. On the portal make role
-   `portal-reader` (global-definition-view, cluster-view, addon-view, target-view) and give it to `ci-bot`. Expect All
-   Hubs Definitions grouped (9 names, 4 with two versions; about 5.6KB against 200KB ungrouped), and any write 403.
+1. On `eu` and `us`, set Platform roles on the Global Portal's word to View only. On the portal make a platform role
+   `portal-reader` by hand from the built-in permissions `global-definition-view`, `cluster-view`, `addon-view` and
+   `target-view`, and give it to `ci-bot`. Expect All Hubs Definitions grouped, each name once with its version count,
+   and any write 403. (The original run, with what eu and us had installed then: 9 names, 4 with two versions; about
+   5.6KB against 200KB ungrouped.)
 2. A stand-in CI issuer on `127.0.0.1:8250` minting job tokens with a `repository` claim. On the portal, an integration
    with rule `repository acme/defs` to `deployer`. On `eu`, under CI jobs through the Global Portal, add the issuer
-   (`http://127.0.0.1:8250`, audience `velaux`) and allow account `deployer`, with its own roles.
+   (`http://127.0.0.1:8250`, audience `velaux`) and allow account `deployer`, with its own roles. A trust takes https
+   issuers, or http to localhost or a loopback IP, so these stand-ins are accepted.
    Expected: the job reads eu's 9 definitions; on `us`, which pins nothing, it falls back to the portal-made `deployer`
    copy and is refused; a write held to view is 403; a job from another repository is 403.
 
@@ -507,9 +551,12 @@ over the run. The sign-in throttle is in L16.
    Okta and Entra provisioning sequences (create, patch, deactivate, group push, change of email by delete and recreate),
    32 checks, twice.
 2. Run scim2-tester 0.6.6 against `/scim/v2`: with personal details off, 97 pass, 4 skipped, 1 known failure; on, 126,
-   4, 1.
+   4, 1. The known failure is a PATCH removing `active`, refused on purpose with 400 `mutability` ("a user is always
+   active or not, so active cannot be removed"). The 4 skips are root `POST /scim/v2/.search`, which answers 501;
+   `/Users/.search` and `/Groups/.search` work.
 3. Behind the portal: provision people and groups on the portal; map a group to `portal-reader` on `eu`. Expect groups
-   to arrive on `eu` with the person, `portal-reader` taken, and `definition-rollout` dropped under View only (8 checks).
+   to arrive on `eu` with the person, `portal-reader` taken, and a writing role dropped under View only (8 checks). The
+   run used a hand-made platform role `definition-rollout` that updates definitions; it is not built in.
    The hub's SCIM card reads "This hub takes people and groups from its Global Portal".
 4. Group roles: two SCIM groups give `app-developer` and `project-viewer` in project `shop-eu`. Leaving one drops one
    role; deleting both groups removes the membership (8 checks); under the ceiling, 9 checks.
@@ -530,7 +577,8 @@ Escalation (40 checks), in sections:
    join tokens, projects, portal trust, on the portal or through `/hubs/eu/`, is 403 or 404.
 2. A `hubs:*` key for an account with no roles lists hubs (every signed-in user does) but can't mint a join token, edit
    or remove a hub.
-3. A key labelled `env=dev` reads no hub and is refused `/hubs/eu/...`.
+3. A key labelled `env=dev` reads no hub (All Hubs leaves hubs outside its labels out without a word) and is refused
+   `/hubs/eu/...` with 404, 27001, as if the hub were not there.
 4. Nobody signs in as a service account, on the portal or a hub's copy (400, 14013); neither can be given a password or
    email.
 5. A hub copy given admin on `eu` reads but writes nothing beyond its ceiling; `eu` refuses to make a key for the
@@ -567,8 +615,11 @@ on the portal's settings. Release path `canary` (`region=eu-west-1`) then `prod`
    an addon as OCI tags, add the registry on Registries and a watch for `observability` acting as `release-watcher`.
    Expect rc tags and bursts of tags skipped and only the newest version staged. Then watch `foo` with
    `EnableAddonComponent` on `eu` and the hub reaching an `http://` Helm repo: deploy makes Application
-   `portal-addon-foo`, then `addon-foo`, then its ConfigMap; deleting the release removes the lot. A hub can't pull an
-   `oci://` addon registry over plain HTTP.
+   `portal-addon-foo`, then `addon-foo`, then its ConfigMap. Stop the release: expect state `stopped` and nothing on the
+   hub changed. VelaUX has no route that deletes a release or what it installed; to remove the install, delete
+   Application `vela-system/portal-addon-foo` on the hub with kubectl, and what goes with it is KubeVela's garbage
+   collection of the `addon` component, not VelaUX's. A hub can't pull an `oci://` addon registry over plain HTTP.
+   Bursts of tags staging only the newest rests on a Known gap (design.md section 9, gap 13).
 3. Across three hubs (S22): stage on `eu` (1.12), `us` (1.11.2), `ap` (1.12). Join `ap` while it is still starting: the
    first attempt is refused before it listens, the 10s retry joins. Expect `eu` changed and applied, `ap` created and
    applied, `us` Skipped with "KubeVela 1.11.2; rollouts need 1.12 or later".
@@ -578,6 +629,12 @@ on the portal's settings. Release path `canary` (`region=eu-west-1`) then `prod`
 5. A version the hub's registry lacks (S24): stage DefKit 9.9.9. Expect `ap` to refuse "this hub's registry does not
    serve that version", and a hub with required groups the stager lacks to show Won't apply; Deploy to canary stays
    disabled until each conflict is acknowledged (as in the rollout screenshot in [build.md](build.md)).
+6. A crate (not yet run live). Stage a crate release to a hub without `EnableCrateComponent`. Expect a Won't apply
+   conflict for it: "this hub's KubeVela has the EnableCrateComponent feature gate off, so it would not install the
+   crate". On a hub with the gate and the `crate` ComponentDefinition, deploy makes Application
+   `vela-system/portal-crate-<name>`: one component of type `crate` with properties `crate`, `version` and `registry`,
+   a `take-over` policy over Applications, and the release stamps. The hub route is
+   `PUT /api/v1/release_installs/crate/{definitionName}`, which needs `definition:update`.
 
 ### L18. A hub goes down (S27)
 
@@ -638,21 +695,24 @@ node walk.js out portal=http://127.0.0.1:8240,token=portal.tok \
   eu=http://127.0.0.1:8240,token=portal.tok,prefix=/hubs/eu lone=http://127.0.0.1:8224
 ```
 
-Expected: no page error or 5xx anywhere. At the portal root, hub pages render "This page belongs to a hub"; on
-`/hubs/us/settings/hubs` and a lone hub's `/settings/hubs`, the portal-only page says so; neither makes a failed call. A
+Expected: no page error or 5xx anywhere. At the portal root, hub pages render "This page belongs to a hub, not the Global
+Portal. Pick a hub above to open it there."; `/hubs/us/settings/hubs` renders "This page is on the Global Portal, not a
+hub." with "Open it there"; a lone hub's `/settings/hubs` renders "This page is only on a Global Portal, and this VelaUX
+is a hub."; none makes a failed call. A
 hub that refuses the user (26018, 26020, 26023, 26025, or 403 on `user_info`) shows the Refused page once, not a toast
 per read, with "Pick another hub".
 
 ### L22. Cloud Shell (S34)
 
 Enable the cloudshell addon on `vela-portal-ap`. From the portal open `/hubs/ap/applications` and Cloud Shell. Expected:
-a confirm, then a new tab at the hub's own VelaUX (`http://127.0.0.1:8227/login`).
+a confirm titled "Cloud Shell runs on the hub", with "Open Asia Pacific", then a new tab at the same page on the hub's
+own VelaUX (`http://127.0.0.1:8227/applications`, which sends a signed-out user to its `/login`).
 
 ### L23. SSO through the portal (S8, S25)
 
 1. Dex `v2.41.1` in Docker (memory storage) behind the portal's `/dex` path, issuer `http://127.0.0.1:8240/dex`, client
-   `velaux`, and a `mockCallback` connector from Secret `vela-system/sso-test-mock`. On `eu` and `us`, Portal trust's
-   Login provider (issuer) is that issuer and Portal client ID (audience) is `velaux`.
+   `velaux`, and a `mockCallback` connector from Secret `vela-system/sso-test-mock`. The http issuer is accepted because
+   it is on loopback. On `eu` and `us`, Portal trust's Login provider (issuer) is that issuer and Portal client ID (audience) is `velaux`.
    Expected: an SSO admin reads both hubs as admin; a mock user (`kilgore@kilgore.trout`) is made on each hub with no
    roles; a fan-out across every hub refreshes the user's Dex token once, not once per hub; restarting Dex under warm
    hubs causes no refusals (hubs reread JWKS on a signature failure).
@@ -668,6 +728,7 @@ a confirm, then a new tab at the hub's own VelaUX (`http://127.0.0.1:8227/login`
   Chart parity is a test, but the addons themselves are proven only by L1, L19 and L20.
 - **The UI gaps** in [build.md](build.md): plugin logos through a portal, the Permission Sets page on the portal,
   webhook and Dex URLs on hub pages. A down hub's page in a browser was never checked.
+- **Crate releases.** L17.6 is written from the code and has not been run.
 - **Two portal replicas moving one release at once.** Watches lead by Lease, but staging and promoting hold only a
   per-replica guard.
 - **Rotation of personal and service keys.** Only the portal's own renewal path (`/service_keys/self/rotate`) is
