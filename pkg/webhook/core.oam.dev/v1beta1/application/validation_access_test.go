@@ -334,3 +334,16 @@ func TestAHiddenDefinitionIsRefusedThoughNothingElseIsWrong(t *testing.T) {
 	require.Equal(t, "spec.components[0].type", errs[0].Field)
 	require.NotContains(t, errs[0].Error(), "may not")
 }
+
+func TestARefusalSaysWhyAClusterIsLeftOut(t *testing.T) {
+	why := "cluster own runs its own Tenants, so projects are deployed to it from there and not from this hub"
+	p := &v1alpha1.Project{Status: v1alpha1.ProjectStatus{Environments: []v1alpha1.EnvironmentStatus{{Name: "default", Namespace: "acorn-production", Message: "cluster owner is another; " + why}}}}
+	if got := whyNot(p, "acorn-production", "own"); got != ": "+why {
+		t.Fatal(got)
+	}
+	for _, at := range [][2]string{{"acorn-production", "dev"}, {"kube-system", "own"}} {
+		if got := whyNot(p, at[0], at[1]); got != "" {
+			t.Fatal(got)
+		}
+	}
+}

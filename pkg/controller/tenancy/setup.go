@@ -422,6 +422,37 @@ func (r *Setup) remember(tenant string, a *applied) {
 type silence struct {
 	r   *Reconciler
 	err map[string]error
+	own map[string]bool
+}
+
+// ownTenants reports whether a cluster runs its own Tenants, asking it once a pass.
+func (s *silence) ownTenants(ctx context.Context, cluster string) (bool, error) {
+	if cluster == "" || cluster == multicluster.ClusterLocalName || s.r == nil {
+		return false, nil
+	}
+	own, asked := s.own[cluster]
+	if !asked {
+		var err error
+		if own, err = tenancy.RunsItsOwnTenants(multicluster.ContextWithClusterName(ctx, cluster), s.r.Client); err != nil {
+			return false, fmt.Errorf("finding whether cluster %s runs its own Tenants: %w", cluster, err)
+		}
+		if s.own == nil {
+			s.own = map[string]bool{}
+		}
+		s.own[cluster] = own
+	}
+	return own, nil
+}
+
+// withOwnTenants is a cluster u puts something on that runs its own Tenants, or "".
+func (s *silence) withOwnTenants(ctx context.Context, u *unit) (string, error) {
+	for _, o := range u.objects() {
+		cluster := oam.GetCluster(o)
+		if own, err := s.ownTenants(ctx, cluster); err != nil || own {
+			return cluster, err
+		}
+	}
+	return "", nil
 }
 
 func (s *silence) on(ctx context.Context, cluster string) error {
@@ -473,7 +504,8 @@ func (r *Setup) render(ctx context.Context, all []tenancy.Plane, places []tenanc
 				u.components, u.access, u.warning, u.dispatched = old.components, old.access, old.warning, maps.Clone(old.dispatched)
 				continue
 			}
-			u.components, err = planes.Render(asHome(ctx, p.Home), r.Client, p.Home, p.Name, planes.Place{Cluster: at.Cluster, Namespace: at.Namespace, Elsewhere: at.Scope == v1alpha1.PlaneScopeTenant, Info: at.Info}, components)
+			u.components, err = planes.Render(asHome(ctx, p.Home), r.Client, p.Home, p.Name, planes.Place{Cluster: at.Cluster, Namespace: at.Namespace, Elsewhere: at.Scope == v1alpha1.PlaneScopeTenant,
+				SpokeClusters: at.Scope == v1alpha1.PlaneScopeProject && p.Home == oam.SystemDefinitionNamespace, Info: at.Info}, components)
 			if err != nil {
 				u.fail(reasonPlaneUnhealthy, err.Error())
 				continue
@@ -552,6 +584,14 @@ func (r *Setup) apply(ctx context.Context, owner *tenantOwner, st *hubState, all
 			}
 			if err := silent.on(ctx, u.place.Cluster); err != nil {
 				u.fail(reasonUnreachable, fmt.Sprintf("cluster %s %s", u.place.Cluster, err.Error()))
+				continue
+			}
+			if cluster, err := silent.withOwnTenants(ctx, u); err != nil || cluster != "" {
+				why := fmt.Sprintf("cluster %s runs its own Tenants, so nothing is set up on it from this hub", cluster)
+				if err != nil {
+					why = err.Error()
+				}
+				u.fail(reasonPlaneUnhealthy, why)
 				continue
 			}
 			if err := r.applyUnit(ctx, keeper, owner, st, u); err != nil {
@@ -735,7 +775,9 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 	var dealtWith []*unstructured.Unstructured
 	err := func() error {
 		released := map[string][]v1alpha1.ObjectRef{}
-		for _, mr := range slices.Clone(rt.Spec.ManagedResources) {
+		// going are the projects a cluster of which is still being removed. What else was made for one waits for that.
+		going := map[string]bool{}
+		for _, mr := range clustersFirst(rt.Spec.ManagedResources) {
 			rec, err := mr.ToUnstructuredWithData()
 			if err != nil {
 				rec = mr.ToUnstructured()
@@ -745,12 +787,22 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 			if wanted[objectKey(rec)] || unsure[madeFor(labels[tenancy.LabelPlane], labels[tenancy.LabelScope], labels[tenancy.LabelProject], mr.Cluster, mr.Namespace)] {
 				continue
 			}
+			if going[labels[tenancy.LabelProject]] && !isAccess(rec) {
+				left = true
+				continue
+			}
 			if err := silent.on(ctx, mr.Cluster); err != nil && r.forgotten(ctx, mr.Cluster) {
 				// Nothing there can be reached again, as an Application's collection has it too.
 				dealtWith = append(dealtWith, rec)
 				continue
 			} else if err != nil {
 				left = true
+				continue
+			}
+			if own, err := silent.ownTenants(ctx, mr.Cluster); err != nil {
+				return err
+			} else if own {
+				dealtWith = append(dealtWith, rec)
 				continue
 			}
 			owner.orphan, owner.moving = t.DeletionPolicyOrDefault() != v1alpha1.DeletionPolicyDelete, false
@@ -774,6 +826,16 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 				return err
 			}
 			if err == nil && resourcekeeper.IsResourceManaged(live, owner) {
+				if isSpokeCluster(mr) && !owner.Orphaning() {
+					left, going[labels[tenancy.LabelProject]] = true, true
+					if live.GetDeletionTimestamp() == nil {
+						if err := resourcekeeper.DeleteManagedResource(ctx, r.Client, mr, live, owner, nil); err != nil {
+							return err
+						}
+					}
+					// It stays on the tracker until it is gone.
+					continue
+				}
 				if owner.moving {
 					project := labels[tenancy.LabelProject]
 					released[project] = append(released[project], v1alpha1.ObjectRef{Cluster: mr.Cluster, APIVersion: mr.APIVersion, Kind: mr.Kind, Namespace: mr.Namespace, Name: mr.Name})

@@ -33,7 +33,7 @@ import (
 func (pl *planner) environmentClusters(p *v1alpha1.Project, chain []*v1alpha1.Tenant, granted []resolvedCluster) []roles.Cluster {
 	platform := ProjectTenant(p) == PlatformTenant()
 	var out []roles.Cluster
-	for _, c := range pl.s.Clusters {
+	for _, c := range pl.clusters {
 		// The Platform deploys anywhere, but its namespace is no environment to make on other clusters.
 		if platform && c.Name != multicluster.ClusterLocalName || !roles.WithinDestinationCeiling(chain, c) {
 			continue
@@ -70,7 +70,7 @@ func (pl *planner) environments(p *v1alpha1.Project, chain []*v1alpha1.Tenant, g
 			continue
 		}
 		if len(e.AllowedDestinations) > 0 {
-			for _, c := range pl.s.Clusters {
+			for _, c := range pl.clusters {
 				found := false
 				for _, s := range e.AllowedDestinations {
 					if !roles.SelectsCluster(s, c) {
@@ -125,7 +125,7 @@ func (pl *planner) namedClusters(entries []string, chain []*v1alpha1.Tenant, pro
 		}
 	}
 	var out []roles.Cluster
-	for _, c := range pl.s.Clusters {
+	for _, c := range pl.clusters {
 		if named[c.Name] {
 			out = append(out, c)
 		}

@@ -228,6 +228,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.status(ctx, st, plan, phase, why, spokes, shared, unclaimed, environments); err != nil {
 		return reconcile.Result{}, err
 	}
+	if st.waiting {
+		return reconcile.Result{RequeueAfter: setupRetry}, nil
+	}
 	if len(spokes) > 0 || withheld {
 		return reconcile.Result{RequeueAfter: spokeRetry}, nil
 	}
@@ -260,6 +263,8 @@ type loaded struct {
 	// staying are the Projects of moves that do not fit their new Tenant, and why.
 	staying map[*v1alpha1.Project]string
 	leaving []*v1alpha1.Project
+	// waiting is set while a project being removed waits for its cluster.
+	waiting bool
 }
 
 func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
@@ -336,15 +341,8 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 			delete(st.moves, key)
 		}
 	}
-	st.clusters = append(st.clusters, roles.Cluster{Name: multicluster.ClusterLocalName})
-	var secrets corev1.SecretList
-	if err := r.Client.List(ctx, &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace), client.HasLabels{clustercommon.LabelKeyClusterCredentialType}); err != nil {
+	if st.clusters, err = tenancy.JoinedClusters(ctx, r.Client); err != nil {
 		return nil, err
-	}
-	// The cache lists them in any order, and statuses list destinations in the clusters'.
-	slices.SortFunc(secrets.Items, func(a, b corev1.Secret) int { return strings.Compare(a.Name, b.Name) })
-	for _, s := range secrets.Items {
-		st.clusters = append(st.clusters, roles.Cluster{Name: s.Name, Labels: s.Labels})
 	}
 	var crs rbacv1.ClusterRoleList
 	if err := r.Client.List(ctx, &crs); err != nil {
@@ -434,6 +432,14 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			}
 		}
 		if p.Annotations[tenancy.AnnotationMovedTo] == "" {
+			waits, err := r.waitsForCluster(ctx, p)
+			if err != nil {
+				return err
+			}
+			if waits {
+				st.waiting = true
+				continue
+			}
 			if err := r.end(ctx, st, p, policy); err != nil {
 				return err
 			}
@@ -896,6 +902,16 @@ func (r *Reconciler) ensurePlatform(ctx context.Context) error {
 	return nil
 }
 
+// ownPolicies are the names of the policies a hub with Tenants has.
+var ownPolicies = func() map[string]bool {
+	out := map[string]bool{}
+	pols, _ := tenancy.Policies(nil)
+	for _, p := range pols {
+		out[p.Name] = true
+	}
+	return out
+}()
+
 func (r *Reconciler) ensurePolicies(ctx context.Context) error {
 	pols, binds := tenancy.Policies(r.Exempt)
 	return r.writePolicies(ctx, pols, binds)
@@ -1201,7 +1217,11 @@ func (r *Reconciler) status(ctx context.Context, st *loaded, plan tenancy.Plan, 
 			next.Destinations = res.Destinations
 			next.Targets = res.Targets
 			for i := range next.Environments {
-				next.Environments[i].Destinations = res.EnvironmentDestinations[next.Environments[i].Name]
+				e := &next.Environments[i]
+				e.Destinations = res.EnvironmentDestinations[e.Name]
+				if e.Message == "" {
+					e.Message = res.EnvironmentMessages[e.Name]
+				}
 			}
 			if len(res.Problems) > 0 {
 				outside.Status, outside.Reason, outside.Message = metav1.ConditionTrue, "Withheld", problems(res.Problems)
@@ -1349,6 +1369,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return o.GetLabels()[tenancy.LabelManaged] == "true"
 	}))
 	b := ctrl.NewControllerManagedBy(mgr).Named("tenancy")
+	b, err := velaaccess.WatchSpokeClusters(mgr, b, all)
+	if err != nil {
+		return err
+	}
 	// A definition is listed by its name alone, so only its coming and going matter.
 	comesAndGoes := builder.WithPredicates(predicate.Funcs{
 		CreateFunc: func(e event.CreateEvent) bool { return e.Object.GetNamespace() != oam.SystemDefinitionNamespace },
@@ -1384,6 +1408,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			cfg, ok := o.(*configv1alpha1.Config)
 			return o.GetName() == roles.ConfigName || (ok && isNamespaceAccess(cfg))
 		}))).
+		Watches(&admissionv1.ValidatingAdmissionPolicy{}, all, builder.WithPredicates(predicate.And(predicate.GenerationChangedPredicate{},
+			predicate.NewPredicateFuncs(func(o client.Object) bool { return ownPolicies[o.GetName()] })))).
 		Watches(&corev1.Secret{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			_, ok := o.GetLabels()[clustercommon.LabelKeyClusterCredentialType]
 			return ok && o.GetNamespace() == multicluster.ClusterGatewaySecretNamespace

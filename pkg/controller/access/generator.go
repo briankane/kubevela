@@ -49,6 +49,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/grants"
 )
 
@@ -115,13 +116,8 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 				Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory]})
 		}
 	}
-	in.Clusters = append(in.Clusters, roles.Cluster{Name: multicluster.ClusterLocalName})
-	var secrets corev1.SecretList
-	if err := g.Client.List(ctx, &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace), client.HasLabels{clustercommon.LabelKeyClusterCredentialType}); err != nil {
+	if in.Clusters, err = tenancy.JoinedClusters(ctx, g.Client); err != nil {
 		return in, err
-	}
-	for _, s := range secrets.Items {
-		in.Clusters = append(in.Clusters, roles.Cluster{Name: s.Name, Labels: s.Labels})
 	}
 	var projects v1alpha1.ProjectList
 	if err := g.Client.List(ctx, &projects); err != nil {
@@ -369,6 +365,10 @@ func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
 			_, ok := o.GetLabels()[clustercommon.LabelKeyClusterCredentialType]
 			return ok && o.GetNamespace() == multicluster.ClusterGatewaySecretNamespace
 		})))
+	b, err := WatchSpokeClusters(mgr, b, all)
+	if err != nil {
+		return err
+	}
 	if g.WithPackages {
 		b = b.Watches(&cuev1alpha1.Package{}, all)
 	}

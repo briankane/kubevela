@@ -22,10 +22,8 @@ import (
 	"sort"
 	"strings"
 
-	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 	"github.com/spf13/cobra"
 	authzv1 "k8s.io/api/authorization/v1"
-	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -37,7 +35,6 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
-	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/grants"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -326,13 +323,9 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 		st.Bound[tenancy.ProjectNamespace(p)] = []string{tenancy.ProjectTenant(p)}
 		st.Environments[tenancy.ProjectNamespace(p)] = p.Status.Environments
 	}
-	st.Clusters = []roles.Cluster{{Name: multicluster.ClusterLocalName}}
-	var secrets corev1.SecretList
-	if err := c.List(ctx, &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace), client.HasLabels{clustercommon.LabelKeyClusterCredentialType}); err != nil {
+	var err error
+	if st.Clusters, err = tenancy.JoinedClusters(ctx, c); err != nil {
 		return st, err
-	}
-	for _, s := range secrets.Items {
-		st.Clusters = append(st.Clusters, roles.Cluster{Name: s.Name, Labels: s.Labels})
 	}
 	var crs rbacv1.ClusterRoleList
 	if err := c.List(ctx, &crs); err != nil {
@@ -343,7 +336,6 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 		byName[r.Name] = r
 	}
 	st.Roles = func(n string) (rbacv1.ClusterRole, bool) { r, ok := byName[n]; return r, ok }
-	var err error
 	if st.LocalDefinitions, err = tenancy.LocalDefinitions(ctx, c); err != nil {
 		return st, err
 	}

@@ -26,6 +26,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -163,7 +164,44 @@ func byNamespace(projects map[string]*v1alpha1.Project, statuses map[string][]v1
 }
 
 // refusedEnvironment is an environment whose namespace exists on a cluster and is not the project's.
-type refusedEnvironment struct{ project, environment, namespace, why string }
+type refusedEnvironment struct {
+	project, environment, namespace, why string
+	// elsewhere is set where the cluster is refused and not the namespace, and unasked where only the cluster being the
+	// project's own has the environment there.
+	elsewhere, unasked bool
+}
+
+// ownTenants refuses every environment on a cluster that runs its own Tenants. envs are the projects deploying to each
+// namespace there.
+func ownTenants(st *loaded, plan tenancy.Plan, c roles.Cluster, envs map[string][]string) []refusedEnvironment {
+	why := fmt.Sprintf("cluster %s runs its own Tenants, so projects are deployed to it from there and not from this hub", c.Name)
+	var out []refusedEnvironment
+	for _, ns := range keys(envs) {
+		for _, project := range envs[ns] {
+			f := refusedEnvironment{project: project, namespace: ns, why: why, elsewhere: true}
+			at := plan.Projects[project].EnvironmentDestinations
+			for _, name := range keys(at) {
+				if slices.Contains(at[name], c.Name+"/"+ns) {
+					f.environment = name
+				}
+			}
+			if p := st.projects[project]; p != nil && c.Project == project && f.environment != "" {
+				f.unasked = !slices.ContainsFunc(access.ProjectEnvironments(p), func(e v1alpha1.ProjectEnvironment) bool {
+					return e.Name == f.environment && (len(e.Clusters) > 0 || len(e.AllowedDestinations) > 0)
+				})
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func joinReasons(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
+}
 
 func markRefused(statuses map[string][]v1alpha1.EnvironmentStatus, refused []refusedEnvironment) {
 	for _, f := range refused {
@@ -225,7 +263,7 @@ func (r *Reconciler) ownOn(ctx context.Context, cluster string, st *loaded, plan
 			continue
 		}
 		if why := place.Refuse(ns, cluster); why != "" {
-			refused = append(refused, refusedEnvironment{tenancy.ProjectNamespace(place.Owner), place.Environment, name, why})
+			refused = append(refused, refusedEnvironment{project: tenancy.ProjectNamespace(place.Owner), environment: place.Environment, namespace: name, why: why})
 			continue
 		}
 		if place.Relabel(ns) {

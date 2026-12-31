@@ -365,12 +365,24 @@ func (h *ValidatingHandler) destinationRefusals(ctx context.Context, app *v1beta
 				own := multicluster.ClusterLocalName + "/" + app.Namespace
 				allowed := append([]string{own}, slices.DeleteFunc(slices.Clone(reach), func(d string) bool { return d == own })...)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
-					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)",
-					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "))))
+					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)%s",
+					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "), whyNot(m.Project, env, pl.Cluster))))
 			}
 		}
 	}
 	return errs
+}
+
+// whyNot is what the project's status says of cluster for its environment in namespace, as the end of a refusal.
+func whyNot(p *v1alpha1.Project, namespace, cluster string) string {
+	for _, e := range p.Status.Environments {
+		for _, why := range strings.Split(e.Message, "; ") {
+			if e.Namespace == namespace && strings.HasPrefix(why, "cluster "+cluster+" ") {
+				return ": " + why
+			}
+		}
+	}
+	return ""
 }
 
 func sortedTypes(m map[string][]*field.Path) []string {
