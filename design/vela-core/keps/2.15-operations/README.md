@@ -2810,6 +2810,12 @@ flowchart TD
 - **A deletion can't be taken back.** Kubernetes has no way to. A failed archive leaves the cluster connected and working, but the only ways on are Restart and Skip, and a cloud goes on charging for it meanwhile.
 - **Letting go of a cluster doesn't run its components' hooks**, since what runs there goes on running. A cluster that is destroyed is empty by then, so a backup of what was on it belongs in [its components' own hooks](#removing-a-component).
 - **It needs vela-core.** The hook holds the `SpokeCluster` with a finalizer, `cluster.oam.dev/removal`, which is only there where a template is for that cluster. Such a cluster can't be detached while vela-core is down.
+- **Take the templates away before going back to an older KubeVela.** One without this hook doesn't know that finalizer, so a cluster that still has it never finishes being deleted. Delete the `OperationTemplate`s that hook a cluster's removal first, and KubeVela takes the finalizer off every cluster that isn't being deleted. After a downgrade it has to be taken off by hand:
+
+  ```bash
+  kubectl -n vela-system get spokecluster eu-1 -o jsonpath='{.metadata.finalizers}'
+  kubectl -n vela-system edit spokecluster eu-1   # remove cluster.oam.dev/removal, and leave the others
+  ```
 - **A pool's own `beforeRemove` runs first**, and the hook after it. The platform's rule holds whatever a pool names.
 
 ### Upgrading a cluster
@@ -4137,6 +4143,8 @@ Owner references alone would not be enough. They give cascade deletion, but in t
 **Deletion is not rollback.** Resources a step created are [untracked](#resource-ownership-and-cleanup), so they persist. Deleting a failover does not fail back, and deleting a restore does not un-restore. This is the same property that makes an operation's effects durable, seen from the other side, and it belongs in author-facing documentation because "delete the Operation" is exactly what someone will try when a run goes wrong.
 
 **It works with Operations turned off.** KubeVela then still ends, cleans up and lets go of an `Operation` that is being deleted, and does nothing else with any of them. Otherwise the finalizer would hold the `Operation`, and the namespace it is in, until somebody turned the feature back on.
+
+**A KubeVela from before Operations can't let go of one.** Nothing in it knows the finalizer, so delete every `Operation` before a downgrade. One that is left has to have `operation.oam.dev/finalizer` taken off by hand before it, or its namespace, can go.
 
 **The record outlives its target.** An `Operation` references its Application, it is not owned by it, so deleting the Application does not delete the history of what was done to it. An operation whose target is deleted mid-run fails its running step with reason `TargetDeleted` and ends `Failed`, rather than failing obscurely on a context it can no longer build, and `onFailure` decides how long it is kept. A `Suspended` operation watches its target too and ends the same way.
 
