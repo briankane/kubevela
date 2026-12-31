@@ -11,7 +11,7 @@ A pool of clusters runs in one place. When that place is lost, KubeVela today ca
 | | What it is |
 | --- | --- |
 | **Pools: `failovers`** | Other places the pool can run, with clusters kept ready there |
-| **Components: `copies`** | A component keeps a copy of itself on another cluster. When it has to leave its own, the copy takes over |
+| **Components: `copies`** | A component keeps a copy of itself on another cluster. When its own is lost or given up, the copy takes over |
 
 Each is of use by itself. A pool of websites needs no copies, and a database in a pool with one region can still keep a copy on a second cluster.
 
@@ -90,7 +90,7 @@ flowchart TD
 
 - **A standby is a cluster with its blueprint and nothing else on it**, but for copies. It has no `placementLabels`, so nothing lands there by accident.
 - **It can be somewhere else altogether**: with a `blueprintRef` and a `credential` of its own it is on another cloud.
-- **It is updated with the pool.** A `ClusterRollout` includes it, and a strategy can take standbys first by their label, as nobody is using them. A change to the pool's template reaches each place, within `updateStrategy` for each.
+- **It is updated with the pool.** A `ClusterRollout` includes it, and a strategy can take standbys first by the label `clusterpool.core.oam.dev/standby`, as nobody is using them. One that keeps a copy has data on it, and is passed over like any cluster that has. A change to the pool's template reaches each place, within `updateStrategy` for each.
 - **Autoscaling measures the active place only.** A failover starts from the size the pool had before.
 - **The place that is left becomes the standby**, with as many clusters as the other had: 3 and 1 become 1 and 3. Clusters with data are kept on top of that.
 
@@ -103,7 +103,7 @@ flowchart TD
     A["failover --to us-east"] --> B["Make clusters up to the pool's size.<br/>Open each one as it gets ready"]
     B --> C{"Does this old<br/>cluster answer?"}
     C -->|no| D["Closed as soon as one<br/>new cluster is open"]
-    C -->|yes| E["Closed once the new place has the pool's size,<br/>copies have taken over, and Applications are healthy"]
+    C -->|yes| E["Once the new place has the pool's size, copies take over.<br/>Closed after that"]
     D --> F["Kept as it is.<br/>Emptied when it answers again"]
     E --> G["Emptied"]
     F --> G
@@ -149,9 +149,9 @@ policies:
         - { name: orders-db, maxClusters: 1, copies: 1 }
 ```
 
-The copy goes to a standby cluster of the pool's first failover. In a pool with none it goes to another of its clusters, which covers losing one cluster. A type that can't keep a copy is refused, by name.
+The copy goes to a standby cluster of the pool's first failover, or, once the pool runs there, to its primary place. In a pool with no failovers it goes to another of its clusters, which covers losing one cluster. A type that can't keep a copy is refused, by name.
 
-**It takes over whenever the component has to leave its cluster**: the pool fails over, the cluster is lost, it is replaced for an upgrade, or somebody moves the component. Moving a database to a new cluster is then: give it a copy there, and have that take over.
+**It takes over when the pool fails over, or when somebody says so**, for a cluster that is lost or one that is to be given up. Placement never moves a component with a copy by itself, whatever labels its cluster loses, and a pool still never replaces a cluster with data on it. Moving a database to a new cluster, for an upgrade say, is then: give it a copy there, have that take over, and have the old side [made again elsewhere](design/01-building-it.md#replacing-a-cluster-with-a-database).
 
 ### What a component is told
 
@@ -163,7 +163,7 @@ A component is already rendered once for each cluster it goes to, and is told wh
 | `context.failover` | Only with `copies`: |
 | `context.failover.primary` | Who is in charge: its `cluster`, `namespace`, `term`, and what it [shares](#what-the-two-sides-know-of-each-other) |
 | `context.failover.copies` | The copies, with the same |
-| `context.failover.term` | A number that goes up at each switch, and each time a copy is made again |
+| `context.failover.term` | A number that goes up at each switch, and each time a copy is made |
 | `context.failover.made` | The term during which this side was made. It stays as it is when a copy takes over |
 | `context.failover.planned` | Whether the old side answered, and handed over |
 | `context.failover.handover` | On a planned switch: what the old primary gave, so that nothing is lost |
@@ -187,7 +187,9 @@ The definition reports back whether a copy follows, how far behind it is, and wh
 | The copy is raised before the old one is lowered | The new role is not rendered until the old side says it has stopped. Where it doesn't answer, only once a person has agreed |
 | The type knows nothing of roles, and would start a second, empty, database | The definition has to declare that it can keep a copy, or `copies` is refused |
 | Nobody can say who is in charge: a lost record, a dry run | With `copies` asked for, that is an error. It never falls back to `primary` |
-| A copy starts before there is a primary to follow | It isn't rendered until the primary is healthy and has shared what it shares |
+| A copy starts before there is a primary to follow | It isn't rendered until the primary is healthy, has shared what it shares, and says that it can be copied: its first backup is complete, say |
+| Placement, the pool and a person all move it at once | Only one thing changes roles or where a copy is: a pass of its own in the Application's controller |
+| The lost side comes back when all of it is long over | Each pass compares every side with the record, and tells one that is behind before it does anything else there |
 | Something beside it acts as the primary: a scheduled backup, a migration Job | Traits read the same role. Components that go `with` it, or read it, go to the primary only |
 | The copy runs, and quietly doesn't follow | Its health is whether it follows. If it doesn't, it isn't offered |
 
@@ -198,11 +200,12 @@ The definition reports back whether a copy follows, how far behind it is, and wh
 Both get the same properties, as they are one component. What a copy can't know is what came of them on the other cluster. So the definition says what each side shares:
 
 ```cue
-attributes: failover: share: {
+attributes: status: failover: share: {
 	host:   "\(context.output.status.writeService).\(context.namespace)"
 	folder: "\(context.name)-\(context.cluster)-\(context.failover.made)"
 }
 
+// and in the template
 if context.role == "copy" {
 	externalClusters: [{name: "primary", plugin: parameters: serverName: context.failover.primary.share.folder}]
 }
@@ -289,6 +292,8 @@ KubeVela can't stop a side it can't reach. If a region is cut off and not down, 
 | Switching the old side off through the cloud's API, which may work when the cluster doesn't answer | A step in the `failover` Operation, where somebody writes one |
 | A person decides | A switch that may lose data never starts by itself |
 
+**A hub restored from a backup** can have a record from before the last switch. If the cluster in charge doesn't answer just then, and the other side was never told of that switch, nothing contradicts the record, and KubeVela would make the old side a primary. Whoever restores a hub has to compare the clusters with the record before it is let loose.
+
 ## Failing Over and Back
 
 ```
@@ -313,9 +318,9 @@ $ vela cluster pool failover web --to us-east
 
 | | |
 | --- | --- |
-| **Who may** | Whoever may shrink the pool, as clusters go. An on-call person assumes a role for it |
+| **Who may** | Whoever may change the pool and shrink it, as clusters go. Agreeing to lose a component's writes takes updating its Application as well: those that the person may not are listed, and wait for somebody who may. An on-call person assumes a role for both |
 | **In a script** | `--yes` doesn't agree to losing writes. That takes `--accept-data-loss` |
-| **By itself** | Off, unless the pool sets `failoverAfter`. It then moves only if no cluster of the active place answers and a ready standby does, and it waits for a person where a component has a copy |
+| **By itself** | Off, unless the pool sets `failoverAfter`. It then moves only from `primary`, if no cluster there answers and a ready standby does, and it waits for a person where a component has a copy |
 | **Going back** | Always a person. The side that was lost is made again as a copy and catches up well before |
 | **Practising** | The same command, with both places there |
 
@@ -362,29 +367,32 @@ Whether the MySQL and Valkey addons can do the same is not looked into.
 | `spec.active` | `primary` | Where the pool should run. The command sets it. It is best left out of Git, as `replicas` is under an autoscaler |
 | `spec.failoverAfter` | unset: never | Fails over by itself after no cluster has answered for this long |
 | `status.active` | | Where it runs now. It differs from `spec.active` while it moves |
-| `status.failovers[]` | | For each place: ready, wanted, and what holds it up |
+| `status.places[]` | | For each place, `primary` too: ready, wanted, and what holds it up |
 
 The template of a failover needs a type of its own: `SpokeClusterSpec` has defaults, such as `mode: connect`, which the API server would fill into a partial one. Its clusters carry the label `clusterpool.core.oam.dev/failover: us-east`. Those of `primary` carry none, so adding `failovers` to a pool replaces nothing.
 
-**Topology policy:** `components[].copies`, 0 by default. **Application status:** in `placements[]`, `primary`, `term`, `copies[]` with how far behind each is, and what each side shares. **OperationTemplate:** `attach.hook.failover`, `attach.hook.failback`. **Steps:** `switch-roles`.
+**Topology policy:** `components[].copies`, 0 by default. **ComponentDefinition:** `attributes.status.failover`, with `share` and `status`. **Application status:** in `placements[]`, `clusters` has the primary's cluster, as today, beside `term`, `made`, `copies[]` with how far behind each is, `shared` and `switch`. **Application annotations**, by which somebody asks: `app.oam.dev/fail-over`, `app.oam.dev/accept-data-loss`, `app.oam.dev/rebuild-copy`, `app.oam.dev/set-primary`. **OperationTemplate:** `attach.hook.failover`, `attach.hook.failback`. **Steps:** `switch-roles`.
 
 ## Changes to Placement
 
-Three things in how pools and placement work today would stop a failover:
+Five things in how pools and placement work today would stop a failover:
 
 | # | Now | Needed |
 | --- | --- | --- |
 | 1 | A component may not leave a cluster that no longer suits it while there may be data there, and one that doesn't answer counts as having data. The deploy stops | In a lost region that refuses every Application. The rule below, for clusters that a failover closes |
 | 2 | Applications leave a pool's cluster only when it is removed | A state in which it is closed, and kept |
-| 3 | "Was never opened to Applications" is how a cluster is known to have no data | A closed one stays marked as opened before |
+| 3 | "Was never opened to Applications" is how a cluster is known to have no data | A closed one stays marked as opened before, and a standby counts as in use, since a copy may be on it |
+| 4 | A component is placed on clusters that have the labels its topology asks for | One with a copy stays where the record says, and its standby has no such labels |
+| 5 | A component that placement moves is deleted where it was, once it is up elsewhere | The old side of a switch becomes the copy, and is never deleted by itself |
 
 | On a cluster that a failover closes, a component that | |
 | --- | --- |
-| Has a copy | Has it take over |
+| Has a copy where the pool goes | Has it take over, before the cluster is closed |
+| Has a copy somewhere else | Stays, and is named |
 | Had no data there when last looked at | Moves |
 | Has data there and no copy, or was never looked at | Stays, and is named. The others still move |
 | Reads one that stays | Stays with it |
-| Runs on every cluster | Runs on the new ones. Its old copies are left until the old cluster answers |
+| Runs on every cluster | Runs on the new ones. What it has on the old one goes when that answers, or stays if it has data |
 | Has `startElsewhereAfter: never`, and its cluster doesn't answer | Stays: it must never run twice |
 
 `app.oam.dev/move-off` has one that stays go all the same, and it starts empty. `$(component.db.placements())` gives the primary only.
@@ -403,7 +411,7 @@ Three things in how pools and placement work today would stop a failover:
 | 7 | CLI and VelaUX | |
 | 8 | `failoverAfter` | |
 
-A cluster known not to answer has to be passed over at once before 4: each pass over an Application on one takes about 50 seconds today, all of it downtime here.
+A cluster known not to answer has to be passed over at once before 4: with one frozen cluster in the Cluster KEP's prototype, each pass over an Application on it took about 50 seconds, all of it downtime here.
 
 ## Alternatives
 
@@ -417,8 +425,11 @@ A cluster known not to answer has to be passed over at once before 4: each pass 
 
 ## Open Questions
 
-- The Application's whole workflow runs in a switch, as in every move. One that waits for an approval, or deploys to the lost region first, holds it up. Does a switch need a way round it?
-- A copy is only on the first failover. A pool that goes to the second leaves the component behind until a copy is made there.
+- [Building it](design/01-building-it.md#three-things-that-act) has roles change outside the Application's workflow, so that one that waits for an approval doesn't hold up a database. What goes with the component, or reads it, still follows by the workflow. Is that right for both?
+- There is one copy, on the first place that isn't the primary's. A pool that goes to another leaves the component where it is, named, until its copy was made there by hand.
+- Should an upgrade that replaces a cluster have a copy take over by itself? As drafted a person starts it, and the cluster is passed over until then.
+- Agreeing to a loss takes updating the Application, as `move-off` does today. Should it take more?
+- A component with a copy needs an Application with only one topology, and can't read others. Both could be lifted later, for more to get wrong.
 - Two pools that fail over together, one with the databases and one with what uses them.
 - Whether `copies` may name where they go, by labels.
 - Reading from a copy: `$(component.db.copies())`?

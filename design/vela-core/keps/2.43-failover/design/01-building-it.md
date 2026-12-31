@@ -2,19 +2,44 @@
 
 Everything here is **proposed**: no code exists. It fills in the [KEP](../README.md) to the point where it can be built, and names the code it starts from. That code is the [Cluster KEP](../../../kep-cluster-infrastructure.md)'s, at commit `bc007a88d` of the KubeVela branch it was built on. Where this page chooses something that the KEP leaves open, it says so.
 
+- [Three things that act](#three-things-that-act)
 - [Go types](#go-types)
 - [The pool's controller](#the-pools-controller)
-- [Placing copies](#placing-copies)
+- [Placing](#placing)
 - [Who is in charge](#who-is-in-charge)
+- [The roles pass](#the-roles-pass)
 - [The switch, step by step](#the-switch-step-by-step)
+- [What somebody asks for](#what-somebody-asks-for)
 - [Rendering a role](#rendering-a-role)
 - [The hooks](#the-hooks)
+- [A cluster known not to answer](#a-cluster-known-not-to-answer)
+- [Command line and VelaUX](#command-line-and-velaux)
 - [Rules that are easy to get wrong](#rules-that-are-easy-to-get-wrong)
 - [Messages](#messages)
 - [Settings](#settings)
 - [Where it goes in the code](#where-it-goes-in-the-code)
 - [Other KEPs](#other-keps)
 - [Tests](#tests)
+
+## Three Things That Act
+
+Most of what can go wrong here comes from two controllers both thinking that a database is theirs to move. So each thing has one owner:
+
+```mermaid
+flowchart LR
+    P["The pool's controller"] -->|"makes, opens, closes and<br/>shrinks clusters"| SC[("SpokeClusters")]
+    P -->|"writes hand-over-at on a cluster<br/>that is to be left"| SC
+    SC -->|"read"| R
+    R["The roles pass, in the<br/>Application's controller"] -->|"the only one that changes<br/>who is in charge, or where a copy is"| REC[("status.placements[]<br/>of the Application")]
+    REC -->|"read"| W
+    W["Placement, in a deploy step"] -->|"puts a component with copies<br/>where the record says, and nowhere else"| C["Clusters"]
+    R -->|"renders both sides"| C
+    H["Somebody"] -->|"annotations on the Application"| R
+```
+
+- **Placement never moves a component that has `copies`.** It places the primary once. From then on the record says where it is, whatever labels its cluster has or loses.
+- **The pool never touches a component that has `copies`.** It asks for it to be handed over, and closes the cluster when it has been.
+- **The roles pass runs in every pass over the Application, before its workflow, and doesn't wait for that.** A workflow that waits for an approval, or deploys to the lost region first, doesn't hold up a switch. What has no copy still moves by the workflow, as it does today.
 
 ## Go Types
 
@@ -31,8 +56,8 @@ Failovers []ClusterPoolFailover `json:"failovers,omitempty"`
 // +optional
 // +kubebuilder:default=primary
 Active string `json:"active,omitempty"`
-// FailoverAfter has the pool go to its first failover that is ready once no cluster of the active place has answered for this
-// long. Unset, it never does so by itself.
+// FailoverAfter has the pool leave its primary place for its first failover that is ready, once no cluster of the primary
+// place has answered for this long. Unset, it never does so by itself.
 // +optional
 // +kubebuilder:validation:XValidation:rule="duration(self) >= duration('1m')",message="must be 1m or longer"
 FailoverAfter *metav1.Duration `json:"failoverAfter,omitempty"`
@@ -82,11 +107,11 @@ On `ClusterPoolSpec`, so that the pool can't be sent somewhere it doesn't have:
 Status, and two member phases more:
 
 ```go
-// Active is the place the pool runs in. It differs from spec.active while it moves.
+// Active is the place the pool runs in. It differs from spec.active while it moves. Empty is primary.
 Active string `json:"active,omitempty"`
 // MovingSince is when it was told to go where spec.active says, while it is on its way.
 MovingSince *metav1.Time `json:"movingSince,omitempty"`
-// Places are how each place stands, primary first.
+// Places are how each place stands, primary first. A pool without failovers has none.
 // +listType=map
 // +listMapKey=name
 Places []ClusterPoolPlace `json:"places,omitempty"`
@@ -107,25 +132,26 @@ PoolMemberStandby ClusterPoolMemberPhase = "Standby"
 PoolMemberClosed ClusterPoolMemberPhase = "Closed"
 ```
 
-The KEP's API table calls the list `status.failovers`. `status.places` is proposed instead, since `primary` is in it as well: it becomes a standby like any other. `status.replicas` and the scale subresource go on counting the **active** place only, or an autoscaler outside KubeVela would count the standbys too.
+`status.replicas` and the scale subresource count the members of the place in **`spec.active`** only, or an autoscaler outside KubeVela would count the standbys too. During a move that is the new place.
 
 **`apis/core.oam.dev/v1alpha1/policy_types.go`**, in `ComponentClusters`:
 
 ```go
-// Copies is how many clusters keep a copy of the component, besides those it runs on. When it has to leave its cluster, a
-// copy takes over. It goes with maxClusters: 1, and with a type whose definition can keep a copy.
+// Copies is how many clusters keep a copy of the component, besides the one it runs on. It goes with maxClusters: 1, and with
+// a type whose definition can keep a copy.
 // +optional
 Copies *int `json:"copies,omitempty"`
 ```
 
-Only 0 and 1 are accepted to begin with. The field is a number so that more can be allowed later.
+Only 0 and 1 are accepted to begin with. The field is a number so that more can be allowed later. The same field goes into `vela-templates/definitions/internal/policy/topology.cue`, whose `components` list is closed.
 
 **`apis/core.oam.dev/common/types.go`**, in `ComponentPlacement`. `clusters` stays what it is, the cluster of the primary, so that everything which reads it today is right without a change:
 
 ```go
-// Term goes up each time another cluster comes to be in charge, and each time a copy is made again. It is 0 for a component without copies.
+// Term goes up each time another cluster comes to be in charge, and each time a copy is made. It is 0 for a component that
+// never had copies.
 Term int64 `json:"term,omitempty"`
-// Made is the term during which the primary was made. A copy that takes over keeps its own.
+// Made is the term in which the primary was made. A copy that takes over keeps its own.
 Made int64 `json:"made,omitempty"`
 // Copies are the clusters that keep a copy.
 Copies []ComponentCopy `json:"copies,omitempty"`
@@ -137,9 +163,9 @@ Switch *ComponentSwitch `json:"switch,omitempty"`
 
 type ComponentCopy struct {
 	Cluster string `json:"cluster"`
-	// Made is the term during which it was made, or last made again.
+	// Made is the term in which it was made, or last made again.
 	Made int64 `json:"made"`
-	// Follows is whether it was following the primary when last looked at.
+	// Follows is whether it was following the primary when that last answered. It isn't changed while the primary doesn't.
 	Follows bool `json:"follows"`
 	// ReceivedUpTo is the time of the last write that it has.
 	ReceivedUpTo *metav1.Time `json:"receivedUpTo,omitempty"`
@@ -154,10 +180,13 @@ type ComponentSwitch struct {
 	To   string `json:"to"`
 	// Term is the one it leads to.
 	Term int64 `json:"term"`
-	// Planned is whether From answered when the switch began. It doesn't change after that.
+	// Planned is whether From is to hand over. It can only go from true to false, when somebody agrees to go on without From.
 	Planned bool `json:"planned"`
-	// Phase is Demoting, then Promoting.
+	// Phase is Waiting, for the Operation that runs around it to get to its switch-roles step, then Demoting, then Promoting.
+	// +kubebuilder:validation:Enum=Waiting;Demoting;Promoting
 	Phase string `json:"phase"`
+	// HandoverBefore is what From gave at an earlier switch, if that was still there when this one began. It isn't taken for a new one.
+	HandoverBefore string `json:"handoverBefore,omitempty"`
 	// Handover is what From gave when it stopped.
 	Handover string `json:"handover,omitempty"`
 	// Operation is the one that runs around it, if any.
@@ -168,26 +197,78 @@ type ComponentSwitch struct {
 }
 ```
 
-**`apis/core.oam.dev/v2alpha1/operationtemplate_types.go`**, in `OperationHook`: `Failover *OperationFailover` and `Failback *OperationFailover`, both empty structs for now. The rule that a hook names one change becomes:
+How the numbers go, for one database:
+
+| What happens | `term` | Primary | Copy |
+| --- | --- | --- | --- |
+| It is placed on `eu` | 1 | `eu`, made 1 | |
+| A copy is made on `us` | 2 | `eu`, made 1 | `us`, made 2 |
+| `us` takes over | 3 | `us`, made 2 | `eu`, made 1 |
+| The one on `eu` is made again | 4 | `us`, made 2 | `eu`, made 4 |
+
+So no two that were ever made have the same `made`, and a folder or a slot named by it is never used twice.
+
+**`apis/core.oam.dev/common/types.go`**, in `Status`, which is `spec.status` of a definition and has `healthPolicy`, `customStatus` and `details`:
+
+```go
+// Failover is CUE that says what a component with copies shares with the other side, and how it stands. Only a
+// ComponentDefinition may have it.
+// +optional
+Failover string `json:"failover,omitempty"`
+```
+
+**`apis/core.oam.dev/v2alpha1`**. In `OperationHook`: `Failover *OperationFailover` and `Failback *OperationFailover`, both empty structs for now. The rule that a hook names one change becomes:
 
 ```go
 // +kubebuilder:validation:XValidation:rule="[has(self.migrate), has(self.remove), has(self.upgrade), has(self.failover), has(self.failback)].exists_one(given, given)",message="names one change: give migrate, remove, upgrade, failover or failback"
 ```
 
-and on the attachment: `failover` and `failback` need scope `Component` and `allowedComponentTypes`.
+On the attachment: `failover` and `failback` need scope `Component` and `allowedComponentTypes`. `OperationAttach.Once` is true for both, as such an Operation has one workflow, on the hub:
+
+```go
+func (a *OperationAttach) Once() bool {
+	return a.RunOnce || a.Failover() || (a.Removal() && a.Scope == OperationAttachScopeApplication)
+}
+```
+
+And in `OperationSpec`, beside `migration`, `removal`, `upgrade` and `pool`:
+
+```go
+// Failover is the switch that the Operation runs around. Only KubeVela writes it.
+// +optional
+Failover *OperationSwitch `json:"failover,omitempty"`
+
+type OperationSwitch struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Term    int64  `json:"term"`
+	Planned bool   `json:"planned"`
+	Back    bool   `json:"back,omitempty"`
+}
+```
 
 ## The Pool's Controller
 
-Today `Reconciler.keep` (`pkg/controller/clusterpool/controller.go`) reads the members, takes each a step further, works out one `desired`, and creates or picks some to go until there are that many. With places the same runs **once for each place**, over that place's members and with its own number:
+Today `Reconciler.keep` (`pkg/controller/clusterpool/controller.go`) reads the members, takes each a step further, works out one `desired`, and creates or picks some to go until there are that many. With places the same runs **once for each place**, over that place's members and with its own number. A pool without `failovers` has one place, and is as it was.
 
 | Place | `desired` |
 | --- | --- |
-| `spec.active`, whether it has got there or not | The pool's: `spec.replicas`, or what autoscaling came to |
-| The place it is leaving | As many as it has, until the move is over |
+| `spec.active` | The pool's: `spec.replicas`, or what autoscaling came to |
+| Any other that still has a member open to Applications: it is **being left** | As many as it has |
 | Any other failover | Its `replicas` |
-| `primary`, while the pool runs elsewhere | The `replicas` of the failover it runs in: 3 and 1 become 1 and 3 |
+| `primary`, while the pool runs elsewhere | The `replicas` of the failover in `spec.active`: 3 and 1 become 1 and 3 |
 
 A member belongs to the place its label `clusterpool.core.oam.dev/failover` names, or to `primary` with none. Everything that counts members (`stay`, `replace`, `pick`, `size`, `report`) is given one place's members instead of all, and `free` still looks at all of them, as an index is unique in the pool.
+
+**What else a move meets:**
+
+| | |
+| --- | --- |
+| Autoscaling | Its number stays at `status.desiredReplicas` from when `status.movingSince` is set until it is cleared. Then it measures the new place |
+| `/scale`, or `replicas` changed | Counts at once, for the new place |
+| A `ClusterRollout` | Passes over `Closed` members, as it does leaving ones. A member that answers and is in a rollout isn't closed until that is over. One that doesn't answer is |
+| `minClusters` of a component | Isn't asked before a member is closed: the new place has the pool's size by then. It is asked, as today, before one is deleted |
+| `deleteData` | Lets a standby or an emptied member go with data. A `Closed` member on which a component stays is never picked, whatever it says |
 
 **The template of a place** is made before anything else is worked out:
 
@@ -216,7 +297,7 @@ func templateFor(pool *v1beta1.ClusterPool, f *v1beta1.ClusterPoolFailover) (v1b
 
 The annotation that says which template a member was made from (`v1beta1.AnnotationPoolMemberTemplate`) holds the hash of the place's template. For `primary` that is the same value as today, so **adding `failovers` to a pool outdates no member**. A test has to hold it to that.
 
-A member of a failover is named `<prefix>-<failover>-<random>`. The prefix may be 40 characters today, and the whole has to stay a valid name, so the webhook refuses a prefix and a failover that come to more than 52 together.
+A member of a failover is named `<prefix>-<failover>-<random>`. `memberName` allows 40 characters before the random part, and that has to hold `<prefix>-<failover>`, since the name goes into a namespace's. The webhook refuses a longer one where `namePrefix` has no expression in it. Where it has, only `memberName` can tell, and the pool's message says so.
 
 ### The states of a member
 
@@ -229,122 +310,251 @@ stateDiagram-v2
     Standby --> Ready: the pool comes here<br/>placement labels put on
     Ready --> Closed: the pool leaves<br/>placement labels taken off
     Closed --> Ready: the pool turns around
-    Closed --> Standby: nothing of an Application is left
+    Closed --> Standby: nothing of an Application is left,<br/>but for copies
     Closed --> Leaving: more than the place keeps, and no data
-    Standby --> Leaving: more than the place keeps
+    Standby --> Leaving: more than the place keeps, and no data
     Leaving --> [*]
 ```
 
-- **Standby** runs the `join` Operations of the pool, as they are what makes a cluster ready, but `place` isn't called. A copy may be on it.
-- **Closed** takes the placement labels off as `leave` does today, and has the Applications that selected it placed again (`placeagain.Run`). It does **not** set a deletion timestamp, and does not run `beforeRemove`.
-- **`v1beta1.AnnotationPoolMemberPlaced` stays on a closed member.** It is how `Kept` and `advance` know that a cluster has had Applications, and so may have data. A new annotation, `clusterpool.core.oam.dev/standby-from`, holds since when it is closed.
+- **Standby** runs the `join` Operations of the pool, as they are what makes a cluster ready, but `place` isn't called. It gets the annotation `clusterpool.core.oam.dev/standby-at` and the label `clusterpool.core.oam.dev/standby: "true"`. The label goes when it is opened. A rollout strategy selects by it to take standbys first.
+- **A standby counts as in use.** A copy may be on it, and the pool can't know that in time. Today "never in use" is "has no `placed-at`", and such a member is deleted without a look. That becomes a function of both annotations, for `clusterdata.AtStake` and for the shortcut in `advance`:
 
-### Moving
+  ```go
+  // Used is whether something of an Application may be on sc: it was opened to them, or stood by, where copies go.
+  func Used(sc *v1beta1.SpokeCluster) bool {
+      return sc.Annotations[v1beta1.AnnotationPoolMemberPlaced] != "" || sc.Annotations[v1beta1.AnnotationPoolMemberStandby] != ""
+  }
+  ```
 
-`spec.active` differs from `status.active`. In each pass:
+  A standby with no claims on it goes as easily as before. One with a copy is held by the copy's claims, as any cluster with data is.
+- **Closed** keeps `placed-at`, sets no deletion timestamp, and runs no `beforeRemove`.
 
-1. Set `status.movingSince` if it is empty. It is cleared when `status.active` changes, and when `spec.active` is set back.
-2. Bring the new place up to `desired`. Open each of its members as it becomes ready.
-3. For each member of the old place:
-   - **It doesn't answer** (`status.unansweredSince` is set): close it as soon as one member of the new place is open.
-   - **It answers**: close it once the new place has `desired` ready, and no Application on it has a component whose copy is still to take over.
-4. Set `status.active` once every member of the old place is closed. From here on the old place has its standby size.
-5. Closed members are emptied by the Applications' own controllers, as anything placement moves is. One with nothing of an Application left becomes a standby, or goes if there are too many.
-
-Order matters in 3. A member that answers and is closed first leaves its Applications with nowhere to go, and `PlaceComponents` then stops their deploys.
-
-**Turning around** is `spec.active` set to where the pool still is by `status.active`. Members of that place that were closed are opened again, and those opened in the other place are closed by the same rules. There is no state to undo, as each pass works from the two fields and the members.
-
-**By itself**, with `failoverAfter`: when every member of the active place has had `status.unansweredSince` for that long, and a failover has a ready standby, the controller sets `spec.active` with an optimistic lock, and an event that says so. It doesn't where a component on the active place has a copy: it sets the pool's `status.message` instead. With no members at all in the active place it does nothing: a pool that is still being made isn't lost.
-
-## Placing Copies
-
-`PlaceComponents` (`pkg/policy/place_components.go`) already puts a component on `maxClusters` of the clusters that suit it and holds it there. Copies are placed after that, for the leader of each group:
-
-1. The primary's cluster is the recorded one, by [who is in charge](#who-is-in-charge), and not by rank.
-2. **Candidates** for a copy: where the primary's cluster is in a pool with `failovers`, the members of the first failover that are `Standby` or `Ready`. Otherwise the clusters in `suitable`, less the primary's.
-3. A candidate needs the planes the component needs (`withPlanes`), and the labels it asks for, less the pool's own `placementLabels`, which a standby doesn't have.
-4. The copy stays where it is recorded for as long as that is a candidate, or doesn't answer. Otherwise the least loaded is chosen, as for a primary.
-5. With no candidate the deploy goes on, and the condition `CopyKept` says why. A missing copy must not stop the component itself.
-
-`PlacementDecision` gets `Role string`, empty for a primary. It is part of a struct that is compared whole (`union` uses `slices.Contains`), so a copy and a primary in one cluster would count as two placements: `CheckClusterCounts` refuses what could lead to that, and `placer` checks it once more.
-
-Refused at admission, all in `CheckClusterCounts` but the last:
-
-| | Message |
-| --- | --- |
-| `copies` without `maxClusters: 1` | `copies of component orders-db goes with maxClusters: 1: with more, each cluster has the component itself` |
-| `copies` over 1 | `copies of component orders-db can't be more than 1` |
-| `copies` beside `with` | `component exporter goes where orders-db does, so it can't have copies` |
-| Two topologies that both send it somewhere | `component orders-db keeps a copy, so only one topology may place it: prod and staging both do` |
-| A type that can't | `component orders-db: type webservice can't keep a copy: its definition has no attributes.failover` |
-
-**`leaves`** is the function that refuses to have a component leave a cluster with data. It gets the KEP's table for a cluster in state `Closed`. It is asked before the switch is begun, and its answer for a component with a copy that follows is "takes over":
+**Closing a member** is the first part of `drain`, taken out into a function that both call: take the placement labels off, wait until cluster-gateway's record has lost them, stamp the time, run the Applications that have something there (`placeagain.Run`), and then `takeOff` what each left behind. Without that last part nothing would leave: a run removes nothing by itself. `takeOff` has to pass over what stays:
 
 ```go
-switch {
-case copied && copyFollows:      // the copy takes over: begins a switch
-case closed && withoutDataThere: // moves, as now
-case closed:                     // stays, is named in Staying, and stops nothing else
-default:                         // as now: refuses the deploy
+// staysOn is whether app's component is to stay on cluster: it is its place by the record, or that of its copy.
+func staysOn(app *v1beta1.Application, component, cluster string) bool {
+	return slices.ContainsFunc(app.Status.Placements, func(p common.ComponentPlacement) bool {
+		return p.Component == component && (slices.Contains(p.Clusters, cluster) ||
+			slices.ContainsFunc(p.Copies, func(c common.ComponentCopy) bool { return c.Cluster == cluster }))
+	})
 }
 ```
 
-`withoutDataThere` is `ComponentPlacement.WithoutData`. It is filled in by `lookForData` for components that may start elsewhere only, and has to be for every component that a topology places in a pool with `failovers`.
+On a cluster that doesn't answer all of this but `takeOff` is done at once, and that waits until it does.
+
+### Moving
+
+In each pass, after the members were read:
+
+1. `status.active` empty: if the pool has no members yet it becomes `spec.active`, and otherwise `primary`. So neither a new pool nor one from before this counts as moving.
+2. If `spec.active` differs from it, or another place is being left, set `status.movingSince` unless it is set.
+3. Bring the place in `spec.active` up to `desired`. Open each of its members as it becomes ready.
+4. For each open member of every other place:
+   - **It doesn't answer** (`status.unansweredSince`): write `hand-over-at` on it, and close it as soon as one member of the new place is open.
+   - **It answers**: once the new place has `desired` ready, write `hand-over-at`. Close it when no Application has a component whose primary is on it and whose copy is in the new place.
+5. Once no other place has an open member, set `status.active` to `spec.active` and clear `status.movingSince`. From here on the others have their standby sizes.
+
+`clusterpool.core.oam.dev/hand-over-at` is what the [roles pass](#the-roles-pass) waits for. It comes **before** the labels are taken off, and closing comes after the hand-over, so neither waits for the other. Order matters in 4 for a second reason: a member that answers and is closed first leaves its Applications with nowhere to go, and `PlaceComponents` then stops their deploys.
+
+**Turning around** is `spec.active` set back, or to a third place. There is no state to undo. The place in `spec.active` has `hand-over-at` taken off its members and closed ones opened again, and every other place with open members is being left, by the same rules. A switch that has got to `Promoting` is finished, and the component then has to be handed back as any other.
+
+**By itself**, with `failoverAfter`: only from `primary`, when every member there has had `status.unansweredSince` for that long and a failover has a ready standby. The controller sets `spec.active` with an optimistic lock, and an event says so. It doesn't where a component in the primary place has a copy: it sets `status.message` instead. With no members at all in the primary place it does nothing: a pool that is still being made isn't lost. From a failover it never moves by itself, back or on.
+
+**Changing `failovers`:**
+
+| Change | |
+| --- | --- |
+| One is added | Its standbys are made |
+| `replicas` lowered, or one removed that is neither in `spec.active` nor `status.active` | Its clusters go as in any smaller pool, and those with data stay and are named |
+| The one in `spec.active` or `status.active` removed | Refused: `failover us-east can't be removed while the pool runs there or moves` |
+| Renamed | Is one removed and another added |
+
+What can delete a cluster needs `delete` on `spokeclusters`, as today: `fleet.EffectOf` has `Deletes` true for a smaller or removed failover, a changed template of one, and any change of `active` of a pool with members.
+
+## Placing
+
+`PlaceComponents` (`pkg/policy/place_components.go`) is given the record through `Before.Was()`. Three rules are added, each for the leader of a group:
+
+| The component | Where it goes |
+| --- | --- |
+| Has `copies`, and a record | `clusters[0]` of the record, and nowhere else. Labels, planes, load, `leaves` and `givenUp` aren't asked |
+| Has `copies`, and no record | Chosen as today, among clusters that suit it and answer |
+| Has none, and is on a `Closed` cluster | By the table below |
+
+| On a `Closed` cluster, a component without a copy that | |
+| --- | --- |
+| Has no data there | Goes, as from any cluster that no longer suits it |
+| Has data there, or may have | Stays. Its cluster is added to what suits it, and to `staying`. The others still move |
+| Reads one that stays, in its own cluster | Stays with it, by `withRead` as today |
+| Runs on every cluster | Runs on the new ones, and by the two rows above leaves or stays on the old |
+| Has `startElsewhereAfter: never`, on a cluster that doesn't answer | Stays |
+
+- **"Has no data"** is asked of the cluster if it answers. If it doesn't, it is `WithoutData` of the record. `lookForData` fills that in for components that may start elsewhere only. It has to for every component that a topology places in a pool with `failovers`, and again in each pass over the Application, so that it is no older than the last resync.
+- `app.oam.dev/move-off` has one that stays go all the same.
+- **A cluster outside the topology's own.** A recorded, closed or standby cluster no longer has the labels that the topology selects by, so it isn't in `topology.at`. A placement for it is made with the topology's `namespace`, or the Application's. It counts as one of the topology's clusters for this component, for those `with` it, and for those that read it in their own cluster. Those go where the primary is, even if that is a standby. No other component does.
+- **`with` and readers follow by the workflow.** When a switch has ended, the roles pass has the Application's workflow run again (`placeagain.Run`), and that moves them.
+
+**At[]** of a deploy step has the primary, and the copies that the record has already. A copy's place is never in `Recorded.Clusters`, in what `withRead` sees, or in what the step waits for to become healthy. A record of a component with copies is written to the API server **before** the step dispatches anything of it: a step that would create one writes it, and asks to be run again.
+
+**`over`** (`application/placements.go`) puts what a deploy step recorded in place of what was there. For a component with a term it takes `term`, `made`, `copies`, `shared` and `switch` over from the old entry, and none of the copies' clusters becomes `leaving`, or `leaveClusters` would delete the old side. The entry is found by the component alone, so that renaming the topology keeps it.
+
+**Where a copy goes** is for the roles pass, by `policy.CopyFor`:
+
+1. If the primary's cluster is a member of a pool with `failovers`: the places other than the one it is in. First the pool's `spec.active`, then `primary`, then the failovers in order. The first of them with a candidate is taken. So a copy is made in the primary place once the pool runs elsewhere, which is what makes going back possible.
+2. Otherwise: the clusters that suit the component, less the primary's.
+3. A candidate is `Ready`, `Standby` or `Closed`, answers, isn't outdated or leaving, has the planes that the component needs (`withPlanes`), and the labels it asks for in `components[].clusterLabelSelector`.
+4. The one with the fewest components, then by name.
+5. A copy that is there stays there. It is made elsewhere only by `rebuild`.
+6. With no candidate the condition `CopyKept` says why. A missing copy never stops the component itself.
+
+### What is refused
+
+| | Where | Message |
+| --- | --- | --- |
+| `copies` without `maxClusters: 1` | `CheckClusterCounts` | `copies of component orders-db goes with maxClusters: 1: with more, each cluster has the component itself` |
+| `copies` over 1 | `CheckClusterCounts` | `copies of component orders-db can't be more than 1` |
+| `copies` beside `with` | `CheckClusterCounts` | `component exporter goes where orders-db does, so it can't have copies` |
+| The Application has a second topology policy | `CheckCopies` | `component orders-db keeps a copy, so the Application can have only one topology: prod and staging both place it` |
+| It reads another component in its own cluster, or depends on one | `CheckCopies` | `component orders-db keeps a copy, so it can't read orders-config, which isn't on the copy's cluster` |
+| A type that can't | `CheckCopies` | `component orders-db: type webservice can't keep a copy: its definition has no status.failover` |
+| It fails to render in either role | `CheckCopies` | `component orders-db can't be rendered as a copy: `, then the error |
+| The gate is off | `CheckCopies` | `copies needs the feature gate EnableComponentCopies` |
+
+`CheckClusterCounts` sees one topology, and runs at admission and as a step places. `CheckCopies` is new, needs the whole Application and its definitions, and runs in the Application's webhook and at the start of the roles pass, since definitions change under an Application.
+
+What a copy reads from Secrets or Configs has to be on both clusters. That is for a blueprint, or whoever makes them. KubeVela copies none.
 
 ## Who Is in Charge
 
-The record is `status.placements[]` of the Application: `clusters[0]` and `term`. The second one is on the component's workload in each cluster:
+The record is `status.placements[]` of the Application: `clusters[0]` and `term`. The second one is on each side's workload:
 
 | Annotation | |
 | --- | --- |
-| `app.oam.dev/failover-primary` | The cluster in charge when it was last rendered |
-| `app.oam.dev/failover-term` | The term then |
+| `app.oam.dev/failover-primary` | `clusters[0]` **of the record** when it was last rendered. During `Demoting` that is still `From`, although `From` is told in its context that `To` is the primary |
+| `app.oam.dev/failover-term` | `term` of the record then |
+
+`roles.Of(record, found)` in `pkg/oam/roles` is one pure function, used by the controller, the CLI and VelaUX. `found` has, for each cluster in the record or in the Application's trackers for this component, the two annotations, that there is nothing, or that it doesn't answer.
 
 ```mermaid
 flowchart TD
-    S["Before rendering orders-db"] --> A{"A record in the<br/>Application's status?"}
-    A -->|no| B{"An annotation on any<br/>cluster that answers?"}
-    B -->|no, and all answer| N["New: term 1, on the<br/>cluster placement chose"]
-    B -->|no, but one doesn't answer| X["Stop"]
+    S["Before rendering orders-db"] --> A{"An entry in<br/>status.placements?"}
+    A -->|no| B{"An annotation on<br/>any cluster?"}
+    B -->|"no, and all answer"| N["New: term 1, on the<br/>cluster placement chose"]
+    B -->|"no, but one doesn't answer"| X["Stop"]
     B -->|yes| X
+    A -->|"yes, with term 0"| O["copies was just added:<br/>its cluster is the primary, term 1"]
     A -->|yes| C{"The highest term<br/>on any object"}
     C -->|higher than the record| X
-    C -->|the same, but another cluster| X
-    C -->|the same, or lower| R["Render by the record"]
+    C -->|"the same, but another primary"| X
+    C -->|"the same, or lower"| R["Render by the record"]
     X --> M["Render neither side.<br/>Condition RolesKnown is False"]
 ```
 
 - **"Stop" changes nothing on any cluster.** Both sides go on as they last were, which is safe, as roles only ever change by being rendered.
 - **A cluster that doesn't answer isn't proof of anything.** With a record it is passed over. Without one it stops the render, since the primary may be there.
-- To go on, somebody says who is in charge: `vela failover set-primary <app> <component> --cluster <name>`, which writes the record with a term higher than any that was found.
-- The status subresource is written as a merge patch, which can't take an entry out of a list. The Application controller already writes the whole status when `placements` get shorter. `switch` going away needs the same.
+- **Rendering for a cluster that the record names in neither role is an error**, and never gives `primary`: a step that names clusters itself would otherwise make a second one.
+- To go on, somebody says who is in charge: [`set-primary`](#what-somebody-asks-for).
+- **What this can't see: a hub restored from a backup** that is older than the last switch, while the cluster in charge doesn't answer and the other one was never told. Its record then names the old side, and nothing contradicts it. Whoever restores a hub starts it with `EnableComponentCopies` off and compares first. `vela failover show` reads the clusters and says what each side has.
+
+## The Roles Pass
+
+`rolesPass` (`application/roles.go`, new) runs in every pass over an Application that has a component with a `term` or with `copies`, after its revision is settled and before its workflow. For each such component:
+
+| # | Step |
+| --- | --- |
+| 1 | Read the Application past the cache (`GetAPIReader`), and the SpokeClusters. Read both sides' objects from the clusters that answer |
+| 2 | `roles.Of`. If it says stop: set `RolesKnown` and leave the component out of everything that follows, the workflow too |
+| 3 | Evaluate `status.failover` on each side that answers. Update `shared`, `receivedUpTo`, `rebuild`, and, only if the primary answers, `follows` |
+| 4 | **A side that isn't as the record says** (its annotations are older, or name another primary) is rendered now, before anything else on that cluster. This is what stops a primary that comes back, however long after the switch |
+| 5 | If a switch is under way: [its next step](#the-switch-step-by-step). If there is a reason for one: begin it |
+| 6 | Otherwise: if a copy is wanted and there is none, the primary is healthy, says `canBeCopied` and has shared all it shares: choose its cluster, add it to the record with `term` + 1, and render it |
+| 7 | If something shared has changed, render the other side |
+
+- **A pass that writes the record does nothing after that.** It ends and comes back at once, so nothing is done by a record that isn't stored, and the status patch at the end of a pass can't undo it. The write is an `Update` of the status with the resourceVersion that was read. (A merge patch can't take an entry out of a list, or say that it was about the same object.)
+- **Rendering** is `reapplyComponents`, which applies a component outside the workflow today, for changed sources. It goes by `status.services`, which has no copy yet and may lack a side that is lost, so it takes the places from the record here. What it applies goes into the current ResourceTracker, so garbage collection knows both sides.
+- **State keeping passes over what the record has overtaken.** The tracker still has the lost side's manifest as a primary, and state keeping would apply that as soon as the cluster answers, ahead of step 4 of the next pass. `StateKeep` takes functions that leave resources out, as migrations use. One more leaves out each resource of a component with copies whose manifest has a `failover-primary` or `failover-term` other than the record's.
+- **An Application on which `app.oam.dev/publishVersion` is set**, or whose reconciliation is paused: the first has its roles pass all the same, by the revision it is pinned to. The second has none, and `CopyKept` says so.
+
+**What wakes it**, since nothing else would for minutes:
+
+| | |
+| --- | --- |
+| An annotation on the Application | Passes the controller's event filter already |
+| `hand-over-at` or `leaving-at` set or taken off, `unansweredSince` set or cleared, on a SpokeCluster | A new watch, mapped to the Applications whose `status.placements[]` has a term and names the cluster. The controller's filter for all its watches lets it through only if `applicationUpdateNeedsReconcile` passes other kinds on, which it does |
+| The Operation around the switch | The watch that migrations have |
+| A side that stops, starts or falls behind | Asked again after 5 seconds while a switch is under way, and after a minute otherwise. Clusters aren't watched |
+
+**Turning `copies` on** for a database that runs: its entry has `term` 0, so its cluster becomes the primary with `term` 1 and `made` 1. It is rendered with `context.failover` for the first time, which may have it write to another folder, and a copy is made only when it says that it can be copied from there.
+
+**Turning it off**, or a component or Application that goes: a switch under way is finished first. Then the copy is deleted with its data, as a component is that leaves a cluster, but **not while the primary's cluster doesn't answer**: the copy is then the only one to be had. `term` stays, and `context.failover` with no copies in it, or the primary would change its folder again.
 
 ## The Switch, Step by Step
 
-Each phase is **written to the status before it is acted on**, with the resourceVersion that was read, and past the cache (`GetAPIReader`). A restart of the controller goes on from the phase it finds, and every action is one that can be repeated.
+**There is a reason for a switch** when the primary's cluster has `hand-over-at` and the copy is in the place that the pool goes to, or when somebody asked for it by `app.oam.dev/fail-over`. That a cluster doesn't answer is no reason by itself. Nor is it that its cluster should be replaced: see [replacing a cluster](#replacing-a-cluster-with-a-database).
+
+**It may begin** when the copy `follows`, isn't marked `rebuild`, and its cluster answers. And:
+
+| The primary's cluster | |
+| --- | --- |
+| Answers | It begins as planned |
+| Doesn't answer, and somebody accepted the loss | It begins, not planned |
+| Doesn't answer, and nobody did | It doesn't. `TakeoverAgreed` is False, and says what would be lost |
+
+Each phase is **written before it is acted on**, and every action is one that can be repeated. A restart of the controller goes on from the phase it finds.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Demoting: it has to leave, and its copy follows.<br/>From answers: planned
-    [*] --> Promoting: From doesn't answer, and<br/>somebody agreed to the loss
+    [*] --> Waiting: a template has the hook
+    [*] --> Demoting: planned
+    [*] --> Promoting: not planned
+    Waiting --> Demoting: switch-roles runs, planned
+    Waiting --> Promoting: switch-roles runs, not planned
+    Waiting --> [*]: called off
     Demoting --> Promoting: stopped, and the handover is stored
-    Demoting --> [*]: called off, or From is lost:<br/>the term stays as it was
+    Demoting --> Promoting: somebody accepts the loss.<br/>planned becomes false
+    Demoting --> [*]: called off: From is the primary again
     Promoting --> [*]: To takes writes
 ```
 
-| Phase | What is rendered | Goes on when | If it fails |
+| Phase | What is rendered | Goes on when | If it doesn't |
 | --- | --- | --- | --- |
-| **Demoting** | `From` as `copy` with `failover.primary` = `To`. `To` is not touched | The definition reports `stopped` for `From`, with its `handover` | `From` stops answering: the switch goes back, and waits for somebody who agrees to a loss. It takes too long: see `CopyKept`, nothing is lost |
-| **Promoting** | The record changes first: `clusters` = `[To]`, `copies` = `[From]`, each with its own `made`, `term` + 1. Then `To` as `primary`, with the handover | `To` is healthy as a primary | It stays `Promoting`. It never goes back: `From` may be behind by now |
+| **Waiting** | Nothing changes | The Operation gets to `switch-roles` | As its `timeout` and `onTimeout` say |
+| **Demoting** | `From` as `copy`, with `failover.primary` = `To`. `To` is not touched | The definition says `stopped` for `From`, with a `handover` that isn't `handoverBefore`. A definition that never gives one is taken at `stopped` | After 10 minutes, or as soon as `From` stops answering, `TakeoverAgreed` becomes False and says why. It goes on trying. Nothing is lost, and nobody can write |
+| **Promoting** | The record changes first: `clusters` = `[To]`, `copies` = `[From]`, each with its own `made`, `term` + 1. Then `To` as `primary`, with the handover | `To` is healthy as a primary | It stays `Promoting`, and says what `To` says. It never goes back: `From` may be behind by now |
 
 - **Changing the record is the moment of the switch.** Before it `From` is in charge, after it `To`. There is no state in which the record names both or neither.
-- **Called off in `Demoting`**: `From` is rendered as `primary` again, with the same term.
-- **In `Promoting` with `planned` false** `From` isn't rendered at all while it doesn't answer. When it does, it is rendered as `copy` in the same pass that sees it, before anything else of that cluster.
-- **What reads the component** is rendered again once `To` is healthy, by the mechanism that re-renders readers of a component today (`component_reads.go`).
-- **`From` can't follow**: the definition reports `rebuild`. The copy is marked, and the component's condition says so. It is deleted, with its data, only when somebody runs `vela failover rebuild <app> <component>`, and then made as a new copy, with the present term as its `made`. It can be made again twice in one term. So **a rebuild raises the term as well**, without changing who is in charge, and no `made` is used twice in a cluster.
+- **Called off**, in `Waiting` or `Demoting`: when the reason is gone, as somebody took the annotation off or turned the pool around. `From` is rendered as `primary` again, with the same term. If `From` doesn't answer just then, that is done when it does.
+- **Going on without a `From` that answers.** A cluster can answer the hub and still not do as it is told: its nodes are down, or it refuses the hub. `accept-data-loss` then sets `planned` to false and goes to `Promoting`. `From` may still take writes, and the message says so.
+- **After `Promoting`**, `From` is told as soon as it answers, by step 4 of the roles pass. If the definition then says `rebuild`, the copy is marked, and nothing is deleted until somebody asks.
+- **When it ends**, `switch` is taken out, and the Application's workflow runs again for what goes with the component or reads it. Readers of its output that don't move are rendered again by `component_reads.go`, as after any change of it.
 
-**Agreeing to a loss** is an annotation on the Application, as leaving data behind is today with `app.oam.dev/move-off`: `app.oam.dev/fail-over: "orders-db/web-x7k2p@3"`, being the component, the cluster it leaves, and the term. With the term in it, the same annotation can't agree to a later switch. The CLI and VelaUX write it. The webhook lets nobody set it who may not update the Application, and records who did.
+### Replacing a cluster with a database
+
+A pool doesn't replace a cluster that has data on it, and a rollout passes over it. That stays so. With a copy, somebody takes these steps, and the pool does the rest:
+
+| # | | |
+| --- | --- | --- |
+| 1 | `vela failover shop orders-db` | The copy takes over. The old side follows it, and its data still holds the old cluster |
+| 2 | `vela failover rebuild shop orders-db` | The old side is deleted, and a copy is made on another cluster, as one that is outdated isn't a candidate. If the place has no other, the component is without a copy until the pool has made one |
+| 3 | | The old cluster has nothing on it now, and is replaced |
+
+Whether an upgrade should do this by itself is an [open question](../README.md#open-questions).
+
+## What Somebody Asks For
+
+All of it is annotations on the Application, as `app.oam.dev/move-off` is, so it takes `update` on the Application and nothing else. The controller never writes them. Each is a list with commas, of `<component>/<cluster>@<term>`. **The term is the record's at that time**, so an entry is good once: after the switch or rebuild it asked for, the term is higher, and it means nothing any more. The CLI and VelaUX write them, and take out entries whose term has passed.
+
+| Annotation | `cluster` is | Asks for |
+| --- | --- | --- |
+| `app.oam.dev/fail-over` | The one in charge | A switch. Taking it off calls it off |
+| `app.oam.dev/accept-data-loss` | The one in charge | Going on without what it has and the copy doesn't. It is no reason for a switch by itself |
+| `app.oam.dev/rebuild-copy` | The copy's | Deleting that copy with its data, and making one again. Refused while the primary isn't healthy |
+| `app.oam.dev/set-primary` | The one that is to be in charge | Writing the record anew, when `RolesKnown` is False. `@` is the highest term that was found on any cluster, or 0. The new record has one more |
+
+Example: `app.oam.dev/accept-data-loss: "orders-db/web-x7k2p@2"`. `roles.Asks` reads them. An entry that can't be read is refused at admission: `app.oam.dev/fail-over: "orders-db" has to be <component>/<cluster>@<term>`.
+
+**Failing over a pool** writes `spec.active`, and `accept-data-loss` on each Application with a component that would lose writes. The second needs `update` on that Application. The CLI asks beforehand, and lists those that the person may not change: their components wait for somebody who may, and the pool's other Applications don't.
 
 ## Rendering a Role
 
@@ -357,19 +567,44 @@ if cluster, ok := pkgmulticluster.ClusterFrom(ctx); ok && cluster != "" {
 }
 ```
 
-`Role` and `Failover` are set in the same place, and pushed into the CUE context by `pkg/cue/process`, with their keys in `keyword.go` beside `ContextCluster`. Every other caller that renders (dry run, `vela def render`, admission) gives `primary` and no `failover`, unless the component has `copies`: then admission renders it **once in each role**, so that a definition that fails as a copy is refused when it is applied and not in an emergency.
-
-**What a definition declares** is in `attributes`, where `customStatus` and `healthPolicy` are:
+`Role` and `Failover` are set in the same place, from the record, and pushed into the CUE context by `pkg/cue/process`, with their keys in `keyword.go` beside `ContextCluster`:
 
 ```cue
-attributes: failover: {
+context: role: "primary" | "copy"
+context: failover?: {
+	term: int
+	made: int                 // of the side that is rendered
+	planned?:  bool           // during a switch
+	handover?: string         // for To, in Promoting, if it was planned
+	primary: #Side
+	copies: [...#Side]
+}
+#Side: {
+	cluster:   string
+	namespace: string         // the topology's, or the Application's: the same on every side
+	made:      int
+	share: {...}              // {} until it has shared something
+}
+```
+
+`failover` is there for a component with a `term`. In `Demoting`, `From` is given `role: "copy"`, `To` as `primary` and itself in `copies`, although the record doesn't say so yet. Every other caller that renders (dry run, `vela def render`, `vela def test`) gives `primary` and no `failover`, unless the component has `copies`. Then admission renders it **once in each role**, with term 1 and nothing shared, so that a definition that fails as a copy is refused when it is applied and not in an emergency.
+
+**Traits** are rendered with the component they are on, in the same role. One whose template doesn't mention `context.role` isn't rendered for a copy: a backup schedule there would write into the primary's folder. Whether it does is read from the template's syntax tree, as `health.OutputsRead` does for outputs. A trait that patches the workload counts the same, so one that a copy needs has to mention it.
+
+**What a definition declares** is `attributes.status.failover`, beside `healthPolicy` and `customStatus`. As those are, it is written as CUE, and kept as a string in the ComponentDefinition's `spec.status.failover`:
+
+- `pkg/definition/ast/transformer.go`: a fourth path in `EncodeMetadata` and `DecodeMetadata`, so that `vela def apply` and `vela def get` convert it both ways. Without it `attributes` goes into the spec as it is, and is refused as a field that isn't there. Its own validator allows `share` and `status` and nothing else at the top.
+- As it is a string, **it can't use a `let` or a field of the template**. It has `context`, with `output` and `outputs` as they are on the cluster, and `parameter`, as the health policy has.
+- A definition that `extends` another takes its `failover` whole, unless it has one itself.
+
+```cue
+attributes: status: failover: {
 	// What the other side needs. Only strings, numbers and booleans.
-	share: {
-		folder: "\(context.name)-\(context.cluster)-\(context.failover.made)"
-	}
-	// How this side stands. Each is optional but follows.
+	share: [string]: string | number | bool
+	// How this side stands. Each is optional, and one that is left out is false.
 	status: {
-		follows:       bool    // a copy: it is receiving from the primary
+		canBeCopied?:  bool    // a primary: a copy can be made from it now
+		follows?:      bool    // a copy: it is receiving from the primary
 		receivedUpTo?: string  // a copy: RFC 3339
 		stopped?:      bool    // the old primary, once told: it takes no more writes
 		handover?:     string  // the old primary, once stopped
@@ -378,56 +613,80 @@ attributes: failover: {
 }
 ```
 
-`share` and `status` are evaluated with `context.output` and `context.outputs` as they are on the cluster, as the health policy is, and nothing they say is carried over when they can't be read. The values of `share` go through the check that keeps sensitive values out of `status.sources`.
+If it can't be evaluated, the last known values stay, and `CopyKept` says what is wrong. The values of `share` go through the check that keeps sensitive values out of `status.sources`. They may be 4 KiB for each side.
 
-**Postgres**, from what [the trials](02-trials.md) applied by hand. The parts the role changes:
+**Postgres**, from what [the trials](02-trials.md) applied by hand: the parts that the role changes. It is for a component with `copies`. Without them there is no `context.failover`, and the definition as it is today applies. It was evaluated with CUE 0.14.1 for each role and each phase, and **not** applied to a cluster:
 
 ```cue
-let me = "pg-\(context.cluster)"
-let archivedIn = "\(context.name)-\(context.cluster)-\(context.failover.made)"
-// The other side, once it has shared something.
-let others = [if context.role == "copy" {context.failover.primary}, for c in context.failover.copies {c}]
-let other = [for o in others if o.share != _|_ {o}][0]
-let archive = {name: "barman-cloud.cloudnative-pg.io", parameters: barmanObjectName: parameter.backup.objectStore}
+template: {
+	let me = "pg-\(context.cluster)"
+	let folder = "\(context.name)-\(context.cluster)-\(context.failover.made)"
+	let archive = {name: "barman-cloud.cloudnative-pg.io", parameters: barmanObjectName: parameter.backup.objectStore}
+	let login = {database: parameter.database, owner: parameter.owner, secret: name: parameter.secret}
+	// The other side: for a copy the primary, for the primary its copy. Only one that has shared its folder counts.
+	let sides = [if context.role == "copy" {[context.failover.primary]}, context.failover.copies][0]
+	let others = [for s in sides if s.share.folder != _|_ {s}]
 
-template: output: spec: {
-	plugins: [archive & {isWALArchiver: true, parameters: serverName: archivedIn}]
-	if context.role == "primary" {
-		bootstrap: initdb: {database: parameter.database, owner: parameter.owner, secret: name: parameter.secret}
-	}
-	if context.role == "copy" {
-		bootstrap: recovery: {source: "pg-\(other.cluster)", database: parameter.database, owner: parameter.owner, secret: name: parameter.secret}
-	}
-	if other != _|_ {
-		replica: {
-			self:   me
-			source: "pg-\(other.cluster)"
-			primary: [if context.role == "copy" {source}, me][0]
-			if context.failover.handover != _|_ {
-				promotionToken: context.failover.handover
+	output: {
+		apiVersion: "postgresql.cnpg.io/v1"
+		kind:       "Cluster"
+		metadata: name: context.name
+		spec: {
+			postgresql: parameters: archive_timeout: "30s"
+			plugins: [archive & {isWALArchiver: true, parameters: serverName: folder}]
+			if context.role == "primary" {
+				bootstrap: initdb: login
+			}
+			if context.role == "copy" {
+				bootstrap: recovery: login & {source: "pg-\(context.failover.primary.cluster)"}
+			}
+			if len(others) > 0 {
+				let other = "pg-\(others[0].cluster)"
+				replica: {
+					self:    me
+					source:  other
+					primary: [if context.role == "copy" {other}, me][0]
+					if context.failover.handover != _|_ {
+						promotionToken: context.failover.handover
+					}
+				}
+				externalClusters: [
+					{name: me, plugin:    archive & {parameters: serverName: folder}},
+					{name: other, plugin: archive & {parameters: serverName: others[0].share.folder}},
+				]
 			}
 		}
-		externalClusters: [
-			{name: me, plugin: archive & {parameters: serverName: archivedIn}},
-			{name: "pg-\(other.cluster)", plugin: archive & {parameters: serverName: other.share.folder}},
-		]
+	}
+	// What a copy is made from.
+	if context.role == "primary" {
+		outputs: base: {
+			apiVersion: "postgresql.cnpg.io/v1"
+			kind:       "Backup"
+			metadata: name: "\(context.name)-base-\(context.failover.made)"
+			spec: {cluster: name: context.name, method: "plugin", pluginConfiguration: name: archive.name}
+		}
 	}
 }
-attributes: failover: share: folder: archivedIn
-attributes: failover: status: {
-	stopped: context.output.status.demotionToken != _|_
-	if stopped {
-		handover: context.output.status.demotionToken
+attributes: status: failover: {
+	share: folder: "\(context.name)-\(context.cluster)-\(context.failover.made)"
+	status: {
+		if context.role == "primary" {
+			canBeCopied: *(context.outputs.base.status.phase == "completed") | false
+		}
+		stopped: context.output.status.demotionToken != _|_
+		if stopped {
+			handover: context.output.status.demotionToken
+		}
 	}
 }
 ```
 
-It is for a component with `copies`: without them there is no `context.failover`, and the definition as it is today applies. Four traps in it:
+Four traps in it:
 
-- `bootstrap` is read by CloudNativePG only when the database is made. A promoted copy is rendered with `initdb`, which it ignores. Making a new primary where a copy was wanted is the one mistake that this can't undo.
-- **Each side writes to a folder of its own**, the copy too, since it archives what it receives. The folder has to be a new one each time the side is made, or CloudNativePG refuses it ("Expected empty archive"), and must stay the same when a copy is promoted: whatever follows it reads from there. So it is named by the cluster and `made`, and not by the term alone.
-- `demotionToken` may still be there from an earlier switch. Whether CloudNativePG takes it away when the database is promoted again was not looked at, so a `stopped` that was true before the switch began must not count: KubeVela takes the handover only once it differs from the one it saw then.
-- `follows` is missing above because CloudNativePG has no field that says it. That is the first of the [trials still to do](02-trials.md#still-to-try).
+- `bootstrap` is read by CloudNativePG only when the database is made. A promoted copy is rendered with `initdb`, which it should ignore. Making a new primary where a copy was wanted is the one mistake that this can't undo.
+- **Each side writes to a folder of its own**, the copy too, since it archives what it receives. The folder has to be a new one each time the side is made, or CloudNativePG refuses it ("Expected empty archive"), and must stay the same when a copy is promoted: whatever follows it reads from there. So it is named by the cluster and `made`, and not by the term.
+- `demotionToken` may still be there from an earlier switch. Whether CloudNativePG takes it away when the database is promoted again was not looked at, which is what `handoverBefore` is for.
+- **`follows`, `receivedUpTo` and `rebuild` are missing above**, because CloudNativePG has no field that says them. That is the first of the [trials still to do](02-trials.md#still-to-try). Until it has an answer no copy `follows`, so this definition can keep a copy and never have it take over.
 
 ## The Hooks
 
@@ -438,32 +697,108 @@ They follow `hook.migrate`, which has the same shape: an Operation with one step
 | `#MigrateComponent` in `pkg/workflow/providers/operation/operation.cue` | `#SwitchRoles`, with `#do: "switch-roles"` |
 | `WithMigrateComponent`, `migrateComponentKey` | `WithSwitchRoles`, `switchRolesKey` |
 | `Migrating`, `Migrated` in `pkg/oam/operation/migration.go` | `Switching`, `Switched` in `pkg/oam/operation/failover.go` |
-| Waits until the component is healthy as its new type | Waits until the switch has left `Promoting` |
+| Waits until the component is healthy as its new type | Waits until the record has the switch's term and no `switch` |
 
-- The Operation is created when the switch would begin, in place of `Demoting`. `status.placements[].switch.operation` names it, with `phase` empty until its `switch-roles` step runs.
-- It is created once for a switch: its name is made of the Application, the component and the term it leads to, so a second pass finds it.
-- **It targets the component on the hub**, not in its cluster. The steps that act on a cluster name it, from `context.failover`.
-- `context.failover` in an Operation has `primary` (the old one), `copies`, `term`, `planned` and `back`. `handover` isn't there: it is stored by KubeVela only once the old side has stopped, in the middle of `switch-roles`.
-- `timeout` with `onTimeout: Continue` goes on with the roles alone. After `switch-roles` has begun neither has any effect on them.
+- The Operation is created as the switch begins, which is then in `Waiting` and names it. Its `switch-roles` step sets a condition `RolesMaySwitch` on the Operation, which the roles pass reads. The Operation's controller never writes to the Application.
+- Which template: for a switch with `back`, one with `hook.failback`, and with none of those, one with `hook.failover`. Otherwise `hook.failover`. It is picked as a migration's is, from `vela-system`. Two that match are an error, and the switch waits and says which.
+- It is created once for a switch: its name is made of the Application, the component and the term it leads to, as `MigrationName` makes one, so a second pass finds it.
+- **It runs once, on the hub** (`Once`), so it goes on although its component's cluster is gone. Where it is asked what component it targets, that is the one on `From` as the record has it. The steps that act on a cluster name it, from `context.failover`.
+- `context.failover` in an Operation is `spec.failover`: `from`, `to`, `term`, `planned` and `back`. The handover isn't there: KubeVela stores it only once the old side has stopped, in the middle of `switch-roles`. How a step's `if` reads the context is for KEP-2.15.
+- **It fails before `switch-roles`**: the switch stays in `Waiting`, and no role has changed. Somebody restarts or skips it, or calls the switch off. Skipping goes on with the roles alone, as `onTimeout: Continue` does when `timeout` is over.
+- **After `switch-roles` has begun**, how it ends has no effect on the roles.
+
+## A Cluster Known Not to Answer
+
+In the Cluster KEP's prototype, each pass over an Application that had something on a frozen cluster took about 50 seconds, one deadline after another. A switch takes several passes, and all of it is downtime.
+
+A pass reads the SpokeClusters once, at its start. For a cluster with `status.unansweredSince` nothing in that pass calls it:
+
+| | Instead |
+| --- | --- |
+| The roles pass, state keeping, garbage collection, `leaveClusters` | Leave it out. What is to be deleted there stays in the tracker |
+| The health of a component there | Unhealthy at once: `web-x7k2p hasn't answered since 10:42:34` |
+| A deploy step that places something there | Fails at once with that, and is tried again as a failed step is |
+
+One request to a cluster that is found not to answer in the middle of a pass marks it for the rest of that pass. The probe goes on asking, and clears `unansweredSince` by itself.
+
+## Command Line and VelaUX
+
+| Command | |
+| --- | --- |
+| `vela cluster pool failover <pool> --to <place>` | Moves the pool. `--to` may be left out if there is only one other place |
+| `vela failover <app> <component>` | Has its copy take over |
+| `vela failover show <app> [component]` | Both sides: role, term, whether the copy follows, up to when, what the record and each cluster say |
+| `vela failover cancel <app> <component>` | Takes `fail-over` off. After `Promoting` it is refused |
+| `vela failover rebuild <app> <component>` | Makes the copy again |
+| `vela failover set-primary <app> <component> --cluster <name>` | Says who is in charge |
+
+Flags of all but `show`: `--yes`, `--accept-data-loss`, `--dry-run`, `-o json|yaml`, `--wait`. Each shows the preview first, and asks. `--yes` alone doesn't agree to losing writes, or to deleting a copy: that takes `--accept-data-loss`. Exit codes are those of the other commands: 0 done, 1 failed, 2 used wrongly, 3 not permitted.
+
+**The preview** is one function, `fleet.MoveOf(ctx, pool, to)`, for the CLI, VelaUX and `-o json`:
+
+```go
+// Move is what a pool's going to another place would do.
+type Move struct {
+	Pool   string      `json:"pool"`
+	From   string      `json:"from"`
+	To     string      `json:"to"`
+	Places []MovePlace `json:"places"`
+	// Moves, TakesOver, Stays and WontFollow are components, each in one of them.
+	Moves      []MoveComponent `json:"moves,omitempty"`
+	TakesOver  []MoveComponent `json:"takesOver,omitempty"`
+	Stays      []MoveComponent `json:"stays,omitempty"`
+	WontFollow []MoveComponent `json:"wontFollow,omitempty"`
+	// LosesData is whether any of it needs accept-data-loss.
+	LosesData bool `json:"losesData"`
+}
+
+type MovePlace struct {
+	Name    string   `json:"name"`
+	Ready   int32    `json:"ready"`
+	Create  int32    `json:"create,omitempty"`
+	Silent  []string `json:"silent,omitempty"` // those that don't answer
+}
+
+type MoveComponent struct {
+	Application string       `json:"application"` // <namespace>/<name>
+	Component   string       `json:"component"`
+	From        string       `json:"from,omitempty"`
+	To          string       `json:"to,omitempty"`
+	LosesSince  *metav1.Time `json:"losesSince,omitempty"`
+	Reason      string       `json:"reason,omitempty"` // why it stays, or won't follow
+	// Allowed is whether the person who asks may update the Application. Where they may not, somebody else has to agree.
+	Allowed bool `json:"allowed"`
+}
+```
+
+**VelaUX** has the same by the same functions, and offers only what the person may do:
+
+| Page | |
+| --- | --- |
+| The pool | A table of Places: ready of desired, Active or Standby, and its message. `Fail Over` opens a dialog with the preview, and a box to tick for each loss that has to be agreed to. While it moves, `Turn Around` takes its place |
+| The pool's form | A Failovers section: name, Kept Ready, and what differs, in the form of the blueprint that it uses |
+| The application's component | Primary and Copy, each with its cluster, `Up to 10:42:07`, and `Fail Over`, `Make Again`. A banner for each condition that is False |
 
 ## Rules That Are Easy to Get Wrong
 
 | Rule | Why the obvious way fails |
 | --- | --- |
+| Only the roles pass moves a component with copies | Placement would move it for a lost label, and the pool with the cluster. Then two of them do |
+| `hand-over-at` comes before the labels are taken off | If closing waits for the switch, and the switch for closing, neither ever begins |
 | Roles come from the record, never from which cluster is up | A cluster that is cut off is up to those beside it |
 | No record and a cluster that doesn't answer: stop | "Nobody is in charge, so make one" starts a second, empty database |
-| Write the phase, then act | Acting first and crashing leaves a side that was changed, and nothing that says so |
+| Write the phase, end the pass, then act | Acting first and crashing leaves a side that was changed, and nothing that says so |
 | Read past the cache before the record is changed | Informers of different kinds aren't equally up to date: the Application can be older than the SpokeCluster that led here |
-| `planned` is settled when the switch begins | Asked again later it can change half way, and a handover that was given is dropped |
+| State keeping leaves out manifests that the record has overtaken | It would make the lost side a primary again the moment that it answers |
+| `follows` isn't changed while the primary doesn't answer | Nothing follows a primary that is gone. The copy would be refused just when it is needed |
 | `Promoting` never goes back | The new primary may have taken writes in the meantime |
-| A closed cluster keeps the annotation that it was opened | Without it, it counts as never used, and is deleted with its data |
+| A closed cluster keeps `placed-at`, and a standby has `standby-at` | Without either it counts as never used, and is deleted with its data |
 | `clusters` of a placement has the primary only | Everything that reads a component, `$(component.db.placements())` included, would otherwise get the copy's address too |
 | A copy isn't counted by `minClusters` or `maxClusters` | A component with `maxClusters: 1` would have its copy removed as one too many |
-| Garbage collection knows the copy | Resources in a cluster that isn't among the placements are what a component left, and are deleted: the deploy has to dispatch the copy in the same run as the primary |
+| The old side is never put into `leaving` | `leaveClusters` deletes what is there, with its data |
 | A copy's data holds its cluster, as a primary's does | A standby has claims on it. Shrinking a standby place has to pass over it |
 | Health of the Application counts the primary. A copy has its own condition | A lost region would otherwise make every Application there unhealthy after it had moved |
-| A component `with` a copied one, and its traits that don't read the role, are on the primary only | A backup schedule on the copy writes into the primary's folder |
-| A cluster known not to answer is passed over at once | Each pass over an Application on one waits about 50 seconds today, and a switch takes several |
+| Agreeing to a loss names the term | The same words would agree to the next switch as well |
 | Nothing shared is a credential | Whoever may read the Application reads its status |
 
 ## Messages
@@ -475,27 +810,32 @@ As they are to appear. In conditions the reason is in brackets.
 | Pool, `status.message` | `moving to us-east: 1 of 3 clusters ready` |
 | | `moving to us-east: web-x7k2p stays open until orders-db (shop/shop) has taken over` |
 | | `no cluster of primary has answered for 6m. It is not moved by itself: orders-db (shop/shop) has a copy that would lose writes` |
-| Pool, webhook | `alice may not delete spokeclusters in vela-system, and this moves the pool, which deletes clusters it leaves` |
+| A closed member | `closed: moving Applications off: shop/shop` |
+| | `closed, and kept: uploads (shop/shop) has data here` |
+| Pool, webhook | `this change can delete clusters of the pool, and alice may not delete spokeclusters in vela-system` |
 | | `failover us-east: spec.properties.cluster.region: ...`, then what is wrong, as for the pool's own template |
-| Application, condition `CopyKept` False (`NoCluster`) | `orders-db keeps no copy: no cluster of failover us-east of pool web is ready` |
-| (`NotFollowing`) | `orders-db: the copy on web-us-east-k4d9t doesn't follow web-x7k2p, so it won't take over` |
+| | `failover us-east: its clusters' names would begin with "my-long-pool-name-for-everything-us-east", which can be at most 40 characters` |
+| Application, condition `CopyKept` False (`NoCluster`) | `orders-db keeps no copy: no cluster of pool web outside its primary place is ready` |
+| (`NotReady`) | `orders-db keeps no copy yet: web-x7k2p can't be copied from until its first backup is complete`: the second half is the definition's `customStatus`, if it says anything |
+| (`NotFollowing`) | `orders-db: the copy on web-us-east-k4d9t doesn't follow web-x7k2p, so it can't take over` |
 | (`Rebuild`) | `orders-db: web-x7k2p can't follow web-us-east-k4d9t. It has to be made again, which deletes what is on it: vela failover rebuild shop orders-db` |
 | Condition `RolesKnown` False (`NoRecord`) | `orders-db: nothing says which cluster is in charge, and web-x7k2p, which may be, doesn't answer. Neither side is changed` |
 | (`Disagree`) | `orders-db: by the Application web-x7k2p is in charge at term 3, by its objects web-us-east-k4d9t at term 4. Neither side is changed` |
-| Deploy that waits for somebody | `orders-db is on web-x7k2p, which doesn't answer. Its copy on web-us-east-k4d9t can take over, without the writes since 10:42:07: vela failover shop orders-db` |
-| Preview, for the CLI and VelaUX | As in [failing over and back](../README.md#failing-over-and-back) |
+| Condition `TakeoverAgreed` False (`WouldLose`) | `orders-db: web-x7k2p doesn't answer. The copy on web-us-east-k4d9t can take over, without the writes since 10:42:07: vela failover shop orders-db --accept-data-loss` |
+| (`WontStop`) | `orders-db: web-x7k2p was told to stop 10m ago and hasn't. Going on without it may lose writes, and leaves it running: vela failover shop orders-db --accept-data-loss` |
+| (`Elsewhere`) | `orders-db stays on web-x7k2p: its copy is in us-east, and the pool moves to us-west` |
 
 ## Settings
 
 | | |
 | --- | --- |
-| Feature gates | None for pools: a pool without `failovers` is as it was. `EnableComponentCopies`, off by default, for `copies`: with it off the topology's webhook refuses the field |
-| Labels | `clusterpool.core.oam.dev/failover` on SpokeClusters. The controller carries it over to cluster-gateway's record, as it does their other labels |
-| Annotations | `clusterpool.core.oam.dev/standby-from` (SpokeCluster), `app.oam.dev/failover-primary` and `app.oam.dev/failover-term` (workloads), `app.oam.dev/fail-over` (Application) |
-| Conditions | `CopyKept`, `RolesKnown` (Application). Neither appears until it is first False, as `EnoughClusters` |
-| Webhooks | No new ones. ClusterPool's (`/validating-core-oam-dev-v1beta1-clusterpools`) checks the merged templates, and asks for `delete` on `spokeclusters` when `active` changes |
+| Feature gates | None for pools: a pool without `failovers` is as it was. `EnableComponentCopies`, off by default, for `copies`. With it off the field is refused, and Applications that have it have no roles pass and no deploy of that component |
+| Labels | On SpokeClusters: `clusterpool.core.oam.dev/failover`, `clusterpool.core.oam.dev/standby`. Both are read from the SpokeCluster only. Labels with an `oam.dev` domain never get to cluster-gateway's record (`reservedLabel` in `spokecluster/connect.go`), so a topology can't select by them |
+| Annotations | On SpokeClusters: `clusterpool.core.oam.dev/standby-at`, `clusterpool.core.oam.dev/hand-over-at`. On workloads: `app.oam.dev/failover-primary`, `app.oam.dev/failover-term`. On Applications: the four that [somebody asks by](#what-somebody-asks-for) |
+| Conditions | `CopyKept`, `RolesKnown`, `TakeoverAgreed` (Application). None appears until it is first False, as `EnoughClusters` |
+| Fixed times | A switch asks again after 5 s, and says that it is stuck after 10 minutes. A copy is looked at every minute |
+| Webhooks | No new ones. ClusterPool's (`/validating-core-oam-dev-v1beta1-clusterpools`) checks the merged templates, names, and removed failovers. The Application's has `CheckCopies`, and the form of the annotations |
 | RBAC | Nothing new for the controllers. `vela-core` already reads SpokeClusters and patches Applications |
-| Commands | `vela cluster pool failover <pool> --to <place>`, `vela failover <app> <component>`, `vela failover rebuild`, `vela failover set-primary`. Flags `--yes`, `--accept-data-loss`, `--dry-run`, `-o json` |
 
 ## Where It Goes in the Code
 
@@ -504,19 +844,23 @@ In the order to build it. Each row is a commit or a few, starting with failing t
 | # | Files | What |
 | --- | --- | --- |
 | 1 | `apis/core.oam.dev/v1beta1/clusterpool_types.go`, `pkg/controller/clusterpool/places.go` (new), `controller.go`, `size.go`, `update.go`, `inplace.go` | Places, the merged template, standbys |
+| | `pkg/oam/clusterpool/member.go` (`Used`), `pkg/oam/clusterdata/clusterdata.go` (`AtStake`) | A standby counts as in use |
 | | `pkg/oam/fleet/pool.go` (`EffectOf`, `Members`) | What a change to a pool does, for the webhook and previews. It has to know places, or a changed `active` looks harmless |
 | | `pkg/webhook/core.oam.dev/v1beta1/clusterpool/clusterpool.go` | Each merged template checked. It isn't today: only the CRD's rules check a template |
-| 2 | `pkg/controller/clusterpool/move.go` (new), `pkg/oam/clusterpool/member.go` (`Closed`, `Standby` beside `Leaving`) | Moving a pool |
-| | `pkg/policy/place_components.go` (`leaves`), `application/placements.go` (`lookForData`) | The rule for a closed cluster |
-| 3 | `apis/core.oam.dev/v1alpha1/policy_types.go`, `apis/core.oam.dev/common/types.go` | `copies`, and the record |
-| | `pkg/policy/copies.go` (new), `cluster_counts.go` | Where copies go, and what is refused |
-| | `pkg/oam/roles/` (new) | Who is in charge: one pure function of the record and the annotations, used by the controller, the CLI and VelaUX |
-| | `pkg/cue/process/`, `application/generator.go`, `pkg/appfile/` | `context.role`, `context.failover`, `attributes.failover` |
-| 4 | `application/switch.go` (new), called where `leaveClusters` is | The phases |
-| | `pkg/multicluster/`, `application/dispatcher.go` | Passing over a cluster known not to answer |
-| 5 | `pkg/oam/operation/failover.go`, `v2alpha1/operation/failover.go`, `providers/operation/`, a `switch-roles` step definition in `vela-templates/definitions/internal/workflowstep/` | The hooks |
+| 2 | `pkg/controller/clusterpool/move.go` (new), `controller.go` (`drain`, taken apart) | Moving a pool |
+| | `pkg/controller/clusterblueprint/follower.go` | Closed and standby members don't count, as leaving ones don't: the pool sees to them |
+| | `pkg/policy/place_components.go`, `application/placements.go` (`lookForData`) | A component on a closed cluster |
+| 3 | `apis/core.oam.dev/v1alpha1/policy_types.go`, `apis/core.oam.dev/common/types.go`, `vela-templates/definitions/internal/policy/topology.cue` | `copies`, the record, `status.failover` |
+| | `pkg/policy/copies.go` (new: `CheckCopies`, `CopyFor`), `cluster_counts.go`, `place_components.go`, `application/placements.go` (`over`) | Where copies go, what is refused, and placement that keeps to the record |
+| | `pkg/oam/roles/` (new: `Of`, `Asks`) | Who is in charge, and what somebody asked for |
+| | `pkg/definition/ast/transformer.go`, `pkg/cue/definition/health/` | `status.failover`, converted and evaluated |
+| | `pkg/cue/process/`, `application/generator.go`, `pkg/appfile/` | `context.role`, `context.failover`, and traits that don't mention the role |
+| | `application/roles.go` (new), `application_controller.go` (called before the workflow; the new watch), `pkg/resourcekeeper/statekeep.go` | The roles pass, but for the switch |
+| 4 | `application/switch.go` (new) | The phases |
+| | `pkg/multicluster/`, `application/dispatcher.go`, `pkg/resourcekeeper/` | Passing over a cluster known not to answer |
+| 5 | `apis/core.oam.dev/v2alpha1/`, `pkg/oam/operation/failover.go`, `v2alpha1/operation/failover.go`, `providers/operation/`, a `switch-roles` step definition in `vela-templates/definitions/internal/workflowstep/` | The hooks |
 | 6 | catalog: the `cloudnative-pg` addon's `cluster` definition | Postgres |
-| 7 | `references/cli/cluster_pool_failover.go`, `references/cli/failover.go`; VelaUX `pages/ClusterInfra` (pool page), the application page | Preview first, then the change |
+| 7 | `pkg/oam/fleet/move.go` (`MoveOf`), `references/cli/cluster_pool_failover.go`, `references/cli/failover.go`; VelaUX `pages/ClusterInfra` (pool page), the application page | Preview first, then the change |
 | 8 | `pkg/controller/clusterpool/move.go` | `failoverAfter` |
 
 Two compilers have to know a changed CueX provider: `pkg/cue/cuex/compiler.go` and `pkg/workflow/providers/compiler.go`. After the types change: `make manifests` and `make generate`. The CRDs in a cluster have to be applied by hand on an upgrade, as Helm doesn't update them.
@@ -525,22 +869,24 @@ Two compilers have to know a changed CueX provider: `pkg/cue/cuex/compiler.go` a
 
 | KEP | At the seam |
 | --- | --- |
-| [Cluster infrastructure](../../../kep-cluster-infrastructure.md) | This changes its pools and its placement, by [the three points](../README.md#changes-to-placement). Its rule that a pool never deletes a cluster with data stays as it is |
+| [Cluster infrastructure](../../../kep-cluster-infrastructure.md) | This changes its pools and its placement, by [what the KEP lists](../README.md#changes-to-placement). Its rule that a pool never deletes a cluster with data stays as it is |
 | [2.15 Operations](../../2.15-operations/README.md) | Owns hooks and the Operation's life. This adds two hooks and one step. How a step's `if` reads `context.failover` is for that KEP |
 | 2.36 Projects and Tenants | A Tenant's destinations select clusters by `placementLabels`, which a standby lacks. **Proposed: whoever may use the active place of a pool may keep copies on its standbys.** To be agreed there |
-| 2.37 Access model | Moving a pool takes `delete` on its clusters. Failing one component over takes what updating the Application does. A role that has only these two is what an on-call person assumes |
+| 2.37 Access model | Moving a pool takes `update` on it and `delete` on its clusters. Failing one component over, and agreeing to a loss, takes `update` on the Application. A role that has only these is what an on-call person assumes |
 | 2.40 Compositions | A component that is a composition can't keep a copy to begin with |
 
 ## Tests
 
 | # | Where | What it holds to |
 | --- | --- | --- |
-| 1 | `clusterpool/places_test.go` | Adding `failovers` outdates and replaces nothing. Each way a template is merged. A changed template reaches both places. Autoscaling counts the active place only |
-| 2 | `clusterpool/move_test.go`, a table of (answers or not) × (ready or not) × (has data or not), over fake SpokeClusters | Nothing is closed before there is somewhere to go. A closed cluster with data survives any number of passes. Turned around at each step, the pool ends as it began |
-| 2 | `pkg/policy/place_components_test.go` | In a lost place `website` moves and `uploads` stays, in one Application, and the deploy doesn't stop |
-| 3 | `pkg/oam/roles/roles_test.go` | Every branch of [who is in charge](#who-is-in-charge). A property test: for any record and any set of annotations, at most one cluster is given `primary` |
-| 3 | `vela def test` on a small definition that only prints its role | The context, and that a type without `attributes.failover` is refused |
-| 4 | `application/switch_test.go`, with the controller stopped after every write | From any point it ends with one primary. The record never names a cluster that wasn't told |
+| 1 | `clusterpool/places_test.go` | Adding `failovers` outdates and replaces nothing. Each way a template is merged. A changed template reaches both places. Autoscaling counts the active place only. A standby with a claim outlives a changed template |
+| 2 | `clusterpool/move_test.go`, a table of (answers or not) × (ready or not) × (has data or not), over fake SpokeClusters | Nothing is closed before there is somewhere to go. A closed cluster with data survives any number of passes. Turned around at each step, or sent to a third place, the pool ends as it should. A pool from before this doesn't move |
+| 2 | `pkg/policy/place_components_test.go` | In a lost place `website` moves and `uploads` stays, in one Application, and the deploy doesn't stop. A component with copies never moves, whatever labels change |
+| 3 | `pkg/oam/roles/roles_test.go` | Every branch of [who is in charge](#who-is-in-charge). A property test: for any record and any set of annotations, at most one cluster is given `primary`. A stale annotation asks for nothing |
+| 3 | `application/roles_test.go` | A deploy, a renamed topology and a changed property keep `term`, `copies` and `shared`. An overtaken manifest isn't kept in state |
+| 3 | `vela def test` on a small definition that only prints its role; a round trip through `vela def get` | The context, that a type without `status.failover` is refused, and that it is stored |
+| 4 | `application/switch_test.go`, with the controller stopped after every write | From any point it ends with one primary. The record never names a cluster that wasn't told. `From` that returns during the switch, and an hour after it, is told before anything else |
+| 2, 4 | An envtest with both controllers, and a pool move with a copied component | The pool's closing and the switch don't wait for each other |
 | 5 | `test/e2e-test` | The Operation runs once for a switch, and a failed one changes no roles |
 | 6 | A live run, as below | Every acknowledged write is counted |
 
@@ -550,8 +896,10 @@ Two compilers have to know a changed CueX provider: `pkg/cue/cuex/compiler.go` a
 | --- | --- | --- |
 | a | Nothing, for ten minutes, with the hub stopped for five | The copy refuses writes throughout |
 | b | `docker kill` the primary's cluster, then fail over | Lost: no more than was not archived yet, and the preview's time is right |
-| c | Start it again | It takes writes until the hub gets through, and never after. Its status asks for a rebuild |
-| d | Rebuild, then fail back | Nothing lost |
+| c | Start it again, once during the switch and once an hour after it | It takes writes until the hub gets through, and never after. Its status asks for a rebuild |
+| d | Rebuild, then fail back | Nothing lost, and the pool is as it was before b |
 | e | Cut the network and not the cluster (`docker network disconnect`) | As b, and the warning about visitors is shown |
 | f | Stop the hub in each phase of a switch, and start it | One primary at the end |
 | g | Delete the Application's status in the middle | Neither side changes, and `RolesKnown` is False |
+| h | Change the pool's template with a copy on the standby | The standby stays, and says that it has data |
+| i | Fail over with both places up, and turn around half way | Nothing lost, and one primary |
