@@ -77,6 +77,24 @@ spec:
                         entry. Once that revision's workflow has finished, a root entry from
                         an earlier one is a placement the topology no longer names.
                       type: string
+                    asks:
+                      description: |-
+                        Asks are the placements asking for a hub-only part, each with the
+                        inputs it asks with; the part changes only once they all agree, and
+                        goes with the last of them.
+                      items:
+                        description: CompositionAsk is one placement asking for a
+                          hub-only part.
+                        properties:
+                          cluster:
+                            type: string
+                          inputHash:
+                            type: string
+                        required:
+                        - cluster
+                        - inputHash
+                        type: object
+                      type: array
                     children:
                       description: Children are the inner parts, in the order they
                         were made.
@@ -84,6 +102,11 @@ spec:
                         description: CompositionChild is an inner part a composition
                           asked for.
                         properties:
+                          hubOnly:
+                            description: |-
+                              HubOnly is whether the part runs once at the hub, shared by every
+                              placement of this composition, rather than in this one.
+                            type: boolean
                           name:
                             type: string
                           outputs:
@@ -298,6 +321,11 @@ spec:
                       description: |-
                         Path names the run: the component's name, then each inner part's
                         name, joined by "/".
+                      type: string
+                    placementsHash:
+                      description: |-
+                        PlacementsHash is the hash of context.placements as the part's last
+                        #apply read it, so a change in another placement runs #apply again.
                       type: string
                     properties:
                       description: 'Properties are the inputs #apply last ran with,

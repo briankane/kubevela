@@ -197,7 +197,7 @@ func (e *Engine) waiting(plan *callmode.Plan) []string {
 		}
 		leaf := true
 		for _, c := range entry.Children {
-			if child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster); child != nil && !child.Settled {
+			if child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(&entry, c)); child != nil && !child.Settled {
 				leaf = false
 			}
 		}
@@ -399,7 +399,7 @@ func unsettledAnywhere(store Store, root *v1beta1.CompositionEntry) bool {
 		return true
 	}
 	for _, c := range root.Children {
-		if child := store.Get(root.Path+"/"+c.Name, root.Cluster); child != nil && unsettledAnywhere(store, child) {
+		if child := store.Get(root.Path+"/"+c.Name, clusterOf(root, c)); child != nil && unsettledAnywhere(store, child) {
 			return true
 		}
 	}

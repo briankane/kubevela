@@ -54,6 +54,9 @@ type run struct {
 	waiting     bool
 	waitMessage string
 	conflicts   []Conflict
+	// placements is context.placements, nil for a template that doesn't
+	// read it.
+	placements map[string]any
 	// backoff collects the waits APIs asked this run's calls for.
 	backoff callmode.Backoff
 	// err is a Store failure inside a call, which fails the reconcile.
@@ -87,11 +90,25 @@ func (r *run) Component(ctx context.Context, in *compprovider.ComponentParams) (
 		r.mu.Unlock()
 		return nil, fmt.Errorf("#Component %q is asked for twice", name)
 	}
+	hubOnly := in.Params.HubOnly
+	for _, c := range r.entry.Children {
+		if c.Name == name && c.HubOnly != hubOnly {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("%s: hubOnly can't change on a part that exists; stop asking for it first", name)
+		}
+	}
 	r.results[name] = &nodeResult{}
-	r.children = append(r.children, v1beta1.CompositionChild{Name: name, Type: in.Params.Type, Outputs: in.Params.Outputs})
+	r.children = append(r.children, v1beta1.CompositionChild{Name: name, Type: in.Params.Type, Outputs: in.Params.Outputs, HubOnly: hubOnly})
 	r.mu.Unlock()
 
-	res, err := r.e.reconcile(ctx, r.entry.Path+"/"+name, in.Params.Type, in.Params.Properties, in.Params.Outputs, r.placement)
+	path := r.entry.Path + "/" + name
+	var res *nodeResult
+	var err error
+	if hubOnly {
+		res, err = r.e.askHub(ctx, path, in.Params.Type, in.Params.Properties, in.Params.Outputs, r.placement.Cluster)
+	} else {
+		res, err = r.e.reconcile(ctx, path, in.Params.Type, in.Params.Properties, in.Params.Outputs, r.placement)
+	}
 	if err != nil {
 		r.mu.Lock()
 		r.err = err
@@ -271,6 +288,9 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 	}
 	if entry.CreateKey != "" {
 		c["createKey"] = entry.CreateKey
+	}
+	if r.placements != nil {
+		c["placements"] = r.placements
 	}
 	if o := contextObserved(mapOf(entry.Observed)); o != nil {
 		c["observed"] = o

@@ -284,6 +284,11 @@ package composition
 		// outputs names what a plain component passes on, each read from its
 		// live objects as an Application component's outputs are.
 		outputs?: [...{name: string, valueFrom: string}]
+		// hubOnly runs the component once at the hub, in the Application's
+		// namespace, shared by every placement of this composition. It
+		// changes only once every placement asks for it with the same
+		// properties, and its #delete runs when the last of them stops.
+		hubOnly: *false | bool
 	}
 	$returns: {
 		settled?: bool

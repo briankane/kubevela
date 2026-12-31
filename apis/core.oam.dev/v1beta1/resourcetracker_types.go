@@ -222,6 +222,19 @@ type CompositionEntry struct {
 	// Orphan is whether the drift policy the part last ran under keeps what
 	// it made when it goes: its records are dropped and #delete never runs.
 	Orphan bool `json:"orphan,omitempty"`
+	// Asks are the placements asking for a hub-only part, each with the
+	// inputs it asks with; the part changes only once they all agree, and
+	// goes with the last of them.
+	Asks []CompositionAsk `json:"asks,omitempty"`
+	// PlacementsHash is the hash of context.placements as the part's last
+	// #apply read it, so a change in another placement runs #apply again.
+	PlacementsHash string `json:"placementsHash,omitempty"`
+}
+
+// CompositionAsk is one placement asking for a hub-only part.
+type CompositionAsk struct {
+	Cluster   string `json:"cluster"`
+	InputHash string `json:"inputHash"`
 }
 
 // CompositionDriftHold stops correcting a run another writer keeps changing:
@@ -285,6 +298,9 @@ type CompositionChild struct {
 	// OutputsHash is the hash of the outputs this part last passed on
 	// through #apply, so a change to them runs #apply again.
 	OutputsHash string `json:"outputsHash,omitempty"`
+	// HubOnly is whether the part runs once at the hub, shared by every
+	// placement of this composition, rather than in this one.
+	HubOnly bool `json:"hubOnly,omitempty"`
 }
 
 // ManagedResource define the resource to be managed by ResourceTracker

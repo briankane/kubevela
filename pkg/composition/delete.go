@@ -121,7 +121,7 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	}
 	for i := len(entry.Children) - 1; i >= 0; i-- {
 		held := len(res.Held)
-		if err := e.delete(ctx, path+"/"+entry.Children[i].Name, cluster, res); err != nil {
+		if err := e.deleteChild(ctx, entry, entry.Children[i], res); err != nil {
 			return err
 		}
 		if len(res.Held) > held {
@@ -182,6 +182,15 @@ func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(c
 	return e.Store.Remove(ctx, path, cluster)
 }
 
+// deleteChild deletes entry's child c, or, for a hub-only part, stops
+// entry's placement asking for it.
+func (e *Engine) deleteChild(ctx context.Context, entry *v1beta1.CompositionEntry, c v1beta1.CompositionChild, res *DeleteResult) error {
+	if c.HubOnly {
+		return e.leaveHub(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
+	}
+	return e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
+}
+
 // remove drops a deleted part's entry, and the Secrets its runs wrote.
 func (e *Engine) remove(ctx context.Context, entry *v1beta1.CompositionEntry) error {
 	if err := e.deleteSecrets(ctx, entry); err != nil {
@@ -222,6 +231,7 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 		return nil, deletePolicy{}, nil
 	}
 	r := newRun(e, entry, Placement{Cluster: entry.Cluster, Namespace: entry.Namespace})
+	r.placements = e.placementsFor(def, entry.Path)
 	v, runErr := e.run(ctx, r, def, "#delete", mapOf(entry.Properties), entry)
 	if r.err != nil {
 		return nil, deletePolicy{}, r.err

@@ -440,11 +440,20 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	// waited is whether that #apply waited itself, as on an operation it
 	// started: there is nothing for #read to find yet.
 	waited := false
-	if entry.InputHash != hash || !entry.Settled {
+	// A template reading context.placements runs #apply again when what it
+	// read there changed.
+	placements := e.placementsFor(def, entry.Path)
+	placementsHash := ""
+	if placements != nil {
+		placementsHash = hashOf(placements)
+	}
+	if entry.InputHash != hash || !entry.Settled || entry.PlacementsHash != placementsHash {
 		if err := e.keepCreateKey(ctx, entry, def); err != nil {
 			return nil, err
 		}
 		r := newRun(e, entry, p)
+		r.placements = placements
+		entry.PlacementsHash = placementsHash
 		adopt := e.Drift.adopting(entry)
 		v, runErr := e.run(ctx, r, def, "#apply", properties, entry)
 		if err := r.err; err != nil {
@@ -539,11 +548,17 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		children = map[string]*nodeResult{}
 		moved := false
 		for _, c := range entry.Children {
-			child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+			child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
 			if child == nil {
 				continue
 			}
-			res, err := e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
+			var res *nodeResult
+			var err error
+			if c.HubOnly {
+				res, err = e.rereadHub(ctx, child.Path, c)
+			} else {
+				res, err = e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -680,6 +695,7 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 	}
 	if due {
 		r := newRun(e, entry, p)
+		r.placements = e.placementsFor(def, entry.Path)
 		v, runErr := e.run(ctx, r, def, "#read", properties, entry)
 		if r.err != nil {
 			return false, false, "", 0, r.err
@@ -860,7 +876,7 @@ func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEn
 			continue
 		}
 		res := &DeleteResult{}
-		if err := e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res); err != nil {
+		if err := e.deleteChild(ctx, entry, c, res); err != nil {
 			return nil, "", err
 		}
 		if len(res.Held) > 0 {
@@ -884,7 +900,7 @@ func (e *Engine) RecordedParts(path, cluster string) []Part {
 func (e *Engine) parts(entry *v1beta1.CompositionEntry) []Part {
 	var parts []Part
 	for _, c := range entry.Children {
-		child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+		child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
 		if child == nil {
 			continue
 		}
