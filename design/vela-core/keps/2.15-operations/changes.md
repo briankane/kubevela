@@ -854,6 +854,7 @@ func (h *ValidatingHandler) validateTypeChanges(ctx context.Context, app, was *v
 - **One composition changed for another** keeps both. The tracker's entries are told apart by component, cluster and `retired`, the type the component had:
   - As the new type is first run, the old one's entry and its parts' are given `retired`. Going back takes it off again.
   - The garbage collection runs the old type's `#delete` for them, once the rollout is over and the new type is up. Objects, records and Secrets the new type has too are left alone. With `leftovers: Keep` it lets go of them.
+  - `PlanRetired` works out the same for a preview, once every placement of the new type is planned.
   - One whose `#delete` fails is kept and tried again. The Application's deletion waits for it as for any other.
 - **A composition in a cluster that no longer exists** has its entries dropped as placement moves it, and what they record outside the cluster is reported in `CompositionOrphaned`, with the reason `ClusterGone`.
 - **What the old type leaves**, with `leftovers: Keep`, is let go of by the garbage collection and not deleted:

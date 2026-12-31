@@ -3235,7 +3235,7 @@ flowchart LR
 
 **`Delete` acts only once the whole Operation has succeeded**, not at `migrate-component`. An import that fails half way still has its source to retry from. The Application's `garbage-collect` policy still counts: what it says to keep is kept under `Delete` too.
 
-**A composition that becomes another composition** (KEP-2.40) follows the same rule. What the old one made is recorded beside what the new one makes until the rollout finishes. With `Delete`, the old type's `#delete` runs then, for whatever the new type hasn't taken over. With `Keep`, it never runs. A `#delete` that fails is tried again, and the component's status says so.
+**A composition that becomes another composition** (KEP-2.40) follows the same rule. What the old one made is recorded beside what the new one makes until the rollout finishes. With `Delete`, the old type's `#delete` runs then, for whatever the new type hasn't taken over. With `Keep`, it never runs. A `#delete` that fails is tried again, and the component's status says so. If the old type's definition has been removed by then, the status names it: putting it back lets the delete run. A preview of the change (`vela dry-run`) lists all of this beforehand, as deletes or as what is kept.
 
 What `Keep` lets go of is nobody's from then on. It loses KubeVela's labels, and deleting the Application doesn't delete it.
 
