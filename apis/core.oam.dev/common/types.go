@@ -183,6 +183,32 @@ type ApplicationComponentStatus struct {
 	Message         string                   `json:"message,omitempty"`
 	Traits          []ApplicationTraitStatus `json:"traits,omitempty"`
 	Scopes          []corev1.ObjectReference `json:"scopes,omitempty"`
+	// Migration is the change of type the component is part way through, while an Operation migrates it and after one that
+	// did not succeed.
+	// +optional
+	Migration *ComponentMigrationStatus `json:"migration,omitempty"`
+}
+
+// ComponentMigrationState is how a component's migration stands.
+// +kubebuilder:validation:Enum=Migrating;MigrationFailed
+type ComponentMigrationState string
+
+const (
+	// ComponentMigrating is a component that an Operation is migrating, or is about to.
+	ComponentMigrating ComponentMigrationState = "Migrating"
+	// ComponentMigrationFailed is a component whose Operation ended without having migrated it.
+	ComponentMigrationFailed ComponentMigrationState = "MigrationFailed"
+)
+
+// ComponentMigrationStatus is a component's change from one type to another, and the Operation it goes through.
+type ComponentMigrationStatus struct {
+	State ComponentMigrationState `json:"state"`
+	// Operation is the name of the Operation, in the Application's namespace.
+	Operation string `json:"operation"`
+	// From is the type the component had.
+	From string `json:"from"`
+	// To is the type it changes to.
+	To string `json:"to"`
 }
 
 // Equal check if two ApplicationComponentStatus are equal
@@ -457,9 +483,75 @@ type AppStatus struct {
 	// +optional
 	Dependencies []ComponentDependency `json:"dependencies,omitempty"`
 
+	// OperationStatus is what Operations recorded about the Application and its components with a
+	// write-status step, such as when each was last backed up. The Application controller never writes it.
+	// +optional
+	OperationStatus []ApplicationOperationStatus `json:"operationStatus,omitempty"`
+
+	// Leaving are the components that a cluster still has only because an Operation has yet to let them go: they are no longer
+	// placed there, or the Application is being deleted.
+	// +optional
+	Leaving []LeavingComponent `json:"leaving,omitempty"`
+
 	// PolicyStatus records the status of policy
 	// Deprecated This field is only used by EnvBinding Policy which is deprecated.
 	PolicyStatus []PolicyStatus `json:"policy,omitempty"`
+}
+
+// LeavingState is how the Operation of a component that leaves a cluster stands.
+// +kubebuilder:validation:Enum=Waiting;Failed;Refused
+type LeavingState string
+
+const (
+	// LeavingWaiting is that the Operation has yet to let it go.
+	LeavingWaiting LeavingState = "Waiting"
+	// LeavingFailed is that the Operation is over without having let it go. Somebody has to restart or skip it.
+	LeavingFailed LeavingState = "Failed"
+	// LeavingRefused is that the Operation could not be created.
+	LeavingRefused LeavingState = "Refused"
+)
+
+// LeavingComponent is a component that a cluster has until an Operation lets it go.
+type LeavingComponent struct {
+	Component string `json:"component"`
+	// Type it was there.
+	Type    string `json:"type"`
+	Cluster string `json:"cluster"`
+	// Namespace it is in there.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	// Revision is the ApplicationRevision that dispatched it there last. It is kept for as long as this is.
+	Revision string `json:"revision"`
+	// Operation is the name of the Operation, in the Application's namespace. It is empty if there is none yet.
+	// +optional
+	Operation string       `json:"operation,omitempty"`
+	State     LeavingState `json:"state"`
+	// Message is what it waits for.
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.
+type ApplicationOperationStatus struct {
+	// Component is the component it is about. Empty for the Application as a whole.
+	// +optional
+	Component string `json:"component,omitempty"`
+
+	// Cluster is the cluster it is about, the hub being "local". Empty for what an Operation that runs once
+	// for the whole Application recorded.
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
+
+	// Operation is the last Operation to write it.
+	Operation string `json:"operation"`
+
+	// Time is when that was.
+	Time metav1.Time `json:"time"`
+
+	// Values is what they recorded, each merged into what was there.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	Values *runtime.RawExtension `json:"values,omitempty"`
 }
 
 // PolicyStatus records the status of policy

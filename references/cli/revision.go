@@ -22,8 +22,10 @@ import (
 	"github.com/kubevela/workflow/pkg/cue/model/value"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apitypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/pkg/velaql"
@@ -88,11 +90,12 @@ func NewRevisionListCommand(c common.Args) *cobra.Command {
 			if err = cli.Get(ctx, apitypes.NamespacedName{Namespace: namespace, Name: name}, app); err != nil {
 				return errors.Wrapf(err, "failed to get application %s/%s", namespace, name)
 			}
-			revs, err := application.GetSortedAppRevisions(ctx, cli, name, namespace)
+			reader := newRevisionReader(c, cli)
+			revs, err := application.GetSortedAppRevisions(ctx, reader, name, namespace)
 			if err != nil {
 				return err
 			}
-			printApprevs(cmd.OutOrStdout(), revs)
+			printApprevs(cmd.OutOrStdout(), revs, !reader.withoutCode)
 			_, _ = cmd.OutOrStdout().Write([]byte("\n"))
 			return nil
 		},
@@ -140,11 +143,30 @@ func NewRevisionGetCommand(c common.Args) *cobra.Command {
 }
 
 func getRevision(ctx context.Context, c common.Args, format string, out io.Writer, name string, namespace string, def string) error {
-	kubeConfig, err := c.GetConfig()
+	cli, err := c.GetClient()
 	if err != nil {
 		return err
 	}
-	cli, err := c.GetClient()
+	reader := newRevisionReader(c, cli)
+	var seen v1beta1.ApplicationRevision
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &seen); reader.withoutCode || apierrors.IsForbidden(err) {
+		switch {
+		case err != nil:
+			return err
+		case def != "":
+			return fmt.Errorf("the revision's definitions are not shown: you may not read their code")
+		case format == "":
+			printApprevs(out, []v1beta1.ApplicationRevision{seen}, false)
+			return nil
+		}
+		output, err := convertApplicationRevisionTo(format, &seen)
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(out, output)
+		return nil
+	}
+	kubeConfig, err := c.GetConfig()
 	if err != nil {
 		return err
 	}
@@ -191,7 +213,7 @@ func getRevision(ctx context.Context, c common.Args, format string, out io.Write
 		}
 	} else {
 		if format == "" {
-			printApprevs(out, []v1beta1.ApplicationRevision{apprev})
+			printApprevs(out, []v1beta1.ApplicationRevision{apprev}, true)
 		} else {
 			output, err := convertApplicationRevisionTo(format, &apprev)
 			if err != nil {
@@ -205,7 +227,8 @@ func getRevision(ctx context.Context, c common.Args, format string, out io.Write
 	return nil
 }
 
-func printApprevs(out io.Writer, apprevs []v1beta1.ApplicationRevision) {
+// printApprevs prints revisions, with the size of each when it was read whole.
+func printApprevs(out io.Writer, apprevs []v1beta1.ApplicationRevision, whole bool) {
 	table := newUITable().AddRow("NAME", "PUBLISH_VERSION", "SUCCEEDED", "HASH", "BEGIN_TIME", "STATUS", "SIZE")
 	for _, apprev := range apprevs {
 		var begin, status, hash, size string
@@ -226,7 +249,7 @@ func printApprevs(out io.Writer, apprevs []v1beta1.ApplicationRevision) {
 			hash = apprev.GetLabels()[oam.LabelAppRevisionHash]
 		}
 		//nolint:gosec // apprev is only used here once, implicit memory aliasing is fine. (apprev pointer is required to call custom marshal methods)
-		if bs, err := yaml.Marshal(&apprev); err == nil {
+		if bs, err := yaml.Marshal(&apprev); err == nil && whole {
 			compressedSize := len(bs)
 			size = utils.ByteCountIEC(int64(compressedSize))
 			// Show how much compressed if compression is enabled.

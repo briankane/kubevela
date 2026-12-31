@@ -96,8 +96,8 @@ func deprecatedBefore(a, b string) bool {
 
 // ClusterInstalledCrate reads the definitions of a crate installed on cli's
 // cluster, in any namespace, and whether Applications use each, and the
-// auxiliary objects of its lines from the crate Application that installed
-// them.
+// auxiliary objects and operations of its lines from the crate Application
+// that installed them.
 func ClusterInstalledCrate(cli client.Client) crate.InstalledReader {
 	return func(ctx context.Context, crateName string) ([]crate.Installed, error) {
 		defs, err := crateDefinitions(ctx, cli, client.MatchingLabels{velatypes.LabelDefinitionCrate: crateName})
@@ -123,6 +123,7 @@ func ClusterInstalledCrate(cli client.Client) crate.InstalledReader {
 		}
 		if err == nil {
 			out = append(out, crateservice.InstalledAuxiliary(app.Object, crateName)...)
+			out = append(out, crateservice.InstalledOperations(app.Object, crateName)...)
 		}
 		return out, nil
 	}

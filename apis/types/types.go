@@ -288,6 +288,7 @@ var DefaultFilterAnnots = []string{
 	oam.AnnotationFilterLabelKeys,
 	oam.AnnotationFilterAnnotationKeys,
 	oam.AnnotationLastAppliedConfiguration,
+	oam.AnnotationComponentTypeChangedBy,
 }
 
 // ConfigType is the type of config

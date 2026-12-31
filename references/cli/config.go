@@ -28,6 +28,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"helm.sh/helm/v3/pkg/strvals"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/kubectl/pkg/util/i18n"
 	"k8s.io/kubectl/pkg/util/templates"
 	"sigs.k8s.io/yaml"
@@ -166,18 +167,27 @@ func NewTemplateListCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 				options.Namespace = ""
 			}
 			rows, err := listTemplateRows(cmd.Context(), f.Client(), options.Namespace, options.ConfigMode)
+			withHome := options.AllNamespace
+			if apierrors.IsForbidden(err) {
+				ns := ""
+				if cmd.Flags().Changed("namespace") && !options.AllNamespace {
+					ns = options.Namespace
+				}
+				rows, err = usableTemplateRows(cmd.Context(), f, ns, options.ConfigMode, err)
+				withHome = true
+			}
 			if err != nil {
 				return err
 			}
 			table := newUITable()
 			header := []interface{}{"NAME", "ALIAS", "SCOPE", "SENSITIVE", "SOURCE", "CREATED-TIME"}
-			if options.AllNamespace {
+			if withHome {
 				header = append([]interface{}{"NAMESPACE"}, header...)
 			}
 			table.AddRow(header...)
 			for _, r := range rows {
 				row := []interface{}{r.name, r.alias, r.scope, r.sensitive, r.source, r.created}
-				if options.AllNamespace {
+				if withHome {
 					row = append([]interface{}{r.namespace}, row...)
 				}
 				table.AddRow(row...)
@@ -209,8 +219,18 @@ func NewTemplateShowCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			}
 			inf := config.NewConfigFactory(f.Client())
 			template, err := inf.LoadTemplate(context.Background(), options.Name, options.Namespace)
+			if apierrors.IsForbidden(err) {
+				home := ""
+				if cmd.Flags().Changed("namespace") {
+					home = options.Namespace
+				}
+				template, err = usableTemplate(cmd.Context(), f, "", home, options.Name, err)
+			}
 			if err != nil {
 				return err
+			}
+			if template.Schema == nil {
+				return fmt.Errorf("KubeVela has not read the properties of %s yet: try again shortly", options.Name)
 			}
 			doc, err := docgen.GenerateConsoleDocument(template.Schema.Title, template.Schema)
 			if err != nil {
@@ -395,6 +415,10 @@ func NewListConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Comm
 				options.Namespace = ""
 			}
 			rows, err := listConfigRows(cmd.Context(), f.Client(), options.Namespace, name, options.ConfigMode)
+			if errors.Is(err, errLegacyConfigsUnreadable) {
+				streams.Errorf("%s\n", err)
+				err = nil
+			}
 			if err != nil {
 				return err
 			}
@@ -466,6 +490,12 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 				Alias:       options.Alias,
 				Description: options.Description,
 			})
+			if apierrors.IsForbidden(err) && name != "" {
+				if options.DryRun {
+					return fmt.Errorf("--dry-run renders the template, and you may not read %s/%s: run it without --dry-run", namespace, name)
+				}
+				configItem, err = configOfUsableTemplate(cmd.Context(), f, namespace, name, options, err)
+			}
 			if err != nil {
 				return err
 			}
@@ -520,7 +550,11 @@ func NewCreateConfigCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if err != nil {
 				return err
 			}
-			if err := config.UpsertConfigCR(cmd.Context(), f.Client(), cfg, properties); err != nil {
+			err = config.UpsertConfigCR(cmd.Context(), f.Client(), cfg, properties)
+			if properties != nil && apierrors.IsForbidden(err) {
+				err = writeConfigOnHub(cmd.Context(), f, namespace, name, options, err)
+			}
+			if err != nil {
 				return err
 			}
 			if len(options.Targets) > 0 {

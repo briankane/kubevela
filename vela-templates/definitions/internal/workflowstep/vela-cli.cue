@@ -7,6 +7,7 @@ import (
 
 "vela-cli": {
 	type: "workflow-step"
+	attributes: idempotent: false
 	annotations: {
 		"category": "Scripts & Commands"
 	}
@@ -14,6 +15,10 @@ import (
 	description: "Run a vela command"
 }
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
 	mountsArray: [
 		if parameter.storage != _|_ && parameter.storage.secret != _|_ for v in parameter.storage.secret {
 			{
@@ -71,14 +76,14 @@ template: {
 			kind:       "ServiceAccount"
 			metadata: {
 				name:      parameter.serviceAccountName
-				namespace: context.namespace
+				namespace: _appNamespace
 			}
 		}
 	}
 	noAccount: {
 		if account.$returns.err != _|_ if strings.Contains(account.$returns.err, "not found") {
 			breakWorkflow: builtin.#Fail & {
-				$params: message: "service account \(parameter.serviceAccountName) not found in namespace \(context.namespace): the vela-cli Job runs as it"
+				$params: message: "service account \(parameter.serviceAccountName) not found in namespace \(_appNamespace): the vela-cli Job runs as it"
 			}
 		}
 	}
@@ -92,7 +97,7 @@ template: {
 					name: "\(context.name)-\(context.stepName)-\(context.stepSessionID)"
 					// The Application's namespace, whatever service account is named: the Job
 					// runs with what an account of that name there may do.
-					namespace: context.namespace
+					namespace: _appNamespace
 				}
 				spec: {
 					backoffLimit: 3

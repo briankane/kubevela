@@ -7,16 +7,20 @@ import (
 
 "build-push-image": {
 	alias: ""
-	attributes: {}
 	description: "Build and push image from git url"
 	annotations: {
 		"category": "CI Integration"
 	}
 	labels: {}
 	type: "workflow-step"
+	attributes: idempotent: false
 }
 
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
 	url: {
 		if parameter.context.git != _|_ {
 			address: strings.TrimPrefix(parameter.context.git, "git://")
@@ -33,7 +37,7 @@ template: {
 				kind:       "Pod"
 				metadata: {
 					name:      "\(context.name)-\(context.stepSessionID)-kaniko"
-					namespace: context.namespace
+					namespace: _appNamespace
 				}
 				spec: {
 					containers: [
@@ -102,7 +106,7 @@ template: {
 			source: {
 				resources: [{
 					name:      "\(context.name)-\(context.stepSessionID)-kaniko"
-					namespace: context.namespace
+					namespace: _appNamespace
 				}]
 			}
 		}
@@ -114,7 +118,7 @@ template: {
 				kind:       "Pod"
 				metadata: {
 					name:      "\(context.name)-\(context.stepSessionID)-kaniko"
-					namespace: context.namespace
+					namespace: _appNamespace
 				}
 			}
 		}

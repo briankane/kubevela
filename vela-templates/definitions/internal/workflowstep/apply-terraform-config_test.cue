@@ -149,3 +149,16 @@ _state: {
 		}
 	}]
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & {
+	definition: "apply-terraform-config"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: {source: hcl: _hcl, variable: {}, providerRef: name: "aws", writeConnectionSecretToRef: name: "db"}
+	expect: {
+		phase: "running"
+		calls: "vela/kube": "#Apply": [{$params: value: {
+			metadata: namespace: "default"
+			spec: {providerRef: namespace: "default", writeConnectionSecretToRef: namespace: "default"}
+		}}]
+	}
+}

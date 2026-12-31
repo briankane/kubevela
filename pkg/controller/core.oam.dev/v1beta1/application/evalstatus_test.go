@@ -24,13 +24,16 @@ import (
 
 	"cuelang.org/go/cue"
 	"github.com/stretchr/testify/assert"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	monitorContext "github.com/kubevela/pkg/monitor/context"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	appvalidation "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 )
 
 func Test_applyComponentHealthToServices(t *testing.T) {
@@ -216,6 +219,70 @@ func Test_applyComponentHealthToServices(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHealthIsNotKeptWhereTheProjectLostAccess(t *testing.T) {
+	forbidden := kerrors.NewForbidden(schema.GroupResource{Group: "cluster.core.oam.dev", Resource: "clustergateways/proxy"}, "eu", errors.New("no binding"))
+	services := []common.ApplicationComponentStatus{
+		{Name: "api", Namespace: "shop", Cluster: "eu", Healthy: true, WorkloadHealthy: true, Message: "Ready:1/1"},
+		{Name: "api", Namespace: "shop", Cluster: "us", Healthy: true, WorkloadHealthy: true, Message: "Ready:1/1"},
+	}
+	components := map[string]common.ApplicationComponent{"api": {Name: "api"}}
+	check := func(checkErr error, lost string, lostErr error) ([]common.ApplicationComponentStatus, []string) {
+		var asked []string
+		handler := &AppHandler{app: &v1beta1.Application{}, services: append([]common.ApplicationComponentStatus{}, services...),
+			lostPlace: func(_ context.Context, cluster, namespace string) (string, error) {
+				asked = append(asked, cluster+"/"+namespace)
+				return lost, lostErr
+			}}
+		applyComponentHealthToServices(monitorContext.NewTraceContext(context.Background(), "test"), handler, components,
+			func(_ context.Context, _ common.ApplicationComponent, _ *cue.Value, cluster, _ string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+				if cluster == "eu" {
+					return false, nil, nil, nil, checkErr
+				}
+				return true, &common.ApplicationComponentStatus{Healthy: true, Message: "Ready:1/1"}, nil, nil, nil
+			})
+		return handler.services, asked
+	}
+
+	got, asked := check(fmt.Errorf("get template context error: %w", forbidden), "This project no longer has access to this cluster", nil)
+	assert.Equal(t, []string{"eu/shop"}, asked, "asked only where the check was refused")
+	assert.False(t, got[0].Healthy)
+	assert.False(t, got[0].WorkloadHealthy)
+	assert.Equal(t, "This project no longer has access to this cluster", got[0].Message)
+	assert.True(t, got[1].Healthy, "the clusters it still has are judged as ever")
+	assert.False(t, isHealthy(got))
+
+	got, _ = check(forbidden, "", nil)
+	assert.Equal(t, services[0], got[0], "refused somewhere still the project's: the last answer stands")
+	got, _ = check(forbidden, "", errors.New("the API server is away"))
+	assert.Equal(t, services[0], got[0], "what could not be asked changes nothing")
+	got, asked = check(errors.New("dial tcp: i/o timeout"), "This project no longer has access to this cluster", nil)
+	assert.Equal(t, services[0], got[0], "an unreachable cluster is not a lost one")
+	assert.Empty(t, asked)
+}
+
+func TestALostPlaceIsForgottenOnceAccessIsBack(t *testing.T) {
+	handler := &AppHandler{app: &v1beta1.Application{}, services: []common.ApplicationComponentStatus{
+		{Name: "api", Namespace: "shop", Cluster: "eu", Message: appvalidation.LostClusterMessage}}}
+	components := map[string]common.ApplicationComponent{"api": {Name: "api"}}
+	run := func(err error) common.ApplicationComponentStatus {
+		applyComponentHealthToServices(monitorContext.NewTraceContext(context.Background(), "test"), handler, components,
+			func(_ context.Context, comp common.ApplicationComponent, _ *cue.Value, cluster, namespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+				if err != nil {
+					return false, nil, nil, nil, err
+				}
+				// As collectHealthStatus does, start from what is kept: a definition with no message leaves it as it was.
+				status := handler.getServiceStatus(common.ApplicationComponentStatus{Name: comp.Name, Cluster: cluster, Namespace: namespace})
+				status.Healthy = true
+				return true, &status, nil, nil, nil
+			})
+		return handler.services[0]
+	}
+	assert.Equal(t, appvalidation.LostClusterMessage, run(errors.New("dial tcp: i/o timeout")).Message, "still lost as far as is known")
+	got := run(nil)
+	assert.True(t, got.Healthy)
+	assert.Empty(t, got.Message)
 }
 
 func TestFilterRemovedComponentsFromStatus(t *testing.T) {

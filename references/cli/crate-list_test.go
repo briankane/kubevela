@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -162,6 +163,23 @@ func TestCrateDescribeAnInstalledCrate(t *testing.T) {
 		"s3/v1/bucket\tComponentDefinition\tvela-system\tdeprecated: left out by addon aws@2.0.0\n"+
 		"s3/v2/bucket\tComponentDefinition\tvela-system\n"+
 		"s3/v2/policy\tComponentDefinition\tvela-system\n", cells(out.String()))
+}
+
+func TestCrateDescribeShowsOperations(t *testing.T) {
+	def := crateComponentDef("s3", "v2", "empty", velatypes.DefaultKubeVelaNS, nil, nil)
+	objs := append(s3Installed(), &v2alpha1.OperationTemplate{ObjectMeta: def.ObjectMeta,
+		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent}}})
+	var out bytes.Buffer
+	require.NoError(t, (&crateDescribeOptions{crate: "s3"}).run(context.Background(), func() (client.Client, error) { return installedCratesClient(objs...), nil }, &out))
+	assert.Contains(t, cells(out.String()), "\n\nOPERATION\tRUNS ON\tNAMESPACE\ns3/v2/empty\tComponent\tvela-system\n")
+
+	dir := writeSchemaCrate(t, "1.3.0", "region: string")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "v1", "operations"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "v1", "operations", "empty.yaml"),
+		[]byte("{apiVersion: core.oam.dev/v2alpha1, kind: OperationTemplate, metadata: {name: empty}}"), 0o600))
+	out.Reset()
+	require.NoError(t, (&crateDescribeOptions{crate: dir}).run(context.Background(), nil, &out))
+	assert.Contains(t, cells(out.String()), "\n\nOPERATION\tRUNS ON\ns3/v1/empty\tComponent\n")
 }
 
 func TestCrateDescribeACrateNotInstalled(t *testing.T) {

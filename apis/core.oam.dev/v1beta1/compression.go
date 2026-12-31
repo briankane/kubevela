@@ -206,9 +206,9 @@ func readCapped(r io.Reader, t compression.Type, limit int64) ([]byte, error) {
 	return decoded, nil
 }
 
-// decodeCompressedText decodes c into obj, as c.DecodeTo does, but decompresses at most
+// DecodeCompressedText decodes c into obj, as c.DecodeTo does, but decompresses at most
 // MaxDecompressedSpecBytes(), failing as soon as the output goes past them.
-func decodeCompressedText(c compression.CompressedText, obj interface{}) error {
+func DecodeCompressedText(c compression.CompressedText, obj interface{}) error {
 	raw, err := base64.StdEncoding.DecodeString(c.Data)
 	if err != nil {
 		return fmt.Errorf("cannot decode the %s compressed data: %w", c.Type, err)

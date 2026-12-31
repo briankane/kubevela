@@ -90,13 +90,14 @@ func ResolveSourceExpressions(ctx process.Context, params interface{}, surface s
 	// the render context, pushing the statuses back - lives here and nowhere else.
 	in := sourceInputsFromContext(ctx)
 	engine, err := NewSourceEngine(SourceEngineOptions{
-		Surface:   surface,
-		Context:   contextValuesFor(ctx),
-		Bindings:  in.Bindings,
-		Types:     in.Types,
-		Templates: in.Templates,
-		Sensitive: in.Sensitive,
-		Store:     in.Store,
+		Surface:    surface,
+		Context:    contextValuesFor(ctx),
+		Bindings:   in.Bindings,
+		Types:      in.Types,
+		Templates:  in.Templates,
+		Namespaces: in.Namespaces,
+		Sensitive:  in.Sensitive,
+		Store:      in.Store,
 
 		ComponentReads: componentScopeFor(ctx, surface),
 	})
@@ -152,6 +153,7 @@ type sourceResolver struct {
 	sourceProps     map[string]map[string]interface{}
 	sourceTypes     map[string]string
 	sourceTemplates map[string]string
+	sourceHomes     map[string]string
 	sourceSchemas   map[string]string
 	sensitivePaths  map[string][]string
 	cacheStore      velaprocess.SourceCacheStore
@@ -237,6 +239,8 @@ type sourceInputs struct {
 	Types map[string]string
 	// Templates is definition type -> its CUE template.
 	Templates map[string]string
+	// Namespaces is definition type -> the namespace it is installed in, its home when its calls are checked.
+	Namespaces map[string]string
 	// Sensitive is definition type -> the paths its schema marks +sensitive.
 	Sensitive map[string][]string
 	// Store persists resolved values. Nil disables caching, which resolves
@@ -318,6 +322,9 @@ func sourceInputsFromContext(ctx process.Context) sourceInputs {
 	if v, ok := ctx.GetData(velaprocess.ContextAppSourceTemplates).(map[string]string); ok && v != nil {
 		in.Templates = v
 	}
+	if v, ok := ctx.GetData(velaprocess.ContextAppSourceNamespaces).(map[string]string); ok {
+		in.Namespaces = v
+	}
 	if v, ok := ctx.GetData(velaprocess.ContextAppSourceSensitivePaths).(map[string][]string); ok && v != nil {
 		in.Sensitive = v
 	}
@@ -372,6 +379,7 @@ func newSourceResolver(goCtx context.Context, ctxValues map[string]interface{}, 
 		sourceProps:     in.Bindings,
 		sourceTypes:     in.Types,
 		sourceTemplates: in.Templates,
+		sourceHomes:     in.Namespaces,
 		sourceSchemas:   sourceSchemas,
 		sensitivePaths:  in.Sensitive,
 		cacheStore:      in.Store,
@@ -517,7 +525,7 @@ func (r *sourceResolver) resolve(sourceName string) (values map[string]interface
 	// A refused read names this SourceDefinition as it is installed, not only
 	// the definition it is resolved for.
 	defName := sourceDefinitionName(sourceType)
-	fetchCtx = renderscope.WithReader(fetchCtx, renderscope.DefinitionRef{Kind: v1beta1.SourceDefinitionKind, Name: defName})
+	fetchCtx = renderscope.WithReader(fetchCtx, renderscope.DefinitionRef{Kind: v1beta1.SourceDefinitionKind, Name: defName, Namespace: r.sourceHomes[sourceType]})
 	fetchCtx, fallback.refused = renderscope.WithRefusalRecord(fetchCtx)
 	defer func() { fetch.finish(values, err) }()
 	val, err := r.compiler.CompileString(fetchCtx, strings.Join([]string{

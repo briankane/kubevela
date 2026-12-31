@@ -102,6 +102,18 @@ func DeletedManifestInResourceTracker(ctx context.Context, cli client.Client, rt
 	return updateOrRestore(ctx, cli, rt, before)
 }
 
+// Forget takes records off rt in one write.
+func Forget(ctx context.Context, cli client.Client, rt *v1beta1.ResourceTracker, manifests []*unstructured.Unstructured) error {
+	before, changed := slices.Clone(rt.Spec.ManagedResources), false
+	for _, m := range manifests {
+		changed = rt.DeleteManagedResource(m, true) || changed
+	}
+	if !changed {
+		return nil
+	}
+	return updateOrRestore(ctx, cli, rt, before)
+}
+
 // updateOrRestore writes rt as Update does, and when nothing was written (the tracker is
 // refused before the write, or the API server fails it) puts back the records it held before
 // the change, so the tracker in memory still matches the stored one: garbage collection must

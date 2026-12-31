@@ -36,8 +36,11 @@ type ResourceKeeper interface {
 	Dispatch(context.Context, []*unstructured.Unstructured, []apply.ApplyOption, ...DispatchOption) error
 	Delete(context.Context, []*unstructured.Unstructured, ...DeleteOption) error
 	GarbageCollect(context.Context, ...GCOption) (bool, []v1beta1.ManagedResource, error)
-	StateKeep(context.Context) error
+	// StateKeep puts back what drifted, leaving alone the resources that any of except picks.
+	StateKeep(ctx context.Context, except ...func(v1beta1.ManagedResource) bool) error
 	ContainsResources([]*unstructured.Unstructured) bool
+	// RecordsResources adds what earlier revisions recorded. See the implementation.
+	RecordsResources([]*unstructured.Unstructured) bool
 	ManifestMetadataChanged([]*unstructured.Unstructured) bool
 	RefreshRecordedMetadata(ctx context.Context, labels, annotations map[string]string, removed MetadataRemoval) (bool, error)
 	PolicyContextHash() (string, bool)
@@ -46,6 +49,8 @@ type ResourceKeeper interface {
 	// RecordedComponentResources adds what earlier revisions recorded. See the
 	// implementation.
 	RecordedComponentResources(component string) []v1beta1.ManagedResource
+	// ReadCollected has what is recorded, for a component too, include what is being garbage collected.
+	ReadCollected()
 	// AppliesOver reports whether the apply-time ownership check accepts a live
 	// object. rendered is the owner's manifest for mr, used for the policies when
 	// the tracker stores none; it may be nil. See the implementation.
@@ -73,6 +78,9 @@ type resourceKeeper struct {
 	_crRT       *v1beta1.ResourceTracker
 
 	cache *resourceCache
+
+	// readsCollected has what is being collected read as if it were not (ReadCollected).
+	readsCollected bool
 }
 
 func (h *resourceKeeper) getRootRT(ctx context.Context) (rootRT *v1beta1.ResourceTracker, err error) {

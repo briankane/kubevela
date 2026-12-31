@@ -9,6 +9,7 @@ import (
 
 "notification": {
 	type: "workflow-step"
+	attributes: idempotent: false
 	annotations: {
 		"category": "External Integration"
 	}
@@ -16,6 +17,9 @@ import (
 	description: "Send notifications to Email, DingTalk, Slack, Lark or webhook in your workflow."
 }
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
 
 	parameter: {
 		// +usage=Please fulfill its url and message if you want to send Lark messages
@@ -239,7 +243,7 @@ template: {
 							kind:       "Secret"
 							metadata: {
 								name:      parameter.dingding.url.secretRef.name
-								namespace: context.namespace
+								namespace: _appNamespace
 							}
 						}
 					}
@@ -282,7 +286,7 @@ template: {
 							kind:       "Secret"
 							metadata: {
 								name:      parameter.lark.url.secretRef.name
-								namespace: context.namespace
+								namespace: _appNamespace
 							}
 						}
 					}
@@ -326,7 +330,7 @@ template: {
 							apiVersion: "v1"
 							metadata: {
 								name:      parameter.slack.url.secretRef.name
-								namespace: context.namespace
+								namespace: _appNamespace
 							}
 						}
 					}
@@ -375,7 +379,7 @@ template: {
 							apiVersion: "v1"
 							metadata: {
 								name:      parameter.email.from.password.secretRef.name
-								namespace: context.namespace
+								namespace: _appNamespace
 							}
 						}
 					}

@@ -224,7 +224,12 @@ func parseLine(fsys fs.FS, dir string, scope condition.Scope, warnings *[]string
 		defs = append(defs, rendered)
 	}
 
-	line := &Line{APIVersion: apiVersion, Enabled: enabled, Condition: cond, Placement: place, Requirements: reqs, Auxiliary: auxiliary, KStatus: tierKStatus, Definitions: defs, Source: source}
+	operations, err := readOperationsDir(fsys, path.Join(dir, operationsDir), warnings)
+	if err != nil {
+		return nil, err
+	}
+
+	line := &Line{APIVersion: apiVersion, Enabled: enabled, Condition: cond, Placement: place, Requirements: reqs, Auxiliary: auxiliary, KStatus: tierKStatus, Definitions: defs, Operations: operations, Source: source}
 	if goPackage {
 		line.GoPackage = dir
 	}
@@ -249,6 +254,9 @@ func checkDefinitionFile(defPath string, data []byte, warnings *[]string) (map[s
 	rendered, err := renderDefinition(name, data)
 	if err != nil {
 		return nil, fmt.Errorf("render definition %s: %w", name, err)
+	}
+	if isOperationTemplate(rendered) {
+		return nil, misplacedTemplate(defPath)
 	}
 	if spec, _ := rendered["spec"].(map[string]interface{}); spec["crate"] != nil || spec["apiVersion"] != nil {
 		return nil, fmt.Errorf("%s sets crate or apiVersion; a crate's definitions take both from _crate.cue and the line", defPath)
@@ -396,6 +404,9 @@ func readAuxiliaryFiles(fsys fs.FS, dir string, hubFolder bool, warnings *[]stri
 		}
 		excluded = append(excluded, marked...)
 		for _, obj := range decoded {
+			if isOperationTemplate(obj) {
+				return nil, nil, misplacedTemplate(p)
+			}
 			if err := checkObjectPlacement(obj, p); err != nil {
 				return nil, nil, err
 			}

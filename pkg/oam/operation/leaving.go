@@ -1,0 +1,391 @@
+/*
+ Copyright 2026. The KubeVela Authors.
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+*/
+
+package operation
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/cue/definition"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
+	"github.com/oam-dev/kubevela/pkg/utils/apply"
+)
+
+// Left is a component that leaves a cluster.
+type Left struct {
+	Component, Cluster string
+	// Is what it last was there.
+	Is v2alpha1.OperationLeavingComponent
+}
+
+// componentOf is what the removal of a component of types is called.
+func componentOf(types ...string) string {
+	return "a component of type " + strings.Join(types, " or ")
+}
+
+// shipped reports whether a crate or an addon installed tmpl, which KubeVela marks as it installs it. Only whoever may write
+// templates in vela-system could mark one of their own, and it then goes after the platform's rather than before.
+func shipped(tmpl *v2alpha1.OperationTemplate) bool {
+	l := tmpl.Labels
+	return l[types.LabelDefinitionCrate] != "" || l[oam.LabelAddonName] != "" || strings.HasPrefix(l[oam.LabelAppName], addonutil.AddonAppPrefix)
+}
+
+// ComponentRemovals are the templates that run when a component leaves a cluster.
+func ComponentRemovals(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTemplate, error) {
+	return removals(ctx, cli, v2alpha1.OperationAttachScopeComponent, "")
+}
+
+// PickComponentRemoval is the one of all, which are for the removal of components, for one of type typ, or nil. The platform's
+// own goes before one that a crate or an addon installed.
+func PickComponentRemoval(all []*v2alpha1.OperationTemplate, typ string) (*v2alpha1.OperationTemplate, error) {
+	found := componentRemovalsFor(all, typ)
+	if len(found) > 1 {
+		return nil, severalFor(found, componentOf(typ))
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	return found[0], nil
+}
+
+func componentRemovalsFor(all []*v2alpha1.OperationTemplate, typ string) []*v2alpha1.OperationTemplate {
+	var own, theirs []*v2alpha1.OperationTemplate
+	for _, t := range all {
+		switch {
+		case !isFor(t, typ):
+		case shipped(t):
+			theirs = append(theirs, t)
+		default:
+			own = append(own, t)
+		}
+	}
+	if len(own) == 0 {
+		return theirs
+	}
+	return own
+}
+
+// LeavingHoldersOf are the templates that hold what app's status says is leaving: those of the Operations, or those for its type
+// where there is no Operation yet.
+func LeavingHoldersOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) ([]*v2alpha1.OperationTemplate, error) {
+	var all, out []*v2alpha1.OperationTemplate
+	add := func(of ...*v2alpha1.OperationTemplate) {
+		for _, t := range of {
+			if !slices.ContainsFunc(out, func(o *v2alpha1.OperationTemplate) bool { return o.Name == t.Name }) {
+				out = append(out, t)
+			}
+		}
+	}
+	for _, l := range app.Status.Leaving {
+		op := &v2alpha1.Operation{}
+		if l.Operation != "" {
+			err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: l.Operation}, op)
+			if err != nil && !apierrors.IsNotFound(err) {
+				return nil, err
+			}
+			if err == nil {
+				if RemovalLetGo(op) {
+					continue
+				}
+				tmpl, err := holderOf(ctx, cli, op)
+				if err != nil {
+					return nil, err
+				}
+				if tmpl != nil {
+					add(tmpl)
+				}
+				continue
+			}
+		}
+		if all == nil {
+			var err error
+			if all, err = ComponentRemovals(ctx, cli); err != nil {
+				return nil, err
+			}
+		}
+		add(componentRemovalsFor(all, l.Type)...)
+	}
+	return out, nil
+}
+
+// RemovesType reports whether a template with attach is for the removal of a component of type typ.
+func RemovesType(attach *v2alpha1.OperationAttach, typ string) bool {
+	return attach.Removal() && Scope(attach) == v2alpha1.OperationAttachScopeComponent && slices.ContainsFunc(attach.AllowedComponentTypes, func(t string) bool { return SameType(t, typ) })
+}
+
+func isFor(tmpl *v2alpha1.OperationTemplate, typ string) bool {
+	return RemovesType(&tmpl.Spec.Attach, typ)
+}
+
+// leavesAlso is the name of another template that tmpl, which is for the removal of components, could not be told from for one
+// of its types, or "".
+func leavesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
+	all, err := ComponentRemovals(ctx, cli)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range all {
+		if t.Name != tmpl.Name && shipped(t) == shipped(tmpl) && slices.ContainsFunc(tmpl.Spec.Attach.AllowedComponentTypes, func(typ string) bool { return isFor(t, typ) }) {
+			return t.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// IsLeaving reports whether op is for a component that leaves a cluster.
+func IsLeaving(op *v2alpha1.Operation) bool {
+	return op.Spec.Removal != nil && op.Spec.Removal.Component != nil
+}
+
+// LeftOf is the component that op, which IsLeaving, is for.
+func LeftOf(op *v2alpha1.Operation) Left {
+	return Left{Component: op.Spec.Target.Name, Cluster: op.Spec.Clusters[0], Is: *op.Spec.Removal.Component}
+}
+
+// NewLeaving is the Operation that runs, with the OperationTemplate called template, before what left has is deleted. It is in
+// app's namespace and outlives app. again tells apart those for a component that one revision dispatched and that left more
+// than once.
+func NewLeaving(template string, app *v1beta1.Application, left Left, again int) *v2alpha1.Operation {
+	on := notInAName.ReplaceAllString(strings.ToLower("remove-"+app.Name+"-"+left.Component), "-")
+	is := left.Is
+	return &v2alpha1.Operation{
+		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace,
+			Name: shorten(on, strings.Join([]string{string(app.UID), left.Component, left.Cluster, is.Namespace, is.Revision, strconv.Itoa(again)}, "/"))},
+		Spec: v2alpha1.OperationSpec{
+			Template: template,
+			Target:   &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: app.Name, Name: left.Component},
+			Clusters: []string{left.Cluster},
+			Removal:  &v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace, Component: &is},
+			// That it Succeeded is why the component may go, so it is not collected before KubeVela has seen it.
+			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
+		},
+	}
+}
+
+// LeavingOf are the Operations for components of app that leave a cluster, by name.
+func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	list := &v2alpha1.OperationList{}
+	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
+		return nil, fmt.Errorf("list the Operations in %s: %w", app.Namespace, err)
+	}
+	out := map[string]*v2alpha1.Operation{}
+	for i := range list.Items {
+		if op := &list.Items[i]; IsLeaving(op) && op.Spec.Removal.UID == app.UID && op.Spec.Target.OfApplication() && op.Spec.Target.ApplicationName() == app.Name {
+			out[op.Name] = op
+		}
+	}
+	return out, nil
+}
+
+// HoldLeaving is how the removal of left stands with its Operation, which it starts if one of templates is for it. ops are what
+// LeavingOf gives, to which it adds that. made is when the newest of what left has was created: what an Operation let go before
+// then was there before. placed is when app was last rolled out with it there: an Operation from before then was for an earlier
+// change, that was taken back.
+func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, made, placed metav1.Time, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, string, error) {
+	op := NewLeaving("", app, left, 0)
+	for again := 1; ops[op.Name] != nil && overBefore(ops[op.Name], app, made, placed); again++ {
+		op = NewLeaving("", app, left, again)
+	}
+	if is := ops[op.Name]; is != nil {
+		return standing(is), is.Name, nil
+	}
+	refused := func(err error) (Hold, string, error) {
+		return Hold{Held: true, Reason: tenancy.RemovalOperationRefused, Message: err.Error()}, "", nil
+	}
+	tmpl, err := PickComponentRemoval(templates, left.Is.Type)
+	if err != nil {
+		return refused(err)
+	}
+	if tmpl == nil {
+		return Hold{Reason: tenancy.RemovalReleased}, "", nil
+	}
+	op.Spec.Template = TemplateReference(tmpl)
+	switch err := cli.Create(ctx, op); {
+	case apierrors.IsAlreadyExists(err):
+		if err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); err != nil {
+			return Hold{}, "", err
+		}
+		if !IsLeaving(op) || op.Spec.Removal.UID != app.UID {
+			return refused(fmt.Errorf("the Operation %s/%s has the name of the one that removes it, and is another: delete it", op.Namespace, op.Name))
+		}
+	case err != nil:
+		return refused(fmt.Errorf("OperationTemplate %s holds the removal, and its Operation cannot be created: %w", tmpl.Name, err))
+	}
+	ops[op.Name] = op
+	return standing(op), op.Name, nil
+}
+
+// overBefore reports whether op was for an earlier time its component left: app took that back, or op let go of it before what is
+// there now was made.
+func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made, placed metav1.Time) bool {
+	if op.IsTerminal() && (endedBy(op, app) || op.CreationTimestamp.Before(&placed)) {
+		return true
+	}
+	switch {
+	case op.Status.Skipped != nil:
+		return op.Status.Skipped.Time.Before(&made)
+	case op.Status.Phase == v2alpha1.OperationPhaseSucceeded && op.Status.CompletionTime != nil:
+		return op.Status.CompletionTime.Before(&made)
+	}
+	return false
+}
+
+// PlacementsOf are the clusters that op's target is in. For a component that leaves one, that is where it leaves.
+func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) ([]Placement, error) {
+	placements, err := Placements(ctx, cli, app, op.Spec.Target)
+	if err != nil || !IsLeaving(op) {
+		return placements, err
+	}
+	left := LeftOf(op)
+	for _, p := range placements {
+		if p.Cluster != left.Cluster {
+			continue
+		}
+		if p.Namespaces = nil; left.Is.Namespace != "" {
+			p.Namespaces = []string{left.Is.Namespace}
+		}
+		return []Placement{p}, nil
+	}
+	return nil, nil
+}
+
+// StillThere is what a cluster still has of left, a component of app that was let go, such as "ConfigMap db", or "".
+func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left) (string, error) {
+	tracked := appkeeper.NewAppResourceTracker(app)
+	trackers, err := tracked.LoadTrackers(ctx, cli)
+	if err != nil {
+		return "", fmt.Errorf("find where Application %s is dispatched: %w", app.Name, err)
+	}
+	stays := map[string]bool{}
+	var going []v1beta1.ManagedResource
+	for _, rt := range append(slices.Clone(trackers.History), trackers.Root, trackers.Current) {
+		if rt == nil {
+			continue
+		}
+		for _, mr := range rt.Spec.ManagedResources {
+			switch {
+			case mr.Deleted || mr.Component != left.Component || clusterName(mr.Cluster) != left.Cluster:
+			case rt.DeletionTimestamp == nil:
+				stays[mr.ResourceKey()] = true
+			case !mr.SkipGC:
+				going = append(going, mr)
+			}
+		}
+	}
+	for i := range going {
+		mr := &going[i]
+		elsewhere := mr.Namespace != left.Is.Namespace && slices.ContainsFunc(going, func(o v1beta1.ManagedResource) bool { return o.Namespace == left.Is.Namespace && Twins(&o, mr) })
+		if stays[mr.ResourceKey()] || elsewhere {
+			continue
+		}
+		live := mr.ToUnstructured()
+		if err := cli.Get(multicluster.ContextWithClusterName(ctx, left.Cluster), mr.NamespacedName(), live); err != nil {
+			if multicluster.IsNotFoundOrClusterNotExists(err) || meta.IsNoMatchError(err) {
+				continue
+			}
+			return "", fmt.Errorf("look for %s in cluster %s: %w", mr.DisplayName(), left.Cluster, err)
+		}
+		if tracked.ControlledBy(live) == tracked.Key() || apply.ContainsSharer(live.GetAnnotations()[oam.AnnotationAppSharedBy], tracked.Key()) {
+			return mr.Kind + " " + mr.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// Twins reports whether a and b are the same but for their namespaces, as what a component has is where it is placed twice.
+func Twins(a, b *v1beta1.ManagedResource) bool {
+	return a.Namespace != "" && b.Namespace != "" && a.Namespace != b.Namespace && a.Name == b.Name && a.GroupVersionKind().GroupKind() == b.GroupVersionKind().GroupKind()
+}
+
+// IsPrimary reports whether mr is of a component itself, rather than of a trait of it, which may be kept in another cluster.
+func IsPrimary(mr *v1beta1.ManagedResource) bool {
+	return !mr.Deleted && mr.Component != "" && (mr.Trait == "" || mr.Trait == definition.AuxiliaryWorkload)
+}
+
+// Placed is what app's trackers have component as, in cluster, for the revision that is rolled out.
+func Placed(trackers resourcetracker.Trackers, component, cluster string) []v1beta1.ManagedResource {
+	var out []v1beta1.ManagedResource
+	add := func(rt *v1beta1.ResourceTracker, is func(*v1beta1.ManagedResource) bool) {
+		if rt == nil || rt.DeletionTimestamp != nil {
+			return
+		}
+		for i := range rt.Spec.ManagedResources {
+			if mr := &rt.Spec.ManagedResources[i]; IsPrimary(mr) && mr.Component == component && clusterName(mr.Cluster) == clusterName(cluster) && is(mr) {
+				out = append(out, *mr)
+			}
+		}
+	}
+	add(trackers.Current, func(*v1beta1.ManagedResource) bool { return true })
+	if trackers.Current != nil {
+		now := trackers.Current.Labels[oam.LabelAppRevision]
+		add(trackers.Root, func(mr *v1beta1.ManagedResource) bool { return RecordedFor(trackers.Root, mr) == now })
+	}
+	return out
+}
+
+// stays is why op no longer removes its component: app, which rolls out rev, has it where it was. It is "" while that is not so.
+func stays(ctx context.Context, cli client.Client, op *v2alpha1.Operation, app *v1beta1.Application, rev *v1beta1.ApplicationRevision) (string, error) {
+	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
+	if err != nil {
+		return "", fmt.Errorf("find where Application %s is dispatched: %w", app.Name, err)
+	}
+	left := LeftOf(op)
+	for _, c := range rev.Spec.Application.Spec.Components {
+		if c.Name == left.Component && Back(trackers, left, c.Type) {
+			return fmt.Sprintf("%s is no longer to be removed from cluster %s: Application %s has it there again", left.Component, left.Cluster, app.Name), nil
+		}
+	}
+	return "", nil
+}
+
+// Back reports whether left, which is of an Application that is not being deleted, is placed where it was after all, as trackers
+// have it. now is the type the component is of.
+func Back(trackers resourcetracker.Trackers, left Left, now string) bool {
+	return SameType(left.Is.Type, now) && slices.ContainsFunc(Placed(trackers, left.Component, left.Cluster), func(mr v1beta1.ManagedResource) bool {
+		return mr.Namespace == left.Is.Namespace || left.Is.Namespace == ""
+	})
+}
+
+// RecordedFor is the revision that mr was applied for, as rt has it, or "". The root tracker outlives revisions, so there it
+// is what the resource itself says.
+func RecordedFor(rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource) string {
+	if rt.Spec.Type != v1beta1.ResourceTrackerTypeRoot {
+		return rt.Labels[oam.LabelAppRevision]
+	}
+	obj, err := mr.ToUnstructuredWithData()
+	if err != nil {
+		return ""
+	}
+	return obj.GetLabels()[oam.LabelAppRevision]
+}

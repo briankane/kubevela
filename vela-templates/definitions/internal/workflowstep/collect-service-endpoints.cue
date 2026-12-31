@@ -6,6 +6,7 @@ import (
 
 "collect-service-endpoints": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {}
 	labels: {}
 	annotations: {
@@ -14,6 +15,10 @@ import (
 	description: "Collect service endpoints for the application."
 }
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
 	collect: query.#CollectServiceEndpoints & {
 		$params: {
 			app: {
@@ -80,7 +85,7 @@ template: {
 		// +usage=Specify the name of the application
 		name: *context.name | string
 		// +usage=Specify the namespace of the application
-		namespace: *context.namespace | string
+		namespace: *_appNamespace | string
 		// +usage=Filter the component of the endpoints
 		components?: [...string]
 		// +usage=Filter the port of the endpoints

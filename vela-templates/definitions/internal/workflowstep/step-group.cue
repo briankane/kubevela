@@ -1,5 +1,6 @@
 "step-group": {
 	type: "workflow-step"
+	attributes: idempotent: true
 	annotations: {
 		"category": "Process Control"
 	}

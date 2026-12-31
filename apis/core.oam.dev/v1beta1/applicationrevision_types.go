@@ -141,7 +141,7 @@ func (apprev *ApplicationRevisionSpec) UnmarshalJSON(data []byte) error {
 	// revision keeps its compressed form instead, and DecodeError reports the failure.
 	tmp.UndecodedReason = ""
 	if tmp.Compression.Type != compression.Uncompressed {
-		if err := decodeCompressedText(tmp.Compression.CompressedText, &tmp.ApplicationRevisionCompressibleFields); err != nil {
+		if err := DecodeCompressedText(tmp.Compression.CompressedText, &tmp.ApplicationRevisionCompressibleFields); err != nil {
 			tmp.ApplicationRevisionCompressibleFields = ApplicationRevisionCompressibleFields{}
 			tmp.UndecodedReason = err.Error()
 		} else {

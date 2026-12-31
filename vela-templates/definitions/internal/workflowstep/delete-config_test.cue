@@ -31,3 +31,10 @@ _deleted: mocks: "vela/config": "#DeleteConfig": {}
 		calls: "vela/config"?: _|_
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _deleted & {
+	definition: "delete-config"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: name: "db"
+	expect: calls: "vela/config": "#DeleteConfig": [{$params: namespace: "default"}]
+}

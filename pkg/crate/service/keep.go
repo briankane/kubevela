@@ -19,6 +19,10 @@ package service
 import (
 	"strings"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/policy/placement"
@@ -50,6 +54,31 @@ func InstalledAuxiliary(app map[string]interface{}, crateName string) []crate.In
 		for _, o := range objects {
 			if obj, ok := o.(map[string]interface{}); ok {
 				out = append(out, crate.Installed{Line: line, Auxiliary: true, Placement: class, Object: deepCopyMap(obj)})
+			}
+		}
+	}
+	return out
+}
+
+// InstalledOperations reads the OperationTemplates of each line from app, the
+// crate Application RenderApplication last rendered for crateName.
+func InstalledOperations(app map[string]interface{}, crateName string) []crate.Installed {
+	spec, _ := app["spec"].(map[string]interface{})
+	comps, _ := spec["components"].([]interface{})
+	var out []crate.Installed
+	for _, c := range comps {
+		comp, _ := c.(map[string]interface{})
+		props, _ := comp["properties"].(map[string]interface{})
+		objects, _ := props["objects"].([]interface{})
+		for _, o := range objects {
+			obj, _ := o.(map[string]interface{})
+			if obj["kind"] != v2alpha1.OperationTemplateKind {
+				continue
+			}
+			line, _, _ := unstructured.NestedString(obj, "metadata", "labels", types.LabelDefinitionCrateAPIVersion)
+			full, _, _ := unstructured.NestedString(obj, "metadata", "annotations", types.AnnoDefinitionCrateFullName)
+			if member, ok := strings.CutPrefix(full, crateName+"-"+line+"-"); ok {
+				out = append(out, crate.Installed{Line: line, Member: member, Operation: true, Object: deepCopyMap(obj)})
 			}
 		}
 	}

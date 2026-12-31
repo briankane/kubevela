@@ -159,48 +159,57 @@ func (c *AppCollector) ListApplicationResources(ctx context.Context, app *v1beta
 			Name:       resource.Name,
 			UID:        resource.UID,
 		}
-		root.LeafNodes, err = iterateListSubResources(ctx, resource.Cluster, c.k8sClient, root, 1, filter)
+		found, err := fillTree(ctx, c.k8sClient, &root, filter)
 		if err != nil {
 			// if the resource has been deleted, continue access next appliedResource don't break the whole request
-			if kerrors.IsNotFound(err) {
-				continue
+			if !kerrors.IsNotFound(err) {
+				klog.Errorf("resource tree of apiVersion=%s kind=%s namespace=%s name=%s failure %s, skip this resource", root.APIVersion, root.Kind, root.Namespace, root.Name, err.Error())
 			}
-			klog.Errorf("query leaf node resource apiVersion=%s kind=%s namespace=%s name=%s failure %s, skip this resource", root.APIVersion, root.Kind, root.Namespace, root.Name, err.Error())
 			continue
 		}
-		if !filter(root) && len(root.LeafNodes) == 0 {
+		if !found {
 			continue
 		}
-		rootObject, err := fetchObjectWithResourceTreeNode(ctx, resource.Cluster, c.k8sClient, root)
-		if err != nil {
-			// if the resource has been deleted, continue access next appliedResource don't break the whole request
-			if kerrors.IsNotFound(err) {
-				continue
-			}
-			klog.Errorf("fetch object for resource apiVersion=%s kind=%s namespace=%s name=%s failure %s, skip this resource", root.APIVersion, root.Kind, root.Namespace, root.Name, err.Error())
-			continue
-		}
-		rootStatus, err := CheckResourceStatus(*rootObject)
-		if err != nil {
-			klog.Errorf("check status for resource apiVersion=%s kind=%s namespace=%s name=%s failure %s, skip this resource", root.APIVersion, root.Kind, root.Namespace, root.Name, err.Error())
-			continue
-		}
-		root.HealthStatus = *rootStatus
-		addInfo, err := additionalInfo(*rootObject)
-		if err != nil {
-			klog.Errorf("check additionalInfo for resource apiVersion=%s kind=%s namespace=%s name=%s failure %s, skip this resource", root.APIVersion, root.Kind, root.Namespace, root.Name, err.Error())
-			continue
-		}
-		root.AdditionalInfo = addInfo
-		root.CreationTimestamp = rootObject.GetCreationTimestamp().Time
-		if !rootObject.GetDeletionTimestamp().IsZero() {
-			root.DeletionTimestamp = rootObject.GetDeletionTimestamp().Time
-		}
-		root.Object = rootObject
 		resource.ResourceTree = &root
 		matchedResources = append(matchedResources, resource)
 	}
 	return matchedResources, nil
+}
+
+// fillTree reads the object root names and everything made for it below, each with its health. It reports false where filter
+// takes none of them.
+func fillTree(ctx context.Context, cli client.Client, root *types.ResourceTreeNode, filter func(types.ResourceTreeNode) bool) (bool, error) {
+	var err error
+	if root.LeafNodes, err = iterateListSubResources(ctx, root.Cluster, cli, *root, 1, filter); err != nil {
+		return false, err
+	}
+	if !filter(*root) && len(root.LeafNodes) == 0 {
+		return false, nil
+	}
+	object, err := fetchObjectWithResourceTreeNode(ctx, root.Cluster, cli, *root)
+	if err != nil {
+		return false, err
+	}
+	health, err := CheckResourceStatus(*object)
+	if err != nil {
+		return false, err
+	}
+	root.HealthStatus = *health
+	if root.AdditionalInfo, err = additionalInfo(*object); err != nil {
+		return false, err
+	}
+	root.CreationTimestamp = object.GetCreationTimestamp().Time
+	if !object.GetDeletionTimestamp().IsZero() {
+		root.DeletionTimestamp = object.GetDeletionTimestamp().Time
+	}
+	root.Object = object
+	return true, nil
+}
+
+// ResourceTree is an object, whoever applied it, with everything made for it below as an Application's resources are shown.
+func ResourceTree(ctx context.Context, cli client.Client, root types.ResourceTreeNode) (*types.ResourceTreeNode, error) {
+	_, err := fillTree(ctx, cli, &root, func(types.ResourceTreeNode) bool { return true })
+	return &root, err
 }
 
 // FindResourceFromResourceTrackerSpec find resources from ResourceTracker spec

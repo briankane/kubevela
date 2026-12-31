@@ -74,7 +74,7 @@ func NewListCommand(c common.Args, order string, ioStreams cmdutil.IOStreams) *c
 			if AllNamespace {
 				namespace = ""
 			}
-			return printApplicationList(ctx, newClient, namespace, ioStreams)
+			return printApplicationList(ctx, newRevisionReader(c, newClient), namespace, ioStreams)
 		},
 		Annotations: map[string]string{
 			types.TagCommandOrder: order,

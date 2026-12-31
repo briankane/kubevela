@@ -294,7 +294,7 @@ func sortedKeys[V any](m map[string]V) []string {
 }
 
 // narrowMembers drops each member the installer sets false, keyed
-// <line>/<name>, except one kept deprecated; the line's definitions are
+// <line>/<name>, except one kept deprecated; the line's members are
 // copied, not edited in place.
 func narrowMembers(c *Crate, sel map[string]bool, kept map[string]string) error {
 	for _, key := range sortedKeys(kept) {
@@ -311,7 +311,7 @@ func narrowMembers(c *Crate, sel map[string]bool, kept map[string]string) error 
 		if v == "*" {
 			matched := false
 			for _, lv := range sortedLineNames(c) {
-				for _, d := range c.Lines[lv].Definitions {
+				for _, d := range c.Lines[lv].members() {
 					if memberName(d) == name {
 						matched = true
 						if !on {
@@ -334,7 +334,7 @@ func narrowMembers(c *Crate, sel map[string]bool, kept map[string]string) error 
 		}
 		var names []string
 		found := false
-		for _, d := range line.Definitions {
+		for _, d := range line.members() {
 			n := memberName(d)
 			names = append(names, n)
 			found = found || n == name
@@ -352,13 +352,16 @@ func narrowMembers(c *Crate, sel map[string]bool, kept map[string]string) error 
 	}
 	for v, names := range drop {
 		line := c.Lines[v]
-		out := make([]map[string]interface{}, 0, len(line.Definitions))
-		for _, d := range line.Definitions {
-			if !names[memberName(d)] || kept[v+"/"+memberName(d)] != "" {
-				out = append(out, d)
+		keep := func(from []map[string]interface{}) []map[string]interface{} {
+			out := make([]map[string]interface{}, 0, len(from))
+			for _, d := range from {
+				if !names[memberName(d)] || kept[v+"/"+memberName(d)] != "" {
+					out = append(out, d)
+				}
 			}
+			return out
 		}
-		line.Definitions = out
+		line.Definitions, line.Operations = keep(line.Definitions), keep(line.Operations)
 		c.Lines[v] = line
 	}
 	return nil
@@ -375,7 +378,7 @@ func checkMember(c *Crate, key string) error {
 		return fmt.Errorf("crate %s has no line %s; it has %v", c.Name, v, sortedLineNames(c))
 	}
 	var names []string
-	for _, d := range line.Definitions {
+	for _, d := range line.members() {
 		n := memberName(d)
 		if n == name {
 			return nil
