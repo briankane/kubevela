@@ -634,7 +634,7 @@ beside the facts it compares today, and enabling the addon again picks it up. Th
 ## Component providers
 
 `attributes` is compiled on its own, without the template (`FromCUEString`), so a mapping that reads `parameter` or
-`context` can't be written there. The definition **declares** in `attributes` and **maps** in its template (P1):
+`context` can't be written there. The definition **declares** in `attributes` and **maps** in its template (D5):
 
 ```cue
 "object-store": {
@@ -1037,18 +1037,15 @@ output: {
 
 ## Proposed choices
 
-What this file had to settle beyond D1 to D28. **None is agreed yet.** P2, P3 and P4 are missing because
-they were agreed on 2026-12-31, and are now part of D5, D14 and D9.
+What this file had to settle beyond D1 to D28. **None is agreed yet.** P1, P2, P3, P4, P8 and P10 are
+missing because they were agreed on 2026-12-31, and are now part of D5, D9, D14, D18 and D22.
 
 | # | Choice | Instead of | Because |
 | --- | --- | --- | --- |
-| **P1** | the provider's mapping is a `provides` block in the template; `attributes` only declares | `attributes.provides[].from` (D5) | `attributes` is compiled without the template and can't read `parameter` or `context` |
 | **P5** | a component on several clusters isn't a provider | unsaid | one Config, several answers |
 | P6 | a DELETE webhook of its own, 30s, and a check of 20s | the Application webhook, a check of 30s (D19's text) | the check has to finish inside the webhook's timeout, and Kubernetes caps that at 30s |
 | P7 | phase 1's two gates are on by default, the rest off | unsaid | each only acts where an author asked for it |
-| P8 | `+sensitive;enforce=warn` for a released parameter | warning by when it was released (D18) | KubeVela can't know when a parameter was released; the author does |
 | P9 | a confirmation counts on the write that adds it; one annotation, in JSON | an annotation per path (D11) | 63 characters; and one left in git would cover the next change |
-| P10 | the guard's backfill on upgrade goes; the finalizer comes with the first version that declares `inUse` | D22 | no older plan can hold `inUse` |
 | P11 | contracts stay in the `capabilities` addon | moving to the vela-core chart in phase 2 | Helm refuses to take over objects another owner made, and removing the addon would delete the contracts in use |
 | P12 | vela-core's own deletes are guarded too | exempting it | removing an `addon` component is a disable like any other |
 | P13 | a marker where it can't be checked is an error | ignoring it | an author would believe it was enforced |

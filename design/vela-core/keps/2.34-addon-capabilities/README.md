@@ -2,7 +2,7 @@
 
 # KEP-2.34: Addon and Definition Interfaces: References, Capabilities, Markers and Lifecycle
 
-**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, D5, D9 and D14 changed on 2026-12-31, six open questions (see [Decisions](#decisions)), and 19 [proposed choices](spec.md#proposed-choices) not yet agreed
+**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, D5, D9, D14, D18 and D22 changed on 2026-12-31, six open questions (see [Decisions](#decisions)), and 16 [proposed choices](spec.md#proposed-choices) not yet agreed
 **Target:** KubeVela 1.14 (phases 1 to 3, markers and `inUse` first); `+require` and `+inject` for addons next (phase 4); ordinary Applications, `+perCluster` and abstract definitions later. Nothing in 1.13. Phase 0 is catalog only and works on 1.12
 **Parent:** [vNext Roadmap](../README.md)
 **In this folder:** this file is the design; [spec.md](spec.md) is how to build it (types, flows, settings, messages, files, tests); [contracts.md](contracts.md) holds the contract schemas. Where spec.md proposes something different from a decision here, this file says so beside it
@@ -439,8 +439,8 @@ template: {
 }
 ```
 
-The mapping is in the template because `attributes` is read without it, and can't see `parameter` or `context` (proposed,
-P1; this KEP first had it as `attributes.provides[].from`).
+The mapping is in the template because `attributes` is read without it, and can't see `parameter` or `context` (D5;
+this KEP first had it as `attributes.provides[].from`).
 
 vela-core writes the Config `<component>-<capability>` in the Application's namespace (or `vela-system` for an Application
 there), labelled with the Application and component, recorded in its ResourceTracker, and deleted with the component. It isn't
@@ -765,7 +765,8 @@ or `#WriteSecret`.
 | Rejected: one `+sensitive` that a mutating webhook lifts into a Secret, rewriting the field | GitOps sees the spec change on every sync, and the literal still sits in git |
 | Rejected: `+sensitive` alone, values allowed but kept out of the ResourceTracker | the Application spec and its revisions are stored too; the value is already where it shouldn't be |
 
-`+sensitive` on a released addon parameter warns for one minor release, then refuses, so a team on the literal has
+`+sensitive` on a released addon parameter warns first, then refuses: the author writes `+sensitive;enforce=warn`, and drops
+`enforce=warn` in a later version of the addon (D18), so a team on the literal has
 a release to move.
 
 #### `+immutable`
@@ -928,7 +929,7 @@ The check runs in two places, so a disable is held whether or not admission saw 
 
 The controller adds the finalizer to every addon Application whose recorded plan has `inUse` entries,
 and drops it from one whose upgrade no longer has any. An addon enabled before 1.14 gets it when it's upgraded to a version
-that declares `inUse` (proposed, P10): D22 had the controller add it from the recorded plan, but no plan from before 1.14 can
+that declares `inUse` (D22). The controller was first to add it from the recorded plan, but no plan from before 1.14 can
 hold those entries. Until then admission still covers its dependents and the definitions in use. vela-core's own Application finalizer, which does the
 garbage collection, waits on it: the guard is checked first in the same deletion path, so no component is removed
 while it holds.
@@ -1293,7 +1294,7 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions), D24 to
 | D2 | How a consumer reads what it references | `context.refs`, resolved before render | a source per contract; `$(component.x)` |
 | D3 | Missing versus wrong type | Missing waits (with a timeout to failed, still checking); wrong type fails; admission warns on missing | refuse missing at admission; wait on both |
 | D4 | Capability base | the first draft whole: contracts as ConfigTemplates, providers are Configs | a Capability CRD |
-| D5 | Component providers | vela-core writes the Config from `attributes.provides`, named `<component>-<capability>` (the name settled 2026-12-31) | the definition renders it; no Config; the component's name alone, which its own Secret often has |
+| D5 | Component providers | vela-core writes the Config, named `<component>-<capability>`; `attributes.provides` declares the capability and a `provides` block in the template maps it (name and mapping settled 2026-12-31) | the mapping in `attributes`, which can't read parameters or outputs; the definition renders it; no Config; the component's name alone, which its own Secret often has |
 | D6 | Dependency entries | extend `dependencies` with `capability`, `parameter`, `registry`, `optional` | a `requires` block |
 | D7 | Marker and dependency | explicit both ways, lint refuses either alone | derived |
 | D8 | Secrets | `+secretRef` and `+sensitive` | a lifting webhook; values allowed but untracked |
@@ -1306,11 +1307,11 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions), D24 to
 | D15 | Contracts in phase 0 | a catalog `capabilities` addon owns them | each shipped by its first provider |
 | D16 | `+perCluster` shape | `clusters: [{name, parameters}]`, parameters overlaid per cluster, the same shape in YAML, the CLI and VelaUX | `name@cluster=value`; a map keyed by cluster |
 | D17 | Phasing | nothing in 1.13; phases 1 to 3 in 1.14 in that order, phase 3 spilling to the release after if it must | phase 1 in 1.13 |
-| D18 | `+sensitive` rollout | warn for one minor on released parameters; refuse on new ones at once | refuse everywhere at once |
+| D18 | `+sensitive` rollout | the author marks a released parameter `enforce=warn` and drops it in a later version; without it, refused at once (2026-12-31) | KubeVela working out which are released, which it can't; warn everywhere for one release; refuse everywhere at once |
 | D19 | `inUse` across many clusters | every placed cluster, in parallel, each with a timeout; an unreachable one blocks and is named, unless `--force` | a cap on clusters checked; skipping unreachable ones |
 | D20 | Missing timeout | 10 minutes to report failed, still checking, tunable by flag | wait for ever |
 | D21 | Contract scope | platform only: cluster-wide contracts from the `capabilities` addon or `vela-system`; project-scoped contracts are future work | `scope: project` contracts now |
-| D22 | The finalizer on addons enabled before 1.14 | the controller adds `in-use-guard` on its first reconcile after the upgrade, to every addon Application with `inUse` entries | only on the next enable or upgrade |
+| D22 | The finalizer on addons enabled before 1.14 | they get `in-use-guard` on upgrade to an addon version that declares `inUse` (2026-12-31) | the controller adding it from the recorded plan, decided first, but no plan from before 1.14 has the entries; reading a newer version from the registry |
 | D23 | `--force` on a held delete | the #7835 webhook admits adding `addons.oam.dev/force-disable` to a terminating addon Application, and nothing else | a subresource for the release; no release of a held delete |
 | D24 | Who picks the provider for a requirement | the recorded choice, then the generated parameter, the platform's default, the only one; otherwise stop and ask | no defaults (D14); guessing; installing a provider unasked |
 | D25 | Creating against connecting | only `+require` creates, always as a visible component; `+ref` and `+inject` connect | creating silently from `+inject` |
@@ -1318,9 +1319,11 @@ Taken 2026-12-19 (D21 to D23 the same day, from the last open questions), D24 to
 | D27 | Named injection | addons register, the platform maps names, scope always written (`platform:`, `tenant:`, `project:`), no fallback | unprefixed names; searching upwards |
 | D28 | Order | addons first, ordinary Applications after | both at once |
 
-D5, D9 and D14 changed on 2026-12-31: a component's Config is named `<component>-<capability>`, cluster-scoped kinds use 1.12's
-annotation, and a sibling is named by `component`. The [proposed choices](spec.md#proposed-choices) would change three more: D5
-again (where the mapping is written), D18 (who says a parameter only warns) and D22 (the backfill).
+Changed on 2026-12-31, once the build specification showed what couldn't work as first decided: D5 (the Config's name, and the
+mapping moved into the template), D9 (1.12's annotation in place of a new field), D14 (a sibling is named by `component`), D18
+(the author says a parameter only warns) and D22 (addons enabled before 1.14 wait for an upgrade). The
+[proposed choices](spec.md#proposed-choices) left are details of the build; two of them adjust D11 (one
+annotation for confirmations, P9) and D19 (a 20s check, P6).
 
 ## Open questions
 
