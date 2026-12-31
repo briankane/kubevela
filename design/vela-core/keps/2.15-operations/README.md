@@ -2817,7 +2817,7 @@ flowchart TD
   kubectl -n vela-system get spokecluster eu-1 -o jsonpath='{.metadata.finalizers}'
   kubectl -n vela-system edit spokecluster eu-1   # remove cluster.oam.dev/removal, and leave the others
   ```
-- **A pool's own `beforeRemove` runs first**, and the hook after it. The platform's rule holds whatever a pool names.
+- **A pool's own `beforeRemove` runs first**, and the hook after it. The platform's rule holds whatever a pool names. VelaUX shows each in turn on the pool's page, under the cluster that waits.
 
 ### Upgrading a cluster
 
@@ -4936,6 +4936,8 @@ An operator in `sre-tools` therefore gets the template's provisioned identity, w
 
 The removal of an addon has one addition. VelaUX's Administrators enable and disable addons without rights of their own on the hub, so they may also open, restart and skip [the Operation that removes one](#removing-an-addon). VelaUX asks as them first, and where the hub refuses, asks again under their own name in its admin group. They approve nothing that way, and the removal of a Tenant or a Project stays with whoever the hub lets.
 
+They may also read [the Operation that removed a cluster](#removing-a-cluster) once that cluster has gone, since its page went with it. That is reading only: anything they ask of it is asked as themselves, and the hub decides.
+
 `OperationsRunAsInvoker` stays off by default, because forcing every operation to run as its invoker means a developer needs `create` on Jobs and `get` on Secrets before they can trigger a backup, which is the low-level access [requirement 3](#what-this-requires) exists to remove. A template may be stricter than the platform default, never looser.
 
 The existing `skipUsers` list on the handler covers controller and system identities, and applies unchanged.
@@ -4982,7 +4984,7 @@ All three gates are alpha, and off by default.
 | **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
 | **A correction already on its way** | An Application in the middle of correcting drift when the first step starts can still finish, and undo what that step does. It takes the two happening within moments of each other |
 | **Clusters with no `SpokeCluster`** | One joined with `vela cluster join` alone is no target, and has no hooks |
-| **Tried only in tests** | A pool's member removed with both the pool's own Operation and the hook. The rest of [removing](#removing-a-cluster) and [upgrading](#upgrading-a-cluster) a cluster has been run on one |
+| **Tried only in tests** | A rollout to a pool's cluster with both the pool's own `beforeUpdate` and the hook. The rest of [removing](#removing-a-cluster) and [upgrading](#upgrading-a-cluster) a cluster has been run on one, a pool's `beforeRemove` with the hook after it among them |
 | **What an attempt records** | not whether it was forced, and a step's attempt has a start and no end |
 | **`runAs.requires`** | 100 single accesses at most, counting each group, resource, name and verb |
 
