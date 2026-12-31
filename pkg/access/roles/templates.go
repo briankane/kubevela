@@ -35,7 +35,7 @@ const (
 // ApplicationTemplate is a KEP-2.9 template as vela-access sees it.
 type ApplicationTemplate struct {
 	Namespace, Name string
-	// Category is its template's as it stands: a grant is to a template and not to a version of it.
+	// Category is its newest release's: a grant is to a template and not to a version of it.
 	Category string
 }
 

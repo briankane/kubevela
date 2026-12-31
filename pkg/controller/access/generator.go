@@ -19,7 +19,9 @@ package access
 
 import (
 	"context"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -45,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
+	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -62,7 +65,7 @@ type Generator struct {
 	SystemNamespace string
 	// WithPackages lists cue.oam.dev Packages; off where their CRD is absent.
 	WithPackages bool
-	// WithTemplates lists KEP-2.9 ApplicationTemplates; off where their CRD is absent.
+	// WithTemplates lists KEP-2.9 ApplicationTemplates and their revisions; off where either CRD is absent.
 	WithTemplates bool
 	// WithOperations lists KEP-2.15 OperationTemplates; off where their CRD is absent.
 	WithOperations bool
@@ -148,15 +151,11 @@ func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
 		}
 	}
 	if g.WithTemplates {
-		list := &unstructured.UnstructuredList{}
-		list.SetGroupVersionKind(ApplicationTemplateGVK.GroupVersion().WithKind("ApplicationTemplateList"))
-		if err := g.Client.List(ctx, list); err != nil {
+		templates, err := g.applicationTemplates(ctx)
+		if err != nil {
 			return in, err
 		}
-		for _, o := range list.Items {
-			category, _, _ := unstructured.NestedString(o.Object, "spec", "category")
-			in.ApplicationTemplates = append(in.ApplicationTemplates, roles.ApplicationTemplate{Namespace: o.GetNamespace(), Name: o.GetName(), Category: category})
-		}
+		in.ApplicationTemplates = templates
 	}
 	if g.WithOperations {
 		ops, err := operationTemplates(ctx, g.Client)
@@ -177,8 +176,33 @@ func writtenAs(labels map[string]string) string {
 	return crate + "/" + line + "/" + name
 }
 
-// ApplicationTemplateGVK is KEP-2.9's template, read unstructured until its types are here.
-var ApplicationTemplateGVK = schema.GroupVersionKind{Group: "core.oam.dev", Version: "v1alpha1", Kind: "ApplicationTemplate"}
+// applicationTemplates are the templates, each in the category of its newest release, or of its newest prerelease where
+// it has no release. An edit that is not published moves nobody's grant, and a template with no version has no category.
+func (g *Generator) applicationTemplates(ctx context.Context) ([]roles.ApplicationTemplate, error) {
+	templates, revs := &v1alpha1.ApplicationTemplateList{}, &v1alpha1.ApplicationTemplateRevisionList{}
+	if err := g.Client.List(ctx, templates); err != nil {
+		return nil, err
+	}
+	if err := g.Client.List(ctx, revs, client.UnsafeDisableDeepCopy); err != nil {
+		return nil, err
+	}
+	categories := map[types.NamespacedName]map[string]string{}
+	for i := range revs.Items {
+		rev := &revs.Items[i]
+		of := types.NamespacedName{Namespace: rev.Namespace, Name: rev.Labels[oam.LabelTemplateName]}
+		if categories[of] == nil {
+			categories[of] = map[string]string{}
+		}
+		categories[of][rev.Spec.Version] = rev.Spec.Template.Category
+	}
+	out := make([]roles.ApplicationTemplate, 0, len(templates.Items))
+	for i := range templates.Items {
+		t := client.ObjectKeyFromObject(&templates.Items[i])
+		newest, _ := registry.Newest(registry.NewestFirst(slices.Collect(maps.Keys(categories[t]))))
+		out = append(out, roles.ApplicationTemplate{Namespace: t.Namespace, Name: t.Name, Category: categories[t][newest]})
+	}
+	return out, nil
+}
 
 // OperationTemplateGVK is KEP-2.15's template, read unstructured until its types are on master.
 var OperationTemplateGVK = schema.GroupVersionKind{Group: "core.oam.dev", Version: "v2alpha1", Kind: "OperationTemplate"}
@@ -385,9 +409,7 @@ func (g *Generator) SetupWithManager(mgr ctrl.Manager) error {
 		b = b.Watches(&cuev1alpha1.Package{}, all)
 	}
 	if g.WithTemplates {
-		tmpl := &unstructured.Unstructured{}
-		tmpl.SetGroupVersionKind(ApplicationTemplateGVK)
-		b = b.Watches(tmpl, all)
+		b = b.Watches(&v1alpha1.ApplicationTemplate{}, all).Watches(&v1alpha1.ApplicationTemplateRevision{}, all)
 	}
 	if g.WithOperations {
 		tmpl := &unstructured.Unstructured{}
