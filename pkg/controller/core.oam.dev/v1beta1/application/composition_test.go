@@ -47,6 +47,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/oam/testutil"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
@@ -403,6 +404,50 @@ var _ = Describe("Compositions", Ordered, func() {
 			Expect(rootCompositions(app)).To(BeEmpty())
 			Expect(operations(app.Name)).To(HaveLen(1))
 		})
+
+		for _, leftovers := range []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep} {
+			It("migrates one to another type before it goes, leftovers "+string(leftovers), func() {
+				move := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: "move-pair"}}
+				move.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Hook: &v2alpha1.OperationHook{
+					Migrate: &v2alpha1.OperationMigration{From: "comp-pair", To: "comp-cm", Leftovers: leftovers}}}
+				move.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "migrate", Type: operation.MigrateStepType}}}
+				Expect(k8sClient.Create(ctx, move)).To(Succeed())
+				DeferCleanup(func() { Expect(k8sClient.Delete(ctx, move)).To(Succeed()) })
+				name := "moved-" + strings.ToLower(string(leftovers))
+				app := running(name, compositionComponent(name, "comp-pair", srv.URL))
+				key := client.ObjectKeyFromObject(app)
+				app.Spec.Components[0] = common.ApplicationComponent{Name: name, Type: "comp-cm", Properties: &runtime.RawExtension{Raw: []byte(`{"v":"k"}`)}}
+				Expect(k8sClient.Update(ctx, app)).To(Succeed())
+				reconcileUntil(key, func(*v1beta1.Application) bool { return len(operations(name)) > 0 })
+				for range 3 {
+					testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+				}
+				ops := operations(name)
+				Expect(ops).To(HaveLen(1))
+				Expect(ops[0].Spec.Migration.From).To(Equal("comp-pair"))
+				Expect(api.take()).NotTo(ContainElement(HavePrefix("DELETE")))
+				cm, part := &corev1.ConfigMap{}, client.ObjectKey{Namespace: namespace, Name: name + "-cm"}
+				Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)).To(Satisfy(apierrors.IsNotFound))
+
+				ops[0].Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: move.Spec}
+				succeeds(&ops[0])
+				Eventually(func() []string {
+					testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+					return rootCompositions(app)
+				}, 20*time.Second, 300*time.Millisecond).Should(BeEmpty())
+				Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)).To(Succeed())
+				Expect(operations(name)).To(HaveLen(1), "its migration stands for its removal")
+				err := k8sClient.Get(ctx, part, cm)
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(api.take()).To(Equal([]string{"DELETE a"}))
+					Expect(err).To(Satisfy(apierrors.IsNotFound))
+					return
+				}
+				Expect(api.take()).To(BeEmpty())
+				Expect(err).NotTo(HaveOccurred())
+				Expect(cm.Labels).NotTo(HaveKey(oam.LabelAppName), "it is let go of")
+			})
+		}
 
 		It("keeps those of an Application that is deleted, and what they made in the cluster", func() {
 			app := running("hooked-app", compositionComponent("hq", "comp-pair", srv.URL),

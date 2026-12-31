@@ -89,6 +89,11 @@ func (a applicationPlacements) Runs(component string) []string {
 			out = append(out, c)
 		}
 	}
+	for _, e := range a.h.resourceKeeper.Compositions().List() {
+		if c := normaliseCluster(e.Cluster); e.Path == component && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
 	return out
 }
 
@@ -394,7 +399,11 @@ func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool
 		}
 		return false, err
 	}
-	gone, remove := true, []*unstructured.Unstructured{}
+	gone, err := h.leaveComposition(ctx, component, cluster)
+	if err != nil {
+		return false, err
+	}
+	var remove []*unstructured.Unstructured
 	for _, mr := range h.resourceKeeper.RecordedComponentResources(component) {
 		if cmp.Or(mr.Cluster, multicluster.ClusterLocalName) != cluster || mr.SkipGC {
 			continue

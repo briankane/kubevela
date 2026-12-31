@@ -532,6 +532,9 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	runs := h.compositions()
 	engine := *runs.engine
 	engine.Plain = &plainParts{h: h}
+	if err := h.letGoOfComposed(ctx, &engine, keep); err != nil {
+		return nil, err
+	}
 	res, err := engine.Prune(velaconfig.WithConsumerNamespace(ctx, h.app.Namespace), keep)
 	if err != nil {
 		return nil, err
@@ -563,6 +566,78 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 		h.mu.Unlock()
 	}
 	return res, nil
+}
+
+// letGoOfComposed lets go of the compositions that keep does not hold for, and
+// that a migration leaves as they are.
+func (h *AppHandler) letGoOfComposed(ctx context.Context, engine *composition.Engine, keep func(v1beta1.CompositionEntry) bool) error {
+	var leftOver func(v1beta1.CompositionEntry) bool
+	for _, e := range h.resourceKeeper.Compositions().List() {
+		if resourcetracker.IsPart(e) || keep(e) {
+			continue
+		}
+		if leftOver == nil {
+			var err error
+			if leftOver, err = h.keepsComposed(ctx); err != nil {
+				return err
+			}
+		}
+		if leftOver(e) {
+			if err := engine.LetGo(ctx, e.Path, e.Cluster, (&plainParts{h: h}).letGo); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// leaveComposition deletes component from cluster, which it left, if it is a
+// composition there and waits for no Operation. It says whether it is gone.
+func (h *AppHandler) leaveComposition(ctx context.Context, component, cluster string) (bool, error) {
+	store := h.resourceKeeper.Compositions()
+	entry := store.Get(component, cluster)
+	if entry == nil {
+		return true, nil
+	}
+	if h.frees != nil && !h.frees(resourcetracker.CompositionResource(*entry)) {
+		return false, nil
+	}
+	engine := *h.compositions().engine
+	engine.Plain = &plainParts{h: h}
+	res, err := engine.Delete(velaconfig.WithConsumerNamespace(ctx, h.app.Namespace), component, cluster)
+	if err != nil {
+		return false, err
+	}
+	recordOrphaned(h.app, res)
+	if len(res.Held) > 0 {
+		return false, errors.New(res.Held[0].Message())
+	}
+	return store.Get(component, cluster) == nil, nil
+}
+
+// partHeld reports which resources are of a part of a composition that is not
+// to be kept from drifting: it was moved, is being migrated, or waits to go.
+func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
+	entries := h.resourceKeeper.Compositions().List()
+	done := h.app.Status.Workflow != nil && h.app.Status.Workflow.Finished
+	held := map[string]bool{}
+	for _, of := range entries {
+		if resourcetracker.IsPart(of) {
+			continue
+		}
+		as := resourcetracker.CompositionResource(of)
+		if !h.movedAway(as) && !h.migrations.has(as) && (!done || h.keepsComposition(of)) {
+			continue
+		}
+		for _, e := range entries {
+			if e.Cluster == of.Cluster && strings.HasPrefix(e.Path, of.Path+"/") {
+				for _, o := range e.Objects {
+					held[(&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey()] = true
+				}
+			}
+		}
+	}
+	return func(mr v1beta1.ManagedResource) bool { return held[mr.ResourceKey()] }
 }
 
 func heldRoot(held []composition.Held, root string) bool {
@@ -878,6 +953,15 @@ func (p *plainParts) Check(ctx context.Context, c composition.PlainComponent, _ 
 }
 
 func (p *plainParts) Delete(ctx context.Context, objects []common.ClusterObjectReference) error {
+	return p.remove(ctx, objects)
+}
+
+// letGo leaves what plain parts dispatched where it is, as nobody's.
+func (p *plainParts) letGo(ctx context.Context, objects []common.ClusterObjectReference) error {
+	return p.remove(ctx, objects, resourcekeeper.SkipGCOption{})
+}
+
+func (p *plainParts) remove(ctx context.Context, objects []common.ClusterObjectReference, options ...resourcekeeper.DeleteOption) error {
 	manifests := make([]*unstructured.Unstructured, 0, len(objects))
 	for _, o := range objects {
 		u := &unstructured.Unstructured{}
@@ -888,5 +972,5 @@ func (p *plainParts) Delete(ctx context.Context, objects []common.ClusterObjectR
 		oam.SetCluster(u, o.Cluster)
 		manifests = append(manifests, u)
 	}
-	return p.h.resourceKeeper.Delete(ctx, manifests, resourcekeeper.UseRootOption{})
+	return p.h.resourceKeeper.Delete(ctx, manifests, append(options, resourcekeeper.UseRootOption{})...)
 }

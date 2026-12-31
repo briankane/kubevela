@@ -1084,7 +1084,7 @@ func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandle
 	}()
 	paused, err := handler.findPauses(logCtx)
 	if err == nil {
-		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has, handler.movedAway)
+		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has, handler.movedAway, handler.partHeld())
 	}
 	if err != nil {
 		logCtx.Error(err, "Failed to run prevent-configuration-drift")

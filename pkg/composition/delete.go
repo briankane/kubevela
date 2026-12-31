@@ -26,6 +26,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
@@ -148,6 +149,27 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	entry.Message = Held{Path: path, Errs: errs}.Message()
 	res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: errs, Since: entry.DeleteFailingSince.Time})
 	return e.Store.Save(ctx, entry)
+}
+
+// LetGo drops a component's entry at one placement, and its parts', and leaves
+// all they made, their Secrets too, where it is. No #delete runs. release is
+// given what plain parts dispatched.
+func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(context.Context, []common.ClusterObjectReference) error) error {
+	entry := e.Store.Get(path, cluster)
+	if entry == nil {
+		return nil
+	}
+	for i := len(entry.Children) - 1; i >= 0; i-- {
+		if err := e.LetGo(ctx, path+"/"+entry.Children[i].Name, cluster, release); err != nil {
+			return err
+		}
+	}
+	if len(entry.Objects) > 0 {
+		if err := release(ctx, entry.Objects); err != nil {
+			return err
+		}
+	}
+	return e.Store.Remove(ctx, path, cluster)
 }
 
 // remove drops a deleted part's entry, and the Secrets its runs wrote.
