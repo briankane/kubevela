@@ -4,6 +4,9 @@ The parts of the Operation controller that are easy to guess wrong: who a reques
 
 - [Who a request is made as](#who-a-request-is-made-as)
 - [Who may ask what of a run](#who-may-ask-what-of-a-run)
+- [Asked again as the step runs](#asked-again-as-the-step-runs)
+- [Who a person is](#who-a-person-is)
+- [What each action writes](#what-each-action-writes)
 - [What a restart changes](#what-a-restart-changes)
 - [Approval: which steps wait, for how many](#approval-which-steps-wait-for-how-many)
 - [Unsafe steps inside groups and loops](#unsafe-steps-inside-groups-and-loops)
@@ -13,7 +16,9 @@ The parts of the Operation controller that are easy to guess wrong: who a reques
 - [Sources, and what is sensitive in them](#sources-and-what-is-sensitive-in-them)
 - [What a step can read](#what-a-step-can-read)
 - [What the run says of itself](#what-the-run-says-of-itself)
+- [Which clusters, and which namespace](#which-clusters-and-which-namespace)
 - [Clusters that are down](#clusters-that-are-down)
+- [When something goes wrong](#when-something-goes-wrong)
 - [The controls on a workflow](#the-controls-on-a-workflow)
 
 ## Who a request is made as
@@ -421,7 +426,7 @@ func subresourceOnly(r string) string {
 |---|---|
 | `approve` | `approve` on the template, and nothing about the target |
 | `skip` | `skip` on the template |
-| `suspend`, `resume`, `restart`, `terminate` | all that starting it takes: `invoke` on the template, `operate` on the target and on each cluster, and `operate-irreversible` where a step is Irreversible |
+| `suspend`, `resume`, `restart`, `terminate` | all that starting it takes: `invoke` on the template, `operate` on the target and on each cluster. Where a step is Irreversible, `operate-irreversible` is asked for on the target **in place of** `operate` |
 
 - For a request that names a cluster, only that cluster is asked about.
 - The template is the copy in `status.template`, so the live one may be gone. Before a run has one, it is the live template.
@@ -1150,6 +1155,636 @@ func TakenAway(ctx context.Context, c client.Reader, tmpl *v2alpha1.OperationTem
 }
 ```
 
+Someone in a Tenant with a ceiling isn't told of templates outside their project that they may not use. Refused one, they are answered as if there were no such template, and the reason goes in KubeVela's log:
+
+```go
+// pkg/webhook/core.oam.dev/v2alpha1/operation/operation.go
+// untold reports whether those in ns are not told of tmpl: a ceiling limits them, and it is not their project's own.
+func untold(ctx context.Context, cli client.Client, ns string, tmpl *v2alpha1.OperationTemplate) (bool, error) {
+	if tmpl.Namespace == ns || access.AccessMode == access.ModeAudit || !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		return false, nil
+	}
+	m, err := tenancy.Lookup(ctx, cli, ns)
+	return tenancy.Limited(m.Chain), err
+}
+```
+
+A person's access on a hub with Tenants includes what the hub lets everybody do by default, cut to their Tenant's ceilings:
+
+```go
+// pkg/tenancy/hubdefault.go
+// WithHubDefault is s asking in namespace ns with the hub's default grant, unless ns is a project's whose Tenants
+// limit it.
+func WithHubDefault(ctx context.Context, r client.Reader, ns string, s access.Subject) (access.Subject, error) {
+	m, err := Lookup(ctx, r, ns)
+	if err != nil || m.IsProject() && Limited(m.Chain) {
+		return s, err
+	}
+	return s.WithDefault(), nil
+}
+
+// TenantLimited is Limited for Tenants by name.
+func TenantLimited(ctx context.Context, r client.Reader, names []string) (bool, error) {
+	for _, n := range names {
+		t := &v1alpha1.Tenant{}
+		if err := r.Get(ctx, client.ObjectKey{Name: n}, t); client.IgnoreNotFound(err) != nil {
+			return false, err
+		}
+		if len(t.Spec.Ceiling) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Limited reports whether a Tenant of chain writes a ceiling, which takes those below it out of the hub's default.
+func Limited(chain []*v1alpha1.Tenant) bool {
+	return slices.ContainsFunc(chain, func(t *v1alpha1.Tenant) bool { return len(t.Spec.Ceiling) > 0 })
+}
+```
+
+## Asked again as the step runs
+
+The webhook asks as the run starts. The client asks again as each step reaches a joined cluster, and `vela/access` asks about what a template names. Both go through one cache for each look at the run, so a step that makes forty calls to a cluster asks once.
+
+| `--access-mode` | What a refusal does |
+|---|---|
+| `enforce` | the step fails, with the refusal. `vela/access` with `optional: true` gives the answer to the template instead |
+| `audit` | it is logged as *--access-mode=enforce would refuse an Operation's step*, and the step goes on |
+| `off` | the same as `enforce`: an Operation's verbs are plain RBAC, and are asked for whatever the mode. What `off` turns off is the project's `use` |
+
+A change KubeVela started has no person to ask about, so it is held to what it is for: the clusters it was started on or its target is in, its own Application, and the templates its own dispatches.
+
+```go
+// pkg/controller/core.oam.dev/v2alpha1/operation/reach.go
+func (r *Reconciler) asks(op *v2alpha1.Operation) *asking {
+	return &asking{Reconciler: r, op: op, answers: map[oamprovidertypes.AccessTo]string{}}
+}
+
+// aboutCluster is why op's steps may not reach a joined cluster, whatever admission let through, or "".
+func (a *asking) aboutCluster(ctx context.Context, cluster string) (string, error) {
+	return a.about(ctx, oamprovidertypes.AccessTo{Kind: oamprovidertypes.AccessToCluster, Name: cluster})
+}
+
+// about is why op's steps may not use what, or "". ctx is KubeVela's own.
+func (a *asking) about(ctx context.Context, what oamprovidertypes.AccessTo) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if refusal, known := a.answers[what]; known {
+		return refusal, nil
+	}
+	refusal, err := a.mayNotUse(ctx, a.op, what)
+	if err != nil {
+		return "", err
+	}
+	if refusal != "" && access.AccessMode == access.ModeAudit {
+		klog.InfoS("--access-mode=enforce would refuse an Operation's step", "operation", klog.KObj(a.op), "kind", what.Kind, "namespace", what.Namespace, "name", what.Name, "reason", refusal)
+		refusal = ""
+	}
+	a.answers[what] = refusal
+	return refusal, nil
+}
+
+// mayNotUse is why a step of op may not use what, or "".
+func (r *Reconciler) mayNotUse(ctx context.Context, op *v2alpha1.Operation, what oamprovidertypes.AccessTo) (string, error) {
+	first, err := r.dispatchedFirst(ctx, op)
+	if err != nil {
+		return "", err
+	}
+	if opoperation.OfAChange(first) {
+		return r.outsideChange(ctx, op, first, what)
+	}
+	who, ns := op.CurrentInvoker(), op.Namespace
+	if who == nil {
+		return "the Operation names no invoker", nil
+	}
+	var verb, resource, refusal string
+	name := what.Name
+	switch what.Kind {
+	case oamprovidertypes.AccessToCluster:
+		verb, resource, refusal = access.VerbOperate, opoperation.ClusterResource, opoperation.NotOnCluster(who.User, name, ns)
+	case oamprovidertypes.AccessToApplication:
+		verb, resource, refusal = access.VerbOperate, "applications", fmt.Sprintf("%s may not operate on Application %s in %s", who.User, name, ns)
+	case oamprovidertypes.AccessToOperationTemplate:
+		verb, resource, refusal = access.VerbInvoke, "operationtemplates", fmt.Sprintf("%s may not run OperationTemplate %s/%s for %s", who.User, what.Namespace, name, ns)
+		name = access.QualifiedName(what.Namespace, name)
+	default:
+		return "", fmt.Errorf("nobody can be asked about a %s", what.Kind)
+	}
+	ask, err := opoperation.AskerFor(ctx, r.Client, r.Decider, ns, access.Subject{User: who.User, Groups: who.Groups})
+	if err != nil {
+		return "", err
+	}
+	if ok, err := ask(verb, resource, name); err != nil || ok {
+		return "", err
+	}
+	return refusal, nil
+}
+
+// outsideChange is why a step of op, which a change came to through first, may not use what, or "".
+func (r *Reconciler) outsideChange(ctx context.Context, op, first *v2alpha1.Operation, what oamprovidertypes.AccessTo) (string, error) {
+	switch what.Kind {
+	case oamprovidertypes.AccessToCluster:
+		// KubeVela chose where first runs. Where a child runs is up to the template.
+		if slices.Contains(first.Spec.Clusters, what.Name) {
+			return "", nil
+		}
+		in, err := opoperation.ClustersOfChange(ctx, r.Client, first)
+		if err != nil || slices.Contains(in, what.Name) {
+			return "", err
+		}
+		return fmt.Sprintf("nobody started it, so it may not reach cluster %s, which what it changes is not in", what.Name), nil
+	case oamprovidertypes.AccessToApplication:
+		if first.Spec.Target != nil && first.Spec.Target.ApplicationName() == what.Name {
+			return "", nil
+		}
+		return fmt.Sprintf("nobody started it, so it may not operate on Application %s, which it does not change", what.Name), nil
+	case oamprovidertypes.AccessToOperationTemplate:
+		if slices.ContainsFunc(op.Status.ChildTemplates, func(t v2alpha1.OperationTemplateSnapshot) bool {
+			return t.Namespace == what.Namespace && t.Name == what.Name
+		}) {
+			return "", nil
+		}
+		return fmt.Sprintf("nobody started it, so it may not run OperationTemplate %s/%s, which its own does not dispatch", what.Namespace, what.Name), nil
+	}
+	return "", fmt.Errorf("nobody can be asked about a %s", what.Kind)
+}
+
+// dispatchedFirst is the Operation that somebody, or a change, started, and that op came of: op itself unless another
+// dispatched it. A child's own spec does not say that a change started it all.
+func (r *Reconciler) dispatchedFirst(ctx context.Context, op *v2alpha1.Operation) (*v2alpha1.Operation, error) {
+	for opoperation.IsChild(op) {
+		parent, err := r.parentOf(ctx, op)
+		if err != nil {
+			return nil, fmt.Errorf("read the Operation that dispatched it: %w", err)
+		}
+		if parent == nil {
+			return nil, errors.New("the Operation that dispatched it is not there")
+		}
+		op = parent
+	}
+	return op, nil
+}
+```
+
+```go
+// pkg/workflow/providers/access/access.go
+// asks is the function that asks about a kind of thing.
+func asks(kind string) cuexruntime.ProviderFn {
+	return oamprovidertypes.GenericProviderFn[Vars, Returns](func(_ context.Context, params *Params) (*Returns, error) {
+		if params.Access == nil {
+			return nil, refuse(params, "vela/access works in a step of an Operation only")
+		}
+		refusal, err := params.Access(oamprovidertypes.AccessTo{Kind: kind, Namespace: params.Params.Namespace, Name: params.Params.Name})
+		if err != nil {
+			return nil, err
+		}
+		if refusal != "" && !params.Params.Optional {
+			return nil, refuse(params, refusal)
+		}
+		return &Returns{Returns: Answer{Allowed: refusal == "", Reason: refusal}}, nil
+	})
+}
+
+// refuse fails the step for good, for why. The error it returns keeps the calls after this one from being made.
+func refuse(params *Params, why string) error {
+	if params.Action == nil {
+		return errors.New(why)
+	}
+	params.Action.Fail(why)
+	return wferrors.GenericActionError(wferrors.ActionTerminate)
+}
+```
+
+## Who a person is
+
+Three rules need the person and not the username: nobody approves their own run, two approvals are two people, and a run started from a role is told from others who hold that role. Everybody in a role acts as the same ServiceAccount, `vela-role-<role>`, and what tells them apart is the ID of the credential they came with. It is in the user info of the request, and the `AccessSession` it belongs to has the same ID in `status.credentialID` and who opened it in its annotations.
+
+```go
+// pkg/access/people/people.go
+// Username is the username behind a request: a role's ServiceAccount is whoever opened the session its credential
+// belongs to, and any other user is themselves.
+func Username(ctx context.Context, c client.Reader, user, credential string) (string, error) {
+	for range maxRoles {
+		ns, role, ok := sessions.RoleOf(user)
+		if !ok {
+			return user, nil
+		}
+		if credential == "" {
+			break
+		}
+		var list accessv1alpha1.AccessSessionList
+		if err := c.List(ctx, &list, client.InNamespace(ns)); err != nil {
+			return "", err
+		}
+		found := false
+		for _, s := range list.Items {
+			if s.Status.CredentialID == credential && s.Spec.Role == role {
+				user, credential, found = s.Annotations[sessions.AnnotationUser], s.Annotations[sessions.AnnotationCredential], true
+				break
+			}
+		}
+		if !found || user == "" {
+			break
+		}
+	}
+	return "", ErrUnnamed
+}
+
+// SessionOpen reports whether whoever made a request as user, with credential, may still act so: a role is held only while
+// the session the credential belongs to is open, and any other user is not in one.
+func SessionOpen(ctx context.Context, c client.Reader, user, credential string, now time.Time) (bool, error) {
+	ns, role, ok := sessions.RoleOf(user)
+	if !ok {
+		return true, nil
+	}
+	if credential == "" {
+		return false, nil
+	}
+	var list accessv1alpha1.AccessSessionList
+	if err := c.List(ctx, &list, client.InNamespace(ns)); err != nil {
+		return false, err
+	}
+	for _, s := range list.Items {
+		if s.Status.CredentialID == credential && s.Spec.Role == role {
+			return s.Status.Phase == accessv1alpha1.SessionOpen && s.Status.ExpiresAt != nil && now.Before(s.Status.ExpiresAt.Time), nil
+		}
+	}
+	return false, nil
+}
+
+// Behind is the username to record beside a request made in a role, which outlives the role's session: whoever opened
+// it, or "" where the request is a person's own or nobody can be named.
+func Behind(ctx context.Context, c client.Reader, who authnv1.UserInfo) (string, error) {
+	asked := sessions.Requester(who)
+	if _, _, ok := sessions.RoleOf(who.Username); !ok {
+		return "", nil
+	}
+	user, err := Username(ctx, c, who.Username, asked[sessions.AnnotationCredential])
+	if errors.Is(err, ErrUnnamed) {
+		return "", nil
+	}
+	return user, err
+}
+
+// Recorded is the username behind a request recorded as made by user, with behind what Behind gave; "" where nobody can
+// be named.
+func Recorded(user, behind string) string {
+	if behind != "" {
+		return behind
+	}
+	if _, _, ok := sessions.RoleOf(user); ok {
+		return ""
+	}
+	return user
+}
+
+// LoadLinks reads the identity-links Config; a hub without one links nobody.
+func LoadLinks(ctx context.Context, c client.Reader) (Links, error) {
+	l := Links{first: map[string]string{}}
+	cfg := &configv1alpha1.Config{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: LinksConfig}, cfg); err != nil {
+		return l, client.IgnoreNotFound(err)
+	}
+	if cfg.Spec.Properties == nil {
+		return l, nil
+	}
+	var props struct {
+		People []struct {
+			Names []string `json:"names"`
+		} `json:"people"`
+	}
+	if err := json.Unmarshal(cfg.Spec.Properties.Raw, &props); err != nil {
+		return l, fmt.Errorf("the %s Config: %w", LinksConfig, err)
+	}
+	for _, p := range props.People {
+		for _, n := range p.Names {
+			if n = strings.TrimSpace(n); l.first[n] != "" {
+				return l, fmt.Errorf("the %s Config: %s is listed more than once", LinksConfig, n)
+			}
+			l.first[n] = strings.TrimSpace(p.Names[0])
+		}
+	}
+	return l, nil
+}
+
+// Person is one name for whoever has this username, the same for all of theirs.
+func (l Links) Person(username string) string {
+	if p := l.first[username]; p != "" {
+		return p
+	}
+	return username
+}
+```
+
+```go
+// pkg/access/sessions/sessions.go
+// RoleAccount is the ServiceAccount a role's sessions act as.
+func RoleAccount(role string) string { return RolePrefix + role }
+
+// RoleOf is the namespace and role of a username that is a role's ServiceAccount.
+func RoleOf(user string) (namespace, role string, ok bool) {
+	rest, ok := strings.CutPrefix(user, serviceaccount.ServiceAccountUsernamePrefix)
+	if !ok {
+		return "", "", false
+	}
+	if namespace, role, ok = strings.Cut(rest, ":"); !ok {
+		return "", "", false
+	}
+	role, ok = strings.CutPrefix(role, RolePrefix)
+	return namespace, role, ok
+}
+
+// Requester is the annotations that record who asks for a session, or answers one, as the API server sees them.
+func Requester(u authnv1.UserInfo) map[string]string {
+	a := map[string]string{AnnotationUser: u.Username, AnnotationGroups: JoinGroups(u.Groups)}
+	if _, _, ok := RoleOf(u.Username); ok {
+		if ids := u.Extra[user.CredentialIDKey]; len(ids) > 0 {
+			a[AnnotationCredential] = ids[0]
+		}
+	}
+	return a
+}
+```
+
+Someone may have two usernames, one from single sign-on and one from a certificate. The Config `identity-links` in `vela-system` says which are the same person.
+
+**Without the Permissions KEP** there are no role sessions and no links: a username is the person, an ordinary ServiceAccount's too. `Username` then returns what it is given, and `SessionOpen` is always true.
+
+## What each action writes
+
+A request is checked by `Check`, in the webhook and again by the controller, and carried out by `Apply`. Nothing below runs a step: it leaves the status so that the next look does.
+
+| Action | In `status` |
+|---|---|
+| `suspend` | what is running becomes `suspending`, the workflow `suspend: true`, the phase `Suspended` |
+| `resume` | `starting` is emptied. What was suspending goes on, `startsAt` is dropped, the phase is `Running` |
+| `terminate` | each workflow that isn't over ends `terminated`, what it was running is `failed` with the reason `Terminate`, and the phase is `Cancelled` |
+| `restart` | the steps to run again are removed, their attempts kept in `stepAttempts` until the step is back |
+| `approve`, `skip` | the approval, or `skipped`, and nothing of the steps |
+
+A step that waited for an approval never started, so ending it adds no attempt.
+
+```go
+// pkg/workflow/operation/operation_v2alpha1.go
+// Apply does request to op's status, for the caller to write. A restart also clears, through cli, what the steps to run
+// again recorded; live reads that record past any cache. Doing it twice is the same as doing it once.
+func Apply(ctx context.Context, live client.Reader, cli client.Client, op *v2alpha1.Operation, request *v2alpha1.OperationRequest) error {
+	steps, err := oamoperation.Assess(op.Status.Template, op.Status.ChildTemplates)
+	if err != nil {
+		return err
+	}
+	if err := Check(op, request, steps); err != nil {
+		return err
+	}
+	if request.Action == v2alpha1.OperationActionApprove {
+		links, err := people.LoadLinks(ctx, live)
+		if err != nil {
+			return err
+		}
+		if err := CheckApprover(op, request, links); err != nil {
+			return err
+		}
+	}
+	o := operator{live: live, cli: cli, operation: op}
+	switch request.Action {
+	case v2alpha1.OperationActionSuspend:
+		return o.suspend(request.Step)
+	case v2alpha1.OperationActionResume:
+		return o.resume(request.Step)
+	case v2alpha1.OperationActionTerminate:
+		o.terminate()
+		return nil
+	case v2alpha1.OperationActionApprove:
+		approve(op, request)
+		return nil
+	case v2alpha1.OperationActionSkip:
+		skip(op, request)
+		return nil
+	default:
+		if err := o.restart(ctx, request); err != nil {
+			return err
+		}
+		op.Status.Approval = nil
+		if op.Status.Resolved != nil {
+			op.Status.Resolved.Approval = nil
+		}
+		goOnFor(op, request)
+		if request.StepSession == "" || op.Status.Template != nil && oamoperation.NeedsDirectGrant(&op.Status.Template.Spec) {
+			op.Status.Approval = &v2alpha1.OperationApprovalStatus{RestartedBy: whoAsked(request)}
+		}
+		return nil
+	}
+}
+
+// running are the workflows of the run that have not ended.
+func (wo operator) running() ([]*v2alpha1.OperationWorkflowStatus, error) {
+	all := selected(wo.operation, "")
+	if len(all) == 0 {
+		return nil, fmt.Errorf("operation %q has not started a workflow yet", wo.operation.Name)
+	}
+	return slices.DeleteFunc(all, oamoperation.WorkflowOver), nil
+}
+
+func (wo operator) suspend(step string) error {
+	workflows, err := wo.running()
+	if err != nil {
+		return err
+	}
+	found := step == ""
+	for _, ws := range workflows {
+		found = suspendIn(ws, step) || found
+	}
+	if !found {
+		return fmt.Errorf("step %s is not running", step)
+	}
+	wo.operation.Status.Phase = v2alpha1.OperationPhaseSuspended
+	return nil
+}
+
+// suspendIn holds ws at what it is running, or at step when that is given, and reports whether it was running step.
+func suspendIn(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
+	steps := unwrapSteps(ws.Steps)
+	found := step == ""
+
+	for i, s := range steps {
+		for j, sub := range s.SubStepsStatus {
+			if sub.Phase != workflowv1alpha1.WorkflowStepPhaseRunning {
+				continue
+			}
+			if step == "" {
+				wfUtils.OperateSteps(steps, i, j, workflowv1alpha1.WorkflowStepPhaseSuspending)
+			} else if step == sub.Name {
+				wfUtils.OperateSteps(steps, i, j, workflowv1alpha1.WorkflowStepPhaseSuspending)
+				found = true
+				break
+			}
+		}
+		if s.Phase != workflowv1alpha1.WorkflowStepPhaseRunning {
+			continue
+		}
+		if step == "" {
+			wfUtils.OperateSteps(steps, i, -1, workflowv1alpha1.WorkflowStepPhaseSuspending)
+		} else if step == s.Name {
+			wfUtils.OperateSteps(steps, i, -1, workflowv1alpha1.WorkflowStepPhaseSuspending)
+			found = true
+			break
+		}
+	}
+	if found {
+		ws.Suspend = true
+		rewrapSteps(ws.Steps, steps)
+	}
+	return found
+}
+
+func (wo operator) resume(step string) error {
+	if op := wo.operation; len(op.Status.Starting) > 0 {
+		op.Status.Starting = nil
+		if !anySuspended(op) {
+			op.Status.Phase, op.Status.Message = v2alpha1.OperationPhaseRunning, ""
+			return nil
+		}
+	}
+	workflows, err := wo.running()
+	if err != nil {
+		return err
+	}
+	found := step == ""
+	for _, ws := range workflows {
+		found = resumeIn(ws, step) || found
+	}
+	if !found {
+		return fmt.Errorf("step %s is not suspended", step)
+	}
+	wo.operation.Status.Phase = v2alpha1.OperationPhaseRunning
+	wo.operation.Status.Message = ""
+	wo.operation.Status.StartsAt = nil
+	return nil
+}
+
+// resumeIn lets ws go on from what it is suspended at, or from step when that is given, and reports whether it was
+// suspended at step.
+func resumeIn(ws *v2alpha1.OperationWorkflowStatus, step string) bool {
+	steps := unwrapSteps(ws.Steps)
+	if !wfsteps.Resume(steps, step) {
+		return false
+	}
+	ws.Suspend = false
+	rewrapSteps(ws.Steps, steps)
+	return true
+}
+
+// terminate ends the run where it stands.
+func (wo operator) terminate() {
+	op := wo.operation
+	op.Status.Phase = v2alpha1.OperationPhaseCancelled
+	op.Status.Message = ""
+	now := metav1.Now()
+	op.Status.CompletionTime = &now
+	for i := range op.Status.Workflows {
+		if ws := &op.Status.Workflows[i]; !oamoperation.WorkflowOver(ws) {
+			End(op, ws, workflowv1alpha1.WorkflowStateTerminated, wfTypes.StatusReasonTerminate, "")
+		}
+	}
+}
+
+// End ends ws, one of op's workflows, in phase and says why. What it was running has failed, for reason.
+func End(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, phase workflowv1alpha1.WorkflowRunPhase, reason, why string) {
+	ws.Phase, ws.Message = phase, why
+	ws.Terminated, ws.Finished, ws.Suspend = true, true, false
+	endActiveSteps(ws, unstarted(op, ws.Cluster), reason)
+}
+
+// endActiveSteps flips any step or sub-step still Running/Suspending
+// to Failed, mirroring the embedded engine's own TerminateWorkflow -- without
+// this, a terminated Operation could keep steps reading as still in
+// progress even though the whole run is now terminal. One of held never
+// started, so it has no attempt to record.
+func endActiveSteps(ws *v2alpha1.OperationWorkflowStatus, held map[string]bool, reason string) {
+	for i := range ws.Steps {
+		step := &ws.Steps[i]
+		if step.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || step.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending {
+			step.Phase = workflowv1alpha1.WorkflowStepPhaseFailed
+			step.Reason = reason
+			if !held[step.Name] {
+				step.Attempts = append(step.Attempts, v2alpha1.OperationStepAttempt{AttemptNumber: int64(len(step.Attempts) + 1),
+					ID: step.ID, Phase: step.Phase, Message: step.Message, Reason: step.Reason, StartTime: step.FirstExecuteTime})
+			}
+		}
+		for j := range step.SubStepsStatus {
+			sub := &step.SubStepsStatus[j]
+			if sub.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || sub.Phase == workflowv1alpha1.WorkflowStepPhaseSuspending {
+				sub.Phase = workflowv1alpha1.WorkflowStepPhaseFailed
+				sub.Reason = reason
+			}
+		}
+	}
+}
+```
+
+```go
+// pkg/workflow/operation/approval.go
+// approve records request's approval, and lets the run go on once it is the last one needed. The steps it held start their
+// clocks then: a step's timeout is for its work, not for the wait.
+func approve(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) {
+	a := op.Status.Approval
+	given := v2alpha1.OperationApprovalGiven{By: whoAsked(request), Time: metav1.Now()}
+	if request.Time != nil {
+		given.Time = *request.Time
+	}
+	a.Approvals = append(a.Approvals, given)
+	if int32(len(a.Approvals)) < a.Needed { //nolint:gosec // one a person
+		return
+	}
+	for _, ws := range selected(op, "") {
+		held := unstarted(op, ws.Cluster)
+		for i := range ws.Steps {
+			if held[ws.Steps[i].Name] {
+				ws.Steps[i].FirstExecuteTime = metav1.Now()
+			}
+		}
+	}
+	a.WaitingFor, a.ExpiresAt = nil, nil
+	if !anySuspended(op) {
+		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhaseRunning, ""
+	}
+}
+
+// Lapse ends op, whose approval did not come in time.
+func Lapse(op *v2alpha1.Operation) {
+	Cancel(op, fmt.Sprintf("not approved by %s", op.Status.Approval.ExpiresAt.Format(time.RFC3339)))
+}
+
+// Cancel ends op as a terminate does, saying why.
+func Cancel(op *v2alpha1.Operation, why string) {
+	operator{operation: op}.terminate()
+	op.Status.Message = why
+}
+
+// LoseTarget ends what was running in op, whose target is gone.
+func LoseTarget(op *v2alpha1.Operation, why string) {
+	for i := range op.Status.Workflows {
+		if ws := &op.Status.Workflows[i]; !oamoperation.WorkflowOver(ws) {
+			End(op, ws, workflowv1alpha1.WorkflowStateFailed, StatusReasonTargetDeleted, why)
+		}
+	}
+}
+
+// unstarted are the steps op holds in cluster, or held when it ended, for an approval.
+func unstarted(op *v2alpha1.Operation, cluster string) map[string]bool {
+	out := map[string]bool{}
+	if op.Status.Approval != nil {
+		for _, s := range op.Status.Approval.WaitingFor {
+			if s.Cluster == cluster {
+				out[s.Step] = true
+			}
+		}
+	}
+	return out
+}
+```
+
 ## What a restart changes
 
 A run belongs to whoever last restarted it. `resolved.runAs` holds for the run, and a restart by a person changes it **only where the steps act as the invoker** (`runAs.mode: Invoker`). It is never rewritten for a change KubeVela started, which stays KubeVela's.
@@ -1246,7 +1881,337 @@ func forgetRun(op *v2alpha1.Operation, cluster string) {
 
 | Kept through a restart | Taken again |
 |---|---|
-| the template and definitions, the parameters, `startTime`, the clusters, attempts | the Lease, if the run was over. The approvals, as [below](#approval-which-steps-wait-for-how-many). `firstStepTime`. Sources, with `refreshInputs` |
+| the template and definitions, the parameters, `startTime`, the clusters, attempts | the Lease, if the run was over. The approvals, as [below](#approval-which-steps-wait-for-how-many). `firstStepTime` |
+
+| Restart | What its steps read from a source |
+|---|---|
+| from a step | what the run read before |
+| of the whole workflow | what the shared cache has, or the source once that has expired |
+| either, with `refreshInputs` | the source itself |
+
+**From a step** means that step and all that depends on it: whatever comes after it in `StepByStep`, and in `DAG` whatever `dependsOn` it, takes its outputs or reads it in an expression. With `only`, it is that step alone. `failedOnly` starts each cluster at the first step with a child that didn't succeed. What is about to run a second time is worked out before anything is changed, and is refused without `force` where one of them is unsafe:
+
+```go
+// pkg/workflow/operation/operation_v2alpha1.go
+// startingPoints are where request restarts workflows. With failedOnly those whose children all succeeded are left alone.
+func startingPoints(workflows []*v2alpha1.OperationWorkflowStatus, request *v2alpha1.OperationRequest) []startingPoint {
+	var out []startingPoint
+	for _, ws := range workflows {
+		if !request.FailedOnly {
+			out = append(out, startingPoint{ws, request.Step})
+			continue
+		}
+		i := slices.IndexFunc(ws.Children, func(c v2alpha1.OperationChild) bool {
+			return c.Phase != v2alpha1.OperationPhaseSucceeded && (request.Step == "" || c.Step == request.Step) && hasStep(ws, c.Step)
+		})
+		if i >= 0 {
+			out = append(out, startingPoint{ws, ws.Children[i].Step})
+		}
+	}
+	return out
+}
+
+// stillRunning are the children that workflows started and that are not over.
+func stillRunning(workflows []startingPoint) []string {
+	var out []string
+	for _, ws := range workflows {
+		for _, c := range ws.Children {
+			if c.Phase != "" && !c.Over() {
+				out = append(out, c.Name)
+			}
+		}
+	}
+	return out
+}
+
+// runAgain are the steps op has run that restarting workflows would run a second time, less those steps says are safe.
+func runAgain(op *v2alpha1.Operation, workflows []startingPoint, request *v2alpha1.OperationRequest, steps *oamoperation.Assessment) []v2alpha1.OperationStepRef {
+	var again []v2alpha1.OperationStepRef
+	for _, ref := range op.Status.Starting {
+		// Whatever a restart from a step leaves alone, these run.
+		if request.Cluster == "" || ref.Cluster == request.Cluster {
+			again = append(again, ref)
+		}
+	}
+	if op.Status.Template == nil {
+		return again
+	}
+	written := op.Status.Template.Spec.Workflow.Steps
+	for _, w := range workflows {
+		ws := w.OperationWorkflowStatus
+		keys := loopKeys(written, ws)
+		reset := ws.Steps
+		if w.step != "" {
+			var err error
+			if _, reset, _, err = resetSteps(written, ws, keys, w.step, request.Only); err != nil {
+				continue
+			}
+		}
+		held := unstarted(op, ws.Cluster)
+		add := func(name string, phase workflowv1alpha1.WorkflowStepPhase, is oamv1alpha1.WorkflowStepBase) {
+			if phase == "" || phase == workflowv1alpha1.WorkflowStepPhasePending || phase == workflowv1alpha1.WorkflowStepPhaseSkipped {
+				return
+			}
+			if ref := (v2alpha1.OperationStepRef{Cluster: ws.Cluster, Step: name}); !steps.SafeAgain(is.Name, is.Type) && !slices.Contains(again, ref) {
+				again = append(again, ref)
+			}
+		}
+		for _, s := range reset {
+			if held[s.Name] {
+				continue
+			}
+			is, _ := writtenAs(written, ws, keys, s.Name)
+			add(s.Name, s.Phase, is)
+			for _, sub := range s.SubStepsStatus {
+				is, pass := writtenAs(written, ws, keys, sub.Name)
+				name := sub.Name
+				if pass {
+					// The loop runs again as a whole.
+					name = is.Name
+				}
+				add(name, sub.Phase, is)
+			}
+		}
+	}
+	return again
+}
+
+// restart does request: the workflows it acts on start over, or go on from its step.
+func (wo operator) restart(ctx context.Context, request *v2alpha1.OperationRequest) error {
+	op := wo.operation
+	acts := acting(op, request)
+	op.Status.CompletionTime = nil
+	op.Status.Message = ""
+	op.Status.StartsAt = nil
+	op.Status.Starting = slices.DeleteFunc(op.Status.Starting, func(ref v2alpha1.OperationStepRef) bool {
+		return request.Cluster == "" || ref.Cluster == request.Cluster
+	})
+	if len(op.Status.Starting) == 0 {
+		op.Status.Starting = nil
+	}
+	if len(op.Status.Workflows) == 0 {
+		// It failed before its first step, so it starts over.
+		op.Status.Phase = v2alpha1.OperationPhasePending
+		return nil
+	}
+	for _, ws := range startingPoints(acts, request) {
+		if request.RefreshInputs {
+			at := metav1.Now()
+			if request.Time != nil {
+				at = *request.Time
+			}
+			ws.Sources, ws.SourcesRefreshedAt = nil, &at
+		} else if ws.step == "" {
+			ws.SourcesRefreshedAt = nil
+		}
+		if err := wo.restartFrom(ctx, ws.OperationWorkflowStatus, ws.step, request); err != nil {
+			return err
+		}
+	}
+	op.Status.Phase = v2alpha1.OperationPhaseRunning
+	return nil
+}
+
+// restartFrom resets step of ws and what follows it, or the whole workflow when step is empty: only step itself
+// when request says so, and with its failedOnly less the children step started that succeeded.
+func (wo operator) restartFrom(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, step string, request *v2alpha1.OperationRequest) error {
+	op := wo.operation
+	if step != "" {
+		if err := wo.restartFromStep(ctx, ws, step, request); err != nil {
+			return err
+		}
+	} else {
+		// Whole-workflow restart: every recorded step is being re-attempted,
+		// so snapshot everything before the wipe. Mirrors RestartWorkflow's
+		// whole-workflow path exactly, including deleting the old
+		// context-backend ConfigMap -- the wipe below drops the reference to
+		// it, so leaving the object behind would just leak it.
+		if ws.ContextBackend != nil {
+			cm := &corev1.ConfigMap{}
+			err := wo.live.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: ws.ContextBackend.Name}, cm)
+			switch {
+			case err == nil:
+				if err := client.IgnoreNotFound(wo.cli.Delete(ctx, cm)); err != nil {
+					return err
+				}
+			case !kerrors.IsNotFound(err):
+				return err
+			}
+		}
+		snapshotAttempts(ws, ws.Steps)
+		ws.Mode = oamv1alpha1.WorkflowExecuteMode{}
+		ws.Phase = ""
+		ws.Message = ""
+		ws.Suspend = false
+		ws.SuspendState = ""
+		ws.Terminated = false
+		ws.Finished = false
+		ws.ContextBackend = nil
+		ws.Steps = nil
+		ws.Children = nil
+		ws.Sources = nil
+		ws.StartTime = metav1.Time{}
+		ws.EndTime = metav1.Time{}
+	}
+	return nil
+}
+
+// restartFromStep resets step of ws and, unless request is for it only, what follows it. What earlier steps wrote to the
+// workflow's context stays, for the steps that read it.
+func (wo operator) restartFromStep(ctx context.Context, ws *v2alpha1.OperationWorkflowStatus, stepName string, request *v2alpha1.OperationRequest) error {
+	op := wo.operation
+	if op.Status.Template == nil {
+		return fmt.Errorf("operation %q has not resolved a template yet", op.Name)
+	}
+
+	// The engine does nothing in a workflow still marked as over. Its mode is how it is configured, and stays.
+	ws.Terminated = false
+	ws.Suspend = false
+	ws.Finished = false
+	ws.Phase = ""
+	ws.Message = ""
+	ws.SuspendState = ""
+	if !ws.EndTime.IsZero() {
+		ws.EndTime = metav1.Time{}
+	}
+
+	var cm *corev1.ConfigMap
+	if ws.ContextBackend != nil {
+		cm = &corev1.ConfigMap{}
+		err := wo.live.Get(ctx, client.ObjectKey{Namespace: op.Namespace, Name: ws.ContextBackend.Name}, cm)
+		switch {
+		case err == nil:
+		case kerrors.IsNotFound(err):
+			// Mirrors the whole-workflow path: a ConfigMap that's already
+			// gone just means there's no recorded context to clean up, not
+			// a reason to abort the restart.
+			cm = nil
+		default:
+			return err
+		}
+	}
+
+	stepStatus, affected, cm, err := resetSteps(op.Status.Template.Spec.Workflow.Steps, ws, cm, stepName, request.Only)
+	if err != nil {
+		return err
+	}
+	snapshotAttempts(ws, affected)
+	ws.Steps = stepStatus
+	keep := ""
+	if request.FailedOnly {
+		keep = stepName
+	}
+	forgetChildren(ws, affected, keep)
+
+	if cm == nil {
+		return nil
+	}
+	if request.RefreshInputs {
+		delete(cm.Data, sources.PinnedSourcesKey)
+	}
+	return wo.cli.Update(ctx, cm)
+}
+
+// resetSteps takes step out of the status of ws, to run again, with every step that follows it unless only is given. It
+// returns the status left, what was taken out, and kept, the workflow's context, without what those steps wrote to it. ws is
+// not changed. step may be a sub-step, or a pass of a loop.
+func resetSteps(steps []oamv1alpha1.WorkflowStep, ws *v2alpha1.OperationWorkflowStatus, kept *corev1.ConfigMap, step string, only bool) (left, taken []v2alpha1.OperationWorkflowStepStatus, _ *corev1.ConfigMap, err error) {
+	mode := ws.Mode
+	if only {
+		steps, mode = independent(steps)
+	} else {
+		steps = wfexpressions.StepsWithReadDependencies(steps, &mode, celexpr.Roots...)
+	}
+	was, found := make([]workflowv1alpha1.WorkflowStepStatus, len(ws.Steps)), false
+	restart := func(s *workflowv1alpha1.StepStatus) {
+		if s.Name == step {
+			// The engine restarts a workflow from a failed step only. An Operation may from any.
+			s.Phase, found = workflowv1alpha1.WorkflowStepPhaseFailed, true
+		}
+	}
+	for i := range ws.Steps {
+		was[i] = *ws.Steps[i].WorkflowStepStatus.DeepCopy()
+		restart(&was[i].StepStatus)
+		for j := range was[i].SubStepsStatus {
+			restart(&was[i].SubStepsStatus[j])
+		}
+	}
+	if !found {
+		return nil, nil, nil, fmt.Errorf("step %s not found", step)
+	}
+	is, kept, err := wfUtils.CleanStatusFromStep(steps, was, mode, kept, step)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, s := range ws.Steps {
+		i := slices.IndexFunc(is, func(l workflowv1alpha1.WorkflowStepStatus) bool { return l.Name == s.Name })
+		if i < 0 {
+			taken = append(taken, s)
+			continue
+		}
+		left = append(left, v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: is[i], Attempts: s.Attempts})
+		for _, sub := range s.SubStepsStatus {
+			if !slices.ContainsFunc(is[i].SubStepsStatus, func(l workflowv1alpha1.StepStatus) bool { return l.Name == sub.Name }) {
+				taken = append(taken, v2alpha1.OperationWorkflowStepStatus{WorkflowStepStatus: workflowv1alpha1.WorkflowStepStatus{StepStatus: sub}})
+			}
+		}
+	}
+	return left, taken, kept, nil
+}
+
+// forgetChildren has the steps in affected choose and start their children afresh. The one called keep starts again only
+// those of its children that did not succeed.
+func forgetChildren(ws *v2alpha1.OperationWorkflowStatus, affected []v2alpha1.OperationWorkflowStepStatus, keep string) {
+	reset := map[string]bool{}
+	for _, s := range affected {
+		reset[s.Name] = true
+		for _, sub := range s.SubStepsStatus {
+			reset[sub.Name] = true
+		}
+	}
+	ws.Children = slices.DeleteFunc(ws.Children, func(c v2alpha1.OperationChild) bool { return reset[c.Step] && c.Step != keep })
+	for i := range ws.Children {
+		if c := &ws.Children[i]; c.Step == keep && c.Phase != v2alpha1.OperationPhaseSucceeded {
+			c.Phase, c.Message = "", ""
+		}
+	}
+}
+
+// snapshotAttempts preserves affected steps' Attempts -- already recorded
+// by the controller the moment each one completed (see recordStepCompletion
+// in pkg/controller/.../operation/generator.go, called every reconcile, not
+// just at restart) -- into ws.StepAttempts (pending re-attachment once the
+// step's entry reappears -- see that field's doc), before
+// restartFrom/restartFromStep removes the live entry. affected lists the
+// step (and sub-step) status entries being reset -- for a whole-workflow
+// restart that's every entry in ws.Steps; for a --step restart it's only
+// the target step and its dependency set.
+//
+// Sub-steps aren't wrapped (no nested Attempts field of their own -- see
+// OperationWorkflowStepStatus's doc), so recordStepCompletion never runs
+// for them; their attempt history is still computed here, from their
+// current status directly, the way top-level steps' used to be before the
+// controller took over logging those.
+func snapshotAttempts(ws *v2alpha1.OperationWorkflowStatus, affected []v2alpha1.OperationWorkflowStepStatus) {
+	if ws.StepAttempts == nil {
+		ws.StepAttempts = map[string][]v2alpha1.OperationStepAttempt{}
+	}
+	for _, s := range affected {
+		if len(s.Attempts) > 0 {
+			ws.StepAttempts[s.Name] = s.Attempts
+		}
+		for _, sub := range s.SubStepsStatus {
+			// A sub-step still Running/Suspending when a restart snapshots
+			// it hasn't actually completed -- recording it here would log a
+			// non-terminal snapshot as though it were a finished attempt.
+			if !wfTypes.IsStepFinish(sub.Phase, sub.Reason) {
+				continue
+			}
+			recordAttempt(ws, sub.Name, sub)
+		}
+	}
+}
+```
 
 **A role's session.** A run started from a role goes on without the session once a step has run. Before that, it is Cancelled when the session ends:
 
@@ -3198,6 +4163,240 @@ func (r *Reconciler) sweepTTL(ctx context.Context, op *v2alpha1.Operation) (ctrl
 
 `triggeredBy` on a step's attempt is in the API and nothing writes it: who asked is in `status.attempts[]`.
 
+## Which clusters, and which namespace
+
+Where a target is comes from what KubeVela applied, not from what its topology says it should: the Application's ResourceTrackers have the cluster and namespace of each of a component's objects. A trait's objects don't count, since a trait may put them elsewhere, and `status.services` settles it where a component's are in more than one namespace. A component in two namespaces of one cluster is refused by `Namespace`.
+
+```go
+// pkg/oam/operation/clusters.go
+// Placement is where a target is in one cluster.
+type Placement struct {
+	Cluster string
+	// Recorded is the cluster as the Application's trackers write it, which may leave the hub blank.
+	Recorded string
+	// Namespaces the target Component is in there. Empty for an Application.
+	Namespaces []string
+}
+
+// Namespace is the one namespace the target Component is in.
+func (p Placement) Namespace() (string, error) {
+	switch len(p.Namespaces) {
+	case 0:
+		return "", nil
+	case 1:
+		return p.Namespaces[0], nil
+	}
+	return "", fmt.Errorf("it is in more than one namespace of cluster %s (%s), and an Operation runs against one", p.Cluster, strings.Join(p.Namespaces, ", "))
+}
+
+// Placements are the clusters target is dispatched to, by name. They are read from what app's trackers record, since
+// status.services is empty while app is being updated.
+func Placements(ctx context.Context, cli client.Client, app *v1beta1.Application, target *v2alpha1.OperationTarget) ([]Placement, error) {
+	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
+	if err != nil {
+		return nil, fmt.Errorf("find where application %s is dispatched: %w", app.Name, err)
+	}
+	component := ""
+	if target.Kind == v2alpha1.OperationTargetComponent {
+		component = target.Name
+	}
+	found := map[string]*Placement{}
+	at := func(recorded, namespace string) {
+		cluster := clusterName(recorded)
+		p := found[cluster]
+		if p == nil {
+			p = &Placement{Cluster: cluster}
+			found[cluster] = p
+		}
+		p.Recorded = recorded
+		if component != "" && namespace != "" && !slices.Contains(p.Namespaces, namespace) {
+			p.Namespaces = append(p.Namespaces, namespace)
+		}
+	}
+	for _, rt := range append(slices.Clone(trackers.History), trackers.Root, trackers.Current) {
+		if rt == nil {
+			continue
+		}
+		for _, mr := range rt.Spec.ManagedResources {
+			// A trait's resource may be kept on the hub, away from its component.
+			if mr.Deleted || mr.Component == "" || (component != "" && mr.Component != component) ||
+				(mr.Trait != "" && mr.Trait != definition.AuxiliaryWorkload) {
+				continue
+			}
+			at(mr.Cluster, mr.Namespace)
+		}
+		// A composition has no resource of its own, only an entry whose path is the component's name.
+		for _, e := range rt.Spec.Compositions {
+			if e.Orphan || (component != "" && e.Path != component) {
+				continue
+			}
+			at(e.Cluster, e.Namespace)
+		}
+	}
+	out := make([]Placement, 0, len(found))
+	for _, p := range found {
+		// The status knows the namespace a component is placed in from those its objects choose for themselves.
+		var placed []string
+		for _, s := range app.Status.Services {
+			if component != "" && s.Name == component && clusterName(s.Cluster) == p.Cluster && s.Namespace != "" && !slices.Contains(placed, s.Namespace) {
+				placed = append(placed, s.Namespace)
+			}
+		}
+		switch {
+		case len(placed) > 0:
+			p.Namespaces = placed
+		case slices.Contains(p.Namespaces, app.Namespace):
+			p.Namespaces = []string{app.Namespace}
+		}
+		slices.Sort(p.Namespaces)
+		out = append(out, *p)
+	}
+	slices.SortFunc(out, func(a, b Placement) int { return strings.Compare(a.Cluster, b.Cluster) })
+	return out, nil
+}
+
+// ClusterNames are the clusters of placements.
+func ClusterNames(placements []Placement) []string {
+	out := make([]string, len(placements))
+	for i, p := range placements {
+		out[i] = p.Cluster
+	}
+	return out
+}
+
+// SelectClusters splits clusters into those selector allows and those it does not. One the hub does not know is not
+// allowed by a selector, and is an error (multicluster.ErrClusterNotExists) without one.
+func SelectClusters(ctx context.Context, cli client.Client, selector *metav1.LabelSelector, clusters []string) (allowed, excluded []string, err error) {
+	s := labels.Everything()
+	if selector != nil {
+		if s, err = metav1.LabelSelectorAsSelector(selector); err != nil {
+			return nil, nil, fmt.Errorf("invalid operation template clusterSelector: %w", err)
+		}
+	}
+	for _, c := range clusters {
+		vc, err := multicluster.GetVirtualCluster(ctx, cli, c)
+		if errors.Is(err, multicluster.ErrClusterNotExists) && selector != nil {
+			excluded = append(excluded, c)
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("cluster %s: %w", c, err)
+		}
+		if s.Matches(labels.Set(vc.Labels)) {
+			allowed = append(allowed, c)
+		} else {
+			excluded = append(excluded, c)
+		}
+	}
+	return allowed, excluded, nil
+}
+
+// DefaultClusters are where op, of a template with spec, runs when it names no clusters: wherever its target is that the
+// template's clusterSelector allows, the target where that is a cluster, or the hub when it has no target or the template runs once. app is the target's Application, or nil.
+func DefaultClusters(ctx context.Context, cli client.Client, app *v1beta1.Application, target *v2alpha1.OperationTarget, spec *v2alpha1.OperationTemplateSpec) (allowed, excluded []string, err error) {
+	clusters := []string{multicluster.ClusterLocalName}
+	if target != nil && target.Kind == v2alpha1.OperationTargetCluster {
+		clusters = []string{target.Name}
+	} else if target != nil && !spec.Attach.Once() {
+		placements, err := Placements(ctx, cli, app, target)
+		if err != nil {
+			return nil, nil, err
+		}
+		clusters = ClusterNames(placements)
+	}
+	if spec.Attach.ClusterSelector == nil {
+		return clusters, nil, nil
+	}
+	return SelectClusters(ctx, cli, spec.Attach.ClusterSelector, clusters)
+}
+```
+
+What a component's templates see of it is how it was deployed there, with the overrides for that cluster applied:
+
+```go
+// pkg/workflow/providers/multicluster/deployed.go
+// DeployedComponent is comp of af as the override policies of the last deploy step to put it in namespace of cluster have
+// it. ran is how the Application's workflow stands: a step it skipped deployed nothing. A comp that no deploy step puts in
+// that namespace may choose one of its own, so the last to put it in the cluster counts, and comp is as it is without one.
+func DeployedComponent(ctx context.Context, cli client.Client, af *appfile.Appfile, ran *common.WorkflowStatus, comp common.ApplicationComponent, cluster, namespace string) (common.ApplicationComponent, error) {
+	var steps [][]v1beta1.AppPolicy
+	overridden := false
+	for _, s := range deploySteps(af.WorkflowSteps, ran) {
+		spec := &step.DeployWorkflowStepSpec{}
+		if s.Properties != nil {
+			if err := utils.StrictUnmarshal(s.Properties.Raw, spec); err != nil {
+				return comp, errors.Wrapf(err, "read the policies of workflow step %s", s.Name)
+			}
+		}
+		policies, err := selectPolicies(af.Policies, spec.Policies)
+		if err != nil {
+			return comp, errors.Wrapf(err, "workflow step %s", s.Name)
+		}
+		overridden = overridden || slices.ContainsFunc(policies, func(p v1beta1.AppPolicy) bool { return p.Type == v1alpha1.OverridePolicyType })
+		steps = append(steps, policies)
+	}
+	if !overridden {
+		return comp, nil
+	}
+
+	var there, inCluster *common.ApplicationComponent
+	for _, policies := range steps {
+		placements, err := pkgpolicy.GetPlacementsFromTopologyPolicies(ctx, cli, af.Namespace, policies, resourcekeeper.AllowCrossNamespaceResource)
+		if err != nil {
+			return comp, err
+		}
+		namespaces := pkgpolicy.PlacementNamespaces(placements, af.Namespace)[cluster]
+		if len(namespaces) == 0 {
+			continue
+		}
+		patched, err := overrideConfiguration(policies, []common.ApplicationComponent{comp})
+		if err != nil {
+			return comp, err
+		}
+		i := slices.IndexFunc(patched, func(c common.ApplicationComponent) bool { return c.Name == comp.Name })
+		if i < 0 {
+			continue
+		}
+		inCluster = &patched[i]
+		if slices.Contains(namespaces, namespace) {
+			there = inCluster
+		}
+	}
+	switch {
+	case there != nil:
+		return *there, nil
+	case inCluster != nil:
+		return *inCluster, nil
+	}
+	return comp, nil
+}
+
+// deploySteps are the deploy steps among steps, those of a step group included, that ran did not skip.
+func deploySteps(steps []wfTypesv1alpha1.WorkflowStep, ran *common.WorkflowStatus) []wfTypesv1alpha1.WorkflowStepBase {
+	skipped := map[string]bool{}
+	if ran != nil {
+		for _, s := range ran.Steps {
+			skipped[s.Name] = s.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped
+			for _, sub := range s.SubStepsStatus {
+				skipped[sub.Name] = sub.Phase == workflowv1alpha1.WorkflowStepPhaseSkipped
+			}
+		}
+	}
+	var out []wfTypesv1alpha1.WorkflowStepBase
+	for _, s := range steps {
+		if skipped[s.Name] {
+			continue
+		}
+		for _, b := range append([]wfTypesv1alpha1.WorkflowStepBase{s.WorkflowStepBase}, s.SubSteps...) {
+			if b.Type == step.DeployWorkflowStep && !skipped[b.Name] {
+				out = append(out, b)
+			}
+		}
+	}
+	return out
+}
+```
+
 ## Clusters that are down
 
 ```go
@@ -3239,6 +4438,99 @@ func (r *Reconciler) goneFrom(ctx context.Context, op *v2alpha1.Operation, targe
 ```
 
 It goes by `status.connection` on the `SpokeCluster`, as the Cluster KEP's controller last saw it. A cluster with no `SpokeCluster`, or whose state isn't known, counts as connected, and so does every one with that KEP's gate off. The workflow there ends `failed` with the reason `ClusterDisconnected`.
+
+## When something goes wrong
+
+| What | Then |
+|---|---|
+| an error that may pass (`Passing`), before or between steps | it is handed back, and controller-runtime tries again with its own backoff, without giving up. The status isn't touched |
+| any other, before the first step | the run is `Failed`, with that as its message |
+| something isn't there yet: a DefinitionRevision, another run's Lease | the run is `Pending`, says what for, and looks again in 5 seconds |
+| the status can't be written after a step has run | it is tried again for as long as 20 seconds, six times from 200ms and doubling, on a context that a shutdown doesn't cancel. An unsafe step that ran and isn't on record is the one thing that must not be lost |
+
+```go
+// pkg/controller/core.oam.dev/v2alpha1/operation/operation_controller.go
+// fail marks the Operation Failed before any workflow step ran (template or
+// target resolution failure) and persists the status.
+func (r *Reconciler) fail(ctx context.Context, read, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
+	if lg, ok := ctx.(monitorContext.Context); ok {
+		lg.Error(cause, "operation failed before workflow execution")
+	}
+	op.Status.Phase = v2alpha1.OperationPhaseFailed
+	op.Status.Message = cause.Error()
+	if op.Status.StartTime.IsZero() {
+		op.Status.StartTime = metav1.Now()
+	}
+	now := metav1.Now()
+	op.Status.CompletionTime = &now
+	for i := range op.Status.Workflows {
+		if ws := &op.Status.Workflows[i]; !opoperation.WorkflowOver(ws) {
+			ws.Phase, ws.Message = workflowv1alpha1.WorkflowStateFailed, cause.Error()
+		}
+	}
+	return r.finish(ctx, read, op)
+}
+
+// failOrRetry fails op for a cause that trying again will not mend, and hands the rest back to be retried.
+func (r *Reconciler) failOrRetry(ctx context.Context, read, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
+	if opoperation.Passing(cause) {
+		return ctrl.Result{}, cause
+	}
+	return r.fail(ctx, read, op, cause)
+}
+
+// wait leaves op Pending on why, to be looked at again shortly.
+func (r *Reconciler) wait(ctx context.Context, read, op *v2alpha1.Operation, why error) (ctrl.Result, error) {
+	if op.Status.Phase != v2alpha1.OperationPhasePending || op.Status.Message != why.Error() {
+		op.Status.Phase, op.Status.Message = v2alpha1.OperationPhasePending, why.Error()
+		if err := r.record(ctx, read, op); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+}
+
+// finish writes op's already-set terminal status, sees its children end, and only then releases its target. The result is
+// sweepTTL's, so op is looked at again when its TTL is up.
+func (r *Reconciler) finish(ctx context.Context, read, op *v2alpha1.Operation) (ctrl.Result, error) {
+	endAttempts(op)
+	op.Status.StartsAt = nil
+	busy, childErr := r.endChildren(ctx, op)
+	if !equality.Semantic.DeepEqual(read.Status, op.Status) {
+		if err := r.record(ctx, read, op); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	if childErr != nil || busy {
+		return ctrl.Result{RequeueAfter: childRequeue}, childErr
+	}
+	if err := r.letGo(ctx, op); err != nil {
+		return ctrl.Result{}, err
+	}
+	return r.sweepTTL(ctx, op)
+}
+```
+
+```go
+// pkg/oam/operation/passing.go
+// Passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
+func Passing(err error) bool {
+	var several utilerrors.Aggregate
+	if errors.As(err, &several) {
+		return slices.ContainsFunc(several.Errors(), Passing)
+	}
+	var network net.Error
+	var answered kerrors.APIStatus
+	if errors.As(err, &answered) && answered.Status().Code >= http.StatusInternalServerError {
+		return true
+	}
+	return errors.As(err, &network) || errors.Is(err, ErrProjectNotRead) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		kerrors.IsServerTimeout(err) || kerrors.IsTimeout(err) || kerrors.IsTooManyRequests(err) ||
+		kerrors.IsServiceUnavailable(err) || kerrors.IsInternalError(err)
+}
+```
+
+A message that names many children has the first 5 and *and N more*.
 
 ## The controls on a workflow
 

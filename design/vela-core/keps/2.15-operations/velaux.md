@@ -17,7 +17,15 @@ The server's routes and bodies, and the rules the screens go by. [What each scre
 
 ## How a request is made
 
-The server reads and acts on the hub **as the person**, so the hub's answer is the one that counts. VelaUX's own permissions are a first check, and decide what is shown. An Operation that is in no environment, one that removes a Tenant, a Project, an addon or a cluster, has no VelaUX permission of its own: it is found, and acted on, by what the hub lets the person do. For an addon's, a VelaUX Administrator is lent the server's own access to read and restart it, and to nothing else:
+The server reads and acts on the hub **as the person**, so the hub's answer is the one that counts. VelaUX's own permissions are a first check, and decide what is shown. An Operation that is in no environment, one that removes a Tenant, a Project, an addon or a cluster, has no VelaUX permission of its own: it is found, and acted on, by what the hub lets the person do. A VelaUX Administrator is lent a little more. The hub is asked as the person first, and where it refuses, again under their own name in VelaUX's admin group:
+
+| The Operation | An Administrator may also |
+|---|---|
+| an addon's removal or upgrade | read it, restart it, skip it |
+| a cluster's removal, once the cluster has gone | read it. Until then it is on the cluster's page |
+| any other | nothing |
+
+A service key and a person limited by the Global Portal are never an Administrator here:
 
 ```go
 // pkg/server/domain/service/operation_removal.go
@@ -82,7 +90,19 @@ func (o *operationServiceImpl) askLent(by removalAccess, op *v2alpha1.Operation,
 }
 ```
 
-The screens show nothing of this on a hub with no Operations: the capability `operations` is off, and the routes answer 33002.
+The screens show nothing of this on a hub with no Operations: the capability `operations` is off, and the routes answer 33002. It is on where vela-core's feature gate is, and the hub serves the CRD:
+
+```go
+// pkg/server/domain/service/capabilities.go
+// runs is whether gate is on and the API server has the kind it is for.
+func runs(cli client.Client, gates map[string]string, gate string, kind schema.GroupVersionKind) bool {
+	if on, err := strconv.ParseBool(gates[gate]); err != nil || !on {
+		return false
+	}
+	_, err := cli.RESTMapper().RESTMapping(kind.GroupKind(), kind.Version)
+	return err == nil
+}
+```
 
 ## Routes
 
@@ -91,6 +111,7 @@ Under `/api/v1`. `{env}` is `-` for a run that is in no environment.
 | Route | What it is for | VelaUX's permission |
 |---|---|---|
 | `GET /operations?project=&env=&status=` | every run in the person's projects | `operation: list` |
+| `GET /applications/{appName}/envs/{envName}/leaving?workflowName=` | what a deploy with that workflow, or a recycle with none, takes out of which cluster | the Application's |
 | `GET /applications/{appName}/operations` | an Application's | `operation: list` |
 | `GET /applications/{appName}/operation_templates` | what may be run on it | `operation: create` |
 | `GET .../operation_templates/{envName}/{templateName}?component=` | its form, steps and clusters | `operation: create` |
@@ -113,7 +134,7 @@ What isn't a route of its own:
 |---|---|
 | *`<template>` runs first* in a delete, disable or upgrade dialog | the response for the object has `removalHook` or `upgradeHook`, looked up as the server |
 | **Go Back to the Old Type** | is a link to the Application's Revisions page, to deploy the one before |
-| *What Leaves* in the Deploy and Recycle dialogs | the difference between what is deployed and what would be, by component and cluster, with the hook of each |
+| The card for a component that is leaving | goes by `status.leaving[]` in the Application's status, and reads the Operation it names for `may` |
 
 ## Bodies
 
@@ -367,7 +388,135 @@ type OperationLacks struct {
 }
 ```
 
+`impact` is `safe`, `disruptive` or `irreversible`, and may come capitalised. The browser goes by either.
+
+**What a deploy takes out.** The server renders the Application as it would deploy it, compares that with what is deployed, and has KubeVela say what leaves and which template is for each: the same function its garbage collection uses. Where that can't be worked out, the dialog says *What this takes out of a cluster is not known.* and the person may still deploy.
+
+```go
+// pkg/server/interfaces/api/dto/v1/types.go
+// LeavingComponent is a component that a deployment, or a recycling, takes out of a cluster.
+type LeavingComponent struct {
+	Component string `json:"component"`
+	Type      string `json:"type"`
+	Cluster   string `json:"cluster"`
+	// Namespace is the one it leaves, where it stays in another of the cluster.
+	Namespace string `json:"namespace,omitempty"`
+	// Template is the OperationTemplate that runs before it goes, and Step the step in which it does.
+	Template string `json:"template,omitempty"`
+	Step     string `json:"step,omitempty"`
+	// Refused is why KubeVela can't tell which template to run, which has the component wait where it is.
+	Refused string `json:"refused,omitempty"`
+}
+
+// ListLeavingComponentsResponse is what a deployment, or a recycling, takes out of which cluster.
+type ListLeavingComponentsResponse struct {
+	Components []LeavingComponent `json:"components"`
+}
+```
+
+```go
+// pkg/server/domain/service/application.go
+// ListLeavingComponents are the components that deploying app with a workflow takes out of a cluster, or recycling it from the
+// env where no workflow is named, and what runs first.
+func (c *applicationServiceImpl) ListLeavingComponents(ctx context.Context, app *model.Application, envName, workflowName string) (*apisv1.ListLeavingComponentsResponse, error) {
+	out := &apisv1.ListLeavingComponentsResponse{Components: []apisv1.LeavingComponent{}}
+	was, err := c.GetApplicationCRInEnv(ctx, app, envName)
+	if err != nil {
+		return nil, err
+	}
+	if was == nil || was.DeletionTimestamp != nil {
+		return out, nil
+	}
+	var now *v1beta1.Application
+	if workflowName != "" {
+		if now, err = c.renderOAMApplication(ctx, app, workflowName, envName, ""); err != nil {
+			return nil, err
+		}
+	}
+	leaving, err := tenancy.Leaving(ctx, c.KubeClient, was, now)
+	if err != nil {
+		return nil, bcode.ErrLeavingUnknown.SetMessage(err.Error())
+	}
+	for _, l := range leaving {
+		out.Components = append(out.Components, apisv1.LeavingComponent{Component: l.Component, Type: l.Type, Cluster: l.Cluster,
+			Namespace: l.Namespace, Template: l.Template, Step: l.Step, Refused: l.Refused})
+	}
+	return out, nil
+}
+```
+
+```go
+// pkg/server/infrastructure/datastore/tenancy/removal.go
+// LeavingComponent is a component that leaves a cluster, and Namespace the one it leaves where it stays in another there.
+type LeavingComponent struct {
+	Component, Type, Cluster, Namespace string
+	// RemovalHook is what runs before it goes, or empty.
+	RemovalHook
+	// Refused is why KubeVela can't tell which template to run, which has the component wait where it is.
+	Refused string
+}
+
+// Leaving are the components of was that leave a cluster once it is now, or once it is deleted where now is nil, with what runs
+// first. It is read as VelaUX, as removalHook is.
+func Leaving(ctx context.Context, cli client.Client, was, now *v1beta1.Application) ([]LeavingComponent, error) {
+	leavers, err := multicluster.Leavers(utils.AsVelaUXAdmin(ctx), cli, was, now)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LeavingComponent, 0, len(leavers))
+	for _, l := range leavers {
+		c := LeavingComponent{Component: l.Component, Type: l.Type, Cluster: l.Cluster, Namespace: l.Namespace}
+		// KubeVela runs nothing before a component of its own Applications goes.
+		if was.Namespace != types.DefaultKubeVelaNS {
+			c.Refused = l.Refused
+			if l.Template != nil {
+				c.RemovalHook = RemovalHook{Template: l.Template.Name, Step: stepTitle(l.Template, oamoperation.RemoveStepType)}
+			}
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func hookOf(tmpl *v2alpha1.OperationTemplate, err error, kind v2alpha1.OperationTargetKind, name string) *RemovalHook {
+	if err != nil {
+		if !meta.IsNoMatchError(err) {
+			klog.Warningf("failed to find what runs before %s %s is removed: %s", kind, name, err.Error())
+		}
+		return nil
+	}
+	if tmpl == nil {
+		return nil
+	}
+	return &RemovalHook{Template: tmpl.Name, Step: stepTitle(tmpl, oamoperation.RemoveStepType)}
+}
+
+// stepTitle is what people call the last step of tmpl that is of kind.
+func stepTitle(tmpl *v2alpha1.OperationTemplate, kind string) string {
+	title := ""
+	for _, step := range tmpl.Spec.Workflow.Steps {
+		if step.Type != kind {
+			continue
+		}
+		if title = step.Name; step.Meta != nil && step.Meta.Alias != "" {
+			title = step.Meta.Alias
+		}
+	}
+	return title
+}
+```
+
 What is held says so in the response for the object itself:
+
+| Response | Being removed | Being upgraded | What would run |
+|---|---|---|---|
+| an addon (`AddonBaseStatus`, `AddonStatusResponse`) | `removal` | `upgrade` | `removalHook`, and `upgradeHook` on `DetailAddonResponse`. `AddonPlanResponse.upgrade` for a version |
+| an Application's status | `removal` | | `removalHook` |
+| a Tenant's settings (`TenantSettings`) | `removal`, and `projectRemovals` by project | `upgrade` | `childHook` for a Tenant below it, `projectHook` for a project |
+| a Tenant in a list (`TenantChild`) | `removal` | `upgrade` | |
+| what follows a Tenant blueprint (`TenantFollows`) | | `upgrade` | `upgradeHook`, on `BlueprintForm` |
+| a cluster (`FleetCluster`) | `removal` | `upgrade` | `removalHook`, and `upgradeHook` on each `BlueprintRevisionChoice` |
+| a pool's member (`ClusterPoolMember`) | `removal` | `upgrade` | |
 
 ```go
 // pkg/server/interfaces/api/dto/v1/types.go
@@ -458,6 +607,167 @@ type ClusterUpgrade struct {
 	Reason string `json:"reason,omitempty"`
 	// Operation is the one it waits for, by name.
 	Operation string `json:"operation,omitempty"`
+}
+```
+
+`state` comes from the reason of the condition KubeVela sets, and from nothing the person has to be able to read:
+
+```go
+// pkg/server/infrastructure/datastore/tenancy/removal.go
+// removal is how the removal of target, which is o, stands for the person c acts as, or nil if nobody has deleted it.
+func (s *Store) removal(ctx context.Context, c client.Client, o client.Object, target v2alpha1.OperationTarget) *Removal {
+	deleted := o.GetDeletionTimestamp()
+	if deleted == nil {
+		return nil
+	}
+	var reason, message string
+	if held := meta.FindStatusCondition(*kvtenancy.RemovalConditions(o), kvtenancy.ConditionRemovalHeld); held != nil && held.Status == metav1.ConditionTrue {
+		reason, message = held.Reason, held.Message
+	}
+	r := standing(o, target, reason, message)
+	if r.Operation == "" {
+		return r
+	}
+	r.CanOpen = s.may(ctx, c, "get", "operations", types.DefaultKubeVelaNS, r.Operation)
+	if r.State == RemovalFailed && !r.RestartRefused {
+		key, resource := oamoperation.TargetKey("", &target), "tenants"
+		if target.Kind == v2alpha1.OperationTargetProject {
+			resource = "projects"
+		}
+		r.CanRestart = s.may(ctx, c, "delete", resource, key.Namespace, key.Name) && s.may(ctx, c, "patch", resource, key.Namespace, key.Name)
+	}
+	return r
+}
+
+func removalOf(app *v1beta1.Application, target v2alpha1.OperationTarget) *Removal {
+	if app.DeletionTimestamp == nil {
+		return nil
+	}
+	var reason, message string
+	if held := app.Status.GetCondition(kvtenancy.ConditionRemovalHeld); held.Status == corev1.ConditionTrue {
+		reason, message = string(held.Reason), held.Message
+	}
+	return standing(app, target, reason, message)
+}
+
+// standing is how the removal of o, which is target, stands where KubeVela holds it for reason, or for none.
+func standing(o client.Object, target v2alpha1.OperationTarget, reason, message string) *Removal {
+	r := &Removal{State: stateOf(reason), Deleted: o.GetDeletionTimestamp().Time, RestartRefused: reason == kvtenancy.RemovalRestartRefused}
+	switch r.State { //nolint:exhaustive // the rest wait for an Operation
+	case RemovalGoing:
+		return r
+	case RemovalWaiting:
+		r.Reason = message
+		return r
+	}
+	if o.GetAnnotations()[kvtenancy.AnnotationRestartRemoval] != "" {
+		// Somebody has asked for it to run again, and KubeVela has yet to take that up.
+		r.State, r.RestartRefused = RemovalRunning, false
+	}
+	r.Operation = oamoperation.NewRemoval("", target, v2alpha1.OperationRemoved{UID: o.GetUID()}).Name
+	return r
+}
+
+// stateOf is how what KubeVela holds for reason stands, or for none.
+func stateOf(reason string) RemovalState {
+	switch reason {
+	case "":
+		return RemovalGoing
+	case kvtenancy.RemovalWaitingForOperation:
+		return RemovalRunning
+	case kvtenancy.RemovalOperationFailed, kvtenancy.RemovalRestartRefused:
+		return RemovalFailed
+	}
+	return RemovalWaiting
+}
+```
+
+```go
+// pkg/server/infrastructure/datastore/tenancy/upgrade.go
+// AddonUpgrade is the upgrade that the addon app waits in, or nil. It is read as VelaUX: whoever may see an addon is told which
+// version is installed, and need not be able to read what says so. What the person may do about it is not said.
+func AddonUpgrade(ctx context.Context, cli client.Client, app *v1beta1.Application) (*Upgrade, error) {
+	held := app.Status.GetCondition(oamoperation.ConditionUpgradeHeld)
+	resting := app.Status.Phase == common.ApplicationRunning
+	if app.DeletionTimestamp != nil || (held.Status != corev1.ConditionTrue && !resting) {
+		return nil, nil
+	}
+	ctx = utils.AsVelaUXAdmin(ctx)
+	move, err := oamoperation.FindMove(ctx, cli, app, app.Labels[oam.LabelAddonVersion])
+	if err != nil || move == nil {
+		return nil, err
+	}
+	up := &Upgrade{State: RemovalRunning, From: move.From, To: move.To, Started: held.LastTransitionTime.Time}
+	if held.Status != corev1.ConditionTrue {
+		// Somebody has just asked for it, and KubeVela has yet to take it up.
+		if AddonUpgradeHook(ctx, cli, app, move.To) == nil {
+			return nil, nil
+		}
+		up.Started = time.Now()
+		return up, nil
+	}
+	if up.State = stateOf(string(held.Reason)); up.State == RemovalWaiting {
+		up.Reason = held.Message
+		return up, nil
+	}
+	op, err := oamoperation.CurrentUpgrade(ctx, cli, app, move)
+	if err != nil {
+		return nil, err
+	}
+	if op != nil {
+		up.Operation, up.Started = op.Name, op.CreationTimestamp.Time
+	}
+	return up, nil
+}
+
+// upgradeHeld is what KubeVela says holds the upgrade of t, or nil.
+func upgradeHeld(t *v1alpha1.Tenant) *metav1.Condition {
+	held := meta.FindStatusCondition(t.Status.Conditions, kvtenancy.ConditionUpgradeHeld)
+	if held == nil || held.Status != metav1.ConditionTrue || t.DeletionTimestamp != nil || t.Status.Blueprint == nil {
+		return nil
+	}
+	return held
+}
+
+// upgrade is how the upgrade of the Tenant t stands for the person c acts as, or nil if none is held.
+func (s *Store) upgrade(ctx context.Context, c client.Client, h *hub, t *v1alpha1.Tenant) *TenantUpgrade {
+	up := s.heldUpgrade(ctx, t, func() string { return s.upgradesTo(ctx, h, t) })
+	if up == nil || up.Operation == "" {
+		return up
+	}
+	up.CanOpen = s.may(ctx, c, "get", "operations", types.DefaultKubeVelaNS, up.Operation)
+	if up.State == RemovalFailed && !up.RestartRefused {
+		up.CanRestart = s.may(ctx, c, "update", "tenants", "", t.Name) && s.may(ctx, c, "patch", "tenants", "", t.Name)
+	}
+	return up
+}
+
+// heldUpgrade is how the upgrade of t stands, or nil if none is held. to is the version it moves to while no Operation says so.
+func (s *Store) heldUpgrade(ctx context.Context, t *v1alpha1.Tenant, to func() string) *TenantUpgrade {
+	held := upgradeHeld(t)
+	if held == nil {
+		return nil
+	}
+	up := &TenantUpgrade{Upgrade: Upgrade{State: stateOf(held.Reason), From: versionIn(t.Status.Blueprint),
+		Started: held.LastTransitionTime.Time}, RestartRefused: held.Reason == kvtenancy.RemovalRestartRefused}
+	if up.State == RemovalWaiting {
+		up.Reason, up.To = held.Message, to()
+		return up
+	}
+	op, err := TenantUpgradeOperation(ctx, s.Client, t)
+	if err != nil {
+		klog.Warningf("failed to find the operation that upgrades Tenant %s: %s", t.Name, err.Error())
+	}
+	if op == nil {
+		up.To = to()
+		return up
+	}
+	if t.Annotations[kvtenancy.AnnotationRestartUpgrade] != "" {
+		// Somebody has asked for it to run again, and KubeVela has yet to take that up.
+		up.State, up.RestartRefused = RemovalRunning, false
+	}
+	up.Operation, up.To, up.Started = op.Name, op.Spec.Upgrade.To, op.CreationTimestamp.Time
+	return up
 }
 ```
 

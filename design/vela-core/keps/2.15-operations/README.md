@@ -796,7 +796,7 @@ So attachment is something an `Operation` usually has rather than what defines i
 
 ### The shape of a reconcile
 
-Admission is covered by the two decision trees under [Permissions](#permissions) and is not repeated here. This is what the controller does each time it looks at an `Operation` that was admitted. It looks when a request is made of it or a child of it changes, every 5 seconds while the run is `Pending` or going, and every 30 while it is suspended:
+Admission is covered by the two decision trees under [Permissions](#permissions) and is not repeated here. This is what the controller does each time it looks at an `Operation` that was admitted. It looks when a request is made of it or a child of it changes, every 5 seconds while the run is `Pending` or going, and every 30 while it is suspended. A run stopped half way through an unsafe step isn't looked at on a timer: it waits, and so does its approval's expiry, until somebody asks something of it:
 
 ```mermaid
 flowchart TB
@@ -884,7 +884,7 @@ What puts a run in each:
 | `Failed` | a cluster failed; the target has gone; its template, parameters or identity couldn't be settled at the start; or [who it runs as](#choosing-the-identity-per-template) would have changed half way |
 | `Cancelled` | somebody terminated or [skipped](#a-hook-that-doesnt-succeed) it; its approval lapsed; its hook's `timeout` passed; the [role session](#permissions) it started from ended before its first step; the change it was for was taken back; or it was deleted |
 
-**An error that may pass changes nothing.** A network failure, a timeout, throttling or a 5xx is tried again, with its message shown meanwhile. Any other ends that cluster's workflow, or the whole run if it hasn't started.
+**An error that may pass changes nothing.** A network failure, a timeout, throttling or a 5xx is tried again, less and less often, for as long as it takes. A step's own error is shown on the step meanwhile. One from what the controller itself reads is in KubeVela's log only, and the status stays as it was. Any other ends that cluster's workflow, or the whole run if it hasn't started.
 
 #### From the clusters to the phase
 
@@ -1545,7 +1545,13 @@ flowchart LR
 
 **A component in two namespaces of one cluster is refused**, with a message naming both. An Operation has one workflow a cluster, and choosing a namespace silently could back up the wrong database.
 
-**A cluster KubeVela can't reach holds up only itself.** Its workflow waits, says why in its `message`, and carries on when the cluster is back; the others don't wait for it.
+**A cluster KubeVela can't reach holds up only itself.** The others don't wait for it. What becomes of its own workflow depends on what KubeVela knows:
+
+| The run is on | The cluster | Its workflow |
+|---|---|---|
+| several clusters | is known to be down (`status.connection` on its `SpokeCluster`) | ends `failed` at once, as `ClusterDisconnected`, so the run can finish |
+| one cluster | the same | waits, says why, and carries on when the cluster is back |
+| any number | isn't known to be down: it has no `SpokeCluster`, or the Cluster KEP's gate is off | the same: waits, and carries on |
 
 **Steps therefore run once per cluster, and template authors must expect that.** An operation that calls an external API will call it once per cluster. Usually right, since each instance genuinely needs the work done. Where it is not, the operation names a single cluster.
 
@@ -2813,7 +2819,7 @@ flowchart TD
     O -->|remove-target| X["planes taken down where<br/>it is destroyed, then detached"]
 ```
 
-![A cluster that has not been removed because its Operation failed, still healthy and connected](./images/cluster-removal-held.png)
+![A cluster that has not been removed because its Operation failed, still connected and working. Its health says Degraded, since its deletion is blocked](./images/cluster-removal-held.png)
 
 | | |
 |---|---|
@@ -4179,7 +4185,7 @@ Owner references alone would not be enough. They give cascade deletion, but in t
 
 **A KubeVela from before Operations can't let go of one.** Nothing in it knows the finalizer, so delete every `Operation` before a downgrade. One that is left has to have `operation.oam.dev/finalizer` taken off by hand before it, or its namespace, can go.
 
-**The record outlives its target.** An `Operation` references its Application, it is not owned by it, so deleting the Application does not delete the history of what was done to it. An operation whose target is deleted mid-run fails its running step with reason `TargetDeleted` and ends `Failed`, rather than failing obscurely on a context it can no longer build, and `onFailure` decides how long it is kept. A `Suspended` operation watches its target too and ends the same way.
+**The record outlives its target.** An `Operation` references its Application, it is not owned by it, so deleting the Application does not delete the history of what was done to it. An operation whose target is deleted mid-run has its workflow in each cluster ended with the reason `TargetDeleted`, and ends `Failed`, rather than failing obscurely on a context it can no longer build, and `onFailure` decides how long it is kept. A `Suspended` operation watches its target too and ends the same way.
 
 ## Status Writeback
 

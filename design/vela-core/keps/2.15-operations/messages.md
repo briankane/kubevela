@@ -931,6 +931,326 @@ render crate %s: %w
 %s again, which would never end
 ```
 
+**`references/cli/operation.go`**
+
+```text
+Run operations, such as a backup or a failover, against Applications and their components.
+"Run operations against Applications and their components, and follow them. An OperationTemplate says what is " + "done; an Operation is one run of it. `vela op list` says which you may run, and `vela op history` which have."
+operation %q not found in namespace %q
+get operation
+another request took its place, see `vela operation status %s`
+why.Error() + "\nRestart it all the same?"
+End an Operation's run.
+End an Operation's run where it stands. The Operation is Cancelled, and what its steps have done stays done.
+vela operation terminate restart-abc123
+failed to get k8s client
+terminate operation
+Approve an Operation that waits for it.
+"Let an Operation go on past the steps it waits for approval of. Nobody approves an Operation they created " + "or restarted, and it takes the approve verb on its template. See what it has done and what it waits for with " + "`vela operation status`."
+vela operation approve failover-abc123
+approve operation
+Let a change go on without the Operation it waits for.
+"Let what waits for an Operation, such as a component's change of type, go on without it. A run that is not over is " + "ended first, wherever it has got to, and none of it is undone. It takes the skip verb on the template, which nobody " + "holds by default, and the Operation keeps a record of who skipped it."
+vela operation skip shop-files-abc123
+Operation %s is %s. Go on without it?
+skip operation
+Restart an Operation's workflow.
+"Restart an Operation's workflow, either from the beginning or from a specific step " + "with --step. Running again what has Succeeded, or a step whose definition does not say it is idempotent, " + "needs --force. Once the run is over, --cluster restarts it in one cluster and leaves the others as they are. " + "--failed-only leaves alone those of the Operations it started that Succeeded. --step with --only runs that step and leaves the ones after it as they are. " + "The parameters stay as they were; what a source was read as stays too when restarting from a step, unless --refresh-inputs."
+vela operation restart restart-abc123
+vela operation restart restart-abc123 --step backup
+vela operation restart restart-abc123 --cluster eu-central-1
+vela operation restart nightly-abc123 --failed-only
+vela operation restart restart-abc123 --step backup --only --refresh-inputs
+--only needs --step, the one step to run again
+restart operation
+restart from this step onward, instead of the whole workflow
+restart even though the Operation Succeeded or a step is not safe to run again; asks first unless --yes
+restart from the first step that started Operations of which some did not succeed, or from --step, and of those only the ones that did not
+run the step --step names again and no other; every other step must be over, and what follows it must not have failed with it
+read the template's sources anew, instead of keeping what the run or KubeVela's cache holds of them
+restart in this cluster only, instead of every cluster the Operation runs in
+Resume a suspended Operation's workflow.
+Resume a suspended Operation's workflow, either entirely or from a specific step with --step.
+vela operation resume restart-abc123
+resume operation
+resume from this step, instead of the whole workflow
+Suspend a running Operation's workflow.
+Suspend a running Operation's workflow, either entirely or from a specific step with --step.
+vela operation suspend restart-abc123
+suspend operation
+suspend from this step, instead of the whole workflow
+Show the status of an Operation.
+"Print how an Operation is getting on, cluster by cluster when it runs in several. --cluster shows the steps in one, " + "--step all there is on one step, and --tree everything at once."
+"vela operation status restart-abc123\nvela operation status restart-abc123 --cluster eu-central-1\n" + "vela operation status restart-abc123 --tree"
+show the steps in this cluster only
+show this step only, with every pass of a loop and every Operation it started
+show the clusters, their steps and the Operations those started as a tree
+Target: %s %s%s
+
+Started by: %s
+
+Pool: %s, %s of %s
+
+Skipped by: %s
+
+Skipped: it did not succeed within its template's timeout
+Approvals: %d of %d
+
+Approve by: %s
+
+Attempt history:
+```
+
+**`references/cli/operation_run.go`**
+
+```text
+the Application to run against, or that the component is in
+the component to run against, by its name in the Application
+--%s must not be empty
+--component %s needs --app, the Application it is in
+%s runs against an Application: name it with --app, without --component
+%s is not run by hand: KubeVela runs it when a Tenant is removed or its blueprint upgraded
+%s is not run by hand: KubeVela runs it when a Project is removed
+%s is not run by hand: KubeVela runs it when its addon is removed or upgraded
+%s is not run by hand: KubeVela runs it when a cluster is deleted or its blueprint upgraded
+%s runs against one cluster: name it with --%s
+%s runs against nothing in particular: leave out --app and --component
+%s runs against a component: name it with --app and --component
+list operation templates
+read what %s attaches to
+List the operations you may run.
+"List the operations you may run against an Application (--app), against one of its components (--app with " + "--component), on a cluster, a pool or shared infrastructure (--cluster-target, --pool, --shared), or, with none of " + "them, those that run against nothing in particular."
+vela op list --app payments --component payments-db
+vela op list --app payments
+vela op list --pool web
+vela op list
+failed to get k8s client
+get application %q
+There is no operation you may run in %s%s.
+
+ without a target: --app and --component list those for one
+ against %s %s
+list clusters
+--clusters takes names split by commas, or a label selector, got %q
+--clusters %s: none of the clusters %s deploys to has a label %s that you may see; give the clusters' names instead
+no cluster matches --clusters %s
+%s %s is in none of the clusters --clusters %s matches (%s)
+read the parameters in %s
+--%s takes key=value, got %q
+--on-failure is %s or %s, got %q
+--ttl is a whole number of seconds, no more than %d of them, got %s
+the clusters to run in, as names split by commas or a label selector such as region=eu; everywhere the target is when left out
+a parameter as key=value, may be repeated; keys may be nested, as in a.b=1
+"the same as --" + FlagParam
+"a YAML file of parameters; --" + FlagParam + " goes over what it says"
+how long to keep the Operation once it is finished, such as 24h; 0 keeps it
+what --ttl does to an Operation that did not succeed: Retain or Delete
+give parameters with --set and --values, or with --%s and -f, not with both
+strings.ToLower(string(target.Kind)) + " not dispatched there"
+Run an operation, and wait for it to finish.
+"Create an Operation from a template and wait for it to finish. It runs against an Application (--app), one of its " + "components (--app with --component) or nothing in particular, whichever the template is for, in every cluster its " + "target is in unless --clusters says otherwise. It can also run on a cluster itself (--cluster-target), on the clusters " + "of a pool (--pool), or for shared infrastructure (--shared). Interrupting the wait leaves it running."
+"vela op run s3-backup --app payments --component payments-db --set retentionDays=90\n" + "vela op run s3-backup --app payments --component payments-db --values dr-params.yaml\n" + "vela op run s3-backup --app payments --component payments-db --clusters region=eu --ttl 24h\n" + "vela op run restart-dns --cluster-target data-eu\n" + "vela op run collect-diagnostics --pool web --clusters region=eu"
+create operation
+created operation %s
+
+Print the Operation a run would create, without running it.
+"Print the Operation `vela op run` would create with the same flags, as KubeVela would admit it: with the clusters it " + "would run in, and refused where the run would be. Nothing is created."
+"vela op render s3-backup --app payments --component payments-db --set retentionDays=90\n" + "vela op render collect-diagnostics --pool web"
+render operation
+get operation
+It starts at %s. To stop it before then: vela op terminate %s
+
+operation %q waits for approval, by somebody else: vela op approve %s
+operation %q is Suspended: vela op resume %s goes on with it, vela op terminate %s ends it
+operation %q did not succeed: %s
+```
+
+**`references/cli/operation_place.go`**
+
+```text
+the cluster to run on
+the pool to run on every cluster of; --clusters narrows them
+the shared infrastructure to run for, once, on the hub
+--%s and --%s can't be used together
+--%s must not be empty
+--%s narrows the clusters of a pool or of an Application; leave it out with --%s
+failed to get k8s client
+%s runs against %s of an Application, not on %s
+%s does not say which clusters it is for: its template needs an attach.clusterSelector to be run on a %s
+pool %s has no cluster %s
+being deleted
+pool %s has no clusters
+--%s %s: you may not see the labels of the clusters; give their names instead
+not connected yet
+no cluster of pool %s matches --%s %s
+not one the operation is for
+there is no cluster of pool %s to run it on: %s
+there is no operation you may run here
+the parameters of %s can't be read
+```
+
+**`references/cli/operation_status.go`**
+
+```text
+operation %q does not run in cluster %s, only in %s
+Phase: not started
+
+operation %q has no step %s, only %s
+Attempt history:
+%s
+
+```
+
+**`references/cli/operation_history.go`**
+
+```text
+Waiting for Approval
+%s and %d more
+--%s must not be empty
+--%s %s is not one of %s
+List the Operations that have run, and those running now.
+"List the Operations that have run and those running now, the newest first: against an Application and its components (--app), " + "against one component (--app with --component), on a cluster, a pool or shared infrastructure (--cluster-target, --pool, " + "--shared), or, with none of them, every one in the namespace. See one with `vela op status`."
+"vela op history --app payments\nvela op history --pool web --status failed\nvela op history --status unfinished -A\n" + "vela op history --cluster-target eu-1 -o json"
+-o %s is not one of table, json, yaml
+failed to get k8s client: %w
+ against %s %s
+there is no Application %s in namespace %s
+See one with: vela op status <name> -n %s
+the Application whose runs to list, those of its components too
+only the runs of this component of the Application
+the cluster whose runs to list
+the pool whose runs to list
+the shared infrastructure whose runs to list
+"only those that are " + strings.ToLower(strings.Join(runStatuses, ", "))
+only those started by this person, role or trigger, as STARTED BY has it
+--namespace and --all-namespaces can't be used together
+--all-namespaces can't be used with a cluster, a pool or shared infrastructure, which are in one
+Operations are not installed on this hub: install or upgrade the vela-core chart, with the CRDs under its crds/
+list operations: %w
+None of the %d Operations%s%s match.
+No Operation has run%s%s.
+```
+
+**`references/cli/operation_logs.go`**
+
+```text
+Show the logs of a step of an Operation.
+"Show the logs of a step of an Operation. A step has logs if its definition says where they are, with util.#Log. " + "--step can be left out where only one step has any. A pod's logs are followed until the step is over."
+vela operation logs backup-abc123
+vela operation logs backup-abc123 --step snapshot --cluster eu-central-1
+failed to get k8s client
+the step whose logs to show, or a pass of a loop
+the cluster whose workflow has the step, where the Operation runs in several
+output format for logs, support: [default, raw, json]
+operation %q runs in %s: say which with --%s
+operation %q has not started
+read where the logs are
+step %s of operation %q has not started, or there is none
+step %s has no logs of its own, but the Operations it started may: %s
+step %s has no logs: its definition does not say where they are
+no step of operation %q has logs
+several steps have logs, %s: say which with --%s
+```
+
+**`references/cli/delete.go`**
+
+```text
+application name and --all cannot be both set
+failed to load application in namespace %s: %w
+no application provided for deletion
+no application found in namespace %s for deletion
+--interactive cannot be used together with --force and --orphan
+application deletion is not handled by apiserver yet
+application deletion is not handled by controller yet
+OperationTemplate %s runs first when application %s/%s is deleted: delete it without --interactive
+Exit interactive deletion mode. You can switch to normal mode and continue with automatic deletion.
+
+Are you sure to delete the application %s/%s
+skip deleting application %s/%s
+
+Start deleting application %s/%s
+
+application %s/%s is not removed yet: %s
+--force would delete its resources first: to go on without the Operation, skip it with vela operation skip
+Application %s/%s is not removed yet: %s
+To see how it goes: vela operation status -n %s
+
+Delete application %s/%s succeeded
+
+failed to set orphan resource finalizer to application %s/%s: %w
+failed to create resource keeper to run garbage collection: %w
+failed to run garbage collect: %w
+failed to update app finalizer: %w
+in cluster local
+in cluster %s
+, namespace %s
+failed to get ResourceTrackers for application %s/%s: %w
+No resources found for application %s/%s
+
+Please choose which resource to delete
+exit on error: %w
+Error encountered while recycling %s: %s.
+Do you want to skip this error?
+deletion aborted
+Successfully recycled resource %s
+
+Error encountered when updating ResourceTracker %s: %s
+
+failed to delete application %s/%s: %w
+deleting application %s/%s
+application %s/%s already deleted
+
+failed to get application %s/%s: %w
+
+		Delete applications
+
+		Delete KubeVela applications. KubeVela application deletion is associated
+		with the recycle of underlying resources. By default, the resources created
+		by the KubeVela application will be deleted once it is not in use or the
+		application is deleted. There is garbage-collect policy in KubeVela application
+		that you can use to configure customized recycle rules.
+
+		This command supports delete application in various modes.
+		Natively, you can use it like "kubectl delete app [app-name]". 
+		In the cases you only want to delete the application but leave the 
+		resources there, you can use the --orphan parameter.
+		In the cases the server-side controller is uninstalled, or you want to
+		manually skip some errors in the deletion process (like lack privileges or
+		handle cluster disconnection), you can use the --force parameter. 
+	
+
+		# Delete an application
+		vela delete my-app
+	
+		# Delete multiple applications in a namespace
+		vela delete app-1 app-2 -n example
+
+		# Delete all applications in one namespace
+		vela delete -n example --all
+
+		# Delete application without waiting to be deleted
+		vela delete my-app --wait=false
+
+		# Delete application without confirmation
+		vela delete my-app -y
+
+		# Force delete application at client-side
+		vela delete my-app -f
+
+		# Delete application by orphaning resources and skip recycling them
+		vela delete my-app --orphan
+
+		# Delete application interactively
+		vela delete my-app -i
+	
+Delete an application.
+wait util the application is deleted completely
+delete all the application under the given namespace
+delete the application and orphan managed resources
+force delete the application
+delete the application interactively
+```
+
 **`references/cli/delete_held.go`**
 
 ```text

@@ -10,6 +10,9 @@ How each controller holds a change for a hook, in code: a component's new type, 
 - [An addon's new version](#an-addons-new-version)
 - [A Tenant's](#a-tenants)
 - [A cluster's](#a-clusters)
+- [What the CLI says of it](#what-the-cli-says-of-it)
+- [A crate's own templates](#a-crates-own-templates)
+- [Who may run a hook's template](#who-may-run-a-hooks-template)
 - [Taking the finalizer off](#taking-the-finalizer-off)
 - [Restarting what holds a removal or an upgrade](#restarting-what-holds-a-removal-or-an-upgrade)
 
@@ -1289,7 +1292,7 @@ func (l *leavings) sayHeld(held []common.LeavingComponent) {
 | Did it change type, with a migration that covers it? | `migrated`: then this hook leaves it alone |
 | What does it need to go on working while it waits? | `holdNeeded`: what it depends on, directly or not, waits too |
 | Was it put back? | `takeBack` ends the Operation |
-| Has placement moved it to another cluster? | `due`: it goes once the workflow has succeeded, so it is up where it went first |
+| Has placement moved it to another cluster? | `movedOff`, from the Application's `status.placements`, then `due`: it goes once the workflow has succeeded, so it is up where it went first |
 | Is the namespace going, or is the Application orphaning? | `free`: nothing waits, since no Operation could be created there |
 
 ```go
@@ -1940,6 +1943,23 @@ func (r *Reconciler) endUpgrades(ctx context.Context, app *v1beta1.Application, 
 		}
 	}
 	return nil
+}
+```
+
+An upgrade whose rollout has begun is past holding. That is told by an ApplicationRevision of the new addon version with the publish version the Application has now:
+
+```go
+// pkg/oam/operation/upgrade.go
+// rolloutBegun reports whether app, an addon as it was last enabled, has a revision of version already.
+func rolloutBegun(ctx context.Context, cli client.Client, app *v1beta1.Application, version string) (bool, error) {
+	revisions, err := appkeeper.ListApplicationRevisions(ctx, cli, app.Name, app.Namespace)
+	if err != nil {
+		return false, fmt.Errorf("list the revisions of Application %s: %w", app.Name, err)
+	}
+	published := oam.GetPublishVersion(app)
+	return published != "" && slices.ContainsFunc(revisions, func(rev v1beta1.ApplicationRevision) bool {
+		return rev.Labels[oam.LabelAddonVersion] == version && oam.GetPublishVersion(&rev) == published
+	}), nil
 }
 ```
 
@@ -2863,6 +2883,618 @@ func (f *fleet) look(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 	c.Status, c.Message = v1beta1.RolloutClusterMoving, is.Says
 	w.waiting = append(w.waiting, sc.Name+": "+is.Says)
 	return nil
+}
+```
+
+## What the CLI says of it
+
+A command that starts a change which is then held must not say it is done, nor wait for good.
+
+| Command | Where a template is for it |
+|---|---|
+| `vela delete` | deletes, then asks KubeVela every 200ms, for 10 seconds at most, what it waits for. With `--wait`, the default, it then shows that beside the spinner, and exits with an error after 5 minutes. With `--wait=false` it prints *is not removed yet* and exits 0 |
+| `vela delete --force` | the same, but where it is held it stops with an error **before** it deletes any resource itself: it would take away what the Operation is to back up |
+| `vela delete --interactive` | refused before anything is deleted, for the same reason |
+| `vela addon disable` | prints what it waits for, and exits 0 |
+| `vela addon enable`, `vela addon upgrade` | looks every 5 seconds for 10 minutes at most. Held, it prints *is not upgraded yet* with the command that follows it, and exits 0 |
+| `vela uninstall` | refused while an installed addon has a removal hook: KubeVela would be gone before the Operation could run |
+
+Somebody who may not read templates goes by what the controller says on the object alone.
+
+```go
+// references/cli/delete.go
+// DeleteApp delete one application
+func (opt *DeleteOptions) DeleteApp(f velacmd.Factory, cmd *cobra.Command, app *v1beta1.Application) error {
+	ctx := cmd.Context()
+
+	// delete the application interactively
+	if opt.Interactive {
+		if tmpl, err := removalTemplate(ctx, f.Client(), app); err != nil && !kerrors.IsForbidden(err) {
+			return err
+		} else if tmpl != nil {
+			return fmt.Errorf("OperationTemplate %s runs first when application %s/%s is deleted: delete it without --interactive", tl(tmpl.Name), app.Namespace, app.Name)
+		}
+		if err := opt.interactiveDelete(ctx, f, cmd, app); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Exit interactive deletion mode. You can switch to normal mode and continue with automatic deletion.\n")
+		return nil
+	}
+
+	if !opt.AssumeYes {
+		if !NewUserInput().AskBool(fmt.Sprintf("Are you sure to delete the application %s/%s", app.Namespace, app.Name), &UserInputOptions{opt.AssumeYes}) {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "skip deleting application %s/%s\n", app.Namespace, app.Name)
+			return nil
+		}
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Start deleting application %s/%s\n", app.Namespace, app.Name)
+
+	// orphan app
+	if opt.Orphan {
+		if err := opt.orphan(ctx, f, app); err != nil {
+			return err
+		}
+	}
+
+	// delete app
+	if app.DeletionTimestamp == nil {
+		if err := opt.delete(ctx, f, app); err != nil {
+			return err
+		}
+	}
+
+	held, err := removalWaits(ctx, f.Client(), app)
+	if err != nil {
+		return err
+	}
+
+	// force delete the application
+	if opt.Force {
+		if held != "" {
+			return fmt.Errorf("application %s/%s is not removed yet: %s\n--force would delete its resources first: to go on without the Operation, skip it with vela operation skip", app.Namespace, app.Name, tl(held))
+		}
+		if err := com.PrepareToForceDeleteTerraformComponents(ctx, f.Client(), app.Namespace, app.Name); err != nil {
+			return err
+		}
+		if err := opt.forceDelete(ctx, f, app); err != nil {
+			return err
+		}
+	}
+
+	// wait for deletion finished
+	if opt.Wait {
+		if err := opt.wait(ctx, f, app); err != nil {
+			return err
+		}
+	}
+
+	if held != "" && !opt.Wait {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Application %s/%s is not removed yet: %s\nTo see how it goes: vela operation status -n %s\n", app.Namespace, app.Name, tl(held), app.Namespace)
+		return nil
+	}
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Delete application %s/%s succeeded\n", app.Namespace, app.Name)
+	return nil
+}
+
+func (opt *DeleteOptions) wait(ctx context.Context, f velacmd.Factory, app *v1beta1.Application) error {
+	spinner := newTrackingSpinnerWithDelay(fmt.Sprintf("deleting application %s/%s", app.Namespace, app.Name), time.Second)
+	spinner.Start()
+	defer spinner.Stop()
+	return wait.PollUntilContextTimeout(ctx, 2*time.Second, 5*time.Minute, true, func(ctx context.Context) (done bool, err error) {
+		var msg string
+		done, msg, err = opt.getDeletingStatus(ctx, f, client.ObjectKeyFromObject(app))
+		applySpinnerNewSuffix(spinner, msg)
+		return done, err
+	})
+}
+```
+
+```go
+package cli
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
+)
+
+// removalTemplate is the template that runs when app is deleted, or nil: its own, or else the first of those for its components.
+// One whose workloads stay has none.
+func removalTemplate(ctx context.Context, cli client.Client, app *v1beta1.Application) (*v2alpha1.OperationTemplate, error) {
+	var tmpl *v2alpha1.OperationTemplate
+	var err error
+	if target := operation.AddonTarget(app); target != nil {
+		tmpl, err = operation.FindRemoval(ctx, cli, target)
+	} else if !slices.Contains(app.Finalizers, oam.FinalizerOrphanResource) {
+		if tmpl, err = operation.FindApplicationRemoval(ctx, cli, app); err == nil && tmpl == nil {
+			tmpl, err = componentRemovalTemplate(ctx, cli, app)
+		}
+	}
+	if meta.IsNoMatchError(err) {
+		return nil, nil
+	}
+	return tmpl, err
+}
+
+func componentRemovalTemplate(ctx context.Context, cli client.Client, app *v1beta1.Application) (*v2alpha1.OperationTemplate, error) {
+	if app.Namespace == types.DefaultKubeVelaNS {
+		return nil, nil
+	}
+	all, err := operation.ComponentRemovals(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range app.Spec.Components {
+		typ, _, _ := strings.Cut(c.Type, "@")
+		if tmpl, err := operation.PickComponentRemoval(all, typ); err != nil || tmpl != nil {
+			return tmpl, err
+		}
+	}
+	return nil, nil
+}
+
+// removalWaits is what the removal of app, which was just deleted, waits for, or "". Where a template is for it, or whoever
+// deleted it may not read the templates, that is for KubeVela to say.
+func removalWaits(ctx context.Context, cli client.Client, app *v1beta1.Application) (string, error) {
+	tmpl, err := removalTemplate(ctx, cli, app)
+	if err == nil && tmpl == nil {
+		return "", nil
+	}
+	held, seen := "", false
+	_ = wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, removalSaid, true, func(ctx context.Context) (bool, error) {
+		live := &v1beta1.Application{}
+		if err := cli.Get(ctx, client.ObjectKeyFromObject(app), live); err != nil {
+			seen = kerrors.IsNotFound(err)
+			return seen, client.IgnoreNotFound(err)
+		}
+		held = removalHeld(&live.Status)
+		seen = held != "" || live.Status.Phase == common.ApplicationDeleting || live.Status.GetCondition(tenancy.ConditionRemovalHeld).Status == corev1.ConditionFalse
+		return seen, nil
+	})
+	switch {
+	case seen || kerrors.IsForbidden(err):
+		return held, nil
+	case err != nil:
+		return "", err
+	}
+	return fmt.Sprintf("OperationTemplate %s runs first, and KubeVela has not started it", tmpl.Name), nil
+}
+```
+
+```go
+// references/cli/addon_removal.go
+// removalHeld is what the removal of the Application with status waits for, or "": its own Operation, or else those of its
+// components.
+func removalHeld(status *commontypes.AppStatus) string {
+	if status == nil {
+		return ""
+	}
+	for _, of := range []condition.ConditionType{tenancy.ConditionRemovalHeld, tenancy.ConditionComponentRemovalHeld} {
+		if held := status.GetCondition(of); held.Status == corev1.ConditionTrue {
+			return held.Message
+		}
+	}
+	return ""
+}
+
+func addonTarget(name string) *v2alpha1.OperationTarget {
+	return &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: name}
+}
+
+// disabledMessage is how the addon called name, which was just deleted, goes: some of them wait for an Operation first.
+func disabledMessage(ctx context.Context, cli client.Client, name string) string {
+	done := fmt.Sprintf("Successfully disable addon:%s", name)
+	tmpl, err := operation.FindRemoval(ctx, cli, addonTarget(name))
+	if (err == nil && tmpl == nil) || meta.IsNoMatchError(err) {
+		return done
+	}
+	held := ""
+	_ = wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, removalSaid, true, func(ctx context.Context) (bool, error) {
+		app := &v1beta1.Application{}
+		if err := cli.Get(ctx, operation.TargetKey("", addonTarget(name)), app); err != nil {
+			return true, client.IgnoreNotFound(err)
+		}
+		held = removalHeld(&app.Status)
+		return held != "" || app.Status.GetCondition(tenancy.ConditionRemovalHeld).Status == corev1.ConditionFalse, nil
+	})
+	if held == "" {
+		return done
+	}
+	return fmt.Sprintf("Addon %s is not removed yet: %s\nTo see how it goes: vela addon status %s", tl(name), tl(held), tl(name))
+}
+
+// checkRemovalHooks refuses to uninstall KubeVela while an addon has an Operation to run before it goes, since nothing would
+// be left to run it.
+func checkRemovalHooks(ctx context.Context, cli client.Client) error {
+	apps := &v1beta1.ApplicationList{}
+	if err := cli.List(ctx, apps, client.InNamespace(types.DefaultKubeVelaNS), client.HasLabels{oam.LabelAddonName}); err != nil {
+		return err
+	}
+	var waits []string
+	for i := range apps.Items {
+		app := &apps.Items[i]
+		target := operation.AddonTarget(app)
+		if target == nil || app.Status.GetCondition(tenancy.ConditionRemovalHeld).Status == corev1.ConditionFalse {
+			continue
+		}
+		if held := removalHeld(&app.Status); held != "" {
+			waits = append(waits, fmt.Sprintf("%s: %s", tl(target.Name), tl(held)))
+			continue
+		}
+		tmpl, err := operation.FindRemoval(ctx, cli, target)
+		switch {
+		case meta.IsNoMatchError(err):
+			return nil
+		case err != nil:
+			return err
+		case tmpl != nil:
+			waits = append(waits, fmt.Sprintf("%s: runs OperationTemplate %s when it is removed: disable it with vela addon disable %s, or delete the template to go without it", tl(target.Name), tl(tmpl.Name), tl(target.Name)))
+		}
+	}
+	if len(waits) == 0 {
+		return nil
+	}
+	return fmt.Errorf("these addons have an Operation to run first, which needs KubeVela:\n  %s", strings.Join(waits, "\n  "))
+}
+```
+
+```go
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	commontypes "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
+)
+
+// addonTrackInterval is how often an addon that is being enabled is looked at, and addonRunningTimeout for how long.
+var addonTrackInterval, addonRunningTimeout = 5 * time.Second, 600 * time.Second
+
+// upgradeHeldError is an addon that stays at the version it is at until an Operation lets it go on.
+type upgradeHeldError struct{ addon, waits string }
+
+func (e *upgradeHeldError) Error() string {
+	return fmt.Sprintf("Addon %s is not upgraded yet: %s\nTo see how it goes: vela addon status %s", tl(e.addon), tl(e.waits), tl(e.addon))
+}
+
+// unlessHeld is err, unless it is an upgrade that waits for an Operation: that has been asked for, and is said on out.
+func unlessHeld(out io.Writer, err error) error {
+	var held *upgradeHeldError
+	if !errors.As(err, &held) {
+		return err
+	}
+	_, err = fmt.Fprintln(out, held.Error())
+	return err
+}
+
+// upgradeHeld is what the upgrade of the addon with status waits for, or "".
+func upgradeHeld(status *commontypes.AppStatus) string {
+	if status == nil {
+		return ""
+	}
+	if held := status.GetCondition(operation.ConditionUpgradeHeld); held.Status == corev1.ConditionTrue {
+		return held.Message
+	}
+	return ""
+}
+
+// upgradeWaits is whether app, an addon at rest, is about to move to a version an Operation comes before. The controller may
+// not have seen it yet: a version is a label, which leaves the generation as it was. Whoever may not read what says so is
+// told nothing.
+func upgradeWaits(ctx context.Context, cli client.Client, app *v1beta1.Application) bool {
+	target := operation.AddonTarget(app)
+	if target == nil {
+		return false
+	}
+	to := app.Labels[oam.LabelAddonVersion]
+	move, err := operation.FindMove(ctx, cli, app, to)
+	if err != nil || move == nil {
+		return false
+	}
+	tmpl, err := operation.FindUpgrade(ctx, cli, operation.AddonUpgrade(target.Name), move.From, to)
+	return err == nil && tmpl != nil
+}
+```
+
+```go
+// references/cli/addon.go
+func waitApplicationRunning(k8sClient client.Client, addonName string) error {
+	if dryRun {
+		return nil
+	}
+	start := time.Now()
+	ctx := context.Background()
+	var app v1beta1.Application
+	spinner := newTrackingSpinnerWithDelay("Waiting addon running ...", 1*time.Second)
+	spinner.Start()
+	defer spinner.Stop()
+
+	for {
+		err := k8sClient.Get(ctx, types2.NamespacedName{Name: addonutil.Addon2AppName(addonName), Namespace: types.DefaultKubeVelaNS}, &app)
+		if err != nil {
+			return client.IgnoreNotFound(err)
+		}
+
+		phase := app.Status.Phase
+		if app.Generation > app.Status.ObservedGeneration {
+			phase = common2.ApplicationStarting
+		} else {
+			if held := upgradeHeld(&app.Status); held != "" {
+				return &upgradeHeldError{addon: addonName, waits: held}
+			}
+			switch app.Status.Phase {
+			case common2.ApplicationRunning:
+				if !upgradeWaits(ctx, k8sClient, &app) {
+					return nil
+				}
+			case common2.ApplicationWorkflowSuspending:
+				fmt.Printf("Enabling suspend, please run \"vela workflow resume %s -n vela-system\" to continue", addonutil.Addon2AppName(addonName))
+				return nil
+			case common2.ApplicationWorkflowTerminated, common2.ApplicationWorkflowFailed:
+				return errors.Errorf("Enabling failed, please run \"vela status %s -n vela-system\" to check the status of the addon", addonutil.Addon2AppName(addonName))
+			default:
+			}
+		}
+
+		timeConsumed := int(time.Since(start).Seconds())
+		applySpinnerNewSuffix(spinner, fmt.Sprintf("Waiting addon application running. It is now in phase: %s (timeout %d/%d seconds)...",
+			phase, timeConsumed, int(addonRunningTimeout.Seconds())))
+		if timeConsumed > int(addonRunningTimeout.Seconds()) {
+			return errors.Errorf("Enabling timeout, please run \"vela status %s -n vela-system\" to check the status of the addon", addonutil.Addon2AppName(addonName))
+		}
+		time.Sleep(addonTrackInterval)
+	}
+
+}
+```
+
+## A crate's own templates
+
+A crate's `operations/` become `OperationTemplate`s, on the hub only. They have to be applied after the definitions their steps use, and after the templates they dispatch, or the webhook refuses them. So they are arranged in tiers, each a component of the crate's Application:
+
+| | |
+|---|---|
+| Component | `<crate>-<line>-ops` for the first tier of a line, then `<crate>-<line>-ops-2` and so on |
+| `dependsOn` | `<crate>-<line>-defs`, for each line whose definitions it uses, and the tiers it dispatches into |
+| A name that isn't in the crate | is passed over here. The webhook answers for it as the template is applied |
+
+```go
+// pkg/crate/service/operations.go
+// numbered is base for the first tier of a line, and base-<n> for the nth.
+func (t *operationsTier) numbered(base string) string {
+	if t.nth == 1 {
+		return base
+	}
+	return fmt.Sprintf("%s-%d", base, t.nth)
+}
+
+func (t *operationsTier) name(crateName string) string {
+	return t.numbered(crateName + "-" + t.line + "-ops")
+}
+
+// component is t in the crate Application, each template carrying its crate
+// identity in its metadata only.
+func (t *operationsTier) component(crateName, namespace string) map[string]interface{} {
+	objects := make([]interface{}, 0, len(t.objects))
+	for _, o := range t.objects {
+		out := deepCopyMap(o)
+		stampMetadata(out, crateName, t.line, namespace)
+		objects = append(objects, out)
+	}
+	return objectsTier(t.name(crateName), objects, "")
+}
+
+// operationsTiers arranges the operations of lines, those parsed installs,
+// into tiers, each after every tier it needs.
+func operationsTiers(parsed *crate.Crate, lines []string) ([]*operationsTier, error) {
+	var all []*plannedOperation
+	operations, definitions := map[string]*plannedOperation{}, map[string]string{}
+	for _, v := range lines {
+		line := parsed.Lines[v]
+		if len(line.Definitions) == 0 {
+			continue
+		}
+		for _, def := range line.Definitions {
+			definitions[installedName(parsed.Name, v, def)] = v
+		}
+		for _, obj := range line.Operations {
+			op := &plannedOperation{line: v, ref: naming.Reference(parsed.Name, v, shortName(obj)), object: obj, definitions: []string{v}}
+			all = append(all, op)
+			operations[installedName(parsed.Name, v, obj)] = op
+		}
+	}
+	for _, op := range all {
+		if err := op.link(operations, definitions); err != nil {
+			return nil, fmt.Errorf("render crate %s: operation %s: %w", parsed.Name, op.ref, err)
+		}
+	}
+	for _, op := range all {
+		if err := op.settle(nil); err != nil {
+			return nil, fmt.Errorf("render crate %s: %w", parsed.Name, err)
+		}
+	}
+
+	slices.SortStableFunc(all, func(a, b *plannedOperation) int { return a.depth - b.depth })
+	var tiers []*operationsTier
+	last := map[string]*operationsTier{}
+	depth := map[*operationsTier]int{}
+	for _, op := range all {
+		t := last[op.line]
+		if t == nil || depth[t] != op.depth {
+			nth := 1
+			if t != nil {
+				nth = t.nth + 1
+			}
+			t = &operationsTier{line: op.line, nth: nth}
+			tiers = append(tiers, t)
+			last[op.line], depth[t] = t, op.depth
+		}
+		op.tier = t
+		t.objects = append(t.objects, op.object)
+		for _, v := range op.definitions {
+			if !slices.Contains(t.definitions, v) {
+				t.definitions = append(t.definitions, v)
+			}
+		}
+		for _, below := range op.dispatches {
+			if !slices.Contains(t.operations, below.tier) {
+				t.operations = append(t.operations, below.tier)
+			}
+		}
+	}
+	return tiers, nil
+}
+
+// link finds what of the crate op names: the lines of its step types, and the
+// operations it dispatches. The webhook answers for a name that is not here.
+func (p *plannedOperation) link(operations map[string]*plannedOperation, definitions map[string]string) error {
+	tmpl := &v2alpha1.OperationTemplate{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(p.object, tmpl); err != nil {
+		return err
+	}
+	uses := func(typ string) {
+		typ, _, _ = strings.Cut(typ, "@")
+		if v, ok := definitions[naming.DefinitionNameOf(typ)]; ok && !slices.Contains(p.definitions, v) {
+			p.definitions = append(p.definitions, v)
+		}
+	}
+	for _, s := range tmpl.Spec.Workflow.Steps {
+		uses(s.Type)
+		for _, sub := range s.SubSteps {
+			uses(sub.Type)
+		}
+	}
+	for _, s := range tmpl.Spec.Sources {
+		uses(s.Type)
+	}
+	dispatches, err := operation.Dispatches(&tmpl.Spec)
+	if err != nil {
+		return err
+	}
+	for _, d := range dispatches {
+		if below, ok := operations[naming.DefinitionNameOf(d.Template)]; ok {
+			p.dispatches = append(p.dispatches, below)
+		}
+	}
+	return nil
+}
+
+// settle works out p's depth, below the operations in above.
+func (p *plannedOperation) settle(above []*plannedOperation) error {
+	if p.depth > 0 {
+		return nil
+	}
+	if i := slices.Index(above, p); i >= 0 {
+		said := "operation " + p.ref
+		for n, next := range append(slices.Clone(above[i+1:]), p) {
+			if n > 0 {
+				said += ", which"
+			}
+			said += " dispatches " + next.ref
+		}
+		return fmt.Errorf("%s again, which would never end", said)
+	}
+	deepest := 0
+	for _, below := range p.dispatches {
+		if err := below.settle(append(slices.Clone(above), p)); err != nil {
+			return err
+		}
+		deepest = max(deepest, below.depth)
+	}
+	p.depth = deepest + 1
+	return nil
+}
+```
+
+## Who may run a hook's template
+
+The access model hands out `invoke` by a template's category and impact, and a hook's template gets those roles as any other does. Nobody has to hold one for the hook to run, since KubeVela starts it. The category is the annotation `custom.definition.oam.dev/category` on the `OperationTemplate`, and the impact is the highest of its steps'.
+
+```go
+// pkg/controller/access/generator.go
+func operationTemplates(ctx context.Context, c client.Client) ([]roles.OperationTemplate, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(OperationTemplateGVK.GroupVersion().WithKind("OperationTemplateList"))
+	if err := c.List(ctx, list); err != nil {
+		return nil, err
+	}
+	var out []roles.OperationTemplate
+	for _, o := range list.Items {
+		held, scope := canBeHeld(ctx, c, o.Object)
+		out = append(out, roles.OperationTemplate{Namespace: o.GetNamespace(), Name: o.GetName(),
+			Module: o.GetLabels()[velatypes.LabelDefinitionCrate], Category: o.GetAnnotations()[AnnotationCategory],
+			Impact: TemplateImpact(o.Object), Held: held, Scope: scope})
+	}
+	return out, nil
+}
+
+// canBeHeld reports whether an Operation of the template obj can wait for approval, as the engine decides it, and what it runs on.
+// One whose steps cannot be looked up is taken to.
+func canBeHeld(ctx context.Context, c client.Client, obj map[string]interface{}) (bool, string) {
+	tmpl := &v2alpha1.OperationTemplate{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj, tmpl); err != nil {
+		return true, ""
+	}
+	held, _, err := oamoperation.WouldHold(ctx, c, tmpl)
+	return err != nil || len(held) > 0, string(oamoperation.Scope(&tmpl.Spec.Attach))
+}
+
+// TemplateImpact is the highest impact its steps' authors declare (meta.impact), sub-steps included; a template
+// that declares none is safe.
+func TemplateImpact(obj map[string]interface{}) v1alpha1.OperationImpact {
+	best := roles.Impacts[0]
+	var walk func(steps []interface{})
+	walk = func(steps []interface{}) {
+		for _, st := range steps {
+			m, ok := st.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if v, ok, _ := unstructured.NestedString(m, "meta", "impact"); ok {
+				i := v1alpha1.OperationImpact(strings.ToLower(v))
+				if roles.ImpactRank(i) > roles.ImpactRank(best) {
+					best = i
+				}
+			}
+			if sub, ok, _ := unstructured.NestedSlice(m, "subSteps"); ok {
+				walk(sub)
+			}
+		}
+	}
+	if steps, ok, _ := unstructured.NestedSlice(obj, "spec", "workflow", "steps"); ok {
+		walk(steps)
+	}
+	if roles.ImpactRank(best) >= len(roles.Impacts) {
+		// An impact nobody recognises is treated as the worst.
+		return roles.Impacts[len(roles.Impacts)-1]
+	}
+	return best
 }
 ```
 

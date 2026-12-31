@@ -41,7 +41,9 @@ Every snippet here is the prototype's own, at commit `bc007a88d` of `feat/cluste
 
 Upstream already has some of what it leans on: `pkg/workflow/operation` (what `vela workflow restart` and its like call), the step template loader for a pinned revision (`NewWorkflowStepTemplateRevisionLoader`), and CEL expressions in step properties (`ExpressionOptions`). It doesn't have [`spec.idempotent`](api.md#workflowstepdefinition-and-steps) on a WorkflowStepDefinition, nor any of `apis/core.oam.dev/v2alpha1`, `pkg/oam/operation`, `pkg/access` or `pkg/tenancy`.
 
-**Without the Permissions KEP** there are no Tenants, no Projects and no `use`, `invoke`, `operate`, `approve` or `skip` roles to hand out, though the verbs are plain RBAC and a `ClusterRole` can still grant them. What asks for one goes through a small interface, `access.Decider`, whose plain form is a `SubjectAccessReview`. Build that first if the Permissions KEP isn't there. **Without the Cluster KEP**, leave out scope `Cluster` and its two hooks: nothing else needs it.
+**Without the Permissions KEP** there are no Tenants, no Projects and no `use`, `invoke`, `operate`, `approve` or `skip` roles to hand out, though the verbs are plain RBAC and a `ClusterRole` can still grant them. What asks for one goes through a small interface, `access.Decider`, whose plain form is a `SubjectAccessReview`. Build that first if the Permissions KEP isn't there. **Without the Cluster KEP**, leave out scope `Cluster` and its two hooks. A component's removal hook uses two more things of that work, and does without them: an Application's `status.placements`, which says that placement moved a component to another cluster (drop `Moved`, `movedOff` and the wait for the move in `leaving.go`), and the `SpokeCluster` cases in `hold.go`.
+
+**What else the snippets call.** A few names in them belong to other work in flight, and can be dropped when this is built alone: `oam.HasRecordOwner` (who may own a record), and `BeforeDelete`, `CollectContext` and `asReaderOf` in the garbage collection (compositions, and reads as the Application's own account).
 
 ## The files
 
@@ -455,11 +457,11 @@ func (v *Validator) refusals(ctx context.Context, req admission.Request, op *v2a
 
 An update of `spec` is refused, by the CRD and by the webhook, since Helm never updates a CRD it has installed. An update of `status` by anybody but KubeVela may change `status.request` and nothing else, [below](#acting-on-a-run).
 
-A template is checked when it is written, all of its problems at once. If its spec is unchanged it is let through, so a rule added later does not stop a label being changed on an old one. What is checked: that parameters compile; that selectors, the hook and `runAs` fit the scope; that each step's type exists, may run in an Operation and reads only sources it declares; that each `if` and expression compiles against what an Operation offers; that what it dispatches exists, fits, doesn't come back to itself and isn't too deep; and that its author holds `use` on the account it names, and may call what its steps call.
+A template is checked when it is written, all of its problems at once. If its spec is unchanged it is let through, so a rule added later does not stop a label being changed on an old one. What is checked: that parameters compile; that selectors, the hook and `runAs` fit the scope; that each step's type exists, may run in an Operation and reads only sources it declares; that each `if` and expression compiles against what an Operation offers; that what it dispatches exists, fits, doesn't come back to itself and isn't too deep; and that its author holds `use` on the account it names, and may use each step's and each source's definition: a `get` on it, or the project's own `use` where the access model is on.
 
 ## The Operation controller
 
-One reconcile takes a run as far as it goes for now, and comes back in 5 seconds while it runs or is `Pending`, in 2 while children are ending, and in 30, or when its approval lapses, while it is suspended.
+One reconcile takes a run as far as it goes for now, and comes back in 5 seconds while it runs or is `Pending`, in 2 while children are ending, and in 30, or when its approval lapses, while it is suspended. A run stopped half way through an unsafe step sets no timer: only a request brings it back.
 
 ```mermaid
 flowchart TB
@@ -1249,7 +1251,7 @@ func (r *Reconciler) releaseIn(ctx context.Context, op *v2alpha1.Operation, clus
 
 ## Steps that aren't safe to run twice
 
-A step type is safe to repeat if its definition says `idempotent: true`, a group or loop if all in it are, and `dispatch-operations` if all it can start is. Everything else is **unsafe**: put on record before it runs, tried once, and never run again unless somebody forces it.
+A step type is safe to repeat if its definition says `idempotent: true`, a group or loop if all in it are, and `dispatch-operations` if all it can start is. Everything else is **unsafe**: put on record before it runs, tried once, and never run again unless somebody forces it, or resumes a run that stopped half way through it (`status.starting`).
 
 ```go
 // pkg/oam/operation/repeat.go
@@ -2268,7 +2270,7 @@ func (r *Reconciler) endChildren(ctx context.Context, op *v2alpha1.Operation) (b
 
 - **Every template a run can reach is copied as it starts**, sixteen at most, so a child made an hour later is the one that was checked.
 - **A child's name comes from its parent, its step, its component and its cluster**, so a second look finds the first's child rather than making another.
-- **A child is ended with the step that started it**, when that times out, is restarted or is terminated.
+- **A child is ended with the step that started it**, when that times out, when `failFast` stops it, or when the run is terminated. A restart doesn't end one: it is refused while a child still runs, *operation X started Y, not over yet: terminate it, or wait, before restarting it*.
 - **An Operation of that name that isn't the parent's own is never taken over.** The child gets the longer name, with a hash, and fails only if that is taken as well.
 
 ## Changes that wait
@@ -3347,11 +3349,11 @@ It counts from the first step in **any** cluster, in all the clusters the run is
 
 | Kind | Condition | True when | Reasons |
 |---|---|---|---|
-| Operation | `Admitted` | the controller settled what it runs | `Checked`, `Refused` |
+| Operation | `Admitted` | the webhook checked it, and its template was found. The controller sets it | `Checked`, `Refused` |
 | Operation | `LeaseHeld` | it holds its target in each cluster | `Acquired`, `Waiting`, `Restarted`, `Released` |
 | Operation | `Ready` | it succeeded | its phase |
 | Application, SpokeCluster, Tenant, Project | `RemovalHeld` | its deletion waits | the six below |
-| Application | `ComponentRemovalHeld` | a component's does | the six below |
+| Application | `ComponentRemovalHeld` | a component's does | `WaitingForOperation`, `OperationFailed` (a refused restart too), `OperationRefused`, `Released` |
 | Application, SpokeCluster, Tenant | `UpgradeHeld` | its upgrade does | the six below |
 | Application | `TargetReconciliationSuspended` | a run has it leave something alone | `OperationRunning` |
 
@@ -3406,7 +3408,7 @@ func StepOf(cause metav1.StatusCause) (v2alpha1.OperationStepRef, bool) {
 
 ## Names that are worked out
 
-Names are worked out from what they are for, so that a second look, or a second controller, finds the first's object. They are kept to 63 characters, and end in 10 of a SHA-256 of what they stand for.
+Names are worked out from what they are for, so that a second look, or a second controller, finds the first's object. Most are kept to 63 characters, and end in 10 of a SHA-256 of what they stand for. The exceptions are in the table: an instance's name is cut to 200, a Lease has 16, and a child has a hash only where its name is too long or taken.
 
 | What | Name |
 |---|---|
