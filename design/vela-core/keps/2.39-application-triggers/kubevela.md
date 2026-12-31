@@ -462,29 +462,39 @@ or another controller taking it calls `engine.Remove`, and with its last subscri
 
 ### Triggers and revisions
 
-`spec.triggers` is part of the ApplicationRevision, its hash and its comparison. Nothing on the branch leaves it out:
+**`spec.triggers` is not part of a revision** (decided 2026-12-31, built at e27621fc3 on `feat/application-triggers`,
+local). A trigger says what fires, not what is deployed, so a trigger change never cuts a revision or reruns the
+workflow, and a rollback keeps the triggers the Application has now. The revision still stores the spec it was cut
+from, triggers included, as a record; nothing reads its triggers back.
 
-| Code (upstream, unchanged on the branch) | What it takes |
+```go
+// pkg/controller/core.oam.dev/v1beta1/application/revision.go @ e27621fc3
+// revisionedSpec is the part of an Application's spec a revision records: all of it but its triggers, which say what
+// fires, not what is deployed, so a trigger change never makes a revision or reruns the workflow.
+func revisionedSpec(spec v1beta1.ApplicationSpec) v1beta1.ApplicationSpec {
+	spec.Triggers = nil
+	return spec
+}
+```
+
+| Where | Rule |
 |---|---|
-| `gatherRevisionSpec` (`pkg/controller/core.oam.dev/v1beta1/application/revision.go`) | `copiedApp := h.app.DeepCopy()`, status cleared, stored as `appRev.Spec.Application` |
-| `ComputeAppRevisionHash` (same file) | `utils.ComputeSpecHash(appRevision.Spec.Application.Spec)`, the whole spec |
-| `deepEqualAppSpec`, used by `currentAppRevIsNew` | `apiequality.Semantic.DeepEqual(oldSpec, newSpec)`, the whole spec |
-| the restart gate in `workflow.go` | `desiredRev` is the current revision's name, or `app.oam.dev/publishVersion` when that is set; the workflow restarts when it differs from `status.workflow.appRevision` |
+| `ComputeAppRevisionHash` | hashes `revisionedSpec(appRevision.Spec.Application.Spec)` |
+| `deepEqualAppSpec`, used by `currentAppRevIsNew` | sets both copies' `Triggers` to nil before comparing |
+| `revisionLooksNew` (`application_policies.go`), the policy render's early view | hashes `revisionedSpec` of both, so a trigger edit, which bumps the generation, does not take the live policies as a new revision would |
+| `unchangedRevision` (`application_controller.go`), running on a revision while a definition pin finds no release | accepts a generation that moved when `revisionedSpec` of both is equal |
+| `generateAppFile`, held at a revision by a failing mandatory global policy | puts the revision's spec back but keeps the Application's triggers |
+| `appWorkflowOperator.Rollback` (`pkg/workflow/operation/operation.go`), both paths | sets the revision's spec and puts the Application's triggers back on it |
 
-So, as built:
+So:
 
 | Change | No `publishVersion` | With `publishVersion` |
 |---|---|---|
-| add, edit or remove a trigger | a new revision `<app>-vN`; the workflow restarts and components are applied again | a new revision; the workflow does not restart until the publishVersion changes |
-| `suspend` true or false (by hand, `vela trigger suspend\|resume`, `apptrigger.SetSuspended`) | the same: **a new revision and a workflow restart** | a new revision, no restart |
-| `restart-workflow`, `update-revision`, pause or resume fired by a trigger | they write status, an annotation or a label, never the spec, so none of these is a trigger edit | |
+| add, edit, remove, suspend or resume a trigger | no new revision, no restart; the reconcile re-syncs the engine | the same |
+| `rollback`, or `vela workflow rollback` | the deployed spec returns to the revision's; the triggers stay as they are | the same |
 
-`rollback` (`appWorkflowOperator.Rollback`) sets `app.Spec = rev.Spec.Application.Spec` of the last succeeded revision
-with a publishVersion, so it restores that revision's triggers too: a trigger added since goes, and one changed since
-returns to how it was, at the next sync. Without a publishVersion it puts back the latest revision's spec, which
-admission never lets a trigger reach (`rollback` needs a publishVersion).
-
-That a suspend restarts the workflow is a bug, not a design: see Open.
+Tests: `revision_triggers_test.go` (`TestATriggerChangeIsNotANewRevision`, `TestATriggerEditDoesNotLookLikeANewRevision`)
+and `pkg/workflow/operation/rollback_triggers_test.go` (`TestARollbackKeepsTheCurrentTriggers`, both paths).
 
 ### Trigger properties reading `$(source...)` and `$(context...)`
 
@@ -944,7 +954,7 @@ examples/vela-core-e2e.sh down
 | Step | Proves |
 |---|---|
 | allowlist | a Deployment watch is refused with the default kinds named; a `vela-system` Config allowing Deployments admits it in `billing`; `shop`'s own Config narrows it back |
-| watch | two Applications, one `watching /v1, Resource=secrets in cluster local` log line; a label change does not fire (filter `context.changed.data != _\|_`), a data change restarts the workflow once; `history[0].result` `Succeeded`, a `TriggerFired` Event, no restart annotation; the other namespace untouched; unsuspending a schedule fires it with `nextFire`, and makes a new revision; deleting both stops the watch |
+| watch | two Applications, one `watching /v1, Resource=secrets in cluster local` log line; a label change does not fire (filter `context.changed.data != _\|_`), a data change restarts the workflow once; `history[0].result` `Succeeded`, a `TriggerFired` Event, no restart annotation; the other namespace untouched; unsuspending a schedule fires it with `nextFire` (at e27621fc3 with no new revision); deleting both stops the watch |
 | update-revision | refused without a publishVersion; `version: "$(context.data.data.release)"` sets it from the ConfigMap; an unchanged release writes nothing |
 | workflow actions | a ConfigMap releases a `suspend` step (`resume`, `properties.step`); `app-event` `workflow-suspended` fires `terminate`; an unknown event is refused by the closed enum; `rollback` returns from publishVersion `2` to `1`, spec and all |
 | registries | grants to `billing` in `vela-addon-registry` (Helm, git) and `vela-crate-registry` (plain-HTTP OCI); first polls record without firing; three Applications in `billing` share one `polling helm-repository\|billing\|...` poll; `shop` waits on `the last poll failed: ... does not grant namespace "shop"` and sees nothing; `chart-loop` is refused with `trigger follow reads a source that waits on it (follow -> follow), so neither would ever resolve`; a read of `triggers.nope` is refused; a component, an override policy, a source and a step render `1.0.0`, then `1.1.0` (not `2.0.0`) after the registries move, with no spec edit |
@@ -983,9 +993,6 @@ is right).
 7. Spoke watches, deferred to 1.13: topology clusters only, the namespace deployed to there, kinds Configs per cluster,
    through cluster-gateway as the project.
 8. The cluster health record restarts with vela-core, so a `cluster-health` grace period begins afresh.
-9. **Bug: suspending or resuming a trigger restarts the workflow.** `suspend` is in `spec.triggers`, which is hashed into
-   the ApplicationRevision, so toggling it (by hand, `vela trigger suspend`, VelaUX) cuts a new revision, and without a
-   publishVersion the workflow restarts and every component is applied again. Any trigger edit does the same. The fix
-   is to leave `spec.triggers` out of the revision's hash and comparison (the engine syncs from the live spec anyway),
-   or at least `suspend`; then decide whether a rollback should still restore an older revision's triggers.
+9. **Fixed at e27621fc3:** suspending or editing a trigger restarted the workflow, as `spec.triggers` was in the revision
+   hash; see [Triggers and revisions](#triggers-and-revisions).
 10. `ValidateDefinitionPermissions` checks `get` on the ActionDefinition only, not the source's TriggerDefinition.
