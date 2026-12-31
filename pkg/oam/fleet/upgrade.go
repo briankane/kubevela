@@ -69,6 +69,49 @@ func upgradeTo(sc *v1beta1.SpokeCluster, revision string) *v2alpha1.OperationUpg
 		Cluster: &v2alpha1.OperationUpgradedCluster{Blueprint: blueprint, Since: sc.Status.DispatchedAt}}
 }
 
+// BeforeUpgrade is the template that runs before sc moves to revision, and how it moves, or nil for both where none does.
+func BeforeUpgrade(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, revision string) (*v2alpha1.OperationTemplate, *v2alpha1.OperationUpgraded, error) {
+	up := upgradeTo(sc, revision)
+	if up == nil {
+		return nil, nil, nil
+	}
+	tmpl, err := operation.FindClusterUpgrade(ctx, cli, sc, operation.ClusterUpgrade(sc.Namespace, up.Cluster.Blueprint), up.From, up.To)
+	if err != nil || tmpl == nil {
+		return nil, nil, err
+	}
+	return tmpl, up, nil
+}
+
+// Upgrading is the upgrade that UpgradeHeld says sc waits in, with its Operation once there is one, or nil for both.
+func Upgrading(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*v2alpha1.OperationUpgraded, *v2alpha1.Operation, error) {
+	if !meta.IsStatusConditionTrue(sc.Status.Conditions, operation.ConditionUpgradeHeld) {
+		return nil, nil, nil
+	}
+	up := upgradeTo(sc, sc.Assigned())
+	if up == nil {
+		up = upgradeTo(sc, Awaited(sc))
+	}
+	if up == nil {
+		return nil, nil, nil
+	}
+	op, err := operation.CurrentUpgrade(ctx, cli, sc, up)
+	return up, op, err
+}
+
+// Awaits reports whether sc has still to go where op, an upgrade, takes it, and op is the last that was started for that.
+func Awaits(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, op *v2alpha1.Operation) (bool, error) {
+	up := op.Spec.Upgrade
+	if up == nil || up.Cluster == nil || up.UID != sc.UID || !GoesTo(sc, RevisionOf(up)) {
+		return false, nil
+	}
+	is := upgradeTo(sc, RevisionOf(up))
+	if is == nil {
+		return false, nil
+	}
+	last, err := operation.CurrentUpgrade(ctx, cli, sc, is)
+	return last != nil && last.Name == op.Name, err
+}
+
 // HoldUpgrade is how the move of sc to revision stands with its Operation, which it starts if there is a template for one. Going
 // to an earlier version waits for none.
 func HoldUpgrade(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, revision string) (operation.Hold, error) {
@@ -89,7 +132,7 @@ func HoldUpgrade(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluste
 	first := ""
 	if sc.Status.Connection != v1beta1.ConnectionStateConnected {
 		// One that can't be found out is said by HoldUpgrade.
-		if tmpl, err := operation.FindClusterUpgrade(ctx, cli, sc, operation.ClusterUpgrade(sc.Namespace, up.Cluster.Blueprint), up.From, up.To); err == nil && tmpl != nil {
+		if tmpl, _, err := BeforeUpgrade(ctx, cli, sc, revision); err == nil && tmpl != nil {
 			first = "waits for the cluster to be connected"
 		}
 	}

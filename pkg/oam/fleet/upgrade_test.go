@@ -154,3 +154,60 @@ func TestWhereAClusterGoes(t *testing.T) {
 		})
 	}
 }
+
+func TestWhatIsSaidOfAnUpgrade(t *testing.T) {
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(upgrading()).WithStatusSubresource(&v2alpha1.Operation{}, &v1beta1.SpokeCluster{}).Build()
+
+	sc := on("std-v1.0.0")
+	tmpl, up, err := BeforeUpgrade(ctx, cli, sc, "std-v2.0.0")
+	require.NoError(t, err)
+	require.Equal(t, "drain", tmpl.Name)
+	require.Equal(t, "1.0.0 to 2.0.0", up.From+" to "+up.To)
+	for name, to := range map[string]string{"one it is not for": "std-v1.5.0", "where it is": "std-v1.0.0", "another blueprint": "gpu-v2.0.0", "none": ""} {
+		tmpl, up, err := BeforeUpgrade(ctx, cli, sc, to)
+		require.NoError(t, err, name)
+		require.Nil(t, tmpl, name)
+		require.Nil(t, up, name)
+	}
+
+	up, op, err := Upgrading(ctx, cli, sc)
+	require.NoError(t, err)
+	require.Nil(t, up, "nothing says that it waits")
+	require.Nil(t, op)
+
+	for name, asks := range map[string]func(sc *v1beta1.SpokeCluster){
+		"by hand": func(sc *v1beta1.SpokeCluster) { sc.Spec.BlueprintRef.Revision = "std-v2.0.0" },
+		"in a rollout": func(sc *v1beta1.SpokeCluster) {
+			sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: "r", To: "std-v2.0.0"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sc := on("std-v1.0.0")
+			sc.Name, sc.UID = sc.Name+"-"+name[:2], sc.UID+"-"+"x"
+			asks(sc)
+			require.NoError(t, cli.Create(ctx, sc))
+			hold, err := HoldUpgrade(ctx, cli, sc, "std-v2.0.0")
+			require.NoError(t, err)
+			require.NoError(t, SayUpgrade(ctx, cli, sc, hold))
+			up, op, err := Upgrading(ctx, cli, sc)
+			require.NoError(t, err)
+			require.Equal(t, "2.0.0", up.To)
+			require.Equal(t, hold.Operation, op.Namespace+"/"+op.Name)
+			waits, err := Awaits(ctx, cli, sc, op)
+			require.NoError(t, err)
+			require.True(t, waits)
+
+			before := op.DeepCopy()
+			before.Name = "one-before"
+			waits, err = Awaits(ctx, cli, sc, before)
+			require.NoError(t, err)
+			require.False(t, waits, "another was started since")
+
+			sc.Spec.BlueprintRef.Revision, sc.Status.Rollout = "std-v1.0.0", nil
+			waits, err = Awaits(ctx, cli, sc, op)
+			require.NoError(t, err)
+			require.False(t, waits, "it is to stay where it is")
+		})
+	}
+}
