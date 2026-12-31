@@ -485,6 +485,12 @@ func revisionedSpec(spec v1beta1.ApplicationSpec) v1beta1.ApplicationSpec {
 | `unchangedRevision` (`application_controller.go`), running on a revision while a definition pin finds no release | accepts a generation that moved when `revisionedSpec` of both is equal |
 | `generateAppFile`, held at a revision by a failing mandatory global policy | puts the revision's spec back but keeps the Application's triggers |
 | `appWorkflowOperator.Rollback` (`pkg/workflow/operation/operation.go`), both paths | sets the revision's spec and puts the Application's triggers back on it |
+| `RollbackApplicationWithRevision` (`pkg/utils/app/operation.go`, behind `vela up --revision` and VelaUX's rollback), at 4c27e7a10 | the same |
+| `Parser.GenerateAppFile` (`pkg/appfile/parser.go`), a pinned Application rendering from its latest revision, at 4c27e7a10 | the same, so `resolve`, which syncs again when a property resolution changes, syncs the live triggers |
+
+**Every path that sets an Application's spec from a revision keeps the Application's own triggers**: a new one must do
+the same. (`holdResourceKeeper` copies a revision's spec only to build the resource keeper, which reads no trigger.) On
+feature/next the workflow CLI branch's `operation.RollbackTo` (`rollback_plan.go`) is one more, fixed there.
 
 So:
 

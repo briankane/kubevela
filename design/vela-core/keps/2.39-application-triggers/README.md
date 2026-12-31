@@ -33,7 +33,7 @@ commit they were read from. Where this file summarises, the companion is the aut
 | `TriggerDefinition`, `Shaper`, `context.old`, watch `changes`, compiled filters, refused watches as Waiting | kube-trigger `feat/trigger-definitions`, stacked on #96 | e1578c5 | built, on the fork, no PR |
 | Engine extras: webhooks, `for`, trigger results, dry runs, cron catch-up, `http-request`, `kube-trigger test`, metrics | kube-trigger `feat/engine-extras`, on `feat/engine` 2a206f1 | a82c98c | built locally, unpushed, not agreed; needs a rebase onto #96 |
 | `vela/semver` | kubevela/pkg `feat/semver` | 44e91e2 | built, on the fork, no PR |
-| `spec.triggers`, controller, admission, kinds, registry grants, `$(triggers...)`, 19 sources, 13 actions, `test.#Trigger`, read CLI | kubevela `feat/application-triggers`, off master 65a913f2b | 9aeec8d37 on the fork, plus e27621fc3 (triggers out of the revision) local | built, no PR |
+| `spec.triggers`, controller, admission, kinds, registry grants, `$(triggers...)`, 19 sources, 13 actions, `test.#Trigger`, read CLI | kubevela `feat/application-triggers`, off master 65a913f2b | 9aeec8d37 on the fork, plus e27621fc3 and 4c27e7a10 (triggers out of the revision) local | built, no PR |
 | CLI writes: `vela trigger create|edit|delete|show|history|types|actions`, roles on every write | kubevela `feat/trigger-cli` (with pkg `feat/trigger-cli-pkg` 58f327d) | 33df1d51e | built locally, unpushed, so not in `feature/next` |
 | VelaUX: Triggers tab, dialog, suspend, status page, overview, graph, Webhooks rename | velaux `feat/app-triggers`, off main | 588adb26 | built, on the fork, no PR; pins an older kubevela (4e8046881), so it needs the changes in [clients.md](clients.md#velaux-lags-the-api) |
 | Actions as Operations | kubevela | | proposed, after #7610 (KEP-2.15) |
@@ -547,7 +547,7 @@ ships the old CRD and needs its own change.
 |---|---|---|---|
 | kube-trigger | upstream main f449e60 (Go 1.27.1, client-go 0.37.1, controller-runtime 0.25.2) | `feat/engine` 77b8ac8 (#96), then `feat/trigger-definitions` e1578c5 | |
 | kubevela/pkg | upstream main | `feat/semver` 44e91e2 | |
-| kubevela | upstream master 65a913f2b | `feat/application-triggers` e27621fc3 (9aeec8d37 on the fork) | the two `replace` lines below, in `Chore:` pin commits that are never merged |
+| kubevela | upstream master 65a913f2b | `feat/application-triggers` 4c27e7a10 (9aeec8d37 on the fork) | the two `replace` lines below, in `Chore:` pin commits that are never merged |
 | kubevela (CLI writes) | `feat/application-triggers` merged with the CLI kit, params and role assumption | `feat/trigger-cli` 33df1d51e, local | a `go.work` over it and pkg `feat/trigger-cli-pkg` 58f327d, until those are pushed and pinned |
 | velaux | upstream main | `feat/app-triggers` 588adb26 | `Chore:` commits pinning the kubevela and kube-trigger forks |
 
@@ -588,7 +588,7 @@ then the CLI and VelaUX ([clients.md](clients.md#files)). Each step has its test
 | `restart-workflow` through `status.workflowRestartScheduledAt` | the restart annotation: GitOps drift |
 | Status written by its own once-a-second writer, ignored by the update predicate | a reconcile per firing |
 | `$(triggers...)` as an expression root read from status | a `trigger` source type: a new cache-key field, so a new rules version and every shipped definition restamped |
-| `spec.triggers` left out of the revision hash and comparison, and kept through a rollback | triggers in the revision, as the hash first had it: `vela trigger suspend` reran the workflow and reapplied every component, and a rollback brought back triggers removed since |
+| `spec.triggers` left out of the revision hash and comparison, and kept through every rollback and pinned render | triggers in the revision, as the hash first had it: `vela trigger suspend` reran the workflow and reapplied every component, and a rollback brought back triggers removed since |
 | `triggers` on every surface, policies included | components only: Brian, "If people do stupid things with it, that's on them" |
 | Actions as `ActionDefinition`s run as the Application, in its namespace, on the hub | built-in Go actions with an `OperationTemplate` for the rest: a team would write Go for what a template does |
 | `vela/application` acts as the controller, `restart-component` as the Application | all as the Application: a rollback writes revisions and trackers it may not reach |
