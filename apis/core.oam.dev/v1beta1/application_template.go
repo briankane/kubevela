@@ -54,6 +54,8 @@ func (in ApplicationSpec) HashInclude(field string, _ interface{}) (bool, error)
 		return in.Template != nil, nil
 	case "Parameters":
 		return in.Parameters != nil, nil
+	case "Triggers":
+		return len(in.Triggers) > 0, nil
 	}
 	return true, nil
 }
