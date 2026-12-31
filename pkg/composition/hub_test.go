@@ -204,7 +204,9 @@ func TestAHubOnlyPartChangesWhenTheLastPlacementAsks(t *testing.T) {
 	f.defs["hubbed"] = &Definition{Name: "hubbed", Namespace: "vela-system", Revision: "2", Composition: true,
 		Template: strings.Replace(hubbed, `"s"][0]`, `"m"][0]`, 1)}
 
-	f.reconcile(t, "x", "hubbed", props, east)
+	// East is healthy while it waits, so a rollout goes on to west.
+	r := f.reconcile(t, "x", "hubbed", props, east)
+	require.True(t, r.Settled && r.Healthy, "%+v", r)
 	require.Zero(t, count(f.api.take(), "PUT cat"))
 	f.reconcile(t, "x", "hubbed", props, west)
 	require.Equal(t, 1, count(f.api.take(), "PUT cat"))

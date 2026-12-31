@@ -616,7 +616,8 @@ func limitCompositionHosts(ctx context.Context, cli client.Client) error {
 func compositionSettings(ctx context.Context, cli client.Client) (*compositionSettingsProps, error) {
 	props := &compositionSettingsProps{}
 	cfg := &configv1alpha1.Config{}
-	err := cli.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: CompositionSettingsName}, cfg)
+	// The Config is kept at the hub, whichever cluster the run is for.
+	err := cli.Get(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: CompositionSettingsName}, cfg)
 	if kerrors.IsNotFound(err) || meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
 		return props, nil
 	}
