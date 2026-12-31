@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	workflowv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 
@@ -29,6 +30,19 @@ import (
 
 // hubCluster is where hub-only parts run.
 const hubCluster = "local"
+
+// hubLocks serialise the work on each hub-only part: a deploy runs its
+// placements at once, and each reads, changes and saves the part's whole entry.
+var hubLocks sync.Map
+
+// lockHub holds the hub-only part at path of e's Application until the
+// returned func is called.
+func (e *Engine) lockHub(path string) func() {
+	l, _ := hubLocks.LoadOrStore(e.App.Namespace+"/"+e.App.Name+"/"+path, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
 
 // clusterOf is where entry's child c runs: the hub for a hub-only part, else
 // entry's own cluster.
@@ -56,6 +70,7 @@ func (e *Engine) askHub(ctx context.Context, path, typ string, properties map[st
 	if err != nil {
 		return nil, err
 	}
+	defer e.lockHub(path)()
 	hub := e.Store.Get(path, hubCluster)
 	if hub == nil {
 		hub = &v1beta1.CompositionEntry{Path: path, Cluster: hubCluster, Namespace: p.Namespace, Type: typ}
@@ -72,7 +87,12 @@ func (e *Engine) askHub(ctx context.Context, path, typ string, properties map[st
 
 // rereadHub reconciles a hub-only part with what it last applied, as a
 // placement whose own inputs are unchanged does with its other parts.
-func (e *Engine) rereadHub(ctx context.Context, hub *v1beta1.CompositionEntry, c v1beta1.CompositionChild) (*nodeResult, error) {
+func (e *Engine) rereadHub(ctx context.Context, path string, c v1beta1.CompositionChild) (*nodeResult, error) {
+	defer e.lockHub(path)()
+	hub := e.Store.Get(path, hubCluster)
+	if hub == nil {
+		return &nodeResult{}, nil
+	}
 	if differ := disagreeing(hub.Asks); differ != nil {
 		return e.awaitAgreement(ctx, hub, differ)
 	}
@@ -96,6 +116,7 @@ func (e *Engine) awaitAgreement(ctx context.Context, hub *v1beta1.CompositionEnt
 // leaveHub stops cluster's placement asking for the hub-only part at path,
 // and deletes the part once nothing asks for it.
 func (e *Engine) leaveHub(ctx context.Context, path, cluster string, res *DeleteResult) error {
+	defer e.lockHub(path)()
 	hub := e.Store.Get(path, hubCluster)
 	if hub == nil {
 		return nil

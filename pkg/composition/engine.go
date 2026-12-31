@@ -538,7 +538,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			var res *nodeResult
 			var err error
 			if c.HubOnly {
-				res, err = e.rereadHub(ctx, child, c)
+				res, err = e.rereadHub(ctx, child.Path, c)
 			} else {
 				res, err = e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
 			}
