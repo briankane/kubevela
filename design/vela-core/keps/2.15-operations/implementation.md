@@ -1,6 +1,6 @@
 # Building KEP-2.15
 
-How the prototype is put together, for whoever builds it again. The [KEP](README.md) says what it does and why, the [API reference](api.md) has every field, [Messages](messages.md) has the exact words a person sees, and [Tests](tests.md) says what proves it. The manifests those tests run are in [examples](examples/).
+How the prototype is put together, for whoever builds it again. The [KEP](README.md) says what it does and why, the [API reference](api.md) has every field, [Inside a run](controller.md), [Changes that wait](changes.md) and [VelaUX](velaux.md) go further into three parts of it, [Messages](messages.md) has the exact words a person sees, and [Tests](tests.md) says what proves it. The manifests those tests run are in [examples](examples/).
 
 Every snippet here is the prototype's own, at commit `bc007a88d` of `feat/cluster-operations`, which is upstream `d3e52d8f1` with the Permissions and Cluster KEPs' prototypes under it. Each says which file it is from.
 
@@ -39,7 +39,7 @@ Every snippet here is the prototype's own, at commit `bc007a88d` of `feat/cluste
 | `kube-trigger`, `cluster-gateway` | forks, by `replace` | nothing here. They are for the Triggers and Cluster KEPs |
 | VelaUX | `replace github.com/oam-dev/kubevela => github.com/briankane/kubevela v0.0.0-20261231114419-4dc1db74dfc0`, and the same `kubevela/pkg` | the API types and `pkg/oam/operation` |
 
-Upstream already has some of what it leans on: `spec.idempotent` on a WorkflowStepDefinition, `pkg/workflow/operation` (what `vela workflow restart` and its like call), the step template loader for a pinned revision (`NewWorkflowStepTemplateRevisionLoader`), and CEL expressions in step properties (`ExpressionOptions`). It has none of `apis/core.oam.dev/v2alpha1`, `pkg/oam/operation`, `pkg/access` or `pkg/tenancy`.
+Upstream already has some of what it leans on: `pkg/workflow/operation` (what `vela workflow restart` and its like call), the step template loader for a pinned revision (`NewWorkflowStepTemplateRevisionLoader`), and CEL expressions in step properties (`ExpressionOptions`). It doesn't have [`spec.idempotent`](api.md#workflowstepdefinition-and-steps) on a WorkflowStepDefinition, nor any of `apis/core.oam.dev/v2alpha1`, `pkg/oam/operation`, `pkg/access` or `pkg/tenancy`.
 
 **Without the Permissions KEP** there are no Tenants, no Projects and no `use`, `invoke`, `operate`, `approve` or `skip` roles to hand out, though the verbs are plain RBAC and a `ClusterRole` can still grant them. What asks for one goes through a small interface, `access.Decider`, whose plain form is a `SubjectAccessReview`. Build that first if the Permissions KEP isn't there. **Without the Cluster KEP**, leave out scope `Cluster` and its two hooks: nothing else needs it.
 
@@ -459,7 +459,7 @@ A template is checked when it is written, all of its problems at once. If its sp
 
 ## The Operation controller
 
-One reconcile takes a run as far as it goes for now, and comes back in 5 seconds while it runs or 30 while it waits.
+One reconcile takes a run as far as it goes for now, and comes back in 5 seconds while it runs or is `Pending`, in 2 while children are ending, and in 30, or when its approval lapses, while it is suspended.
 
 ```mermaid
 flowchart TB
@@ -900,7 +900,7 @@ func (r *Reconciler) record(ctx context.Context, read, op *v2alpha1.Operation) e
 }
 ```
 
-What wakes it, besides its own Operation: a child's change, and the Application or Lease it waits for.
+What wakes it is a request on its own Operation, and a child's change. The Application it targets and a Lease it waits for are not watched: it looks at them each time it comes back.
 
 ```go
 // pkg/controller/core.oam.dev/v2alpha1/operation/operation_controller.go
@@ -1962,7 +1962,7 @@ func resetSteps(steps []oamv1alpha1.WorkflowStep, ws *v2alpha1.OperationWorkflow
 }
 ```
 
-A restart by role asks whoever makes it, not who started the run: they need `operate` and, on a template that is still there, `invoke`. From then on the run is theirs, `op.CurrentInvoker()`.
+A restart asks whoever makes it, not who started the run, and for all that starting it would take, on the run's own copy of the template. So do suspend, resume and terminate. [Which action takes what](controller.md#who-may-ask-what-of-a-run) is on its own page. From then on the run is theirs, `op.CurrentInvoker()`.
 
 The last 50 attempts are kept, with `status.droppedAttempts` counting the rest.
 
@@ -2269,7 +2269,7 @@ func (r *Reconciler) endChildren(ctx context.Context, op *v2alpha1.Operation) (b
 - **Every template a run can reach is copied as it starts**, sixteen at most, so a child made an hour later is the one that was checked.
 - **A child's name comes from its parent, its step, its component and its cluster**, so a second look finds the first's child rather than making another.
 - **A child is ended with the step that started it**, when that times out, is restarted or is terminated.
-- An Operation that already exists by that name and isn't the parent's own makes the step fail. It isn't taken over.
+- **An Operation of that name that isn't the parent's own is never taken over.** The child gets the longer name, with a hash, and fails only if that is taken as well.
 
 ## Changes that wait
 
@@ -3364,6 +3364,8 @@ It counts from the first step in **any** cluster, in all the clusters the run is
 | `OperationRefused` | it could not be started: two templates match, or the namespace has another of that name | what the message says |
 | `Released` | nothing waits. The condition is `False` | |
 
+A removal's conditions become `False` when it is let go. `UpgradeHeld` is taken off.
+
 A refusal by the webhook has machine-readable causes in `status.details.causes`, which VelaUX and the CLI go by rather than by the words: `OperationSucceeded`, `OperationStepNotRepeatable`, `OperationStepNotAlone` (with the step) and `OperationLacksAccess` (one for each access).
 
 ```go
@@ -3409,6 +3411,8 @@ Names are worked out from what they are for, so that a second look, or a second 
 | What | Name |
 |---|---|
 | An Operation a person runs | `<template>-<target>-<yyyymmdd>-<suffix>`, made by the CLI or VelaUX |
+| The engine's instance, for each cluster | `<operation>-<10 hex>`, the name cut to 200, with a hash of its UID, name and cluster. Its ConfigMap is `workflow-<that>-context`, and the Secret with sensitive source fields `workflow-<that>-sources` |
+| What an addon's upgrade staged | `<application>-staged-<10 of the digest>` |
 | A Lease | `op-` and 16 hex characters of `sha256(namespace/kind/application+tenant/name/cluster)` |
 | A removal | `remove-<name>`, with a hash of its kind and UID. In `vela-system` for a Tenant, Project or addon, else beside its target |
 | An upgrade | `upgrade-<name>`, with a hash of what is upgraded, both versions, and the upgrade before it. Beside its owner, or in `vela-system` for a Tenant |
@@ -3899,7 +3903,7 @@ spec:
 
 ## Crates
 
-A crate's `operations/` folder holds OperationTemplates as YAML, in the crate for all lines or in a line's own folder for one. They are installed after the crate's definitions, in tiers, so that one is there before another that dispatches it.
+Each line of a crate may have an `operations/` folder, `v1/operations/` say, of OperationTemplates in YAML or CUE. There is none for all lines, and folders within it aren't read. They are installed after the crate's definitions, in tiers, so that one is there before another that dispatches it.
 
 ```go
 // pkg/crate/operations.go
@@ -4157,28 +4161,7 @@ A template's impact is the highest among its steps. An impact nobody knows count
 
 The server asks the hub as the person, so the hub's answer is the one that counts. VelaUX's own permission is a first check, and decides what is shown.
 
-| Route under `/api/v1` | What it is for | VelaUX's permission |
-|---|---|---|
-| `GET /operations` | every run in the person's projects | `operation: list` |
-| `GET /applications/{appName}/operations` | an Application's | `operation: list` |
-| `GET .../operation_templates`, `.../{envName}/{templateName}` | what may be run, and its form | `operation: create` |
-| `GET`, `POST .../{templateName}/access` | what the template's account lacks, and granting it as the person | `operation: create` |
-| `POST .../operations`, `.../operations/check` | run it, or a server-side dry run | `operation: create` |
-| `GET .../operations/{envName}/{operationName}`, `/logs` | one run | `operation: detail` |
-| `POST .../{operationName}/{approve, resume, suspend, terminate, restart, skip}`, `/check_restart` | act on it | `operation:` the action |
-| `/removals/{operationName}` and the same below it | runs for a Tenant, Project, addon or cluster | none: read and asked as the person |
-| `/cluster_infra/{clusters/{clusterName}, pools/{namespace}/{name}, shared/{namespace}/{name}}/operations`, and the same below it | runs on clusters. `shared` can only be read | `cluster: operate` to run or act |
-| `POST /tenant_settings/{tenantName}/removal/restart`, `/upgrade/restart` | restart a held change | none: the hub says whether they may |
-
-Services are `pkg/server/domain/service/operation*.go`, `addon_{removal,upgrade*}.go`; screens are `packages/velaux-ui/src/pages/Operations/` and `ClusterInfra/`. The whole of a run's page is one read, and polls while the run goes on. [What each screen shows](README.md#addendum-the-screens) is in the KEP.
-
-| File in `pages/Operations/` | Shows |
-|---|---|
-| `index.tsx`, `list.tsx`, `listed.tsx` | runs, with those that need somebody first |
-| `run.tsx`, `access.tsx`, `drawer.tsx`, `offers.ts` | choosing one, its form, and giving its account access |
-| `detail.tsx`, `state.tsx`, `steps.tsx`, `graph.tsx`, `fold.ts`, `logs.tsx` | one run. `fold.ts` folds a loop's passes that all went well |
-| `actions.tsx`, `acting.tsx`, `restart.tsx`, `restarts.ts`, `skip.tsx` | acting on it, with only what is possible offered |
-| `held.tsx`, `migration.tsx`, `migrations.ts`, `pauses.tsx` | what waits for a run, on the page of what is held |
+Services are `pkg/server/domain/service/operation*.go` and `addon_{removal,upgrade*}.go`. Screens are `packages/velaux-ui/src/pages/Operations/` and `ClusterInfra/`. [VelaUX](velaux.md) has every route and body, when each button and badge shows, and which file has what. [What each screen shows](README.md#addendum-the-screens) is in the KEP.
 
 ## Rules that are easy to get wrong
 
@@ -4216,7 +4199,7 @@ Each was a bug in the prototype, or nearly one, and has a test.
 |---|---|---|
 | 2.36 Projects and Tenants | their controller calls `HoldRemoval` and `HoldUpgrade` | a Tenant is removed from the bottom up and upgraded from the top down. Its admins are told that it waits and may restart, but nothing of what the hub's Operation holds |
 | 2.37 Access | this asks its `Decider`: `invoke`, `operate`, `operate-irreversible`, `approve`, `skip`, `use`. It makes the roles | `--access-mode` softens what is about grants, and nothing else |
-| 2.1 to 2.5 Cluster and dispatch | the blueprint and rollout controllers call `HoldRemoval` and `HoldUpgrade`. A pool's own `beforeUpdate` and `beforeRemove` are Operations with `spec.pool` | the pool's own runs first, then the platform's hook |
+| 2.1 to 2.5 Cluster and dispatch | the blueprint and rollout controllers call `HoldRemoval` and `HoldUpgrade`. A pool's own `beforeUpdate`, `afterUpdate` and `beforeRemove` are Operations with `spec.pool`, from templates of scope `None` or `Cluster` | the pool's own runs first, then the platform's hook. A failed `beforeUpdate` leaves the cluster `Waiting` in its rollout; a failed hook or `afterUpdate` fails it. Every step runs on the hub, on a cluster with its own component-controller too |
 | 2.39 Triggers | a trigger creates an Operation | as its own account, which needs `invoke` as anybody does |
-| 2.40 Compositions | none | what is made and deleted with a resource belongs to a composition, what somebody does to it to an Operation |
+| 2.40 Compositions | none yet. `pruneCompositions` runs ahead of garbage collection, and has to ask the removal hook first; `migrations.applied` has to read a tracker's composition entries | what is made and deleted with a resource belongs to a composition, what somebody does to it to an Operation |
 | 2.16 Expressions | this gives its context surface | `context.operationParams`, `context.migration`, `context.removal`, `context.upgrade` exist only here |

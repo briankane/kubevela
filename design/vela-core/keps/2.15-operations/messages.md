@@ -1,6 +1,6 @@
 # KEP-2.15 messages
 
-What a person is told, word for word, by file. It is every sentence in the prototype at commit `bc007a88d` of `feat/cluster-operations` that reaches one: refusals, warnings, conditions and what a run says of itself. `%s` and its like are filled in as it is written. [Building it](implementation.md) says when each comes up.
+What a person is told, word for word, by file. It is what the prototype says at commit `bc007a88d` of `feat/cluster-operations`, taken from its code: refusals, warnings, conditions and what a run says of itself. `%s` and its like are filled in as it is written. [Building it](implementation.md) says when each comes up.
 
 The rules they keep to: say what is wrong and then what to do about it; name the object, with its kind; say nothing of the target to somebody who may not see it; and where a program has to tell cases apart, give it a [cause](implementation.md#conditions-and-reasons) rather than have it read the words.
 
@@ -744,4 +744,213 @@ OperationTemplate %s is not for cluster %s
 find what the removal of cluster %s waits for: %w
 cluster %s/%s is held: %s. Taking its finalizer %s off would let it go at once, and no role %s holds grants skip on OperationTemplate %s/%s
 "--access-mode=enforce would refuse this: " + why
+```
+
+**`pkg/webhook/core.oam.dev/v1beta1/application/held_removal.go`**
+
+```text
+find what the removal of Application %s waits for: %w
+application %s/%s is held: %s. Taking its finalizer off would let it go at once, with its resources left behind, and no role %s holds grants skip on OperationTemplate %s/%s
+```
+
+**`pkg/workflow/providers/operation/operation.go`**
+
+```text
+vela/operation.#Dispatch works in a step of an Operation only
+vela/operation.#Dispatch: the step has no name
+vela/operation.#ControlWorkflow works in a step of an Operation only
+vela/operation.#WriteStatus works in a step of an Operation only
+vela/operation.#MigrateComponent works in a step of an Operation only
+vela/operation.#RemoveTarget works in a step of an Operation only
+vela/operation.#UpgradeTarget works in a step of an Operation only
+```
+
+**`pkg/workflow/providers/access/access.go`**
+
+```text
+vela/access works in a step of an Operation only
+```
+
+**`pkg/auth/stepuser.go`**
+
+```text
+ask whether the step may reach cluster %s: %w
+start it again from a role that has it
+give that account the access, or have the template run as its invoker (runAs.mode Invoker), who may assume a role that has it
+the Operation acts as %s %s, without the access this step needs there: %s
+```
+
+**`pkg/auth/review.go`**
+
+```text
+could not review whether %s may %s %s %s/%s: %w
+```
+
+**`pkg/controller/core.oam.dev/v1beta1/application/removal.go`**
+
+```text
+find what the removal of Application %s waits for: %w
+say what the removal of Application %s waits for: %w
+read namespace %s: %w
+"namespace " + app.Namespace + " is being deleted, and nothing can run in it"
+"waits for Operation " + strings.Join(names, ", ") + " to be over"
+```
+
+**`pkg/controller/core.oam.dev/v1beta1/application/leaving.go`**
+
+```text
+list the Application's revisions: %w
+find what the removal of %s from cluster %s waits for: %w
+read namespace %s: %w
+deleting what an Application's component had without looking for an Operation: its ApplicationRevision is gone
+%s is still in cluster %s: %s
+ (and %d more in status.leaving)
+```
+
+**`pkg/controller/core.oam.dev/v1beta1/application/migration.go`**
+
+```text
+list the Application's revisions: %w
+find what the Application has dispatched: %w
+list the Application's migrations: %w
+not applied, since what it had before may need migrating: %s
+waits for Operation %s, which was migrating it to %s, to end
+from %s to %s
+"is to be migrated " + what
+cannot be migrated %s: %s
+was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s
+waits for Operation %s, which waits for approval, to migrate it %s
+waits for Operation %s, which is Suspended (%s), to migrate it %s
+waits for Operation %s to migrate it %s
+it was half way from %s to %s when it was changed to %s. Go back to either and let that finish first
+ApplicationRevision %q, which it was applied for, is not there to say which type it was
+read ApplicationRevision %s: %w
+there is an Operation %s already, which is not the migration
+the workflow is done and no longer applies what %s migrates, which has yet to end
+is applied as %s, and waits for Operation %s to finish
+tell Operation %s how %s stands: %w
+```
+
+**`pkg/controller/core.oam.dev/v1beta1/application/pause.go`**
+
+```text
+find the Operations that run on the Application: %w
+read Operation %s, which runs on the Application: %w
+"left as it is until Operation " + op.Name + " is over"
+%s%s is left as it is until Operation %s is over
+```
+
+**`pkg/controller/core.oam.dev/v1beta1/application/addon_upgrade.go`**
+
+```text
+find what the upgrade of addon %s waits for: %w
+say what the upgrade of addon %s waits for: %w
+apply the definitions of version %s of addon %s: %w
+```
+
+**`pkg/controller/tenancy/upgrade.go`**
+
+```text
+find what the upgrade of Tenant %s waits for: %w
+"waits for Tenant " + p.Name + " to be upgraded first"
+```
+
+**`pkg/controller/clusterblueprint/removal.go`**
+
+```text
+find what the removal of cluster %s waits for: %w
+read namespace %s: %w
+"namespace " + sc.Namespace + " is being deleted, and nothing can run in it"
+"deletion blocked: " + hold.Message
+```
+
+**`pkg/controller/clusterblueprint/upgrade.go`**
+
+```text
+find what the upgrade of cluster %s waits for: %w
+```
+
+**`pkg/controller/clusterrollout/operations.go`**
+
+```text
+"Operation " + hold.Operation + " did not succeed"
+```
+
+**`pkg/oam/fleet/upgrade.go`**
+
+```text
+"waits for Operation " + op.Namespace + "/" + op.Name + ", of its upgrade to " + up.From
+waits for the cluster to be connected
+```
+
+**`pkg/tenancy/restart.go`**
+
+```text
+find who is asking: %w
+```
+
+**`pkg/addon/staged.go`**
+
+```text
+write down the definitions of the new version: %w
+the definitions of %s are too large to keep until its upgrade goes ahead: %d bytes compressed, and a Secret holds %d
+keep the definitions of %s until its upgrade goes ahead: %w
+delete the definitions kept for an earlier upgrade: %w
+the definitions of version %s are gone, which were kept until its upgrade went ahead: enable the addon again
+read the definitions kept for the upgrade: %w
+read Secret %s: %w
+record the parameters of the new version: %w
+delete Secret %s, which has been applied: %w
+it is not what the addon was enabled with: enable the addon again
+%w: Operation %s has let version %s go ahead
+read what is installed from ApplicationRevision %s: %w
+put addon %s back to version %s: %w
+list the revisions of Application %s: %w
+```
+
+**`pkg/crate/operations.go`**
+
+```text
+%s: an OperationTemplate goes in its line's operations/ folder, such as v1/operations/
+read operations dir: %w
+%s is not read; operations/ does not recurse into sub-folders
+decode %s: %w
+%s: the line already has an operation %s
+%s holds a %v; operations/ takes OperationTemplates only
+operation template in %s has an empty metadata.name
+operation template in %s has invalid metadata.name %q: %s
+operation template in %s has metadata.name %q longer than %d characters; crate references use it as a label value
+%s has placement annotation %q; an operation stays on the hub, so the annotation is ignored
+```
+
+**`pkg/crate/service/operations.go`**
+
+```text
+render crate %s: operation %s: %w
+render crate %s: %w
+%s again, which would never end
+```
+
+**`references/cli/delete_held.go`**
+
+```text
+OperationTemplate %s runs first, and KubeVela has not started it
+```
+
+**`references/cli/addon_removal.go`**
+
+```text
+Successfully disable addon:%s
+Addon %s is not removed yet: %s
+To see how it goes: vela addon status %s
+%s: runs OperationTemplate %s when it is removed: disable it with vela addon disable %s, or delete the template to go without it
+these addons have an Operation to run first, which needs KubeVela:
+  %s
+```
+
+**`references/cli/addon_upgrade.go`**
+
+```text
+Addon %s is not upgraded yet: %s
+To see how it goes: vela addon status %s
 ```

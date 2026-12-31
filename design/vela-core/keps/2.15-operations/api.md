@@ -1697,7 +1697,20 @@ The annotation `app.oam.dev/component-type-changed-by` holds a JSON object of co
 
 ### WorkflowStepDefinition and steps
 
-`spec.idempotent` is upstream already. A step's `meta.impact` isn't: it is a field of `WorkflowStepMeta` in `kubevela/pkg` (`apis/oam/v1alpha1/workflow_types.go`), and the Permissions KEP uses it too.
+A definition says that its step is safe to run again. Upstream has no such field:
+
+```go
+// WorkflowStepDefinitionSpec, apis/core.oam.dev/v1beta1
+	// Idempotent says the step is safe to run again: doing it twice leaves what
+	// doing it once does. Unset means it is not, and an Operation runs such a step
+	// again only when somebody forces it.
+	// +optional
+	Idempotent *bool `json:"idempotent,omitempty"`
+```
+
+In CUE it is `attributes: idempotent: true`, and in DefKit `.Idempotent(true)`. `vela def` has to carry it both ways between CUE and the object.
+
+A step's `meta.impact` is a field of `WorkflowStepMeta` in `kubevela/pkg` (`apis/oam/v1alpha1/workflow_types.go`), and the Permissions KEP uses it too.
 
 ```go
 	// Impact is what the step does to what it acts on. Unset reads as Safe.

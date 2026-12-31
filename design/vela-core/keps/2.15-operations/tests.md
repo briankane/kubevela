@@ -1001,3 +1001,124 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 
 - `TestRestartUpgrade`
 - `TestRestartRemoval`
+
+### In VelaUX
+
+The server's run against a fake hub and a store in memory. The screens' run in Node with no browser, on the rules themselves or on the markup a component gives: `yarn test:ui`.
+
+**`pkg/server/domain/service/addon_removal_test.go`**
+
+- `TestAddonStatusSaysHowItsRemovalStands`
+- `TestAddonStatusSaysWhatRunsBeforeItsRemoval`
+- `TestAddonsBeingRemovedAreListedApart`
+
+**`pkg/server/domain/service/addon_upgrade_held_test.go`**
+
+- `TestAddonStatusSaysHowItsUpgradeStands`
+- `TestAnUpgradeNothingHoldsIsNotOneThatWaits`
+- `TestAnAddonSaysWhatRunsBeforeItsUpgrade`
+- `TestCancelAnAddonsUpgrade`
+- `TestAnAdministratorSeesToTheUpgradeOfAnAddon`
+- `TestTheUpgradeOfAnAddonIsInNoEnvironment`
+
+**`pkg/server/domain/service/addon_upgrade_test.go`**
+
+- `TestAnUpgradeToAcknowledgeIsReportedAsData`
+- `TestAnEnableThatNeedsAcknowledgingSaysSoInVelaUXTerms`
+
+**`pkg/server/domain/service/application_removal_test.go`**
+
+- `TestAnApplicationsStatusSaysWhatRunsBeforeItsRemovalAndHowThatStands`
+- `TestTheOperationThatRemovesAnApplicationIsInItsEnvironment`
+
+**`pkg/server/domain/service/operation_access_test.go`**
+
+- `TestSomebodyWhoMayGrantsAccess`
+- `TestAPlatformAdminGrantsAsAnAdmin`
+- `TestAProjectsAccessGrantsNothing`
+- `TestNobodyGrantsOverWhatTheyMayNotSee`
+- `TestADeveloperIsGivenTheYAMLAlone`
+- `TestVelaUXNeverGrantsWithItsOwnAccess`
+- `TestRulesThatAreThereStay`
+- `TestCovered`
+- `TestWhatVelaUXDidNotMakeIsLeftAlone`
+- `TestAGrantIsOfWhatThePersonSaw`
+- `TestTemplatesThatAreNotForVelaUXToSetUp`
+- `TestKubeVelaHasTheLastWordOnAGrant`
+- `TestHowFarAGrantHasGot`
+- `TestAccessApplicationName`
+
+**`pkg/server/domain/service/operation_cluster_test.go`**
+
+- `TestOperationsOnClusters`
+- `TestAnOperationIsNotShownToWhoMayNotSeeAllItsClusters`
+- `TestActingOnAnOperationOnClustersTakesOperateOnEach`
+- `TestAPoolsOperationIsSkippedOnlyWhileItsClusterWaits`
+- `TestTheOperationsOfferedOnClusters`
+- `TestRunOnClusters`
+- `TestARemovalIsActedOnFromItsClusterByWhoMayOperateOnIt`
+- `TestAClustersUpgradeIsDroppedOnceItGoesElsewhere`
+
+**`pkg/server/domain/service/operation_logs_test.go`**
+
+- `TestOperationStepLogs`
+- `TestOnlyTheLastLinesOfALogAreKept`
+
+**`pkg/server/domain/service/operation_removal_test.go`**
+
+- `TestListRemovals`
+- `TestARemovalIsInNoEnvironment`
+- `TestDetailRemoval`
+- `TestSkipARemoval`
+- `TestAMigrationIsSkippedByWhoMaySkip`
+- `TestRestartRemoval`
+- `TestMayOpenARemoval`
+- `TestAnAdministratorSeesToTheRemovalOfAnAddon`
+- `TestAnAdministratorApprovesNothingByTheirRole`
+- `TestAnAdministratorWhoReadsATenantsRemovalMayNotRestartIt`
+- `TestAnAdministratorReadsTheRemovalOfAClusterThatHasGone`
+- `TestAnAdministratorOnlyReadsTheRemovalOfACluster`
+- `TestTheOperationThatUpgradesATenant`
+- `TestRestartUpgrade`
+
+**`pkg/server/domain/service/operation_run_test.go`**
+
+- `TestListOperationTemplates`
+- `TestOperationTemplatesOfAnEnvironmentThatGivesNone`
+- `TestDetailOperationTemplate`
+- `TestRunOperation`
+- `TestCheckOperation`
+
+**`pkg/server/domain/service/operation_test.go`**
+
+- `TestListOperations`
+- `TestTheDefinitionsAnOperationKeepsAreNotSent`
+- `TestAListedOperationSaysWhereItIs`
+- `TestAnUnreadableEnvironmentHidesNoOther`
+- `TestOperationsAreReadAsThePerson`
+- `TestWhatAPersonMayDo`
+- `TestDetailOperation`
+- `TestAMigrationItsApplicationHasDropped`
+- `TestAnOperationsLoops`
+- `TestAnActionIsAskedForAsThePerson`
+- `TestCheckRestart`
+- `TestCausesOf`
+
+In `packages/velaux-ui/src/pages/Operations/_test/`:
+
+- `access.test.ts`: says each rule in words; tells who gets what and where, and that who may run it stays the same; tells which rules are new to the other namespaces, and which are there for other Operations; is a button only for somebody who may, and the YAML with why not for everybody else; says how far it has got once granted; is not offered where the template has no account of its own
+- `applicationRemoval.test.ts`: says beforehand what runs first, and what becomes of the application if that fails; leads to its Operation, in its own environment; says what it waits for, and nothing once it goes; is in its environment, and an addon or a Tenant is in none; stays readable once its application has gone; says that everything still runs, and offers to restart or skip it
+- `cluster.test.ts`: that upgrades it says what it is for, and that the cluster stays; that upgrades it says when nothing waits for it; that removes it says that the cluster is as it was; is among all Operations once the cluster has gone
+- `componentRemoval.test.ts`: names each component once, with the clusters it leaves and what runs first; says nothing of an Operation where none runs, and nothing at all where nothing goes; says why a component waits where KubeVela can tell no template to run; names only what waits when all of the application goes; says that its Operation failed, that it is still up, and leads there; says what it waits for, in each cluster by itself; names the namespace only where it leaves more than one of a cluster; has no Operation to open where none could be started; is still up on the page of its Operation, which says why it runs
+- `fold.test.ts`: are under it, however deep, in the order of the list; have a row of their own where it is not in the list; are not under one of the same name elsewhere, or that only shares the name of what started them; are counted with the worst of them, those further down too; stand by themselves where a filter asks only for them, and stay with all the others under one it asks for; are folded until it is opened; are told of on its row
+- `held.test.ts`: is nothing while a step runs; points to the Operation that started it, where only that can run it again; is ${name}; is nothing while it runs, or once it is over and fine; is nothing of an approval once the run is over; links to the Operation it is behind; says which type a failed migration still runs as; says what waits, whether it failed or was ended; says so where nothing waits any more; was skipped by somebody; says what skipping it comes to; is in words to them where it is about them; is KubeVela's word otherwise, and nothing where they may; are those it may be asked to do; keep showing what was asked until KubeVela has done it, and leave the rest be
+- `list.test.ts`: needs you only for what you may let go on; is filtered by status and environment; names the environments it could not read, and still shows the rest; says where each is, or that it cannot; shows a card for each cluster, before it starts too; links to the Operation it is part of; tells who did what, the latest first; says the same of one that is gone and one not allowed, and why any other read failed; the history of an Operation names the people who acted in a role
+- `migration.test.ts`: is each cluster that is part way through it, once; has the worst of its clusters on the row, and nothing where no type changes; is by the types it moves between, each with its Operation; says what may be done only where it failed; names the Operation where its page is not to be had
+- `model.test.ts`: reads as its phase, or as what holds it; may still change until it is over and nothing is asked of it; stands on its own in each cluster; is under its application where it has one; is the step, or what the pass repeats; believes the loop that ran the pass over its name; are in their two largest units; are the reader's own, dated where not today; worstImpact is the strongest, Safe where none is named; person reads KubeVela's own account as KubeVela; asker names whoever is behind a role, and never takes a role for KubeVela
+- `offers.test.ts`: is one choice for each Operation and target, with the environments it may be run in; is grouped with the whole application first, and searched by name, description and component; is no action on a component nothing may be run on; names the environments that could not be read; is as many approvals as the template asks for, or at most what its rules may; is said in the list; is shown in the plan before the step it holds, a step of a group included; says which steps run at the same time, and what the others wait for; shortens a duration without changing it; is another run on the same target, as a link, and whatever else KubeVela warns of; leaves out what is left to KubeVela; has the parameters, clusters and retention that are picked; opens with the defaults, and knows what is still to be filled in; is where KubeVela would run it, until somebody picks; is never everywhere because nothing is ticked; is chosen by the labels KubeVela shows, and only for a label a cluster has; offers no labels where none are shown, and names still; is what KubeVela says, but not of parameters still to be filled in; is said once where running it was refused for the same; lists what its account may not do; warns of the steps that can not be undone
+- `pauses.test.ts`: is a component or all of it, where, and for which Operation; is nothing without the condition; is said on its page, with a link to the Operation; says so before it is run
+- `place.test.ts`: has a page under a cluster, a pool and shared infrastructure; tells an application from what is on clusters; is a trigger of a plane, on a cluster or on shared infrastructure; is the person where one did, whatever the labels say; is offered once each to filter by; has the pool it was run on; is the person and the role; is the person or KubeVela where there is no role; is what the filter offers
+- `removal.test.ts`: is in no environment, at an address of its own; says of an addon what is true of one; is listed with what it removes, and no environment to filter by; says nothing was taken down where it failed or was cancelled before that; does not say so once the Tenant has gone; names the steps that are left out; leaves out a step its own condition did, but not one a failure stopped; does not name the change itself among them; says a migration has moved already where a later step failed; names the clusters where a step is left out of only some; is offered for a failed or cancelled migration that something waits for; is kept on the page, with who did it; is said once in the history, and is the timeout’s where nobody did it
+- `restarts.test.ts`: is from the item that failed; is only what failed, where Operations it started did; is everything, for a run that finished; is the steps that were reached, by their titles; is an item of a loop, and the step of it where it has several; is a step of a group; is a cluster, once a run in several is over; names the item it was for as the steps do; is approved by somebody else only where the run needs approving; KubeVela's word on a run is a sentence that leaves names as they are; stops one it refuses, and one that is not agreed to; is told by step where the step can not run alone; is told by cluster and step where it needs force, with the box to go ahead; is KubeVela's sentence where it gives no causes, or one not known here
+- `steps.test.ts`: show how each stands, and those not reached; say so before the template is read; name what the run is held at; say why a cluster was not run, once; that run at once say what each waits for; of a group sit under it, open while one of them runs; have the Operations they started under them, each a link; counts its items on its row, and shows first what needs looking at; is closed once over; is searched and shown ten at a time when it is long; says its items are not known before it starts; has the message of its failure on top, and its passes numbered where its items are gone; over a group opens each item to its own steps; shows the Operations a pass started under its item; are found by name as they are listed, for the graph to show the same; show why it was skipped, and each attempt; are offered where the step has any in that cluster; say which container each is of, and why one could not be read; link to a web address only
+- `upgrade.test.ts`: says what it is for, and is in no environment; says the addon stays where it is, where it failed or was cancelled before the upgrade; does not say so once the addon has moved; says that nothing waits for one that was dropped; is skipped with what that leaves out; can be a Tenant that moves to a later version of its blueprint
