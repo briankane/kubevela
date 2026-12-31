@@ -35,10 +35,12 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	velaargs "github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -465,6 +467,29 @@ func TestTheBlueprintOfAClusterIsChosenInATerminal(t *testing.T) {
 	require.Contains(t, screen, "It follows edge 1.0.0.")
 	require.Contains(t, screen, "vela cluster edit data-eu --blueprint edge@1.0.0 --yes")
 	require.Equal(t, "edge-v1.0.0", h.spoke(t, "data-eu").Spec.BlueprintRef.Revision)
+}
+
+func TestAClusterSaysWhatHoldsIt(t *testing.T) {
+	export := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "export"}}
+	export.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster, Hook: &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}}
+	h := infraHub(export, aSpoke("data-eu", func(sc *v1beta1.SpokeCluster) {
+		sc.Finalizers = append(sc.Finalizers, v1beta1.SpokeClusterRemovalFinalizer)
+		sc.Status.Conditions = append(sc.Status.Conditions,
+			metav1.Condition{Type: tenancy.ConditionUpgradeHeld, Status: metav1.ConditionTrue, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation vela-system/drain"},
+			metav1.Condition{Type: tenancy.ConditionRemovalHeld, Status: metav1.ConditionFalse, Reason: tenancy.RemovalReleased})
+	}), aSpoke("other", nil))
+	out, _, err := onCluster(t, h, "show", "data-eu")
+	require.NoError(t, err)
+	require.Contains(t, squeeze(out), "Upgrade:|waits for Operation vela-system/drain")
+	require.NotContains(t, out, tenancy.ConditionRemovalHeld)
+
+	setGlobal(t, &assumeYes, true)
+	_, errOut, err := onCluster(t, h, "delete", "data-eu")
+	require.NoError(t, err)
+	require.Contains(t, errOut, "KubeVela runs export first, and the cluster stays until that lets it go.")
+	_, errOut, err = onCluster(t, h, "delete", "other")
+	require.NoError(t, err)
+	require.NotContains(t, errOut, "export")
 }
 
 func TestAnEditThatBreaksAnotherClusterIsRefused(t *testing.T) {

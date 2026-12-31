@@ -27,12 +27,14 @@ import (
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	querytypes "github.com/oam-dev/kubevela/pkg/utils/types"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -301,6 +303,10 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 	if c.Metadata.Deleting {
 		deleting = "it is being deleted"
 	}
+	upgrade := ""
+	if held := meta.FindStatusCondition(st.Conditions, tenancy.ConditionUpgradeHeld); held != nil && held.Status == metav1.ConditionTrue {
+		upgrade = held.Message
+	}
 	pool, rollout := "", ""
 	if c.Pool != nil {
 		pool = c.Pool.Name
@@ -309,7 +315,7 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 		rollout = st.Rollout.Name
 	}
 	r.facts([][2]string{{"Name", c.Metadata.Name}, {"Alias", c.Alias}, {"Deleting", deleting}, {"Mode", string(c.Spec.Mode)}, {"Pool", pool},
-		{"Connection", connectionString(sc)}, {"Health", health}, {"Blueprint", standsOn(c)}, {"Rollout", rollout},
+		{"Connection", connectionString(sc)}, {"Health", health}, {"Blueprint", standsOn(c)}, {"Upgrade", upgrade}, {"Rollout", rollout},
 		{"Kubernetes", info.KubernetesVersion}, {"Platform", info.Platform}, {"Region", info.Region}, {"Nodes", nodes},
 		{"Needs a new cluster", st.NeedsReplacement}, {"When deleted", whenDeleted(sc)}})
 	planes := ui.Table{Columns: []string{"PLANE", "STAGE", "VERSION", "STATUS", "SETS", "MESSAGE"}}
@@ -318,7 +324,8 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 	}
 	wrong := ui.Table{Columns: []string{"CONDITION", "REASON", "MESSAGE"}}
 	for _, x := range st.Conditions {
-		if x.Status != "True" {
+		// Health says what holds a removal.
+		if x.Status != "True" && x.Type != tenancy.ConditionRemovalHeld {
 			wrong.Rows = append(wrong.Rows, []string{x.Type, x.Reason, x.Message})
 		}
 	}
