@@ -41,7 +41,7 @@ var _ = Describe("Test Virtual Cluster", func() {
 	It("Test Virtual Cluster", func() {
 		ClusterGatewaySecretNamespace = "vela-system"
 		ctx := context.Background()
-		Expect(k8sClient.Create(ctx, &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ClusterGatewaySecretNamespace}})).Should(Succeed())
+		Expect(client.IgnoreAlreadyExists(k8sClient.Create(ctx, &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ClusterGatewaySecretNamespace}}))).Should(Succeed())
 
 		By("Initialize Secrets")
 		Expect(k8sClient.Create(ctx, &v1.Secret{
