@@ -133,7 +133,11 @@ func (l RegistryLister) Tags(ctx context.Context, namespace, registry, repositor
 	if err != nil {
 		return nil, err
 	}
-	return component.ListOCITagsWithTransport(repoRef, host, oci.Username, oci.Token, plain)
+	// Through the registry's rate-limit hold and call timeout, as every other OCI call is.
+	if plain {
+		return component.ListOCITagsWithPlainHTTP(ctx, repoRef, host, oci.Username, oci.Token)
+	}
+	return component.ListOCITags(ctx, repoRef, host, oci.Username, oci.Token)
 }
 
 // Digest reads a tag's manifest digest in an OCI registry.
