@@ -2149,9 +2149,12 @@ func NewDefinitionValidateCommand(c common.Args) *cobra.Command {
 		Long: "Validate definition file by checking whether it has the valid CUE or Go format with fields set correctly.\n" +
 			"Supports both CUE files and Go definition files using the defkit package.\n" +
 			"* For CUE files, this command checks the CUE syntax and validates the definition structure.\n" +
-			"* For Go files, it verifies the Go syntax and ensures the generated CUE is valid.",
+			"* For Go files, it verifies the Go syntax and ensures the generated CUE is valid.\n" +
+			"With --namespace, it also asks the cluster whether each could be saved there, access to every package function it uses included, and saves nothing.",
 		Example: "# Command below will validate the my-def.cue file.\n" +
 			"> vela def vet my-def.cue\n" +
+			"# Validate it, and check that it could be saved in the namespace of the shop-web project\n" +
+			"> vela def vet my-def.cue --namespace shop-web\n" +
 			"# Validate a Go definition file.\n" +
 			"> vela def vet my-def.go\n" +
 			"# Validate every CUE and Go definition file provided\n" +
@@ -2164,6 +2167,10 @@ func NewDefinitionValidateCommand(c common.Args) *cobra.Command {
 			types.TagCommandOrder: "8",
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			namespace, err := cmd.Flags().GetString(FlagNamespace)
+			if err != nil {
+				return errors.Wrapf(err, "failed to get `%s`", Namespace)
+			}
 			for _, arg := range args {
 				files, err := utils.LoadDataFromPath(cmd.Context(), arg, isCUEorGoDefinitionFile)
 				if err != nil {
@@ -2175,12 +2182,100 @@ func NewDefinitionValidateCommand(c common.Args) *cobra.Command {
 						return err
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "%s", validateRes)
+					if namespace == "" {
+						continue
+					}
+					names, err := couldBeSaved(cmd.Context(), c, namespace, file.Path, file.Data)
+					if err != nil {
+						return err
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "%s could be saved in namespace %s.\n", strings.Join(names, ", "), namespace)
 				}
 			}
 			return nil
 		},
 	}
+	cmd.Flags().StringP(Namespace, "n", "", "Also check on the cluster that the definition could be saved in this namespace, without saving it.")
 	return cmd
+}
+
+// couldBeSaved asks the cluster to admit each definition in the file into namespace without keeping it, and names them.
+func couldBeSaved(ctx context.Context, c common.Args, namespace, path string, data []byte) ([]string, error) {
+	config, err := c.GetConfig()
+	if err != nil {
+		return nil, err
+	}
+	cli, err := c.GetClient()
+	if err != nil {
+		return nil, errors.Wrapf(err, "failed to get k8s client")
+	}
+	sources := []string{string(data)}
+	if strings.HasSuffix(path, GoExtension) {
+		results, err := goloader.LoadFromFile(path)
+		if err != nil {
+			return nil, errors.Wrapf(err, "failed to load Go definition: %s", path)
+		}
+		sources = nil
+		for _, r := range results {
+			if r.Error != nil {
+				return nil, errors.Wrapf(r.Error, "failed to generate CUE for %s in %s", r.Definition.FunctionName, path)
+			}
+			sources = append(sources, r.CUE)
+		}
+	}
+	var names []string
+	for _, src := range sources {
+		def := pkgdef.Definition{Unstructured: unstructured.Unstructured{}}
+		if err := def.FromCUEString(src, config); err != nil {
+			return nil, errors.Wrapf(err, "failed to parse CUE: %s", path)
+		}
+		def.SetNamespace(namespace)
+		what := def.GetKind() + " " + def.GetName()
+		stored := pkgdef.Definition{Unstructured: unstructured.Unstructured{}}
+		stored.SetGroupVersionKind(def.GroupVersionKind())
+		switch err := cli.Get(ctx, client.ObjectKeyFromObject(&def), &stored); {
+		case errors2.IsNotFound(err):
+			err = cli.Create(ctx, &def, client.DryRunAll)
+			if err != nil {
+				return nil, errors.Wrapf(err, "%s could not be saved in namespace %s", what, namespace)
+			}
+		case err != nil:
+			return nil, errors.Wrapf(err, "failed to read %s in namespace %s", what, namespace)
+		default:
+			// An unchanged template is admitted without asking what it may use, which its status then says.
+			lacks := accessLacking(&stored.Unstructured)
+			was := cueTemplateOf(&stored.Unstructured)
+			if err := stored.FromCUEString(src, config); err != nil {
+				return nil, errors.Wrapf(err, "failed to merge with existing definition")
+			}
+			if err := cli.Update(ctx, &stored, client.DryRunAll); err != nil {
+				return nil, errors.Wrapf(err, "%s could not be saved in namespace %s", what, namespace)
+			}
+			if lacks != "" && was == cueTemplateOf(&stored.Unstructured) {
+				return nil, errors.Errorf("%s in namespace %s: %s", what, namespace, lacks)
+			}
+		}
+		names = append(names, what)
+	}
+	return names, nil
+}
+
+// accessLacking is what a stored definition's AccessGranted condition says its home lacks, or "". A hub that only audits
+// access refuses nothing yet.
+func accessLacking(def *unstructured.Unstructured) string {
+	conditions, _, _ := unstructured.NestedSlice(def.Object, "status", "conditions")
+	for _, c := range conditions {
+		if m, ok := c.(map[string]interface{}); ok && m["type"] == "AccessGranted" && m["status"] == "False" && m["reason"] != "WouldBeRefused" {
+			msg, _ := m["message"].(string)
+			return msg
+		}
+	}
+	return ""
+}
+
+func cueTemplateOf(def *unstructured.Unstructured) string {
+	t, _, _ := unstructured.NestedString(def.Object, "spec", "schematic", "cue", "template")
+	return t
 }
 
 func validateDefinitionFile(fileName string, fileData []byte, c common.Args) (string, error) {

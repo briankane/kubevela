@@ -1191,6 +1191,10 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 		velacuex.SetCallCheck(check.Call)
 		upstreamcuex.DefaultCompiler.Get().CallCheck = velacuex.CheckCall
 		renderscope.DefaultGrants.Shared = tenancy.SharedObjects(manager.GetClient())
+		if err := (&velaaccess.DefinitionAccess{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller of definitions' access")
+			return err
+		}
 		tenants := &tenancyctrl.Reconciler{Client: manager.GetClient(), Spokes: coreOptions.MultiCluster.EnableClusterGateway, Operations: opsErr == nil, Config: rolesConfig}
 		if err := tenants.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup the Tenant controller")

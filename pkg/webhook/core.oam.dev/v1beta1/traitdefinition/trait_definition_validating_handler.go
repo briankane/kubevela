@@ -233,6 +233,11 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 			}
 
+			validateCtx := ctx
+			if old != nil {
+				validateCtx = webhookutils.WithStoredTemplate(ctx, old.Spec.Schematic, obj.Spec.Schematic, &warnings)
+			}
+
 			// A trait that extends another is judged against what it extends.
 			// Compiling its template alone would always fail: `$super` is declared
 			// nowhere in it, by design.
@@ -254,7 +259,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 					return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 				}
 				warns, err := webhookutils.ValidateInheritedTemplate(
-					ctx, obj.Name, cueTemplate, ancestors, inherit.TraitSurface,
+					validateCtx, obj.Name, cueTemplate, ancestors, inherit.TraitSurface,
 					webhookutils.StatusSources(obj.Spec.Status)...)
 				if err != nil {
 					logger.WithStep("validate-extends").WithError(err).Error(err, "TraitDefinition does not satisfy the contract of the definition it extends")
@@ -265,7 +270,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			} else if err := webhookutils.GuardCuexTemplate(ctx, cueTemplate); err != nil {
 				logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template refused by the admission guard")
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
-			} else if err := webhookutils.ValidateCuexTemplate(ctx, cueTemplate); err != nil {
+			} else if err := webhookutils.ValidateCuexTemplate(validateCtx, cueTemplate); err != nil {
 				logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 			}
@@ -324,7 +329,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 // RegisterValidatingHandler will register TraitDefinition validation to webhook
 func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 	server := mgr.GetWebhookServer()
-	server.Register("/validating-core-oam-dev-v1beta1-traitdefinitions", &webhook.Admission{Handler: &ValidatingHandler{
+	server.Register("/validating-core-oam-dev-v1beta1-traitdefinitions", &webhook.Admission{Handler: &webhookutils.FunctionAccess{Kind: "trait", Client: mgr.GetClient(), Handler: &ValidatingHandler{
 		Client:  mgr.GetClient(),
 		Live:    webhookutils.LiveClient(mgr),
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
@@ -332,7 +337,7 @@ func RegisterValidatingHandler(mgr manager.Manager, _ controller.Args) {
 			TraitDefValidatorFn(ValidateDefinitionReference),
 			// add more validators here
 		},
-	}})
+	}}})
 }
 
 // ValidateConflictsWith validates label selector rules in spec.conflictsWith.
