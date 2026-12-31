@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	accessv1alpha1 "github.com/oam-dev/kubevela/apis/access.oam.dev/v1alpha1"
@@ -172,6 +174,12 @@ func (h *Hub) Candidates(ctx context.Context, needs []Need) ([]Candidate, error)
 			ns = n.Namespace
 		}
 	}
+	// A Tenant is cluster-scoped, and the roles that reach it are in its namespace.
+	for _, n := range needs {
+		if ns == "" && n.Resource == "tenants" && n.Name != "" {
+			ns = tenancy.TenantNamespace(n.Name)
+		}
+	}
 	if ns == "" {
 		ns = oam.SystemDefinitionNamespace
 	}
@@ -252,16 +260,65 @@ func (h *Hub) likely(ctx context.Context, ns string, needs []Need) ([]Candidate,
 			if !allows(r) {
 				continue
 			}
-			may := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
-				Namespace: r.Namespace, Verb: access.VerbAssume, Group: accessv1alpha1.Group, Resource: "roles", Name: r.Name}}}
-			if err := h.Create(ctx, may); err != nil {
+			ok, err := h.mayAssume(ctx, r)
+			if err != nil {
 				return nil, err
 			}
-			if may.Status.Allowed {
-				out = append(out, Candidate{Role: Role{r.Namespace, r.Name}, MaxDuration: r.Spec.MaxDuration.Duration, RequireReason: r.Spec.RequireReason,
-					RequireApproval: r.Spec.RequireApproval != nil, Likely: true})
+			if ok {
+				c := candidate(r)
+				c.Likely = true
+				out = append(out, c)
 			}
 		}
 	}
 	return out, nil
+}
+
+func (h *Hub) mayAssume(ctx context.Context, r *accessv1alpha1.AccessRole) (bool, error) {
+	may := &authzv1.SelfSubjectAccessReview{Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
+		Namespace: r.Namespace, Verb: access.VerbAssume, Group: accessv1alpha1.Group, Resource: "roles", Name: r.Name}}}
+	err := h.Create(ctx, may)
+	return may.Status.Allowed, err
+}
+
+func candidate(r *accessv1alpha1.AccessRole) Candidate {
+	return Candidate{Role: Role{r.Namespace, r.Name}, MaxDuration: r.Spec.MaxDuration.Duration, RequireReason: r.Spec.RequireReason, RequireApproval: r.Spec.RequireApproval != nil}
+}
+
+// Assumable are the roles given to the person to assume, in one namespace or, with none, across the hub, by namespace.
+func (h *Hub) Assumable(ctx context.Context, namespace string) ([]Candidate, error) {
+	var list accessv1alpha1.AccessRoleList
+	if err := h.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		if meta.IsNoMatchError(err) {
+			return nil, nil // a hub with no roles to assume
+		}
+		return nil, err
+	}
+	var out []Candidate
+	for i := range list.Items {
+		r := &list.Items[i]
+		if !slices.ContainsFunc(r.Spec.AssumableBy, h.is) {
+			continue
+		}
+		ok, err := h.mayAssume(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, candidate(r))
+		}
+	}
+	slices.SortFunc(out, func(a, b Candidate) int { return strings.Compare(a.String(), b.String()) })
+	return out, nil
+}
+
+// is tells whether s names the person.
+func (h *Hub) is(s rbacv1.Subject) bool {
+	switch s.Kind {
+	case rbacv1.GroupKind:
+		return slices.Contains(h.Who.Groups, s.Name)
+	case rbacv1.ServiceAccountKind:
+		return h.Who.Username == serviceaccount.MakeUsername(s.Namespace, s.Name)
+	}
+	return h.Who.Username == s.Name
 }

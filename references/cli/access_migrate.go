@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -118,6 +119,8 @@ type migrationInput struct {
 	allNamespaces []corev1.Namespace
 	// writeLabels lets the controller label each adopted namespace with its Tenant.
 	writeLabels bool
+	// accessRoles is set where the hub has an access-roles Config.
+	accessRoles bool
 	notes       []string
 }
 
@@ -164,6 +167,12 @@ func loadMigration(ctx context.Context, c client.Client, uxNamespace string) (mi
 		for _, ns := range access.HubNamespaces(&p) {
 			in.projects[ns] = p
 		}
+	}
+	switch err := c.Get(ctx, client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: roles.ConfigName}, &configv1alpha1.Config{}); {
+	case err == nil:
+		in.accessRoles = true
+	case !apierrors.IsNotFound(err):
+		return in, err
 	}
 	ux, note, err := loadVelaUX(ctx, c, uxNamespace)
 	if err != nil {
@@ -511,10 +520,14 @@ func planMigration(in migrationInput) migrationResult {
 			map[string]interface{}{"apiVersion": v1alpha1.SchemeGroupVersion.String(), "kind": "Project", "metadata": map[string]interface{}{"name": p.Name, "namespace": p.Namespace},
 				"spec": map[string]interface{}{"grants": next}})
 	}
-	out.add("parity: the ValidateDefinitionPermissions gate is off by default, so every project keeps using everything",
-		map[string]interface{}{"apiVersion": "config.oam.dev/v1alpha1", "kind": "Config",
-			"metadata": map[string]interface{}{"name": roles.ConfigName, "namespace": oam.SystemDefinitionNamespace},
-			"spec":     map[string]interface{}{"properties": parityProperties()}})
+	if in.accessRoles {
+		report("Config %s/%s is there already, and is left as it is: it says what every project may use", oam.SystemDefinitionNamespace, roles.ConfigName)
+	} else {
+		out.add("parity: the ValidateDefinitionPermissions gate is off by default, so every project keeps using everything",
+			map[string]interface{}{"apiVersion": "config.oam.dev/v1alpha1", "kind": "Config",
+				"metadata": map[string]interface{}{"name": roles.ConfigName, "namespace": oam.SystemDefinitionNamespace},
+				"spec":     map[string]interface{}{"properties": parityProperties()}})
+	}
 
 	for _, b := range in.spoke {
 		where := "cluster-wide"

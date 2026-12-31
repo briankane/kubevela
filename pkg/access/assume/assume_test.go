@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -258,4 +259,22 @@ func TestATokenKeepsTheRouteAndNothingOfThePerson(t *testing.T) {
 	require.NotNil(t, got.WrapTransport)
 	got.WrapTransport(nil)
 	require.True(t, routed)
+}
+
+func TestTheRolesSomebodyMayAssume(t *testing.T) {
+	ctx, root := context.Background(), t.TempDir()
+	h := newFakeHub(t)
+	ann, bob := rbacv1.Subject{Kind: "User", Name: "ann"}, rbacv1.Subject{Kind: "User", Name: "bob"}
+	h.role("payments-api", "developer", accessv1alpha1.AccessRoleSpec{Role: "developer", RequireReason: true, MaxDuration: metav1.Duration{Duration: time.Hour}, AssumableBy: []rbacv1.Subject{bob, ann}})
+	h.role("payments-api", "admin", accessv1alpha1.AccessRoleSpec{Role: "admin", AssumableBy: []rbacv1.Subject{bob}})
+	h.role("payments-api", "not-hers", accessv1alpha1.AccessRoleSpec{AssumableBy: []rbacv1.Subject{ann}})
+	h.role("vela-tenant-payments", "tenant-admin", accessv1alpha1.AccessRoleSpec{Role: "tenant-admin", RequireApproval: &accessv1alpha1.Approval{Count: 1}, AssumableBy: []rbacv1.Subject{ann}})
+	hub, err := h.layer(root, nil).Hub(ctx)
+	require.NoError(t, err)
+	got, err := hub.Assumable(ctx, "")
+	require.NoError(t, err)
+	require.Equal(t, []Candidate{{Role: Role{"payments-api", "developer"}, MaxDuration: time.Hour, RequireReason: true}, {Role: Role{"vela-tenant-payments", "tenant-admin"}, RequireApproval: true}}, got)
+	got, err = hub.Assumable(ctx, "payments-api")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
 }

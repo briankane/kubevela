@@ -199,6 +199,7 @@ func TestWatchSaysEachChangeOnceInAScript(t *testing.T) {
 }
 
 func TestExitCode(t *testing.T) {
+	require.Equal(t, CodeNotPermitted, ExitCode(fmt.Errorf("saving: %w", apierrors.NewForbidden(schema.GroupResource{Resource: "tenants"}, "acme", nil))))
 	require.Equal(t, 0, ExitCode(nil))
 	require.Equal(t, CodeFailed, ExitCode(errors.New("x")))
 	require.Equal(t, CodeNotPermitted, ExitCode(fmt.Errorf("saving: %w", Exit(CodeNotPermitted, "no"))))
@@ -330,4 +331,10 @@ func TestAConfirmationSaysWhatChangesWithPlainPrompts(t *testing.T) {
 	u, _, said := answering("y\n")
 	require.NoError(t, u.Confirm(context.Background(), "Delete cluster eu?", "Its data will be lost."))
 	require.Contains(t, said.String(), "Its data will be lost.")
+}
+
+func TestATableWithNoColumnsHasNoHeading(t *testing.T) {
+	u, out, _ := scripted()
+	require.NoError(t, u.Print("", nil, Table{Rows: [][]string{{"Status", "Ready"}}}))
+	require.Equal(t, "Status   Ready", strings.TrimSpace(out.String()))
 }
