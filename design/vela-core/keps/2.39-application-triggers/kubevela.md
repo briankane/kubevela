@@ -500,7 +500,11 @@ So:
 | `rollback`, or `vela workflow rollback` | the deployed spec returns to the revision's; the triggers stay as they are | the same |
 
 Tests: `revision_triggers_test.go` (`TestATriggerChangeIsNotANewRevision`, `TestATriggerEditDoesNotLookLikeANewRevision`)
-and `pkg/workflow/operation/rollback_triggers_test.go` (`TestARollbackKeepsTheCurrentTriggers`, both paths).
+and `pkg/workflow/operation/rollback_triggers_test.go` (`TestARollbackKeepsTheCurrentTriggers`, both paths). On k3d,
+[examples/vela-core-revisions.sh](examples/vela-core-revisions.sh) (after `vela-core-e2e.sh up`, `VELA` set to a CLI built
+from the branch) checks five things, all passing at 4c27e7a10 on 2026-12-31: a suspend cuts no revision and does not
+restart; an added trigger on a pinned Application runs with neither; a component change still cuts one;
+`vela workflow rollback` and `vela up --revision` put an earlier spec back and keep the current triggers.
 
 ### Trigger properties reading `$(source...)` and `$(context...)`
 

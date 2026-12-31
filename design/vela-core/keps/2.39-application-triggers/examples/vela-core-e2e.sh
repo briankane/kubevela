@@ -157,14 +157,16 @@ EOF
   [ "$(workflow_start billing billing)" = "$billing_before" ] || fail "billing restarted on shop's Secret"
   pass "history, a TriggerFired event, metadata untouched, only shop restarted"
 
-  # Unsuspending edits spec.triggers, which is part of the revision.
+  # Unsuspending edits spec.triggers, which is not part of the revision.
+  rev_before=$(latest_revision billing billing)
   k -n billing patch applications.core.oam.dev billing --type json -p '[{"op":"replace","path":"/spec/triggers/1/suspend","value":false}]' >/dev/null
   fired=""
   for _ in $(seq 1 30); do fired=$(app billing billing '{.status.triggers[1].lastFired}'); [ -n "$fired" ] && break; sleep 2; done
   [ -n "$fired" ] || fail "the schedule never fired"
   [ -n "$(app billing billing '{.status.triggers[1].nextFire}')" ] || fail "no nextFire"
   pass "resuming the schedule fires it and shows the next run"
-  note "billing's revision is now $(latest_revision billing billing): a trigger edit makes a new revision"
+  [ "$(latest_revision billing billing)" = "$rev_before" ] || fail "unsuspending cut a revision: $(latest_revision billing billing)"
+  pass "unsuspending made no revision ($rev_before)"
 
   k -n billing delete applications.core.oam.dev billing --wait=true >/dev/null
   k -n shop delete applications.core.oam.dev shop --wait=true >/dev/null
@@ -340,7 +342,8 @@ test_registries() {
   git_commit one >/dev/null
   k -n kt-registries port-forward svc/oci 15000:5000 >/dev/null 2>&1 &
   pf=$!
-  trap 'kill $pf 2>/dev/null || true' EXIT
+  # Expanded now: pf is local and gone by the time the EXIT trap runs.
+  trap "kill $pf 2>/dev/null || true" EXIT
   for _ in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:15000/v2/ 2>/dev/null && break; sleep 1; done
   oci_push 1.0.0
 
