@@ -81,7 +81,14 @@ template: {
 		sets: ["allowedCIDRs"]
 		#get: v1.#GetDatabase & {client: _client, path: id: _id.id}
 		#create: v1.#CreateDatabase & {client: _client, body: _createBody}
-		#update: v1.#UpdateDatabase & {client: _client, path: id: _id.id, body: _desired}
+
+		// An update addresses the object by its record, or before it has
+		// one by what the server returned for it.
+		live: _
+		_target: [for i in _recorded {i}, {
+			id: live.id
+		}][0]
+		#update: v1.#UpdateDatabase & {client: _client, path: id: _target.id, body: _desired}
 
 		state: _
 		id: id: state.id

@@ -102,8 +102,11 @@ type definitionData struct {
 
 	Get, Create, Update, Remove string
 
-	Lookup  []kv
-	ID      []kv
+	Lookup []kv
+	ID     []kv
+	// LiveID is ID read from live, which an update straight after the
+	// create addresses the new object by.
+	LiveID  []kv
 	Out     []kv
 	ReadOut []kv
 
@@ -167,7 +170,7 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 			return nil, err
 		}
 		updateBody = requestSchema(updateOp)
-		d.Update = call(pkg, update, updateOp, byID, "_desired")
+		d.Update = call(pkg, update, updateOp, func(p string) string { return "_target." + label(p) }, "_desired")
 		opIDs = append(opIDs, updateOp.OperationID)
 	}
 	opIDs = append(opIDs, delOp.OperationID)
@@ -245,6 +248,12 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 			return nil, fmt.Errorf("id %s: %w", k, err)
 		}
 		d.ID = append(d.ID, kv{label(k), expr})
+	}
+	for _, id := range d.ID {
+		if rest, ok := strings.CutPrefix(id.Value, "state"); ok {
+			id.Value = "live" + rest
+		}
+		d.LiveID = append(d.LiveID, id)
 	}
 	for _, k := range sortedKeys(res.ID) {
 		if sensitive[res.ID[k]] {
@@ -707,7 +716,13 @@ template: {
 		pollFailed: {{.PollFailed}}
 		pollResult: {{.PollResult}}
 {{- end}}
-{{if .Update}}		#update: {{.Update}}
+{{if .Update}}		// An update addresses the object by its record, or before it has
+		// one by what the server returned for it.
+		live: _
+		_target: [for i in _recorded {i}, {
+{{range .LiveID}}			{{.Key}}: {{.Value}}
+{{end}}		}][0]
+		#update: {{.Update}}
 {{else}}		hasUpdate: false
 {{end}}
 		state: _
