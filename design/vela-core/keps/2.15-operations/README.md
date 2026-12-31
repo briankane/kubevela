@@ -3237,6 +3237,8 @@ flowchart LR
 
 **A composition that becomes another composition** (KEP-2.40) follows the same rule. What the old one made is recorded beside what the new one makes until the rollout finishes. With `Delete`, the old type's `#delete` runs then, for whatever the new type hasn't taken over. With `Keep`, it never runs. A `#delete` that fails is tried again, and the component's status says so. If the old type's definition has been removed by then, the status names it: putting it back lets the delete run. A preview of the change (`vela dry-run`) lists all of this beforehand, as deletes or as what is kept.
 
+A composition may have a part that runs once at the hub for every cluster it is in. **That part goes with the last cluster to finish changing**, deleted or kept as `leftovers` says. If the new type asks for a part of the same name at the hub, it takes the old one over and nothing is deleted.
+
 What `Keep` lets go of is nobody's from then on. It loses KubeVela's labels, and deleting the Application doesn't delete it.
 
 **v2 is applied only while `migrate-component` runs.** An edit to its properties before that is what gets applied. One made while later steps run waits until the Operation is over, so that KubeVela doesn't change v2 under an import. After a failure it waits for a restart of the step, which applies the component as it is by then: that is how to fix a v2 that was given the wrong properties.
@@ -5059,7 +5061,7 @@ All three gates are alpha, and off by default.
 | **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
 | **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
 | **A correction already on its way** | An Application in the middle of correcting drift when the first step starts can still finish, and undo what that step does. It takes the two happening within moments of each other |
-| **A composition in a cluster that no longer exists** (KEP-2.40) | One that placement moves off such a cluster is taken to be gone, and its `#delete` doesn't run. The Application's `CompositionOrphaned` condition, with the reason `ClusterGone`, lists what it had made outside the cluster, for a person to remove |
+| **A composition in a cluster that no longer exists** (KEP-2.40) | One that placement moves off such a cluster is taken to be gone, and its `#delete` doesn't run. A part that ran at the hub for that cluster alone is still there to delete, so its `#delete` does run, and KubeVela tries again if it fails. The Application's `CompositionOrphaned` condition, with the reason `ClusterGone`, lists what it had made outside the cluster, for a person to remove |
 | **A cluster cluster-gateway can't reach** | Every step runs on the hub and goes out through cluster-gateway. This is so for a cluster that components are dispatched to as well (KEP-2.2), where `vela-agent` runs no steps of any kind. A cluster that only pulls from the hub can't be operated on |
 | **Clusters with no `SpokeCluster`** | One joined with `vela cluster join` alone is no target, and has no hooks |
 | **Tried only in tests** | A rollout to a pool's cluster with both the pool's own `beforeUpdate` and the hook. The rest of [removing](#removing-a-cluster) and [upgrading](#upgrading-a-cluster) a cluster has been run on one, a pool's `beforeRemove` with the hook after it among them |
