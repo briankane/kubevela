@@ -73,19 +73,10 @@ func (h *ValidatingHandler) mayNotSkip(ctx context.Context, app *v1beta1.Applica
 	if decider == nil {
 		decider = access.Logged(access.Review{Client: h.Client})
 	}
-	ask, err := operation.AskerFor(ctx, h.Client, decider, app.Namespace, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups})
-	if err != nil {
+	t, err := operation.MayNotSkip(ctx, h.Client, decider, app.Namespace, access.Subject{User: req.UserInfo.Username, Groups: req.UserInfo.Groups}, holders)
+	if err != nil || t == nil {
 		return "", err
 	}
-	for _, t := range holders {
-		ok, err := ask(access.VerbSkip, "operationtemplates", access.QualifiedName(t.Namespace, t.Name))
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return fmt.Sprintf("application %s/%s is held: %s. Taking its finalizer off would let it go at once, with its resources left behind, and no role %s holds grants skip on OperationTemplate %s/%s",
-				app.Namespace, app.Name, held, req.UserInfo.Username, t.Namespace, t.Name), nil
-		}
-	}
-	return "", nil
+	return fmt.Sprintf("application %s/%s is held: %s. Taking its finalizer off would let it go at once, with its resources left behind, and no role %s holds grants skip on OperationTemplate %s/%s",
+		app.Namespace, app.Name, held, req.UserInfo.Username, t.Namespace, t.Name), nil
 }
