@@ -45,6 +45,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	"github.com/oam-dev/kubevela/pkg/spokecluster/credential"
+	"github.com/oam-dev/kubevela/pkg/utils/common"
 	uischema "github.com/oam-dev/kubevela/pkg/utils/schema"
 )
 
@@ -678,7 +679,12 @@ func (r *fleetRun) makeCluster(ctx context.Context, sc *v1beta1.SpokeCluster, s 
 		}
 		return err
 	}
-	if err := r.hub.Create(ctx, sc.DeepCopy(), client.DryRunAll); err != nil {
+	check := ctx
+	if s.KubeconfigPath != "" {
+		// The hub warns of the Secret that is written below.
+		check = common.WithoutWarnings(ctx)
+	}
+	if err := r.hub.Create(check, sc.DeepCopy(), client.DryRunAll); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return r.clusterIsThere(sc.Name)
 		}

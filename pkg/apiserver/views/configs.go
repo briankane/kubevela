@@ -166,8 +166,8 @@ func propertiesFor(tmpl *views.ConfigTemplate, in *views.Config) (map[string]int
 	if err := json.Unmarshal(tmpl.Spec.Schema.Raw, &s); err != nil {
 		return nil, fmt.Errorf("reading the schema of %s: %w", tmpl.Name, err)
 	}
-	if err := s.VisitJSON(properties, openapi3.MultiErrors()); err != nil {
-		return nil, apierrors.NewBadRequest(fmt.Sprintf("the properties do not fit the template %s: %v", tmpl.Name, config.SchemaProblems(err)))
+	if err := config.CheckProperties(&s, properties); err != nil {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf("the properties do not fit the template %s: %v", tmpl.Name, err))
 	}
 	return properties, nil
 }

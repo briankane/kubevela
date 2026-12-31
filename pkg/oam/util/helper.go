@@ -278,6 +278,17 @@ func GetCapabilityDefinition(ctx context.Context, cli client.Reader, definition 
 	return nil
 }
 
+// PinnedDefinitionRevision is the DefinitionRevision that GetCapabilityDefinition reads definition from where definitionName
+// pins it to one, and nil for one that is not pinned.
+func PinnedDefinitionRevision(ctx context.Context, cli client.Reader, definition client.Object, definitionName string, annotations map[string]string) (*v1beta1.DefinitionRevision, error) {
+	typ, err := getDefinitionType(definition)
+	if err != nil {
+		return nil, err
+	}
+	_, defRev, err := fetchDefinitionRevision(ctx, cli, definition, definitionName, typ, annotations)
+	return defRev, err
+}
+
 // ErrDefinitionNotRecorded is a definition whose controller has not recorded a revision of it yet.
 var ErrDefinitionNotRecorded = errors.New("the definition has no revision yet")
 
