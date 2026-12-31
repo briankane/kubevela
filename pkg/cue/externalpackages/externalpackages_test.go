@@ -39,6 +39,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/callmode"
 	"github.com/oam-dev/kubevela/pkg/legacy"
 )
 
@@ -239,4 +240,29 @@ func TestListenKeepsTheSystemNamespaceFirst(t *testing.T) {
 	require.NoError(t, dyn.Resource(gvr).Namespace("vela-system").Delete(context.Background(), "shared", metav1.DeleteOptions{}))
 	require.Eventually(t, loaded("external://team-a/shared"), 5*time.Second, 20*time.Millisecond,
 		"the tenant's Package is loaded once the clash is gone")
+}
+
+func TestAPlanSendsNoExternalProviderCall(t *testing.T) {
+	defer func(c *http.Client) { cuexruntime.DefaultClient.Set(c) }(cuexruntime.DefaultClient.Get())
+	GuardProviderClient()
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+
+	ctx := callmode.With(context.Background(), callmode.Mode{Plan: &callmode.Plan{}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/create", strings.NewReader("{}"))
+	require.NoError(t, err)
+	_, err = cuexruntime.DefaultClient.Get().Do(req)
+	require.ErrorContains(t, err, "a plan cannot hold back an external provider's call ("+srv.URL+"/create), so it was not sent")
+	require.Zero(t, sent)
+
+	req, err = http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/create", strings.NewReader("{}"))
+	require.NoError(t, err)
+	resp, err := cuexruntime.DefaultClient.Get().Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, 1, sent)
 }

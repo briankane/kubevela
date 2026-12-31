@@ -29,6 +29,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/utils"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	querytypes "github.com/oam-dev/kubevela/pkg/utils/types"
@@ -344,7 +345,7 @@ func GetApplicationServices(ctx context.Context, appName string, namespace strin
 // setFilterParams will convert Filter fields to velaQL params
 func setFilterParams(f Filter, params map[string]string) {
 	if f.Component != "" {
-		params["name"] = f.Component
+		params["name"] = composition.ComponentName(f.Component)
 	}
 	if f.Cluster != "" {
 		params["cluster"] = f.Cluster

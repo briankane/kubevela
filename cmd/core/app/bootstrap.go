@@ -24,6 +24,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 	cuexregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	cuexvelaconfig "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	velaconfigreader "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig/reader"
@@ -97,6 +98,10 @@ func bootstrapProviderRegistry() {
 	// Cycle: pkg/cue/cuex -> providers/velaconfig -> pkg/config ->
 	//        pkg/cue/script -> pkg/cue/cuex
 	registry.RegisterAs[cuexvelaconfig.Reader](velaconfigreader.Config{})
+
+	// guardedhttp.CredentialResolver - lets a vela/http request name the Config
+	// holding its credentials. Same cycle as velaconfig.Reader.
+	registry.RegisterAs[guardedhttp.CredentialResolver](velaconfigreader.Credentials{})
 
 	klog.V(2).InfoS("Provider registry bootstrap complete")
 }

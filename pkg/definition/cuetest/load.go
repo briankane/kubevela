@@ -81,6 +81,8 @@ const (
 	TestPolicyRender Test = "policy-render"
 	// TestApplicationPolicyRender is test.#ApplicationPolicyRender.
 	TestApplicationPolicyRender Test = "application-policy-render"
+	// TestCompositionRun is test.#CompositionRun.
+	TestCompositionRun Test = "composition-run"
 )
 
 var tests = map[Test]struct {
@@ -99,6 +101,7 @@ var tests = map[Test]struct {
 	TestSourceExec:              {"#SourceExec", KindSource, "exec"},
 	TestPolicyRender:            {"#PolicyRender", KindPolicy, "render"},
 	TestApplicationPolicyRender: {"#ApplicationPolicyRender", KindApplicationPolicy, "render"},
+	TestCompositionRun:          {"#CompositionRun", KindComponent, "run"},
 }
 
 // labelAttr is the attribute that labels a case, a whole file, or every case
@@ -184,6 +187,8 @@ type Case struct {
 	CRDs      []string
 	// Source is what a #SourceExec case resolves its source with.
 	Source *SourceInput
+	// Composition is what a #CompositionRun case runs.
+	Composition *CompositionInput
 
 	suite *Suite
 	// root is the whole test file, so a case's checks can run through it.
@@ -628,7 +633,8 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 		}
 	}
 	c.Input.Traits = traits
-	mockSet := map[Test]*providerSet{TestWorkflowStepExec: execProviders, TestSourceExec: sourceProviders}[c.Test]
+	mockSet := map[Test]*providerSet{TestWorkflowStepExec: execProviders, TestSourceExec: sourceProviders,
+		TestCompositionRun: compositionProviders}[c.Test]
 	if mockSet == nil {
 		mockSet = workloadProviders
 	}
@@ -639,6 +645,16 @@ func (l *loader) testCase(file, name string, v cue.Value, fileAttrs []cue.Attrib
 	}
 	if c.Input.Mocks, err = parseMocksFor(v.LookupPath(cue.ParsePath("mocks")), mockSet); err != nil {
 		return nil, err
+	}
+	if c.Test == TestCompositionRun {
+		if c.Composition, err = l.compositionInput(file, v, subject, c.Input.Mocks); err != nil {
+			return nil, err
+		}
+		if !c.Composition.Definitions[subject.Name].Composition {
+			return nil, fmt.Errorf("%q is not a composition, so #CompositionRun cannot test it", subject.Name)
+		}
+	} else if isComposition(subject) {
+		return nil, fmt.Errorf("%q is a composition: test it with #CompositionRun", subject.Name)
 	}
 	return c, nil
 }
@@ -966,6 +982,9 @@ func (c *Case) Run() []string {
 	// refuse this one's fetch of the same cache entry and report that earlier
 	// failure as this case's result.
 	sources.ForgetRefreshHolds()
+	if c.Test == TestCompositionRun {
+		return c.runComposition()
+	}
 	if tests[c.Test].mode == "exec" {
 		return c.runExec()
 	}
@@ -974,11 +993,16 @@ func (c *Case) Run() []string {
 
 // check matches what the case produced against its expectations.
 func (c *Case) check(result map[string]any, err error) []string {
+	return c.checkAgainst(c.Expect, result, err)
+}
+
+// checkAgainst matches a result against expect, the case's or a step's.
+func (c *Case) checkAgainst(expect cue.Value, result map[string]any, err error) []string {
 	var failure caseFailure
 	if errors.As(err, &failure) {
 		return []string{string(failure)}
 	}
-	wantErr := c.Expect.LookupPath(cue.ParsePath("error"))
+	wantErr := expect.LookupPath(cue.ParsePath("error"))
 	switch {
 	case wantErr.Exists() && err == nil:
 		return []string{fmt.Sprintf("error: expected an error matching %v, got none", wantErr)}
@@ -991,7 +1015,7 @@ func (c *Case) check(result map[string]any, err error) []string {
 			result["error"] = errorResult(err)
 		}
 	}
-	return match(c.Expect, c.Expect.Context().Encode(result), isCheckCall)
+	return match(expect, expect.Context().Encode(result), isCheckCall)
 }
 
 // caseFailure fails a case with its message as the one failure, for a
