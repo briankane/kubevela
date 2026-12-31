@@ -1277,9 +1277,10 @@ func viewable(resource string) bool {
     ceiling level (`TakeGroups`), and permission set grants to a group match on it
     (`grantedTo` in `permission_set.go`), so such a grant reaches past `portalProjectRoles`; a
     grant in every project also applies on the platform, so it reaches past `portalRoles` too.
-    `TestAHubTakesTheSCIMGroupsThePortalSigns` asserts the grant applies. Proposed, not agreed:
-    keep the portal-signed groups apart from the user's own, and let `grantedTo` match them
-    only where `portalProjectRoles` is `all`; change that test to assert it.
+    Fixed in velaux#1088 (open): a group held on the portal's word alone counts for a grant in
+    one project only where `portalProjectRoles` is `all`, and for a grant in every project only
+    where `portalRoles` is `all` too. Groups from sign-in and the hub's own SCIM directory count
+    as before.
 
 ---
 
