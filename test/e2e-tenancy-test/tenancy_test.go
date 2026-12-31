@@ -1000,6 +1000,17 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(role.Create(ctx, app(webNS, "assumed", "e2e-db"), client.DryRunAll)).Should(Succeed())
 		Expect(apierrors.IsForbidden(role.Create(ctx, app(batchNS, "assumed", "e2e-db"), client.DryRunAll))).Should(BeTrue())
 
+		// A comma in a group's name does not make it two groups.
+		eve := as("e2e-eve", "visitors,e2e-devs", "system:authenticated")
+		theirs := s.DeepCopy()
+		theirs.ObjectMeta = metav1.ObjectMeta{Namespace: webNS, GenerateName: "developer-", Annotations: map[string]string{
+			sessions.AnnotationUser: "e2e-eve", sessions.AnnotationGroups: sessions.JoinGroups([]string{"visitors,e2e-devs", "system:authenticated"})}}
+		Expect(eve.Create(ctx, theirs)).Should(Succeed())
+		Eventually(func(g Gomega) accessv1alpha1.SessionPhase {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(theirs), theirs)).Should(Succeed())
+			return theirs.Status.Phase
+		}, 2*time.Minute).Should(Equal(accessv1alpha1.SessionDenied))
+
 		Expect(ann.Delete(ctx, s)).Should(MatchError(ContainSubstring("a session is ended, not deleted")))
 		Expect(ann.Patch(ctx, s, client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+accessv1alpha1.AnnotationEnd+`":"`+who.Status.UserInfo.Username+`"}}}`)))).Should(Succeed())
 		Eventually(func() bool {
