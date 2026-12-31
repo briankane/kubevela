@@ -178,7 +178,7 @@ The whole of it, refusals included, is in [scenario/output.txt](scenario/output.
 | Installing: `spec.template`, admission, reconcile, rollback | Built | kubevela 0e07458c3 |
 | Protecting versions in use, and pinned definitions | Built | kubevela 0e07458c3 |
 | Registries: Git, Helm and OCI | Built | kubevela 0e07458c3 |
-| Grants on templates, by name, category or all | Built | kubevela 76cf7b853, in KEP-2.37's branch |
+| Grants on templates, by name, category or all | Built | kubevela 76cf7b853, in KEP-2.37's branch, and 4f9489c88 for the published category |
 | The `templates` view, and renders | Built | kubevela 9ca38c5ec, on KEP-2.38 |
 | The CLI, with forms, tests and Configs | Built | kubevela 9ca38c5ec |
 | Triggers in templates | Built | kubevela a21e57cf1, ff0305a29, on KEP-2.39 |
@@ -215,8 +215,8 @@ And limits that follow from the design:
 - **Deleting a template leaves its versions, and takes away the roles for it**, which are generated from the template. What runs carries on. With Tenants on, nobody can
   install or change one after that, except through `vela:templates:all`.
 - **Deleting the version a template is at has it made again**, so delete the template first.
-- **The category that counts is the template's current one**, published or not. Changing `spec.category` in a draft changes who may install the versions already
-  published.
+- **The category that counts is the newest release's**, or the newest prerelease's where there is no release. A grant is to a template and not to a version, so publishing a release
+  in another category moves the older versions with it. An edit that is not published moves nothing.
 - **A version that only a rollback needs is not protected.**
 - **While vela-core is downgraded** to one from before templates, an install keeps running and cannot be deleted, as the older controller leaves it alone.
 - **What an install made and somebody deleted comes back at the next resync**, five minutes by default, as for any Application.

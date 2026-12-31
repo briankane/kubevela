@@ -83,7 +83,7 @@ Each step builds and passes its tests before the next.
 | | `pkg/crate/service/sources.go`, `fetch.go`, `ranges.go` | `KindTemplate` beside addons and crates |
 | | `pkg/apptemplate/registry/` | `Pack`, `Fetch`, `Versions`, `List` |
 | | `pkg/addon/addon.go`, `backend_http.go`, `backend_oci.go`, `error.go` | Addon listings leave templates out |
-| 9 | `pkg/access/roles/templates.go`, `pkg/controller/access/generator.go` | The roles (76cf7b853, in KEP-2.37's branch) |
+| 9 | `pkg/access/roles/templates.go`, `pkg/controller/access/generator.go` | The roles (76cf7b853, in KEP-2.37's branch), by the published category (4f9489c88) |
 | 10 | `pkg/apiserver/apis/v1alpha1/`, `views/templates.go`, `views/render.go`, `server.go` | The `templates` view, and renders of a template |
 | | `pkg/tenancy/names.go` | Every project role may read `templates` |
 | 11 | `references/cli/template*.go`, `views_templates.go` | The commands |

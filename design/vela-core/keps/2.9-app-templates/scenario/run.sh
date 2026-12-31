@@ -76,6 +76,15 @@ app '{.status.template}' | jq .
 same "the mark for older controllers" application-templates "$(app '{.metadata.annotations.app\.oam\.dev/controller-version-require}')"
 refused - "are the template's, in an Application made from one" "${dev[@]}" kubectl -n payments-api patch applications.core.oam.dev sessions --type merge -p '{"spec":{"components":[{"name":"x","type":"cache-server"}]}}'
 
+echo; echo "== An edit that is not published"
+category() { kubectl get clusterrole vela:templates:vela-system.cache -o jsonpath='{.metadata.labels.access\.oam\.dev/template-category}'; }
+kubectl -n vela-system patch applicationtemplate cache --type merge -p '{"spec":{"category":"web"}}'
+until_ok kubectl -n vela-system wait applicationtemplate cache --for=condition=Published=False --timeout=1s
+sleep 3
+same "the category that grants it" database "$(category)"
+same "what the project may install" template.vela.oam.dev/vela-system.cache "$(as_dev kubectl -n payments-api get templates.vela.oam.dev -o name)"
+kubectl -n vela-system patch applicationtemplate cache --type merge -p '{"spec":{"category":"database"}}'
+
 echo; echo "== A new version"
 sed 's/^version: .*/version: 1.1.0/' cache/metadata.yaml >"$work/cache/metadata.yaml"
 cat >"$work/cache/parameter.cue" <<'CUE'

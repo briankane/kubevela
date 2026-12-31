@@ -116,6 +116,12 @@ Error from server: admission webhook "validating.core.oam.dev.v1beta1.applicatio
   1) "spec.components": are the template's, in an Application made from one: put others in another Application.
 (exit 1)
 
+== An edit that is not published
+applicationtemplate.core.oam.dev/cache patched
+the category that grants it: database
+what the project may install: template.vela.oam.dev/vela-system.cache
+applicationtemplate.core.oam.dev/cache patched
+
 == A new version
 
 $ vela template publish cache
