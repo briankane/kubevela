@@ -40,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	querytypes "github.com/oam-dev/kubevela/pkg/utils/types"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
+	"github.com/oam-dev/kubevela/pkg/utils/velaux"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/legacy/query"
 	"github.com/oam-dev/kubevela/references/appfile"
 	"github.com/oam-dev/kubevela/references/appfile/api"
@@ -190,6 +191,13 @@ func (o *AppfileOptions) Run(filePath, namespace string, c common.Args) error {
 
 // BaseAppFileRun starts an application according to Appfile
 func (o *AppfileOptions) BaseAppFileRun(result *BuildResult, args common.Args) error {
+	namespace := result.application.Namespace
+	if namespace == "" {
+		namespace = o.Namespace
+	}
+	if err := velaux.CheckEditable(context.Background(), o.Kubecli, namespace, result.application.Name, "config"); err != nil {
+		return err
+	}
 
 	kubernetesComponent, err := appfile.ApplyTerraform(result.application, o.Kubecli, o.IO, o.Namespace, args)
 	if err != nil {

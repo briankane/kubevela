@@ -127,6 +127,29 @@ func PackageVersions(format, name string, tags map[string]string) []string {
 	return versions
 }
 
+// TaggedPackages are the packages tagged <name>-<version> whose names start
+// with prefix, with their versions.
+func TaggedPackages(prefix string, tags map[string]string) map[string][]string {
+	packages := map[string][]string{}
+	for tag := range tags {
+		if !strings.HasPrefix(tag, prefix) {
+			continue
+		}
+		// The first split leaving a version is the one, since a pre-release
+		// may hold hyphens.
+		for i := len(prefix); i < len(tag); i++ {
+			if tag[i] != '-' {
+				continue
+			}
+			if _, err := semver.StrictNewVersion(tag[i+1:]); err == nil {
+				packages[tag[:i]] = append(packages[tag[:i]], tag[i+1:])
+				break
+			}
+		}
+	}
+	return packages
+}
+
 func (g *GitAddonSource) auth() transport.AuthMethod {
 	if g.Token == "" {
 		return nil
@@ -170,6 +193,12 @@ func ListGitPackageVersions(ctx context.Context, g *GitAddonSource, name string)
 		return nil, err
 	}
 	return PackageVersions(g.TagFormat, name, tags), nil
+}
+
+// ListGitTags lists the repository's tags, each with the commit it names.
+func ListGitTags(ctx context.Context, g *GitAddonSource) (_ map[string]string, err error) {
+	defer func() { err = redactURLs(err) }()
+	return gitTags(ctx, g)
 }
 
 // GitPackageCommit is the revision version of package name is tagged at: the

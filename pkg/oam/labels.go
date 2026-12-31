@@ -84,6 +84,9 @@ const (
 	// LabelControllerRevisionComponent indicate which component the revision belong to
 	LabelControllerRevisionComponent = "controller.oam.dev/component"
 
+	// LabelTemplateName is the ApplicationTemplate something is of
+	LabelTemplateName = "template.oam.dev/name"
+
 	// LabelAddonName indicates the name of the corresponding Addon
 	LabelAddonName = "addons.oam.dev/name"
 
@@ -339,6 +342,11 @@ const (
 
 	// AnnotationControllerRequirement indicates the controller version that can process the application/definition.
 	AnnotationControllerRequirement = "app.oam.dev/controller-version-require"
+
+	// ControllerRequirementTemplates is the controller requirement of an Application made from a template. It is no
+	// version, so a vela-core from before templates, which reads such an Application as having no components and deletes
+	// what it runs, leaves it alone.
+	ControllerRequirementTemplates = "application-templates"
 
 	// AnnotationApplicationServiceAccountName indicates the name of the ServiceAccount to use to apply Components and run Workflow.
 	// ServiceAccount will be used in the local cluster only.
