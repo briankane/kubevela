@@ -965,3 +965,24 @@ func TestPollAURL(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, whole.Data["digest"], again.Data["digest"], "without field, any change counts")
 }
+
+// An annotated tag's ref names the tag object; the commit a git trigger records is the one the tag points at.
+func TestAGitTriggerRecordsTheCommitAnAnnotatedTagNames(t *testing.T) {
+	dir := t.TempDir()
+	repo, err := git.PlainInitWithOptions(dir, &git.PlainInitOptions{InitOptions: git.InitOptions{DefaultBranch: "refs/heads/main"}})
+	require.NoError(t, err)
+	wt, err := repo.Worktree()
+	require.NoError(t, err)
+	sig := &object.Signature{Name: "t", Email: "t@example.com", When: time.Now()}
+	h, err := wt.Commit("one", &git.CommitOptions{AllowEmptyCommits: true, Author: sig})
+	require.NoError(t, err)
+	tag, err := repo.CreateTag("v1.0.0", h, &git.CreateTagOptions{Tagger: sig, Message: "release 1.0.0"})
+	require.NoError(t, err)
+	require.NotEqual(t, h, tag.Hash(), "the ref names a tag object")
+	registered(t, component.Registry{Name: "config", Git: &component.GitAddonSource{URL: dir}, Namespaces: []string{"shop"}})
+
+	res, err := pollIn(t, "shop", "git", `{"registry":"config","version":"^1"}`)
+	require.NoError(t, err)
+	require.Equal(t, "v1.0.0", res.Data["tag"])
+	require.Equal(t, h.String(), res.Data["commit"])
+}

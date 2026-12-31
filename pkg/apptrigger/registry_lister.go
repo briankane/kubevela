@@ -145,7 +145,7 @@ func (l RegistryLister) Digest(ctx context.Context, namespace, registry, reposit
 	return component.OCIManifestDigest(ctx, repoRef, host, oci.Username, oci.Token, tag, "", plain)
 }
 
-// Refs lists a git registry's branches and tags.
+// Refs lists a git registry's branches and tags, each with the commit it names.
 func (l RegistryLister) Refs(ctx context.Context, namespace, registry string) (cuexregistry.Refs, error) {
 	reg, err := l.get(ctx, namespace, registry)
 	if err != nil {
@@ -159,7 +159,8 @@ func (l RegistryLister) Refs(ctx context.Context, namespace, registry string) (c
 		url = strings.TrimSuffix(url, ".git")
 	}
 	remote := git.NewRemote(memory.NewStorage(), &gitconfig.RemoteConfig{Name: "origin", URLs: []string{url}})
-	opts := &git.ListOptions{}
+	// Peeled, so an annotated tag also lists the commit it names, as <tag>^{}.
+	opts := &git.ListOptions{PeelingOption: git.AppendPeeled}
 	if auth != nil {
 		opts.Auth = auth
 	}
@@ -169,15 +170,24 @@ func (l RegistryLister) Refs(ctx context.Context, namespace, registry string) (c
 	}
 	out := cuexregistry.Refs{Branch: branch, Branches: map[string]string{}, Tags: map[string]string{}}
 	var head *plumbing.Reference
+	peeled := map[string]string{}
 	for _, r := range refs {
 		switch {
 		case r.Name().IsBranch():
 			out.Branches[r.Name().Short()] = r.Hash().String()
 		case r.Name().IsTag():
+			if base, ok := strings.CutSuffix(r.Name().Short(), "^{}"); ok {
+				peeled[base] = r.Hash().String()
+				continue
+			}
 			out.Tags[r.Name().Short()] = r.Hash().String()
 		case r.Name() == plumbing.HEAD:
 			head = r
 		}
+	}
+	// A tag maps to the commit it names, not to an annotated tag's own object.
+	for name, commit := range peeled {
+		out.Tags[name] = commit
 	}
 	if out.Branch == "" && head != nil {
 		if head.Type() == plumbing.SymbolicReference {
