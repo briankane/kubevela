@@ -161,11 +161,13 @@ Whether a backup turns out to be a Kubernetes Job, an Argo Workflow, a Crossplan
 
 The separation matters: an `OperationTemplate` is a high-trust artifact published alongside a `ComponentDefinition`, carrying arbitrary workflow steps. An `Operation` is low-trust: it names a template and supplies parameters against a validated schema, and cannot alter what the template does.
 
-**"Target" means the Component or Application an operation was pointed at**, per `attach.scope`, which defaults to `Component`. An Application-scoped operation coordinates; a Component-scoped one does the work; a `None`-scoped one has no target at all and runs its steps directly. See [Composition and Fan-out](#composition-and-fan-out) and [Scope: None](#scope-none-the-unattached-case).
+**"Target" means the Component, Application or cluster an operation was pointed at**, per `attach.scope`, which defaults to `Component`. An Application-scoped operation coordinates; a Component-scoped one does the work; a `None`-scoped one has no target at all and runs its steps directly. See [Composition and Fan-out](#composition-and-fan-out) and [Scope: None](#scope-none-the-unattached-case).
 
 **A target names its parent.** A Component target carries `application`, the Application it belongs to, because a component name is only unique inside its Application: two Applications in one namespace may both have a `db`. An Application target is just `{kind: Application, name}`. `kind` is explicit and admission refuses one that differs from the template's `attach.scope`, a Component without a parent, and a parent field on anything else. The CLI already asks for the same pair, `--app` and `--component`.
 
-Two further forms are reserved for the Cluster KEP and refused as not yet supported until it lands: a Component whose parent is a cluster, `{kind: Component, cluster: eu-west-1, name: ingress}`, and the cluster itself as the target, `{kind: Cluster, name: eu-west-1}`, the way an Application is. Adding them later widens validation rather than changing a field. A target that names its cluster fixes where it runs, so `spec.clusters` must then be absent.
+A target may also be a cluster, `{kind: Cluster, name: eu-west-1}`, for a template of [Cluster scope](#cluster-scope). It fixes where the Operation runs, so `spec.clusters` is left out, or names that cluster alone.
+
+One further form is reserved for the Cluster KEP, and refused until it lands: a Component whose parent is a cluster, `{kind: Component, cluster: eu-west-1, name: ingress}`. Adding it later widens validation rather than changing a field.
 
 How the objects refer to one another:
 
@@ -521,9 +523,9 @@ The broader question, whether KubeVela should declare OpenAPI generally rather t
 
 `spec.attach` declares what the operation may be run against. It answers *availability*: is this operation offered for this target at all, and nothing more. A template never acts on anything; the `Operation` does, and only against a target the template admits.
 
-**Two of the three scopes attach to different kinds of thing, which is worth noticing.** Component scope binds to a component *type*, so a template written against an `aws-s3-bucket` is applicable wherever that definition is used and nowhere else. Application scope has no type to bind to, so it selects Application *instances* by label. The third scope, `None`, attaches to nothing at all; see [below](#scope-none-the-unattached-case).
+**Component and Application scope attach to different kinds of thing, which is worth noticing.** Component scope binds to a component *type*, so a template written against an `aws-s3-bucket` is applicable wherever that definition is used and nowhere else. Application scope has no type to bind to, so it selects Application *instances* by label. `Cluster` attaches to [one cluster](#cluster-scope). `None` attaches to nothing at all; see [below](#scope-none-the-unattached-case).
 
-Three more scopes, `Tenant`, `Project` and `Addon`, are for [hooks](#hooks) only. Nobody can run a template of one of them, so what follows is about the other three. A template of scope `Component` or `Application` can be a hook too, for a [migration](#component-migrations) or a removal ([a component's](#removing-a-component) or [an Application's](#removing-an-application)), and nobody can run that either.
+Three more scopes, `Tenant`, `Project` and `Addon`, are for [hooks](#hooks) only. Nobody can run a template of one of them, so what follows is about the others. A template of scope `Component`, `Application` or `Cluster` can be a hook too, for a [migration](#component-migrations), a removal ([a component's](#removing-a-component), [an Application's](#removing-an-application) or [a cluster's](#removing-a-cluster)) or [a cluster's upgrade](#upgrading-a-cluster), and nobody can run that either.
 
 That asymmetry follows from what exists. A `ComponentDefinition` is the contract a component-scoped template is written against, and reading its status shape is the whole point. There is no equivalent contract for an Application: two Applications carrying the same label may contain entirely different components. So an application-scoped template can assert what must be present (`requiredComponentTypes`) but cannot be written against a declared shape the way a component-scoped one is, and its steps [dispatch to components](#composition-and-fan-out) rather than reading the Application directly.
 
@@ -532,7 +534,8 @@ flowchart TD
     A{"What is the procedure about?"}
     A -->|"one component, whose<br/>status it reads"| C["scope: Component<br/>picked by component type"]
     A -->|"an Application as a whole"| B{"Does it act on the<br/>Application only once?"}
-    A -->|"neither: a report,<br/>a bare workflow"| N["scope: None<br/>no target"]
+    A -->|"one cluster, whose version,<br/>planes or labels it reads"| CL["scope: Cluster<br/>picked by clusterSelector"]
+    A -->|"none of these: a report,<br/>a bare workflow"| N["scope: None<br/>no target"]
     A -->|"a change KubeVela<br/>is about to make"| H["a hook<br/>nobody can run it"]
     B -->|no| AP["scope: Application<br/>picked by labels, usually<br/>dispatches to components"]
     B -->|"yes, its workflow<br/>for instance"| RO["scope: Application<br/>runOnce: true"]
@@ -595,11 +598,39 @@ flowchart TD
 
 **The hub has no labels to match.** `local` isn't a joined cluster, so a selector asking for a label never picks it, and one that only rules labels out (`region!=eu`) does.
 
+#### Cluster scope
+
+Some procedures are about a cluster: rotate its certificates, check it before a change, take an audit log off it. The target is one `SpokeCluster`, the Cluster KEP's object for a cluster KubeVela looks after:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: rotate-certificates, namespace: vela-system}
+spec:
+  attach:
+    scope: Cluster
+    clusterSelector: {matchLabels: {platform: k3s}}      # which clusters, as anywhere else
+  workflow:
+    steps:
+      - name: rotate
+        type: rotate-certs
+        properties: {version: "$(context.spokeCluster.kubernetesVersion)"}
+---
+kind: Operation
+metadata: {name: rotate-eu-west, namespace: vela-system}    # the SpokeCluster's own namespace
+spec:
+  template: rotate-certificates
+  target: {kind: Cluster, name: eu-west}
+```
+
+It runs in that cluster, one Operation at a time, and its steps read [`context.spokeCluster`](#context-surfaces). Whoever runs it needs `invoke` on the template and `operate` on the cluster. A step can't dispatch, since a cluster has no components of its own. To run one procedure on several clusters at once, use [`None`](#scope-none-the-unattached-case) and name them in `spec.clusters`. [Design 04](./design/04-cluster-scope.md) has the reasoning.
+
+#### Choosing a scope
+
 `scope` defaults to `Component`. An Application-scoped operation exists to coordinate: its workflow dispatches [child operations](#composition-and-fan-out) against the components underneath, and it is the level at which "fail this application over" is a single reviewable thing rather than a script.
 
 **Every workflow runs on the hub, whatever its scope.** An Application-scoped operation [fans out to a workflow per cluster](#cluster-targeting) like any other, and each of those workflows acts on its cluster through cluster-gateway. The [failover example](#worked-example-dr-failover-with-a-human-gate) names only the surviving region in `spec.clusters`, so there is one workflow, for that region, and its steps reach the other region by naming it. Scope decides what a workflow does once it is running, dispatch children or act directly; it does not decide where it runs. Running workflows on the spoke is a non-goal of this KEP, so an operation needs the hub to be up: a platform that expects to lose its hub with a region needs its hub somewhere else.
 
-**One kind with a scope field, not three kinds.** All three share parameters, workflow, sources, permissions, `runAs`, retention and status; what differs is `attach`, part of the context, and which steps make sense. That is a mode rather than a different artifact, so splitting them would duplicate a schema to express one field. It also keeps RBAC, discovery and the webhook path singular, and means a future fourth scope is a value rather than another CRD. `None` in particular earns its keep only because it is a value here rather than a second controller with its own schema, RBAC and CLI verb; see [Execution Model](#execution-model) for what that convergence is worth.
+**One kind with a scope field, not a kind for each.** They all share parameters, workflow, sources, permissions, `runAs`, retention and status; what differs is `attach`, part of the context, and which steps make sense. That is a mode rather than a different artifact, so splitting them would duplicate a schema to express one field. It also keeps RBAC, discovery and the webhook path singular, and makes another scope a value rather than another CRD, as `Cluster` was. `None` in particular earns its keep only because it is a value here rather than a second controller with its own schema, RBAC and CLI verb; see [Execution Model](#execution-model) for what that convergence is worth.
 
 **One kind does make discovery harder**: `spec.attach.scope` is a spec field, and the API server cannot select on it, so finding the templates for an Application would mean fetching every template and reading its spec. `OperationTemplate` avoids that by **mirroring `scope` into a label**, `operation.oam.dev/scope`, for the same reason [step scope](#workflowstepdefinition-scope) belongs in labels: they are server-side selectable. Discovery then filters with a selector rather than fetching and inspecting, and nobody has to build an index to answer "which of these apply to an Application" (or, for `None`, "which of these need no target at all"). The mutating webhook sets the label from `attach.scope` and refuses a change to it, so discovery can trust it. Authors never write it.
 
@@ -749,7 +780,7 @@ Three implementation paths were weighed for closing this gap:
 
 **Migration is incremental, not a flag day.** The `WorkflowRun` addon stays available and unchanged while `scope: None` operations are proven out; it is deprecated only once parity is confirmed, at which point a cluster can retire the addon without losing anything a bare workflow could do. Nothing here requires migrating existing `WorkflowRun`s on any particular timeline.
 
-So attachment is something an `Operation` usually has rather than what defines it, and there is a real class of work with an OAM target of neither kind: fleet-wide reads, cluster bootstrap checks, anything whose subject is the cluster. That is distinct from the unattached case above, since the cluster *is* a target, just not a Component or Application one. [Design 04](./design/04-cluster-scope.md) works that case through as a further `scope: Cluster`. It is deliberately secondary to the thesis of this KEP and shares its machinery rather than extending its argument.
+So attachment is something an `Operation` usually has rather than what defines it, and there is a real class of work with an OAM target of neither kind: fleet-wide reads, cluster bootstrap checks, anything whose subject is the cluster. That is distinct from the unattached case above, since the cluster *is* a target, just not a Component or Application one. That is [`scope: Cluster`](#cluster-scope), which [Design 04](./design/04-cluster-scope.md) works through. It is secondary to the thesis of this KEP, and shares its machinery rather than extending its argument.
 
 ### The shape of a reconcile
 
@@ -1323,20 +1354,21 @@ The solid path is the only part that does any work: the target is rendered and i
 
 | Field | Populated with | Scope | Existing? |
 |---|---|---|---|
-| `context.name` | the `Operation`'s name, the thing this execution is about | all three | existing (`CompName`) |
-| `context.operationName` | `Operation` CR name | all three | **new** |
-| `context.operationParams` | the `Operation`'s resolved parameters, validated against the template's schema | all three | **new** |
-| `context.operationScope` | the template's `attach.scope`: `Component`, `Application` or `None`, and `Tenant`, `Project` or `Addon` in a [hook](#hooks) | all three | **new** |
-| `context.startTime` | ISO8601 timestamp when the Operation was triggered | all three | **new** |
-| `context.stepName` | the name of the step currently executing | all three | existing |
+| `context.name` | the `Operation`'s name, the thing this execution is about | every one | existing (`CompName`) |
+| `context.operationName` | `Operation` CR name | every one | **new** |
+| `context.operationParams` | the `Operation`'s resolved parameters, validated against the template's schema | every one | **new** |
+| `context.operationScope` | the template's `attach.scope`: `Component`, `Application`, `Cluster` or `None`, and `Tenant`, `Project` or `Addon` in a [hook](#hooks) | every one | **new** |
+| `context.startTime` | ISO8601 timestamp when the Operation was triggered | every one | **new** |
+| `context.stepName` | the name of the step currently executing | every one | existing |
 | `context.appName` | owning Application name | Component, Application | existing |
-| `context.namespace` | the target's namespace in this cluster, which a placement can make other than its Application's; the `Operation`'s own where the target has none | all three | existing |
-| `context.appNamespace` | the `Operation`'s own namespace, which is its Application's. Secrets that an HTTP request sends, and what the shipped steps read or write on the hub, are there | all three | existing |
+| `context.namespace` | the target's namespace in this cluster, which a placement can make other than its Application's; the `Operation`'s own where the target has none | every one | existing |
+| `context.appNamespace` | the `Operation`'s own namespace, which is its Application's. Secrets that an HTTP request sends, and what the shipped steps read or write on the hub, are there | every one | existing |
 | `context.appLabels` / `context.appAnnotations` | owning Application labels / annotations | Component, Application | existing |
 | `context.appRevision` / `context.appRevisionNum` | the Application revision the target was rendered from | Component, Application | existing |
 | `context.components` | the Application's components. A step definition can read it, and an expression can't | Component, Application | existing |
-| `context.cluster` | the name of the cluster this execution is targeting, as a string | all three | existing |
-| `context.clusterVersion` | the target cluster's Kubernetes version | all three | existing |
+| `context.cluster` | the name of the cluster this execution is targeting, as a string | every one | existing |
+| `context.clusterVersion` | the target cluster's Kubernetes version | every one | existing |
+| `context.spokeCluster` | the target cluster: its version, blueprint, planes and Applications. See [below](#context-surfaces) | Cluster | **new** |
 | `context.componentName` | the target Component's name | Component | KEP-2.16 (`#ComponentIdentity`) |
 | `context.componentType` | the target's component type; `allowedComponentTypes` matches the one in the Application's spec, whatever an override makes it in a cluster | Component | existing |
 | `context.componentParams` | the target component's own `properties`, as its `healthPolicy` sees them | Component | existing (`comp.Params`) |
@@ -1359,16 +1391,29 @@ Operations are two more surfaces in that model, not a parallel mechanism:
 
 surfaces: {
     operationCluster:     {#OperationIdentity, #TenancyIdentity, #ClusterIdentity}      // attach.scope: None
+    operationSpokeCluster: {surfaces.operationCluster, spokeCluster: #SpokeCluster}      // attach.scope: Cluster
     operationApplication: {surfaces.operationCluster, #AppIdentity}
     operationComponent:   {surfaces.operationApplication, #OperationTarget}
 }
 ```
 
-**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` (what is going: a [Tenant or project](#removing-a-tenant-or-a-project), a [component](#removing-a-component), an [Application](#removing-an-application) or an [addon](#removing-an-addon)) or `context.upgrade` (the versions of an [addon](#upgrading-an-addon) or a [Tenant's blueprint](#upgrading-a-tenant)).
+**A hook's template reads one thing more**, added for that template alone and refused in any other: `context.migration` ([from and to](#one-template-a-migrate-step)), `context.removal` (what is going: a [Tenant or project](#removing-a-tenant-or-a-project), a [component](#removing-a-component), an [Application](#removing-an-application), an [addon](#removing-an-addon) or a [cluster](#removing-a-cluster)) or `context.upgrade` (the versions of an [addon](#upgrading-an-addon), or of a [Tenant's](#upgrading-a-tenant) or a [cluster's](#upgrading-a-cluster) blueprint).
+
+**A template of Cluster scope reads its cluster as `context.spokeCluster`.** `context.cluster` stays what it is everywhere, the name of the cluster a step runs in. Every field is there, empty where nothing is known, so no step has to ask first:
+
+| `context.spokeCluster` | |
+|---|---|
+| `name`, `namespace`, `labels` | the `SpokeCluster`'s |
+| `kubernetesVersion`, `platform`, `region` | what KubeVela last found there |
+| `blueprint.name`, `blueprint.version` | the blueprint and the version it is on now. After `upgrade-target`, that is the new one |
+| `planes.<name>.outputs` | what each plane gives. No output holds a credential |
+| `applications` | the `name` and `namespace` of each Application with something there |
+
+It is read again for each step, so one sees what the step before it did. A removal is the exception: there it stays as it was when the removal was asked for, so a step can still read it once the cluster has gone.
 
 `operationParams` is an open struct in the registry and takes its type from each template's own parameter schema. An expression is offered a little less than a step definition: `context.name`, `stepName` and `clusterVersion` are not on these surfaces, so a template naming one is refused. A test runs a real step that reads every field a surface offers, so none can be declared and then missing. `context.outputs` is there, and empty, for a component with no other objects.
 
-Each scope is a surface, and they nest: Application scope is Component scope minus `#ComponentIdentity`, and [Cluster scope](./design/04-cluster-scope.md) is that minus `#AppIdentity` again. The Scope column is therefore the context set itself, and admission validates against it exactly as it does for Applications.
+Each scope is a surface, and they nest: Application scope is Component scope minus `#ComponentIdentity`, and `None` is that minus `#AppIdentity` again. [Cluster scope](#cluster-scope) is `None` with `context.spokeCluster`. The Scope column is therefore the context set itself, and admission validates against it exactly as it does for Applications.
 
 **This subsumes much of what step `scope` was being asked to do.** A `WorkflowStepDefinition` reading `context.operationParams` fails unification against the Application workflow surface, at admission, with a message naming the field. No label needs consulting, and the check cannot drift from the values the step is later evaluated against, because both come from one declaration.
 
@@ -2148,7 +2193,7 @@ The resumer is often not the person who started it, which is the point of an app
 | Who makes the change | a step of the template, named for it: `migrate-component`, `remove-target` or `upgrade-target`. A template that uses another change's step is refused |
 | Approval | only if the template [asks for it](#approval-by-somebody-else) |
 | No template matches | the change goes ahead as it always has |
-| Two match | the second is refused when it is applied, where that can be told. For an Application it can't, and [the removal is held](#which-applications-it-is-for). For a component, the platform's own goes before [the one its type came with](#whose-hook-it-is) |
+| Two match | the second is refused when it is applied, where that can be told. For an Application or a cluster it can't, since two selectors may overlap for a few only, and [the change is held](#which-applications-it-is-for). For a component, the platform's own goes before [the one its type came with](#whose-hook-it-is) |
 
 The changes that can have one:
 
@@ -2161,8 +2206,10 @@ The changes that can have one:
 | An addon is removed | `scope: Addon`, `hook: {remove: {addon}}`: [Removing an addon](#removing-an-addon) |
 | An addon moves to a later version | `scope: Addon`, `hook: {upgrade: {addon, from, to}}`: [Upgrading an addon](#upgrading-an-addon) |
 | A Tenant moves to a later version of its blueprint | `scope: Tenant`, `hook: {upgrade: {blueprint, from, to}}`: [Upgrading a Tenant](#upgrading-a-tenant) |
+| A cluster is deleted, or leaves the hub | `scope: Cluster`, `hook: {remove: {}}`: [Removing a cluster](#removing-a-cluster) |
+| A cluster moves to a later version of its blueprint | `scope: Cluster`, `hook: {upgrade: {blueprint, from, to}}`: [Upgrading a cluster](#upgrading-a-cluster) |
 
-**What belongs here has to wait.** The setup and teardown of a component made of others belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39). [Clusters](#hooks-for-clusters) wait for a KEP of their own.
+**What belongs here has to wait.** The setup and teardown of a component made of others belong to its composition (KEP-2.40), and reacting to something that has already happened, without holding it, is a trigger (KEP-2.39).
 
 The field is `hook` and not `on`, because YAML as Kubernetes reads it takes a bare `on` for `true`: the key would arrive as `true` and the hook would be dropped.
 
@@ -2466,10 +2513,12 @@ The page of an environment then has a card for each component that is held, with
 | A [migration](#component-migrations) covers its change of type | that has the old type's data to look after, and its `leftovers` |
 | `vela delete --orphan`, a `garbage-collect` rule that keeps it, or an object another Application shares | nothing is deleted |
 | The namespace is being deleted | Kubernetes lets no Operation be created there: see [below](#which-applications-it-is-for) |
-| The cluster is [detached](#hooks-for-clusters) | KubeVela lets go of what is there without deleting it |
+| The cluster is detached | KubeVela lets go of what is there without deleting it. The [cluster has a hook of its own](#removing-a-cluster) |
 | An Application in `vela-system` | it is the platform's own |
 
 A cluster that can't be reached holds the component too, since its Operation can't run. Skipping is the way on.
+
+**Placement moving it is one more way it leaves.** Where KubeVela picks the cluster (the Cluster KEP), a component it moves comes up in the new one first. Only then is the hook asked about the copy that is left, which stays until its Operation lets it go. A pool that is taking the old cluster away waits for that as well. If the new copy isn't up by the pool's `drainTimeout`, no Operation has been asked for, and the cluster goes without one.
 
 #### Whose hook it is
 
@@ -2704,9 +2753,116 @@ The ranges work [as an addon's do](#upgrading-an-addon). `namespace` says where 
 | Taken back meanwhile | the Operation is ended. Moving forward again later starts a new one |
 | Deleting the Tenant meanwhile | the Operation is ended, and a hook for the removal starts once it has |
 
+On the Tenant's page, its own admin can restart it:
+
+![A Tenant still at the version it had, because its Operation failed, with Restart](./images/tenant-upgrade-held.png)
+
 **What isn't held:** a Tenant's first blueprint, since there is nothing to move from; an earlier version; another blueprint altogether; and the platform's own Tenant.
 
 **A failure after `upgrade-target` holds nothing**, and nothing is put back. The Tenant is on the new version by then. Pinning it to the old one takes it back, without an Operation.
+
+### Removing a cluster
+
+A cluster is deleted from the hub, and its audit log goes with it. Whether KubeVela destroys the cluster or only lets go of it, this is the last moment anything can be read from it through the hub:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: archive-before-leaving, namespace: vela-system}
+spec:
+  attach:
+    scope: Cluster
+    clusterSelector: {matchLabels: {env: prod}}     # which clusters. Left out, all of them
+    hook: {remove: {}}
+  runAs: {serviceAccountName: cluster-offboarding}  # required: a removal runs in no project
+  workflow:
+    steps:
+      - {name: archive, type: export-audit-log, properties: {from: $(context.spokeCluster.name)}}
+      - {name: remove, type: remove-target}         # now its planes go, where they are to, and it leaves the hub
+```
+
+**The hook is asked last.** A deletion can already wait: for another object that needs the cluster, or for the Applications and data on a cluster that is to be destroyed. If the hook went first, its archive could be weeks old by the time the rest was settled:
+
+```mermaid
+flowchart TD
+    D["SpokeCluster is deleted"] --> R{"Still needed, or with<br/>something on it?"}
+    R -->|yes| W1["waits, as it always has"]
+    W1 --> R
+    R -->|no| O[["its Operation"]]
+    O -->|fails| W2["stays connected,<br/>planes and all"]
+    W2 -->|restart| O
+    W2 -->|skip| X
+    O -->|remove-target| X["planes taken down where<br/>it is destroyed, then detached"]
+```
+
+![A cluster that has not been removed because its Operation failed, still healthy and connected](./images/cluster-removal-held.png)
+
+| | |
+|---|---|
+| What the steps read | `context.spokeCluster`, as it was, and `context.removal`: its `namespace`, and `destroyed`, whether the cluster itself is destroyed |
+| The Operation | `remove-<cluster>-<hash>`, in the `SpokeCluster`'s namespace. It outlives the cluster |
+| While it is held | the condition `RemovalHeld` on the `SpokeCluster`, and its health says what the deletion waits for. `vela cluster show` has it as `Deleting` |
+| Who may restart it | whoever may delete the `SpokeCluster` |
+| A cluster nobody can reach | its Operation starts, and a step that goes there fails. Restart it once the cluster is back, or skip it |
+| A cluster KubeVela never reached | no hook: there is nothing in it to keep |
+| Its namespace is being deleted | no hook, as Kubernetes lets no Operation be created there |
+| Its upgrade was waiting | that Operation is ended |
+
+- **A deletion can't be taken back.** Kubernetes has no way to. A failed archive leaves the cluster connected and working, but the only ways on are Restart and Skip, and a cloud goes on charging for it meanwhile.
+- **Letting go of a cluster doesn't run its components' hooks**, since what runs there goes on running. A cluster that is destroyed is empty by then, so a backup of what was on it belongs in [its components' own hooks](#removing-a-component).
+- **It needs vela-core.** The hook holds the `SpokeCluster` with a finalizer, `cluster.oam.dev/removal`, which is only there where a template is for that cluster. Such a cluster can't be detached while vela-core is down.
+- **A pool's own `beforeRemove` runs first**, and the hook after it. The platform's rule holds whatever a pool names.
+
+### Upgrading a cluster
+
+A cluster is on a version of a `ClusterBlueprint`, and moving to the next one can replace its network or its storage driver. The hook runs in the cluster first:
+
+```yaml
+kind: OperationTemplate
+metadata: {name: snapshot-before-2, namespace: vela-system}
+spec:
+  attach:
+    scope: Cluster
+    hook: {upgrade: {blueprint: base, from: "<2.0.0", to: ">=2.0.0"}}   # from and to may be left out
+  runAs: {serviceAccountName: cluster-upgrade}
+  workflow:
+    steps:
+      - {name: snapshot, type: snapshot-volumes}
+      - {name: upgrade, type: upgrade-target}       # it moves, and this waits until every plane is healthy
+      - {name: check, type: smoke-test, properties: {version: $(context.spokeCluster.blueprint.version)}}
+```
+
+The ranges work [as an addon's do](#upgrading-an-addon). `namespace` says where the blueprint is, where that isn't `vela-system`. The steps also read `context.upgrade`: `blueprint`, `from`, `to` and `namespace`.
+
+**A cluster moves in one of two ways, and a failure differs between them:**
+
+```mermaid
+flowchart TD
+    A["somebody pins it<br/>to a later version"] --> H1[["its Operation"]]
+    B["a ClusterRollout<br/>gets to it"] --> P["its pool's own beforeUpdate"] --> H2[["its Operation"]]
+    H1 -->|upgrade-target, or skip| M["it moves"]
+    H2 -->|upgrade-target, or skip| M
+    H1 -->|fails| S["held on the version it has:<br/>restart, skip, or pin it back"]
+    H2 -->|fails| F["a failed cluster in that rollout,<br/>on the version it has"]
+    F --> N["the next rollout<br/>starts a new Operation"]
+```
+
+Pinned by hand, it has the condition `UpgradeHeld` until it moves, and `vela cluster show` has it as `Upgrade`:
+
+![A healthy cluster still at the version it had, because its Operation failed](./images/cluster-upgrade-held.png)
+
+In a rollout, the rollout says it, and its own rules on failures decide what happens to the clusters after it. The step's `timeout` starts once the Operation has let the cluster go, as snapshots take as long as they take.
+
+| | |
+|---|---|
+| The Operation | `upgrade-<cluster>-<hash>`, in the `SpokeCluster`'s namespace |
+| Who may restart it | whoever may change the `SpokeCluster`, or `operate` on the cluster |
+| Another version meanwhile | the open Operation is ended, and one for the new move starts if a template covers it. One that is past `upgrade-target` finishes first |
+| Pinned back meanwhile | the Operation is ended |
+| The cluster isn't connected | it waits to be, before the Operation starts |
+
+**What isn't held:** its first blueprint, an earlier version, another blueprint altogether, and a rollout putting clusters back after a failure. A pool whose template names another version doesn't move its clusters: it makes new ones and deletes the old, which get [their removal hook](#removing-a-cluster).
+
+**A failure after `upgrade-target`** leaves the cluster on the new version and puts nothing back. The rollout counts it by the cluster's health, as it does any other.
 
 ## Operations a Crate Ships
 
@@ -3110,10 +3266,6 @@ spec:
 
 It is deferred rather than rejected because it needs a role vocabulary agreed across the ecosystem, and every crate publishing templates has to adopt it before it is worth more than explicit dispatch. Explicit dispatch works today with no ecosystem ask, and the two compose: a step can name a template or a role, and role-based dispatch can arrive without changing anything already written.
 
-### Hooks for Clusters
-
-Detaching a cluster, or moving what runs on it to another, is as hard to undo as removing a Tenant, and a [hook](#hooks) suits both. They wait for the Cluster KEP, whose objects they would attach to: today a cluster is a Secret or a `ManagedCluster`, and there is nothing to hold. That KEP already says how a cluster joining, updating in or leaving a pool waits for an `Operation`, under "Operations a Pool Waits For".
-
 ### Invoker-Chosen Identity
 
 An operator cannot currently choose the identity an operation runs under; the template and the platform decide between them. A `vela op run --as system:serviceaccount:ns:name` would let them, checked by the ordinary `impersonate` rule against the invoker, so they could only ever assume something they already hold.
@@ -3287,7 +3439,8 @@ The example shows what a reader meets most. The rest:
 It is aliased to **`vela op`**, following the convention the CLI already uses for its longer nouns (`vela components` is aliased `comp`, `vela config-template` is `ct`). Operations are typed most often during an incident, by someone who wants the shortest thing that works.
 
 ```
-vela op run <template> [-a|--app <app> [-C|--component <comp>]] [--clusters <names|selector>]
+vela op run <template> [-a|--app <app> [-C|--component <comp>] | --cluster-target <cluster>]
+            [--clusters <names|selector>]
             [--param <key=value> ...] [-f params.yaml]
             [--ttl <duration>] [--on-failure Retain|Delete]
 vela op list           [-a|--app <app>] [-C|--component <comp>]
@@ -3309,7 +3462,9 @@ vela tenant restart-upgrade <tenant>                # by whoever may change it, 
 
 The target is named by flags, `-a|--app` and `-C|--component`, with the component's name alone, since `--app` already says which Application it belongs to. `--app` takes `-a` rather than `-A`, because `-A` means `--all-namespaces` across the vela CLI, as it does in kubectl.
 
-**The flags follow the template's scope**: `-a` for an Application, `-a` with `-C` for a Component, and neither for `None`. A mismatch is refused, saying which the template wants.
+**The flags follow the template's scope**: `-a` for an Application, `-a` with `-C` for a Component, `--cluster-target` for a Cluster, and none of them for `None`. `--cluster-target` is what an Operation is about, where `--clusters` is where one about something else runs. A mismatch is refused, saying which the template wants.
+
+**What waits for a hook says so.** `vela cluster show` and `vela tenant show` have a row for an upgrade or a deletion that is held, with its Operation, and `vela cluster delete` names what runs first.
 
 `--ttl` and `--on-failure` set `spec.retention`. `--ttl` takes a duration such as `24h` and writes seconds.
 
@@ -4778,7 +4933,7 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 ## What Is Built
 
-A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but for what is listed here. It has been run on a hub with one joined cluster, with and without Tenants.
+A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but for what is listed here. It has been run on a hub with one joined cluster, with and without Tenants. [Cluster scope](#cluster-scope) and its two hooks need the prototype of the Cluster KEP too, and its `EnableClusterInfrastructure` gate.
 
 **Described here and not built:**
 
@@ -4789,7 +4944,7 @@ A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but fo
 | The [`vela def vet` warning](#open-questions) for a step that reads `context.output` outside its crate | No warning |
 | `Details`, `Retries` and `Cluster` on [`StepStatus`](#fields-worth-adding-to-stepstatus) | The fields aren't in the workflow library |
 
-[Role-based dispatch](#role-based-dispatch), [invoker-chosen identity](#invoker-chosen-identity), [cluster hooks](#hooks-for-clusters) and [Cluster scope](./design/04-cluster-scope.md) are put off on purpose.
+[Role-based dispatch](#role-based-dispatch) and [invoker-chosen identity](#invoker-chosen-identity) are put off on purpose.
 
 ### The switches
 
@@ -4817,6 +4972,8 @@ All three gates are alpha, and off by default.
 | **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
 | **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
 | **A correction already on its way** | An Application in the middle of correcting drift when the first step starts can still finish, and undo what that step does. It takes the two happening within moments of each other |
+| **Clusters with no `SpokeCluster`** | One joined with `vela cluster join` alone is no target, and has no hooks |
+| **Tried only in tests** | A pool's member removed with both the pool's own Operation and the hook. The rest of [removing](#removing-a-cluster) and [upgrading](#upgrading-a-cluster) a cluster has been run on one |
 | **What an attempt records** | not whether it was forced, and a step's attempt has a start and no end |
 | **`runAs.requires`** | 100 single accesses at most, counting each group, resource, name and verb |
 
@@ -4844,7 +5001,7 @@ VelaUX as it is in the prototype, taken against a running hub with one joined cl
 | **Operations** on an Application | the same for one Application, and **Run Operation** |
 | A component's row | runs one on that component, or sees that it is migrating |
 | **An Operation** | reads what it is doing in each cluster, as a list or a graph, with logs, parameters and history. One card on top says what it needs now |
-| **Tenant Settings** and **Addons** | what runs before a removal or an upgrade, what holds one, and how to go on |
+| **Tenant Settings**, **Addons**, **Clusters** and **Rollouts** | what runs before a removal or an upgrade, what holds one, and how to go on |
 
 ### Starting a run
 
@@ -4861,6 +5018,10 @@ VelaUX as it is in the prototype, taken against a running hub with one joined cl
 ### Changes that wait for a run
 
 ![Nine screens: a failed migration, deleting a Tenant, a held Tenant, skipping, and an addon upgrade before, while held and after](./images/collage-4-hooks.png)
+
+### Tenants and clusters that wait for a run
+
+![Six screens: a Tenant held at its version, the platform's list of Tenants that wait, picking a cluster's new version, the cluster held, the rollout it failed in, and a removal that waits](./images/collage-6-clusters.png)
 
 ### Operations a crate ships
 
