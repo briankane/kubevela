@@ -1,0 +1,6 @@
+# The kube-trigger manager, from a prebuilt linux binary named manager.
+# config/manager/deployment.yaml runs /manager with runAsNonRoot, hence the user.
+FROM alpine:3.24
+COPY manager /
+USER 65532
+ENTRYPOINT ["/manager"]

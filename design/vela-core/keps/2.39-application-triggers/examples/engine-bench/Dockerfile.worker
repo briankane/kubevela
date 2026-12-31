@@ -1,0 +1,7 @@
+# A TriggerService worker, from a prebuilt linux binary named kube-trigger
+# (cmd/kubetrigger). The worker template passes arguments only, so the
+# entrypoint is the binary.
+FROM alpine:3.24
+COPY kube-trigger /
+USER 65532
+ENTRYPOINT ["/kube-trigger"]

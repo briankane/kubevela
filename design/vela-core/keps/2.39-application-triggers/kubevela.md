@@ -258,7 +258,25 @@ From `appTriggers.firing`, once per firing the engine records:
 
 ### Messages
 
-Admission returns `field.ErrorList` entries rendered as `<path>: <type>: <message>`. Exact messages:
+Admission joins its `field.ErrorList` with `mergeErrors` (`pkg/webhook/core.oam.dev/v1beta1/application/validating_handler.go`
+@ 9aeec8d37), one numbered line per error, field and detail only, and appends the request's UID:
+
+```go
+fmt.Fprintf(&s, "\n  %d) %q: %s.", i+1, err.Field, err.Detail)
+// then: admission.Errored(http.StatusBadRequest, fmt.Errorf("%w (requestUID=%s)", mergedErr, req.UID))
+```
+
+So `kubectl apply` of a Deployment watch prints, in full:
+
+```text
+Error from server: error when creating "app.yaml": admission webhook "validating.core.oam.dev.v1beta1.applications" denied the request:
+  1) "spec.triggers[0].source.properties.kind": a trigger in this namespace may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config, core.oam.dev/v1beta1/Application only; Configs of the vela-core-trigger-kinds ConfigTemplate set them. (requestUID=<uid>)
+```
+
+The same error in `status.triggers[].message` (a refusal `Build` finds at reconcile) is `field.Error.Error()`, the
+long form: `spec.triggers[0].source.properties.kind: Invalid value: "apps/v1/Deployment": a trigger in this namespace may watch ...`.
+
+The details, by field:
 
 | Where | Message |
 |---|---|
@@ -276,15 +294,21 @@ Admission returns `field.ErrorList` entries rendered as `<path>: <type>: <messag
 | `...action.properties` | `must be an object`; the closed `parameter`'s CUE error, such as `field not allowed` |
 | `...concurrency` | `rollback runs one at a time: use Forbid` |
 | `spec.<surface>` read | `the application has no trigger named "<name>"`; `trigger "<name>" has a <type> source, which records nothing to read; a TriggerDefinition's output does`; `a <type> trigger records <fields>`; `read a field of one trigger, such as triggers.<name>.version` |
-| `...source.properties` | `a trigger's properties are resolved before it runs, so they cannot read triggers`; `trigger <name> reads a source that waits on it (<a -> b -> a>), so neither would ever resolve` |
+| `...source.properties` | `a trigger's properties are resolved before it runs, so they cannot read triggers` (field `triggers.<first read>`) |
+| `spec.triggers[i]` (loop) | `trigger <name> reads a source that waits on it (<loop>), so neither would ever resolve`, where `<loop>` is `strings.Join(loop, " -> ")` starting and ending at the trigger, so `(follow -> follow)` for one trigger and one source |
+| `...action.type`, not a DNS-1123 subdomain | `field.Invalid` with `validation.IsDNS1123Subdomain`'s messages joined by `"; "`, such as `a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')`. Only ActionDefinition types are checked so; a source type is a name looked up as is |
+| `spec.triggers[i]`, a negative `debounce` or `cooldown` | `trigger <name>: debounce and cooldown cannot be negative` (the engine's `Check`, wrapped as `field.Invalid(path, name, err.Error())`, like every `Check` error: `trigger <name> needs an action`, `trigger <name>: filter: <err>`, `trigger <name>: schedule: <err>`) |
+| `debounce`/`cooldown` that is not a duration | never reaches the validator: the CRD types them as strings and the webhook's decode into `metav1.Duration` fails, `failed to decode: time: invalid duration "<v>" (requestUID=<uid>)` |
 
 Runtime messages in `status.triggers[].message` or `history[].message`:
 
 | Message | When |
 |---|---|
 | `waiting for its properties to resolve` / `waiting for its properties to resolve: <err>` | expressions in source properties not answered yet |
-| `the last poll failed: <err>` | a poll errored |
-| `registry "<r>" does not grant namespace "<ns>": add it to the registry's namespaces` | registry grant missing |
+| `the last poll failed: <err>` | a poll errored; `observed` keeps what the last good poll found |
+| `the last poll failed: ...registry "<r>" does not grant namespace "<ns>": add it to the registry's namespaces` | registry grant missing: a poll error, wrapped by the provider call |
+| `waiting for trigger <n> to find something` | a component, trait, source or step reads a trigger that has found nothing yet (`ComponentReadNotReady`, so it waits) |
+| `policy "<policy>": waiting for trigger <n> to find something` | a policy reads it: the parse fails, a `FailedParse` Event and a false `Parsed` condition until the first poll |
 | `cannot watch <resource> in cluster <c>: <err>` | the watch's list or watch call is refused, such as RBAC |
 | `the last firing was still running` | `Forbid` drop |
 | `cooling down until <RFC3339>` | cooldown drop |
@@ -295,6 +319,12 @@ Runtime messages in `status.triggers[].message` or `history[].message`:
 | `the Application has no app.oam.dev/publishVersion to update`; `app.oam.dev/publishVersion "<v>" is not an integer to add one to: give the trigger a version`; `version rendered empty for this event` | `update-revision` |
 | `component "<c>" runs no Deployment, StatefulSet or DaemonSet in the current revision`; `restart <Kind> <name> in cluster <c>: <err>` | `restart-component` |
 | `the workflow has not run yet` | `restart-step` before any run |
+| `failed to find previous succeeded revision for application <ns>/<name>` | `rollback` with no earlier succeeded revision carrying a publishVersion |
+
+One trigger shows one message. `Status` takes the first that applies, never joining them: a `Build` refusal
+(`field.Error.Error()`); else what its properties wait on (and `observed` from the stored status); else the engine's,
+which is `LastError` overwritten by the engine's waiting text when there is one (`cannot watch ...`, `the last poll
+failed: ...`).
 
 ## Flows
 
@@ -387,10 +417,74 @@ sequenceDiagram
 8. `engine.Check(t)` runs the engine's own validation (filter compiles, schedule parses).
 9. A suspended trigger is checked and left out of the engine.
 
+The types and signatures, `pkg/apptrigger` @ 9aeec8d37:
+
+```go
+type NewAction func(v1beta1.ApplicationTriggerAction) (engine.Action, error)
+
+type Settings struct {
+	Kinds   []schema.GroupVersionKind // a resource-watcher may name these, as KindsIn gives them
+	Sources Sources                   // builds TriggerDefinition sources; nil refuses them
+}
+
+// Secret, ConfigMap, Config and Application; Sources nil.
+func DefaultSettings() Settings
+
+type Resolution struct {
+	For        []byte                // the properties as written that this answers
+	Properties *runtime.RawExtension // the answered properties; nil while Waiting
+	Waiting    string                // what the trigger waits on
+}
+type Resolutions map[string]Resolution // by trigger name
+
+type Built struct {
+	Triggers []engine.Trigger
+	Refused  map[int]*field.Error // by index in spec.triggers
+	Waiting  map[int]string
+}
+func (b Built) Errors() field.ErrorList // the refusals in spec order
+
+func Build(ctx context.Context, app *v1beta1.Application, s Settings, newAction NewAction, resolved Resolutions) Built
+func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, b Built) []common.ApplicationTriggerStatus
+func KindsIn(ctx context.Context, cli client.Reader, mapper meta.RESTMapper, namespace string) ([]schema.GroupVersionKind, error)
+func Scope(app *v1beta1.Application) map[string]interface{}
+
+type Sources interface {
+	Source(ctx context.Context, app *v1beta1.Application, typ string, props *runtime.RawExtension) (engine.Source, engine.Shaper, error)
+	Schema(ctx context.Context, typ string) (fields []string, declared bool, err error)
+}
+```
+
 The engine's `Sync` diffs against what the owner had. A trigger whose `Source` is deep-equal keeps its watch, poll or
 schedule and takes the new filter and action in place; a changed source stops the old one and starts a new one. A new
 trigger starts from `Recorded`, the status the Application last wrote. Removing an Application, it going terminating,
 or another controller taking it calls `engine.Remove`, and with its last subscriber gone an informer or poll stops.
+
+### Triggers and revisions
+
+`spec.triggers` is part of the ApplicationRevision, its hash and its comparison. Nothing on the branch leaves it out:
+
+| Code (upstream, unchanged on the branch) | What it takes |
+|---|---|
+| `gatherRevisionSpec` (`pkg/controller/core.oam.dev/v1beta1/application/revision.go`) | `copiedApp := h.app.DeepCopy()`, status cleared, stored as `appRev.Spec.Application` |
+| `ComputeAppRevisionHash` (same file) | `utils.ComputeSpecHash(appRevision.Spec.Application.Spec)`, the whole spec |
+| `deepEqualAppSpec`, used by `currentAppRevIsNew` | `apiequality.Semantic.DeepEqual(oldSpec, newSpec)`, the whole spec |
+| the restart gate in `workflow.go` | `desiredRev` is the current revision's name, or `app.oam.dev/publishVersion` when that is set; the workflow restarts when it differs from `status.workflow.appRevision` |
+
+So, as built:
+
+| Change | No `publishVersion` | With `publishVersion` |
+|---|---|---|
+| add, edit or remove a trigger | a new revision `<app>-vN`; the workflow restarts and components are applied again | a new revision; the workflow does not restart until the publishVersion changes |
+| `suspend` true or false (by hand, `vela trigger suspend\|resume`, `apptrigger.SetSuspended`) | the same: **a new revision and a workflow restart** | a new revision, no restart |
+| `restart-workflow`, `update-revision`, pause or resume fired by a trigger | they write status, an annotation or a label, never the spec, so none of these is a trigger edit | |
+
+`rollback` (`appWorkflowOperator.Rollback`) sets `app.Spec = rev.Spec.Application.Spec` of the last succeeded revision
+with a publishVersion, so it restores that revision's triggers too: a trigger added since goes, and one changed since
+returns to how it was, at the next sync. Without a publishVersion it puts back the latest revision's spec, which
+admission never lets a trigger reach (`rollback` needs a publishVersion).
+
+That a suspend restarts the workflow is a bug, not a design: see Open.
 
 ### Trigger properties reading `$(source...)` and `$(context...)`
 
@@ -504,13 +598,15 @@ v, err := ActionCompiler.Get().CompileStringWithOptions(ctx, template, opts...)
 |---|---|
 | Which definitions | ActionDefinitions in `vela-system` only, by `action.type` |
 | When read | at every firing: a changed template applies from the next event; no cache, no watch |
+| `$( )` in `action.properties` | kube-trigger's `pkg/expression`: kubevela/pkg's CEL engine with one root, `context` (the same event context a filter sees), planned once per action and rendered per event. It is not vela-core's expression resolver, so it needs neither `EnableCelExpressions` nor `app.oam.dev/cel-expressions`; `source`, `triggers` and the render `context` are not readable there. A property that holds an expression is not checked against `parameter` at admission, only at each firing |
+| `filter` | CEL when it is exactly one `$( )` expression with only space around it (same engine, root `context`; it must return a bool, and reading a missing field is an error, `has()` tests for one), else CUE; compiled once by the engine at `Sync`. Neither gate nor annotation applies |
 | Template's `context` | the engine's event context (`sourceType`, `event`, `data`, `timestamp`, `changed` and `old` for an update, `output`) plus `appName` and `namespace` |
 | Identity | `vela/kube` calls go through the uncached client with the Application's identity on the context (`auth.ContextWithUserInfo`), so under authentication they run as its recorded user; with authentication off they run as the controller, still bounded |
 | Namespace bound | `vela/kube` (`#Apply`, `#Get`, `#List`, `#Patch`) reaches the hub only, namespaced kinds only, the Application's namespace only; an empty namespace becomes it |
 | `#Apply` | server-side apply, field owner `vela-trigger`, `ForceOwnership` |
 | `#List` | at most 1000 objects, else `more than 1000 <Kind> objects: narrow it with matchingLabels` |
 | `vela/application` | acts on the firing Application only, as the controller (`request.WithUser(ctx, nil)`), as `vela workflow` does, since a rollback writes revisions and trackers the Application's identity may not reach |
-| Other packages | `vela/notify`, guarded `vela/http`, `base64`, `ext`, `util`, plus the `Package`s in `vela-system`, loaded with the workflow compiler's rules (`velacuex.LoadExternalPackages`: no Tenant Package, no shadowing a built-in, provider calls through the outbound HTTP guard). A Package's provider is called by vela-core, so the namespace bound holds for `vela/kube` only |
+| Other packages | `vela/notify`, `vela/http` (guarded: no loopback or cluster-internal addresses), `vela/base64`, `vela/cue` (kubevela/pkg's CUE helpers; no package is called `ext`), `vela/util`, plus the `Package`s in `vela-system`, loaded with the workflow compiler's rules (`velacuex.LoadExternalPackages`: no Tenant Package, no shadowing a built-in, provider calls through the outbound HTTP guard). A Package's provider is called by vela-core, so the namespace bound holds for `vela/kube` only |
 
 `vela/application`'s calls map to Go actions in `pkg/apptrigger` (`action_application.go`):
 
@@ -520,7 +616,30 @@ v, err := ActionCompiler.Get().CompileStringWithOptions(ctx, template, opts...)
 | `#UpdateRevision` | `UpdateRevision` | `app.oam.dev/publishVersion`, optimistic lock, retried on conflict; equal version writes nothing |
 | `#RestartComponent` | `RestartComponent` | `kubectl.kubernetes.io/restartedAt` on the component's Deployments, StatefulSets, DaemonSets from the current ResourceTracker, every cluster, as the Application |
 | `#PauseReconciliation`, `#ResumeReconciliation` | `Reconciliation` / `SetPaused` | `controller.core.oam.dev/pause`, optimistic lock |
-| `#Suspend`, `#Resume`, `#Terminate`, `#RestartStep`, `#Rollback` | `WorkflowAction` over `operation.TriggerOperator` | what `vela workflow` writes; nothing when there is nothing to act on (suspend a finished workflow) |
+| `#Suspend`, `#Resume`, `#Terminate`, `#RestartStep`, `#Rollback` | `WorkflowAction` over `operation.TriggerOperator` | what `vela workflow` writes; see below for when there is nothing to act on |
+
+`operation.TriggerOperator` (`pkg/workflow/operation/trigger.go` @ 9aeec8d37) implements `apptrigger.WorkflowOperator`:
+
+```go
+type WorkflowOperation struct {
+	Type string // suspend, resume, terminate, restart-step, rollback
+	Step string // restart-step's step; suspend and resume take one too
+}
+type WorkflowOperator interface {
+	Operate(ctx context.Context, app *v1beta1.Application, action WorkflowOperation) error
+}
+```
+
+With `running := wf != nil && !wf.Finished && !wf.Terminated`:
+
+| Operation | Nothing to act on (returns nil, writes nothing) | Otherwise | Errors |
+|---|---|---|---|
+| `suspend` | `!running`, or already suspended | suspends, or the step | the step operator's: `the workflow in application is not running` |
+| `resume` | no workflow status, or terminated | resumes, or the step | the step operator's |
+| `terminate` | `!running` | terminates | |
+| `restart-step` | never | restarts from the step | `the workflow has not run yet` with no workflow status; `step can not be empty` |
+| `rollback` | never: always calls `Rollback` | sets the spec to the last succeeded revision's | `can not rollback a running workflow`, `failed to find previous succeeded revision for application <ns>/<name>`, `cannot find resource tracker for previous revision <rev>, unable to rollback`, `previous revision <rev> is being recycled, unable to rollback` |
+| anything else | | | `<type> is not a workflow action` |
 
 ### A TriggerDefinition's run
 
@@ -539,9 +658,11 @@ authentication `velaconfig.WithConsumerUser` with the Application's user, and th
 (`#Get`, `#List` only). A poll is shared by key: type, namespace, properties (sorted JSON) and, under authentication, the
 user and sorted groups, since what a template may read depends on all four. The template is built once per trigger and
 each event filled into it (`FillPath("context", ...)`), and rebuilt when the definition's text changes or every 1000
-events (`rebuildEvery`), since a CUE context keeps every field name it sees. `TriggerPackages()` is: `vela/kube` (reads),
-`vela/registry`, `vela/config`, guarded `vela/http`, `vela/semver`, `vela/prometheus`, `vela/cluster`, `base64`, `ext`,
-`util`, plus the `vela-system` Packages. Their catalogue is the definitions part's.
+events (`rebuildEvery`), since a CUE context keeps every field name it sees. `TriggerPackages()` is, by import path: `vela/kube`
+(`#Get`, `#List`), `vela/registry`, `vela/velaconfig` (`#Read`), `vela/http` (the source variant, `guardedhttp.SourcePackage`,
+refusing methods that change what they call), `vela/semver`, `vela/prometheus`, `vela/cluster` (`#Health`),
+`vela/base64`, `vela/cue`, `vela/util`, plus the `vela-system` Packages. An internal package's import path is
+`vela/<name>` (`cuexruntime.VelaPrefix`); there is no `vela/config` and no bare `ext`. Their catalogue is the definitions part's.
 
 `Schema(typ)` compiles the template with `context: _` and `parameter: _` and lists the fields of `schema`, so admission
 can check reads.
@@ -558,7 +679,10 @@ enqueue a reconcile.
 
 ### Paused Applications
 
-`Reconcile` returns at `ctrlrec.IsPaused(app)` before the trigger hook. So:
+`Reconcile` returns at `ctrlrec.IsPaused(app)` (`application_controller.go:190` @ 9aeec8d37) before the trigger hook
+(`:208`). The status writer (`pkg/controller/core.oam.dev/v1beta1/application/triggers.go`) has no pause check: the
+engine's `OnChange` calls `markPending` (`:113`), the ticker started at `:295` calls `writeStatus` (`:308`), and
+`writeStatus` (`:321`) ends in `t.cli.Status().Patch` (`:339`). So:
 
 - triggers already in the engine keep firing, and their actions run (a `resume-reconciliation` schedule can let a paused
   Application go again);
@@ -600,11 +724,33 @@ flowchart TD
 **A component that reads a trigger is applied on every run.** `readsTriggers(comp)` is true when the component or its
 traits read `triggers`, or any policy reads `triggers`, or the component reads a source while any of the Application's
 sources reads `triggers`. Such a render is marked `WithTriggerReader`; `componentReadsRequestRedispatch` then sends it to
-apply on every workflow run, and an explicit `deploy` step's health check (`deployHealthCheck`) returns not-healthy for
-it so it is applied rather than skipped. An unchanged render is not rewritten, since its render hash matches. Only
+apply on every workflow run, and an explicit `deploy` step's health check returns not-healthy for it so it is applied
+rather than skipped. An unchanged render is not rewritten, since its render hash matches. Only
 readers get the scope in their render; the rest are skipped while healthy and unchanged as before.
 
-`pkg/controller/core.oam.dev/v1beta1/application/generator.go` @ 9aeec8d37:
+The skip is upstream's: `applyComponents` in `pkg/workflow/providers/multicluster/deploy.go` (and its copy under
+`providers/legacy/multicluster/`) health-checks every task first, and a task found healthy is never applied:
+
+```go
+// pkg/workflow/providers/multicluster/deploy.go, upstream master 65a913f2b, unchanged on the branch
+healthy, _, output, outputs, err := healthCheck(ctx, task.component, nil, task.placement.Cluster, task.placement.Namespace)
+...
+for _, task := range tasks {
+	if healthy, ok := taskHealthyMap[task.key()]; healthy && ok {
+		continue
+	}
+```
+
+The branch changes what that `healthCheck` is, in `GenerateApplicationSteps`
+(`pkg/controller/core.oam.dev/v1beta1/application/generator.go`):
+
+```diff
+-		ComponentHealthCheck: h.checkComponentHealth(appParser, af),
++		ComponentHealthCheck: h.deployHealthCheck(appParser, af),
+```
+
+`deployHealthCheck` is new on the branch (683b3185f, `Feat: read triggers in sources, workflow steps and every policy`): the same check with
+`applyReaders` true, which answers not-healthy for a reader. `pkg/controller/core.oam.dev/v1beta1/application/generator.go` @ 9aeec8d37:
 
 ```go
 h.renderAsRequester(ctx, wl)
@@ -630,6 +776,10 @@ flowchart TD
 
 1. **Permissions** (only with `ValidateDefinitionPermissions` on): a SubjectAccessReview per trigger for `get` on
    `actiondefinitions.core.oam.dev/<type>` in `vela-system` as the requester. A refusal returns only the refusals.
+   The source's TriggerDefinition is not checked: `validateTriggerPermissions` asks about the action alone. That is a
+   gap, not a rule: a TriggerDefinition's template runs as vela-core with `vela/http`, `vela/prometheus` and the
+   registries, which is the reason the gate checks other definitions, so it should ask `get` on
+   `triggerdefinitions.core.oam.dev/<type>` too (Open).
 2. **Expressions** (in `validateSources`, with expressions enabled for the Application): each trigger's source
    properties are planned on the `trigger` surface; then `ValidateReads` checks every `triggers.<name>.<field>` read in
    components and traits, sources, policies and workflow steps and sub-steps against the trigger list and each
@@ -670,13 +820,13 @@ On update, problems already in the stored Application pass when the spec is unch
 
 | With | Seam | Rule |
 |---|---|---|
-| kube-trigger engine (`pkg/engine`) | `engine.New`, `Sync(owner, triggers)`, `Remove`, `Status`, `Check`, `Evaluate`, `Options.OnChange`/`OnFiring`, `Trigger.Recorded`, `Shaper` | the engine knows nothing of Applications; vela-core is the only writer of status |
+| kube-trigger engine (`pkg/engine`) | `engine.New`, `Sync(owner, triggers)`, `Remove`, `Status`, `Check`, `Evaluate`, `Options.OnChange`/`OnFiring`, `Trigger.Recorded`, `Shaper`, `PollSource`/`PollResult` | the engine knows nothing of Applications; vela-core is the only writer of status. vela-core never calls `Engine.Emit` and builds no `OwnerSource`: `app-event` is a watch TriggerDefinition on the Application itself, and `PollResult.Allows` is left nil, since the poll key holds the namespace and a grant is checked inside the poll |
 | kube-trigger `pkg/definition` | `LoadAction`, `LoadTrigger`, `Namespace = "vela-system"`, `api/core/v1alpha1` types and CRDs | both kinds read from `vela-system` only |
 | KEP-2.16 sources | `ResolveSourceExpressions` on the `trigger` surface; `triggers` root offered to sources | trigger properties may read sources; sources may read triggers; no loop |
 | KEP-2.15 operations | none yet | actions become Operations in a follow-up once #7610 merges; the shipped actions stay as shorthand |
 | KEP-2.37 access | the Application's identity for actions and template Config reads | spokes, when built, go through cluster-gateway as the project |
 | `vela workflow` operator | `operation.TriggerOperator` via `application.NewTriggerOperator` | the same operations a person runs |
-| Addon and crate registries | `component.Registry.Namespaces`, `CheckUsableFrom` | a registry is usable from a namespace only if granted |
+| Addon and crate registries | `component.Registry.Namespaces`, `CheckUsableFrom` (from `RegistryLister.get`, `pkg/apptrigger/registry_lister.go`) | a registry is usable from a namespace only if granted. A refusal is the provider call's error, so the poll fails: the trigger shows `the last poll failed: ...does not grant namespace...`, keeps any `observed` it had, and never fires; a grant added later is seen at the next poll |
 | Cluster metrics manager | `multicluster.ClustersHealth`, `vela/cluster.#Health` | in-memory record, restarts with vela-core |
 
 ## Dependencies
@@ -780,266 +930,29 @@ Both swap for upstream versions once those merge. `pkg/utils/common` adds `trigg
 
 ### Live scenario
 
-A k3d cluster, the chart from this branch, image built from `cmd/core/main.go` for the node's arch. It proves, on a real
-API server: the allowlist and its ConfigTemplate, one shared watch, the filter on changed data, history and Events,
-schedules, `update-revision`, workflow actions, registry polls with grants, `$(triggers...)` on every surface and
-source-driven trigger properties. Last full run of the original harness: 26/26; the broader shipped-definitions run on
-9aeec8d37 with authentication on: 92 ok (its one FAIL was the script expecting 20 TriggerDefinitions, 19 is right).
-Manifests below use the API as it stands at 9aeec8d37 (`app-event` replaces the removed `application` source; `step` and
-`version` are action properties).
-
-**Up.**
+[`examples/vela-core-e2e.sh`](examples/vela-core-e2e.sh) runs it end to end on k3d, with the in-cluster registries in
+[`examples/vela-core-registries.yaml`](examples/vela-core-registries.yaml) (nginx serving an `index.yaml` the script
+writes, `registry:2.8.3`, and a git daemon on `alpine/git` with a bare `config.git`). Every Application it applies is
+inline in the script, in the API as it stands at 9aeec8d37.
 
 ```bash
-k3d cluster create kt-e2e --no-lb --k3s-arg '--disable=traefik@server:0' --wait
-k3d image import -c kt-e2e kt-e2e/vela-core:triggers
-helm upgrade --install kubevela charts/vela-core -n vela-system --create-namespace --wait --timeout 10m \
-  --set image.repository=kt-e2e/vela-core --set image.tag=triggers --set image.pullPolicy=IfNotPresent \
-  --set multicluster.enabled=false \
-  --set featureGates.enableApplicationTriggers=true --set featureGates.enableCelExpressions=true
+export KUBEVELA=<a kubevela checkout of feat/application-triggers>
+examples/vela-core-e2e.sh all     # image (docker build of the repo's Dockerfile), up (k3d + chart with both gates), test
+examples/vela-core-e2e.sh down
 ```
 
-Check both gates appear in the Deployment's args. Create namespaces `shop` and `billing`, each with Secret `db-creds`
-(`password=start`).
-
-**1. Allowlist.** Apply in `shop`; expect a refusal containing
-`a trigger in this namespace may watch v1/Secret, v1/ConfigMap, config.oam.dev/v1alpha1/Config, core.oam.dev/v1beta1/Application only`:
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: Application
-metadata: {name: refused, namespace: shop}
-spec:
-  components: [{name: cm, type: k8s-objects, properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: refused}}]}}]
-  triggers:
-    - name: on-deploy
-      source: {type: resource-watcher, properties: {apiVersion: apps/v1, kind: Deployment}}
-      action: {type: restart-workflow}
-```
-
-Then a Config in `vela-system` allowing Secret, ConfigMap and Deployment; the same Application (named `on-deploy`) is
-admitted in `billing`. A Config in `shop` listing Secret and ConfigMap only; it is refused in `shop` with
-`may watch v1/Secret, v1/ConfigMap only`. Delete both Configs.
-
-```yaml
-apiVersion: config.oam.dev/v1alpha1
-kind: Config
-metadata: {name: trigger-kinds, namespace: vela-system}
-spec:
-  templateRef: {name: vela-core-trigger-kinds}
-  properties: {kinds: [{apiVersion: v1, kind: Secret}, {apiVersion: v1, kind: ConfigMap}, {apiVersion: apps/v1, kind: Deployment}]}
-```
-
-**2. Shared watch, filter, history.** In each of `shop` and `billing` (name = namespace):
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: Application
-metadata: {name: shop, namespace: shop}
-spec:
-  components: [{name: cm, type: k8s-objects, properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: shop-settings}, data: {a: b}}]}}]
-  triggers:
-    - name: restart-on-secret
-      source: {type: resource-watcher, properties: {apiVersion: v1, kind: Secret, name: db-creds, events: [update]}}
-      filter: context.changed.data != _|_
-      debounce: 2s
-      action: {type: restart-workflow}
-    - name: every-20s
-      source: {type: cronjob, properties: {schedule: "@every 20s"}}
-      suspend: true
-      action: {type: restart-workflow}
-```
-
-| Step | Expect |
+| Step | Proves |
 |---|---|
-| wait for `running` | `status.triggers[*].name` is `restart-on-secret every-20s`; `[1].suspended` is true |
-| vela-core log since start | exactly one `watching /v1, Resource=secrets in cluster local` for both Applications |
-| label `db-creds` in `shop` | `status.workflow.startTime` unchanged after 8s |
-| patch `stringData.password=rotated` | `startTime` changes within 60s; `history[0].result` is `Succeeded`; an Event `TriggerFired` with `trigger restart-on-secret fired`; `lastResult` `Succeeded`; no `app.oam.dev/restart-workflow` annotation; `billing` unchanged |
-| set `billing`'s `spec.triggers[1].suspend` false | `lastFired` and `nextFire` set within 60s |
-| delete both Applications | log `stopped watching /v1, Resource=secrets in cluster local` |
+| allowlist | a Deployment watch is refused with the default kinds named; a `vela-system` Config allowing Deployments admits it in `billing`; `shop`'s own Config narrows it back |
+| watch | two Applications, one `watching /v1, Resource=secrets in cluster local` log line; a label change does not fire (filter `context.changed.data != _\|_`), a data change restarts the workflow once; `history[0].result` `Succeeded`, a `TriggerFired` Event, no restart annotation; the other namespace untouched; unsuspending a schedule fires it with `nextFire`, and makes a new revision; deleting both stops the watch |
+| update-revision | refused without a publishVersion; `version: "$(context.data.data.release)"` sets it from the ConfigMap; an unchanged release writes nothing |
+| workflow actions | a ConfigMap releases a `suspend` step (`resume`, `properties.step`); `app-event` `workflow-suspended` fires `terminate`; an unknown event is refused by the closed enum; `rollback` returns from publishVersion `2` to `1`, spec and all |
+| registries | grants to `billing` in `vela-addon-registry` (Helm, git) and `vela-crate-registry` (plain-HTTP OCI); first polls record without firing; three Applications in `billing` share one `polling helm-repository\|billing\|...` poll; `shop` waits on `the last poll failed: ... does not grant namespace "shop"` and sees nothing; `chart-loop` is refused with `trigger follow reads a source that waits on it (follow -> follow), so neither would ever resolve`; a read of `triggers.nope` is refused; a component, an override policy, a source and a step render `1.0.0`, then `1.1.0` (not `2.0.0`) after the registries move, with no spec edit |
 
-**3. update-revision.** Without a publishVersion, refused with `set app.oam.dev/publishVersion first`. With ConfigMap
-`release` (`release=2026.12.18`, `note=a`) in `billing`:
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: Application
-metadata: {name: pinned, namespace: billing, annotations: {app.oam.dev/publishVersion: "2026.12.18"}}
-spec:
-  components: [{name: cm, type: k8s-objects, properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: pinned}}]}}]
-  triggers:
-    - name: new-revision
-      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: release, events: [update]}}
-      debounce: 2s
-      action: {type: update-revision, properties: {version: "$(context.data.data.release)"}}
-```
-
-Patching `note` leaves publishVersion and `status.latestRevision.name` alone; patching `release=2026.12.19` sets
-publishVersion to it and makes a new revision.
-
-**4. Workflow actions.** An approval gate, ConfigMap `approval` (`approved=no`):
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: Application
-metadata: {name: gated, namespace: billing}
-spec:
-  components: [{name: cm, type: k8s-objects, properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: gated}}]}}]
-  workflow:
-    steps:
-      - {name: approve, type: suspend}
-      - {name: deploy, type: apply-component, properties: {component: cm}}
-  triggers:
-    - name: approved
-      source: {type: resource-watcher, properties: {apiVersion: v1, kind: ConfigMap, name: approval, events: [update]}}
-      filter: context.data.data.approved == "yes"
-      debounce: 1s
-      action: {type: resume, properties: {step: approve}}
-```
-
-It waits at `workflowSuspending`; a `note` patch leaves it there; `approved=yes` takes it to `running` and ConfigMap
-`gated` exists. Then an Application whose only step is `{name: hold, type: suspend}` with
-`source: {type: app-event, properties: {events: [workflow-suspended]}}` and `action: {type: terminate}` reaches
-`workflowTerminated` with `lastResult` `Succeeded`; changing `events` to `[suspended]` is refused by the closed enum.
-Rollback: `undo` at publishVersion `"1"` reaches `running`; re-applied at `"2"` with a `hold` suspend step and the trigger
-`{source: {type: app-event, properties: {events: [workflow-suspended]}}, action: {type: rollback}}`, it returns to
-publishVersion `1`, `running`, and `spec.workflow` empty.
-
-**5. Registries.** Apply the in-cluster registries, wait for each Service to resolve in the cluster (CoreDNS lags a new
-Service, and a first poll on "no such host" fails), publish redis `1.0.0` in the Helm index, commit `one` to git, push
-chart `api:1.0.0` to the OCI registry through a port-forward on 15000.
-
-```yaml
-apiVersion: v1
-kind: Namespace
-metadata: {name: kt-registries}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: charts, namespace: kt-registries}
-spec:
-  selector: {matchLabels: {app: charts}}
-  template:
-    metadata: {labels: {app: charts}}
-    spec: {containers: [{name: nginx, image: nginx:1.27-alpine, ports: [{containerPort: 80}]}]}
----
-apiVersion: v1
-kind: Service
-metadata: {name: charts, namespace: kt-registries}
-spec: {selector: {app: charts}, ports: [{port: 80}]}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: oci, namespace: kt-registries}
-spec:
-  selector: {matchLabels: {app: oci}}
-  template:
-    metadata: {labels: {app: oci}}
-    spec: {containers: [{name: registry, image: registry:2.8.3, ports: [{containerPort: 5000}]}]}
----
-apiVersion: v1
-kind: Service
-metadata: {name: oci, namespace: kt-registries}
-spec: {selector: {app: oci}, ports: [{port: 5000}]}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: git, namespace: kt-registries}
-spec:
-  selector: {matchLabels: {app: git}}
-  template:
-    metadata: {labels: {app: git}}
-    spec:
-      containers:
-        - name: git
-          image: alpine/git:2.47.2
-          command: [sh, -c]
-          args:
-            - |
-              apk add --no-cache -q git-daemon && mkdir -p /srv && git init -q --bare -b main /srv/config.git &&
-              git -C /srv/config.git config daemon.uploadpack true &&
-              exec git daemon --reuseaddr --export-all --base-path=/srv /srv
-          ports: [{containerPort: 9418}]
-          readinessProbe: {tcpSocket: {port: 9418}, periodSeconds: 2}
----
-apiVersion: v1
-kind: Service
-metadata: {name: git, namespace: kt-registries}
-spec: {selector: {app: git}, ports: [{port: 9418}]}
-```
-
-Registries, granted to `billing` only. In ConfigMap `vela-addon-registry` (key `registries`, merged with what is there):
-`charts` (`helm.url: http://charts.kt-registries.svc`) and `config` (`git.url: git://git.kt-registries.svc/config`), both
-`namespaces: [billing]`. In `vela-crate-registry`: `images` (`helm.url: http://oci.kt-registries.svc:5000`,
-`namespaces: [billing]`). An `http://` registry is plain-HTTP OCI only from the crate list, which is why the OCI one sits
-there.
-
-Applications in `billing` with one trigger `follow` and `action: {type: restart-workflow}`: `chart-a` and `chart-b`
-(`helm-repository`, `{registry: charts, chart: redis, version: "^1", interval: 1m}`), `image` (`oci`,
-`{registry: images, repository: api, version: "^1", interval: 1m}`), `config` (`git`, `{registry: config, ref: main,
-interval: 1m}`); `chart-shop` the same as `chart-a` in `shop`. Then the readers:
-
-```yaml
-apiVersion: core.oam.dev/v1beta1
-kind: Application
-metadata: {name: follow-all, namespace: billing, annotations: {app.oam.dev/cel-expressions: "true"}}
-spec:
-  sources:
-    - {name: rel, type: configmap-local, properties: {name: 'rel-$(triggers["new-image"].tag)'}}
-  components:
-    - name: by-policy
-      type: k8s-objects
-      properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: by-policy}, data: {v: unset}}]}
-    - name: by-source
-      type: k8s-objects
-      properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: by-source}, data: {v: '$(source.rel.data.note)'}}]}
-  policies:
-    - name: env
-      type: override
-      properties:
-        components:
-          - name: by-policy
-            properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: by-policy}, data: {v: '$(triggers["new-image"].tag)'}}]}
-  workflow:
-    steps:
-      - {name: deploy, type: deploy, properties: {policies: [env]}}
-      - name: by-step
-        type: apply-object
-        properties: {value: {apiVersion: v1, kind: ConfigMap, metadata: {name: by-step, namespace: billing}, data: {v: '$(triggers["new-image"].tag)'}}}
-  triggers:
-    - name: new-image
-      source: {type: oci, properties: {registry: images, repository: api, version: "^1", interval: 1m}}
-      action: {type: restart-workflow}
----
-apiVersion: core.oam.dev/v1beta1
-kind: Application
-metadata: {name: chart-from-source, namespace: billing, annotations: {app.oam.dev/cel-expressions: "true"}}
-spec:
-  sources:
-    - {name: which, type: configmap-local, properties: {name: which-chart}}
-  components: [{name: cm, type: k8s-objects, properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: chart-from-source}}]}}]
-  triggers:
-    - name: follow
-      source: {type: helm-repository, properties: {registry: charts, chart: '$(source.which.data.chart)', version: "^1", interval: 1m}}
-      action: {type: restart-workflow}
-```
-
-with ConfigMaps `rel-1.0.0` (`note=first`), `rel-1.1.0` (`note=second`), `which-chart` (`chart=redis`), plus
-`follow-tag`, a single component rendering `data.image: 'api:$(triggers["new-image"].tag)'` with the same `new-image`
-trigger.
-
-| Step | Expect |
-|---|---|
-| first polls | `observed.version` 1.0.0 (chart-a), `observed.tag` 1.0.0 (image), `observed.commit` set (config), without firing; chart-from-source polls `redis` |
-| `chart-loop`: a source named `chart-$(triggers.follow.version)` read by trigger `follow`'s `chart` | refused: `neither would ever resolve` |
-| log | one `polling helm-repository|...` line for the shared redis `^1` poll |
-| `chart-shop` | `message` contains `does not grant namespace "shop"`, `observed` empty |
-| `follow-tag` | ConfigMap `data.image` is `api:1.0.0`; `$(triggers.nope.tag)` elsewhere is refused with `no trigger named` |
-| `follow-all` | `by-policy`, `by-source`, `by-step` read `1.0.0 first 1.0.0` |
-| publish redis 1.1.0 and 2.0.0, push `api:1.1.0`, commit `two` | `observed` moves to 1.1.0 (not 2.0.0), 1.1.0, the new commit; each workflow restarted; `follow-tag` renders `api:1.1.0` with its spec untouched; `follow-all` reads `1.1.0 second 1.1.0` |
-
-Tear down: delete the Applications, `k3d cluster delete kt-e2e`.
+Not yet run in this form. The harness it was rewritten from passed 26/26 on the API as it was before `app-event` replaced
+the built-in `application` source and `step`/`version` moved into action properties; the broader shipped-definitions run
+on 9aeec8d37 with authentication on passed 92 checks (its one failure was the script expecting 20 TriggerDefinitions; 19
+is right).
 
 ## Decisions
 
@@ -1070,3 +983,9 @@ Tear down: delete the Applications, `k3d cluster delete kt-e2e`.
 7. Spoke watches, deferred to 1.13: topology clusters only, the namespace deployed to there, kinds Configs per cluster,
    through cluster-gateway as the project.
 8. The cluster health record restarts with vela-core, so a `cluster-health` grace period begins afresh.
+9. **Bug: suspending or resuming a trigger restarts the workflow.** `suspend` is in `spec.triggers`, which is hashed into
+   the ApplicationRevision, so toggling it (by hand, `vela trigger suspend`, VelaUX) cuts a new revision, and without a
+   publishVersion the workflow restarts and every component is applied again. Any trigger edit does the same. The fix
+   is to leave `spec.triggers` out of the revision's hash and comparison (the engine syncs from the live spec anyway),
+   or at least `suspend`; then decide whether a rollback should still restore an older revision's triggers.
+10. `ValidateDefinitionPermissions` checks `get` on the ActionDefinition only, not the source's TriggerDefinition.

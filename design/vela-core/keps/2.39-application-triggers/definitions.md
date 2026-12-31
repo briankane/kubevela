@@ -218,6 +218,36 @@ All 19 are in `vela-templates/definitions/triggers/`. "Kind" says whether the ki
 `vela-core-trigger-kinds` Config (and vela-core given `list`/`watch`), beyond the defaults: Secret, ConfigMap,
 Config and Application.
 
+Every installed definition is copied verbatim, `+usage` texts and annotations included, into
+[examples/definitions/triggers/](examples/definitions/triggers/) and [examples/definitions/actions/](examples/definitions/actions/).
+Those files are the specification; the tables and notes below explain them.
+
+Each definition's `definition.oam.dev/description` annotation is what `vela trigger types` prints:
+
+| Name | `definition.oam.dev/description` |
+|---|---|
+| `addon` | Fires when an addon's versions in a Helm repository or OCI addon registry have a new highest version within a range. |
+| `app-event` | Fires on what happens to an Application, this one or another in the namespace, such as a deploy, a health change or a workflow that fails. |
+| `certificate` | Fires when a cert-manager Certificate in the Application's namespace is issued again and ready. Its kind must be allowed in the vela-core-trigger-kinds ConfigTemplate. |
+| `cluster-event` | Fires when a cluster joins, leaves or has its labels changed, such as to run the workflow again onto the clusters a topology selects. Gives the cluster's name and labels, never its credentials. |
+| `cluster-health` | Fires when a cluster has been unhealthy for a while, and again when it recovers, such as to fail an Application over. Needs vela-core's --enable-cluster-metrics, which probes the clusters. |
+| `component-event` | Fires when a component of an Application, this one or another in the namespace, turns unhealthy or healthy again. |
+| `config` | Fires when a Config in the Application's namespace is created or changed. Records its generation, never its properties. |
+| `configmap` | Fires when a ConfigMap in the Application's namespace is created or its data changes. Records a digest of its data. |
+| `crate` | Fires when a crate's published versions in a crate or addon registry have a new highest version within a range. |
+| `definition-update` | Fires when a definition in vela-system it names gets a new revision, so update-revision can pick it up. The trigger sees the definition's name, type and revision only. DefinitionRevision must be an allowed trigger kind. |
+| `git` | Fires on a new commit to a branch of a git registry, or a new highest tag within a range. |
+| `helm-repository` | Fires when a chart in a Helm repository registry has a new highest version within a range. |
+| `http` | Fires when a URL's response changes, or one field of its JSON. Records a digest of what it compared, not the response. |
+| `job` | Fires when a Job in the Application's namespace succeeds or fails. Its kind must be allowed in the vela-core-trigger-kinds ConfigTemplate. |
+| `metric` | Polls a Prometheus query and fires when its value crosses a threshold, either way; filter on context.data.state to act on one direction. The Prometheus is a Config in vela-system. |
+| `oci` | Fires when an OCI repository has a new highest tag within a range, or when one tag is pushed again. |
+| `pod-restarts` | Fires when a container in a component's pods reaches a number of restarts, such as one in CrashLoopBackOff. Pod must be an allowed trigger kind. |
+| `secret` | Fires when a Secret in the Application's namespace is created or its data changes. Records a digest of its data, never the values. |
+| `workflowrun-event` | Fires when a WorkflowRun in the Application's namespace succeeds, fails, is suspended or is terminated. Its kind must be allowed in the vela-core-trigger-kinds ConfigTemplate. |
+
+What each takes, fires on and records:
+
 | Name | Primitive | Parameters (type, default) | Fires when | `schema` / output |
 |---|---|---|---|---|
 | `helm-repository` | poll | `registry` string; `chart` string; `version?` semver range, unset is the highest release; `interval?` 5m | the highest chart version in range changes | `registry`, `chart`, `version` |
@@ -259,12 +289,109 @@ What each watch declares in `changes`, so other updates cost nothing:
 | `cluster-event` | `metadata.labels` | create, update, delete |
 | `definition-update` | none | create |
 
-Refusals the templates carry themselves (each is a CUE conflict carrying the sentence, so it is the trigger's
-admission error): `git follows a branch or a version range over its tags, not both`, `a path is followed on a branch,
-not over tags`, `<registry> has no branch "<b>"`, `oci follows one tag or a version range, not both`, `metric needs a
-threshold: above or below`, `metric takes one threshold, above or below, not both`, `pod-restarts needs a component
-or matchingLabels`, and once polled, `cluster-health needs vela-core's --enable-cluster-metrics, which probes the
-clusters`.
+Refusals the templates carry themselves, each a CUE conflict carrying the sentence (`_x: true & [if bad {"sentence"},
+true][0]`). At admission: `git follows a branch or a version range over its tags, not both`, `a path is followed on a
+branch, not over tags`, `oci follows one tag or a version range, not both`, `metric needs a threshold: above or below`,
+`metric takes one threshold, above or below, not both`, `pod-restarts needs a component or matchingLabels`. Once
+polled, so as the trigger's message: `<registry> has no branch "<b>"` and `cluster-health needs vela-core's
+--enable-cluster-metrics, which probes the clusters`.
+
+Five refuse an empty list by constraint, not by a guard sentence, so the message is CUE's own:
+
+| Source | Field | Constraint | Message (CUE v0.14) |
+|---|---|---|---|
+| `app-event`, `component-event`, `cluster-event`, `workflowrun-event` | `events` | `[_, ...] & [...(<names>)]` | `parameter.events: incompatible list lengths (0 and 1)` |
+| `definition-update` | `definitions` | `[...string] & list.MinItems(1)` | `parameter.definitions: invalid value [] (does not satisfy list.MinItems(1)): len(list) < MinItems(1) (0 < 1)` |
+
+`DefinitionSources.Source` validates the whole value before it validates `parameter`, so these come back as CUE
+wrote them, under `spec.triggers[i].source`, not rewritten by `propertiesError`. A name outside an `events` list is
+likewise CUE's disjunction error. `TestAppEvents` checks both are refused, not their text.
+
+### What a rebuild gets wrong, source by source
+
+Each note is read from the template in [examples/definitions/triggers/](examples/definitions/triggers/).
+
+**`helm-repository`, `crate`, `addon`.** One listing call, then `semver.#Highest` with the range when given. Every
+listed version is offered; `#Highest` drops the non-semver ones and, with no range, the prereleases. Output is
+`registry`, the name, and the version as the registry wrote it (a `v` prefix kept).
+
+**`oci`.** With `tag`, only `#Digest` of that tag is called, and `version` is left out of the output. Without it,
+`#Tags`, then `#Highest`, then `#Digest` of the tag chosen: so the trigger fires on a new highest tag and also when
+the chosen tag is pushed again with new content.
+
+**`git`.** Branch mode records `ref` and the branch's head commit; tag mode records `tag`, `version` (both the tag's
+name) and `commit` as the ref listing gives it. A lightweight tag points at its commit; an annotated tag's ref is the
+tag object, and the listing does not peel it, so `commit` is then the tag object's id (see the git refs note under
+[`vela/registry` listings](#vela-registry-listings)). With `path`, `commit` is the newest commit that changed the
+path (empty past the last 100) and `tree` the path's object at the tip, so only a change under the path fires.
+
+**`http`.** One `GET` through guarded `vela/http`. A non-2xx answer is not an error: its `statusCode` and the digest
+of its body are recorded, so a change of status fires. `digest` is `hex(sha256(body))`, or with `field`,
+`hex(sha256(json.Marshal(json.Unmarshal(body)[field])))`. A body that is not JSON, or one without `field`, makes the
+poll fail with CUE's error, which becomes the trigger's message. No test covers `http`. Reading the CUE (and checking
+the same expressions with the `cue` CLI), `field` with no response yet evaluates `json.Unmarshal("")`, so a trigger
+that sets `field` is likely refused at admission with `error in call to encoding/json.Unmarshal: json: invalid JSON`
+(see [Open](#open)).
+
+**`config`.** Fires on create, or on an update whose merge patch touches `spec`. `generation` is
+`"\(metadata.generation)"`, a string. The properties are never read.
+
+**`secret`.** The watch's cache holds each value of `data` as `sha256:` and the hex of the first 8 bytes of the
+sha256 of the base64 string (`stringData` dropped), unless the engine keeps Secret data. `digest` is
+`hex(sha256(json.Marshal(data)))` over those hashed values, so it moves with the data and says nothing of it. A
+Secret with no `data` digests `{}`. Fires on create, or on an update changing `data`.
+
+**`configmap`.** `digest` is `hex(sha256(json.Marshal({data: <data or {}>, binaryData: <binaryData or {}>})))`,
+both keys always present. Fires on create, or on an update changing either.
+
+**`app-event`, `component-event`.** In full [below](#a-watch-app-event). `component-event` keys each copy by
+`<name>/<cluster or "local">/<namespace or "">`, fires only for a key present in both `old` and `data` whose
+`healthy` differs, and puts every turned copy matching `events` in `components`, with `message` when non-empty.
+
+**`job`.** `result` is `Succeeded` when a condition `Complete` is `True`, `Failed` when `Failed` is `True`, else
+`Running`. It fires when `result` is not `Running` and the update changed `status.conditions`, so once.
+`completedAt` is `status.completionTime`, which Kubernetes sets only on success, so it is `""` for a failed Job.
+`name` is the Job's own, since `name` is optional and `matchingLabels` may select many.
+
+**`certificate`.** Fires when `Ready` is `True` and the update changed `status.revision`. `revision` is the revision
+as a string; `notAfter` is `status.notAfter` or `""`.
+
+**`metric`.** `#Query`'s `samples` is an int count. With `samples == 0` the state is `none`; else the first sample's
+value is parsed as a float and the state is `firing` while above `above` (or below `below`), `ok` otherwise. A
+missing series, a crossing and a recovery each change `state`, and each change fires; filter on `context.data.state`.
+
+**`cluster-health`.** `for` is parsed with CUE's `time.ParseDuration` and divided by 1e9 to whole seconds (default
+`2m`, 120). `#Health`'s `seconds` is `now - since` at the poll, `since` being when the cluster last turned. The output
+lists, in name order, each cluster that is in `clusters` (all when unset), carries every `matchingLabels` pair, is
+unhealthy and has been for at least `for`. A cluster is listed only after a poll past its grace, so the trigger fires
+that poll, not on the probe; a recovery drops it from the list and fires again. Before the first call returns (as at
+admission) the template uses `{probing: true, clusters: []}`, so admission does not need the flag.
+
+**`cluster-event`.** A watch of every Secret in vela-system (narrowed by `name`), passing updates that change
+`metadata.labels`. A Secret is a cluster when it carries `cluster.core.oam.dev/cluster-credential-type`. `_now` is
+the labels after (empty on delete), `_was` the labels before (the object's own on delete, `old`'s on update).
+`selected` before and after is "is a cluster, and carries every `matchingLabels` pair". The event is `joined` on
+create, `left` on delete, `labels-changed` on update. It fires when the event is asked for and: on create, selected
+now; on delete, selected before; on update, selected before or now. So a cluster relabelled out of the selector fires
+`labels-changed` with `selected: false`. The output's `labels` (after, or before on delete) leave out the credential
+label; the Secret's data never reaches the filter, since the watch is hidden.
+
+**`pod-restarts`.** The watch's `matchingLabels` is `app.oam.dev/name: <this Application>` and
+`app.oam.dev/component: <component>` when `component` is set, merged with `matchingLabels` when given. Containers and
+init containers are one list. A container counts when its `restartCount >= restarts` and its count in `old` (by
+container name, 0 when absent) was below, so each container fires once as it reaches the count, never again while it
+keeps restarting. One event reports the first such container only. `reason` is `state.waiting.reason`, else
+`lastState.terminated.reason`, else `""`.
+
+**`definition-update`.** A watch of DefinitionRevision creates in vela-system, every one of them evaluated (no
+`changes`, no name). It reads `spec.definitionType` (`Component`, `Trait`, `Policy`, `WorkflowStep`, `Source`) and the
+name from `spec.<componentDefinition | traitDefinition | policyDefinition | workflowStepDefinition |
+sourceDefinition>.metadata.name`, and `spec.revision` (an int). Any other type gives the name `""`, which never
+matches. It fires when the name is in `definitions`; the output is `name`, `type`, `revision`, and the watch is hidden.
+
+**`workflowrun-event`.** Maps `succeeded`, `failed`, `suspended`, `terminated` to the phases `succeeded`, `failed`,
+`suspending`, `terminated`, and fires when `status.status` moved into one named in `events`. `message` is
+`status.message` when non-empty.
 
 ### A watch: `app-event`
 
@@ -493,7 +620,38 @@ schedule: {schedule: parameter.at, if parameter.zone != _|_ {timeZone: parameter
 
 All 13 are in `vela-templates/definitions/actions/`. Ten are one call of `vela/application` with a closed
 `parameter` of the same name (`TestEveryInstalledActionHasItsDefinition` holds the list to `actionTypes` plus the
-three others).
+three others). Each is copied verbatim into [examples/definitions/actions/](examples/definitions/actions/). The
+ten one-call templates all have this shape, differing only in the import's function and the `parameter`:
+
+```cue
+// vela-templates/definitions/actions/restart-step.yaml @ 9aeec8d37
+import "vela/application"
+
+parameter: close({
+  // +usage=The step to run again
+  step: string
+})
+
+restart_step: application.#RestartStep & {$params: parameter}
+```
+
+Their `definition.oam.dev/description`, as `vela trigger actions` prints it:
+
+| Name | `definition.oam.dev/description` |
+|---|---|
+| `notify-slack` | Posts a message to Slack through an incoming webhook whose URL a Config in the Application's namespace holds. |
+| `notify-webhook` | POSTs a JSON object to the URL a Config in the Application's namespace holds, with the Config's headers. The body defaults to the Application and the event. |
+| `pause-reconciliation` | Stops the controller reconciling the Application. Its triggers keep firing. |
+| `restart-component` | Rolls the pods of one component's Deployments, StatefulSets and DaemonSets in every cluster it runs in, as kubectl rollout restart does. |
+| `restart-step` | Runs one step of the Application's workflow again, and the steps after it. |
+| `restart-workflow` | Runs the Application's workflow again on its current revision. |
+| `resume-reconciliation` | Lets the controller reconcile the Application again. |
+| `resume` | Resumes the Application's suspended workflow, or one suspended step. |
+| `rollback` | Takes the Application back to the last revision that succeeded. |
+| `run-workflowrun` | Starts a WorkflowRun of a Workflow in the Application's namespace. Needs the vela-workflow addon, which runs WorkflowRuns. |
+| `suspend` | Suspends the Application's running workflow, or one of its steps. |
+| `terminate` | Stops the Application's running workflow until the next revision. |
+| `update-revision` | Sets the Application's app.oam.dev/publishVersion, which makes a new revision. |
 
 | Name | Parameters | Does | Call | Defaults and admission |
 |---|---|---|---|---|
@@ -717,6 +875,31 @@ if stamped == 0 {
 The stamp survives the Application's next apply: the apply merges with what it last applied, so a pod template
 annotation it never set is kept.
 
+`#UpdateRevision`'s next version is worked out like this. With no `version`, the whole publishVersion must parse as
+a base-10 int64 (`strconv.ParseInt(current, 10, 64)`) and goes up by one: `41` becomes `42`. Nothing else is bumped:
+not the last number of `v1.2.3`, not `rev-7`; those are refused. With a `version`, it is rendered from the event; a
+number renders without a trailing `.0`, whitespace is trimmed, and an empty result is refused. A result equal to the
+current publishVersion writes nothing.
+
+```go
+// pkg/apptrigger/update_revision.go @ 9aeec8d37
+func (a *UpdateRevision) next(ctx context.Context, current string, ev engine.Event) (string, error) {
+	if a.version == nil {
+		n, err := strconv.ParseInt(current, 10, 64)
+		if err != nil {
+			return "", fmt.Errorf("%s %q is not an integer to add one to: give the trigger a version", oam.AnnotationPublishVersion, current)
+		}
+		return strconv.FormatInt(n+1, 10), nil
+	}
+	rendered, err := a.version.Eval(ctx, ev.Context)
+	...
+	if v = strings.TrimSpace(v); v == "" {
+		return "", fmt.Errorf("version rendered empty for this event")
+	}
+	return v, nil
+}
+```
+
 Errors of the others: `the Application has no app.oam.dev/publishVersion to update`, `app.oam.dev/publishVersion
 "<v>" is not an integer to add one to: give the trigger a version`, `version rendered empty for this event`,
 `<type> is not available in this controller` (no operator wired), and the UID refusal above. `#UpdateRevision`,
@@ -803,6 +986,52 @@ Applications may read the registry themselves, such as from a trigger; "*" is ev
 system namespace only)`). The listings use the registry's stored credentials: a git token as basic auth
 `x-access-token:<token>`, an OCI username and token. A git URL with `/tree/<branch>` names the branch.
 
+#### On the wire
+
+Each listing reuses the client KubeVela's addon and crate code already has; nothing new speaks a protocol.
+
+| Call | Request | Parsing |
+|---|---|---|
+| `#ChartVersions` | `GET <url>/index.yaml` (`cm://` read as `https://`), basic auth from the registry, 1 minute timeout, 50 MiB cap, `InsecureSkipTLS` honoured | `helmrepo.IndexFile` from YAML; the `version` of every entry under `entries.<chart>`, in index order; a chart not in the index is `<chart> is not in the index of <url>` |
+| `#Tags` | the Helm registry client (`helm.sh/helm/v3/pkg/registry`, oras-go v2 underneath) on `<host>/<prefix>/<repository>`, logged in with the registry's username and token from a credentials file of its own; `GET /v2/<repo>/tags/list`, following the `Link` header's pages as oras-go does | Helm's `Client.Tags` keeps only tags that are strict semver once `_` is read as `+`, sorted highest first, so a tag such as `latest` is never listed (`oci` with `tag` still follows it, through `#Digest`); `http://` URLs use plain HTTP |
+| `#Digest` | `HEAD <scheme>://<host>/v2/<repo>/manifests/<url-escaped tag>`, `Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json`, a pull-scoped token, 15s timeout | `Docker-Content-Digest`, else the `ETag`; none is `registry did not report a digest for <repo>:<tag>`; 429 trips a per-host hold from `Retry-After` |
+| `#Refs` | go-git `Remote.ListContext` (the smart-HTTP ref advertisement, as `git ls-remote`), with the default peeling option, which drops `^{}` peeled entries | `refs/heads/*` to `branches`, `refs/tags/*` to `tags` (an annotated tag maps to its tag object), `HEAD`'s target to `branch` when the URL names none |
+| `#PathCommit` | go-git shallow clone of one branch into memory: depth 100, no checkout, no tags | first-parent walk, [above](#vela-registry-listings) |
+| `#AddonVersions` | Helm index registry: the addon code's index read (`GetIndexInfo`) and its entries for the addon. OCI registry: the same tag listing as `#Tags`, on `<host>/<prefix>/<addon>` | the versions as listed; a git addon registry is refused |
+| `#CrateVersions` | the crate service's source for the registry kind: OCI tags, a Helm index, git tags | `semver.StrictNewVersion` filter, sorted highest first, `v.Original()` |
+
+```go
+// pkg/registry/component/oci_revision.go @ 9aeec8d37
+manifestURL := fmt.Sprintf("%s://%s/v2/%s/manifests/%s", scheme, host, repoPath, url.PathEscape(tag))
+...
+req, err := http.NewRequestWithContext(reqCtx, http.MethodHead, manifestURL, nil)
+req.Header.Set("Accept", ociManifestAccept)
+...
+switch resp.StatusCode {
+case http.StatusNotModified:
+	return lastKnown, nil
+case http.StatusOK:
+	if digest := resp.Header.Get(headerContentDigest); digest != "" {
+		return digest, nil
+	}
+	// A registry that omits the digest header still sends the ETag, which
+	// for a manifest is the digest.
+	if etag := unquoteETag(resp.Header.Get("ETag")); etag != "" {
+		return etag, nil
+	}
+	return "", errors.Errorf("registry did not report a digest for %s:%s", repoRef, tag)
+case http.StatusTooManyRequests:
+	until := retryAfter(resp)
+	sourceRateLimit.trip(host, until)
+	return "", &RateLimitedError{Source: host, Until: until}
+default:
+	return "", errors.Errorf("failed to read manifest of %s:%s: %s", repoRef, tag, resp.Status)
+}
+```
+
+`#Digest` passes no last-known digest, so it never sends `If-None-Match`. URLs in a chart repository error are
+redacted (`redactURLs`) before they reach the trigger's message.
+
 `#PathCommit` reads a shallow in-memory clone of the branch (depth 100, no checkout, no tags) and walks first parents
 until the path's object differs:
 
@@ -876,6 +1105,21 @@ as outside every range rather than failing. Pure computation: it reaches nothing
 from the `url` property of a Config in `vela-system`, read through the registered `velaconfig.Reader` with the access
 rules of any Config read: under authentication the Application's user needs `get` on it. A team can query the
 Prometheus it is given and cannot point the call anywhere else.
+
+The Config needs no ConfigTemplate: a `config.oam.dev/v1alpha1` Config with `spec.properties.url` and no
+`templateRef` is enough, and that is what the e2e uses. The reader goes through `pkg/config`'s `ReadConfig`, which
+refuses a sensitive Config (`the config is sensitive`), so this one must not be sensitive. Only `url` is read; the
+query goes out with no auth header.
+
+```yaml
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata: {name: prom, namespace: vela-system}
+spec: {properties: {url: "http://prometheus-server.o11y-system:9090"}}
+```
+
+`samples` is an int: 1 for a `scalar` or `string` result, the number of series for a `vector`. `value` is the first
+sample's value string (for a vector, the first series in the order Prometheus returned them).
 
 The request is `GET <url>/api/v1/query?query=<escaped>` with a plain `http.Client` (15s timeout, body at most 1 MiB),
 not the guarded one: the endpoint is the platform's choice. Errors: `a query needs a config and a query`, `config "<c>"
@@ -988,10 +1232,14 @@ And from the cluster runs:
 }
 ```
 
+The `kinds` comment above is the code's, and is stale: unset, a case uses `apptrigger.DefaultSettings()`, which
+allows `v1/Secret`, `v1/ConfigMap`, `config.oam.dev/v1alpha1/Config` and `core.oam.dev/v1beta1/Application`, as the
+worked test's refusal text shows. Given, `kinds` replaces that list rather than adding to it.
+
 | `expect` field | Is |
 |---|---|
 | `fires` | whether the action runs; a suspended trigger never does (`skipped: "the trigger is suspended"`) |
-| `skipped` | why the event never reached the filter: a name, label or event the source leaves out, a path no update changed, a poll that found no change |
+| `skipped` | why the event never reached the filter, one of the texts below |
 | `context` | what the filter read: `sourceType`, `event`, `data`, `changed` (a Secret's values as `sha256:` hashes), `previous` |
 | `reads` | what `$(triggers.<trigger>.<field>)` gives after the poll |
 | `action` | `type`, the `properties` the event renders (the template is not run), and for `update-revision` the `publishVersion` it sets and `newRevision` |
@@ -1019,6 +1267,34 @@ result is the event's, a watch on the event object's kind in the Application's n
 The definition's own CUE (`fire`, `output`) does not run, and the action's template does not run either; for a poll,
 `reads` is the `current` given, with the source's `registry` added. Debounce, cooldown, concurrency, shared watches and
 registry grants depend on time or the cluster, and are left to e2e.
+
+`skipped` is `Evaluation.Skipped` from kube-trigger's `pkg/engine/evaluate.go` @ `e1578c5`, or the test's own
+suspended text:
+
+| `skipped` | When |
+|---|---|
+| `the trigger is suspended` | `suspend: true` on the trigger (set by `FireTrigger`, not the engine) |
+| `the source watches <apiVersion> <kind>, not <apiVersion> <kind>` | the event's object is another kind |
+| `the source watches namespace <ns> only` | another namespace |
+| `the source does not watch cluster <c>` | another cluster |
+| `the source's name, labels or events leave it out` | a `name`, `matchingLabels` or `events` mismatch |
+| `the update changes none of <path>, <path>` | an update touching none of the watch's `changes` |
+| `the first poll is the baseline` | a poll with no `previous` |
+| `the poll reported no change` | `previous` and `current` the same |
+| `the source fires on [<events>] only` | an owner event not listed (no installed source uses owner events) |
+
+An event of the wrong shape for the source is an error instead: `trigger <t> watches resources: give a resource
+change`, `trigger <t> polls <type>: give a poll`, `trigger <t> runs on a schedule: give the schedule`, and for a
+resource event `a create needs the new object`, `an update needs the old and new objects`, `a delete needs the old
+object`.
+
+`action` comes from `apptrigger.Preview`, which writes nothing and runs no template. It renders the action's
+properties from the event's context with the same `$( )` evaluator the controller uses, and returns `type` and,
+when any, `properties`. For `update-revision` only, it also works out the next version with the same
+`UpdateRevision.next` the action runs (so the same integer rule and errors), and returns `publishVersion` (that next
+value) and `newRevision` (`publishVersion` differs from the Application's current one, so the action would write).
+An Application with no publishVersion makes the preview fail: `action: the Application has no
+app.oam.dev/publishVersion to update`.
 
 ### A worked test
 
@@ -1153,25 +1429,30 @@ application, its file, or app, inline`, `trigger: Application <app> has no trigg
 
 ## Live scenario
 
-The definitions run on a k3d cluster with vela-core built from `9aeec8d37`, authentication on. Every manifest is in
-[examples/definitions-e2e.yaml](examples/definitions-e2e.yaml), in order. The last full run passed 92 checks; its one
-failure was the harness's own count of TriggerDefinitions (it expected 20, 19 is right, since corrected).
-
-Install:
+The definitions run on a k3d cluster with vela-core built from `9aeec8d37`, authentication on.
+[examples/definitions-e2e.sh](examples/definitions-e2e.sh) is the whole scenario: every Application, Config and
+Secret as a full manifest, the three host servers (a Helm index and a fake Prometheus served by `python3 -m
+http.server` from a work directory on `REPO_PORT`, and a POST recorder on `HOOK_PORT` that appends each body and
+`Authorization` header to `<work>/hooks/<path>`), the value swaps and WorkflowRun status writes as commands, and every
+check. It needs k3d, kubectl, helm, jq and python3, and nothing from this workspace:
 
 ```bash
-k3d cluster create kt-builtins --no-lb --k3s-arg '--disable=traefik@server:0' --wait
-k3d image import -c kt-builtins <vela-core image built from 9aeec8d37>
-helm upgrade --install kubevela charts/vela-core -n vela-system --create-namespace --wait --timeout 8m \
-  --set image.repository=<repo> --set image.tag=<tag> --set image.pullPolicy=IfNotPresent \
-  --set multicluster.enabled=true --set multicluster.metrics.enabled=true \
-  --set authentication.enabled=true --set authentication.withUser=true \
-  --set featureGates.enableApplicationTriggers=true --set featureGates.enableCelExpressions=true
-kubectl create ns shop
-# An Application runs as its author; k3d's system:admin is admin only through system:masters, which an
-# Application's identity does not carry.
-kubectl -n shop create rolebinding admin-edit --clusterrole=edit --user=system:admin
+IMAGE=<repo>:<tag> CHART=<kubevela checkout at 9aeec8d37>/charts/vela-core ./definitions-e2e.sh up
+./definitions-e2e.sh run     # prints ok/FAIL per check, then passed or FAILED; exit 1 on any failure
+./definitions-e2e.sh down
 ```
+
+`up` creates the cluster, imports the image and installs the chart with `multicluster.enabled`,
+`multicluster.metrics.enabled`, `authentication.enabled`, `authentication.withUser`,
+`featureGates.enableApplicationTriggers` and `featureGates.enableCelExpressions` all `true`. `run` binds `edit` in
+`shop` to `system:admin`, since an Application runs as its author and k3d's `system:admin` is admin only through
+`system:masters`, which an Application's identity does not carry. The WorkflowRun CRD comes from `WORKFLOWRUN_CRD`,
+by default vela-workflow's `charts/vela-workflow/crds/core.oam.dev_workflowruns.yaml` on kubevela/workflow `main`.
+On any failure the script prints the Application's `status.triggers` and vela-core's log lines naming it.
+
+The last full run of the harness this script was made from, on an image of `9aeec8d37`, passed 92 checks; its one
+failure was its own count of TriggerDefinitions (20 expected, 19 right, since corrected). The script itself, with its
+manifests written out in full, has been syntax-checked but not yet run end to end.
 
 Steps and what each proves (each check polls until it holds or times out):
 
@@ -1199,8 +1480,7 @@ Steps and what each proves (each check polls until it holds or times out):
 | 20 | cluster Secret `fake-eu` (`region: eu`), `fleet` on `cluster-event`, `health` on `cluster-health`; relabel to `region: us` | `fleet` fires, `name: fake-eu`, `selected: false`, the token nowhere in the Application; a `resource-watcher` of vela-system is refused (`own namespace only`) |
 | 21 | wait | `fake-eu` never answers, so past `for: 1m` `health` fires with `unhealthy` holding `fake-eu` |
 
-On any failure the harness prints the Application's `status.triggers` and vela-core's log lines naming it, since the
-cluster is gone before anyone reads them otherwise. Delete the cluster when done.
+Delete the cluster with `down` when done.
 
 ## Files and build order
 
@@ -1239,6 +1519,12 @@ cluster is gone before anyone reads them otherwise. Delete the cluster when done
 - `vela def test` does not run a TriggerDefinition's own `fire` and `output`; they are tested in Go only. Proposed: a
   `test.#TriggerDefinition` case running a template over a given `context` and provider returns.
 - `cluster-health`'s `interval` usage says "1m by default", but an unset one is the engine's 5m.
+- `http` with `field`: before the first call `_body` is `""`, and `json.Unmarshal("")` is an error, so admission likely
+  refuses any `http` trigger that sets `field`. No test covers `http`; a fix guards the unmarshal on a body.
+- `git` in tag mode records an annotated tag's object id as `commit`, since the ref listing is not peeled. Either peel
+  (`PeelingOption: AppendPeeled`, then read `<tag>^{}`) or name the field for what it holds.
+- `test.#Trigger`'s `kinds` comment in `pkg/definition/cuetest/schema.cue` says Secrets and ConfigMaps; the default is four
+  kinds. The comment wants correcting in the code.
 - A user's TriggerDefinition named after a built-in source is silently never read; no webhook refuses it.
 - No `scale-component` action: refusing when a scaler trait sets replicas was judged less generic than wanted.
 - No `alertmanager` source: webhook sources stay out of core until authenticated webhooks exist.

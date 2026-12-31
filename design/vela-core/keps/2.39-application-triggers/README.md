@@ -19,7 +19,7 @@ This file is the proposal and the map. The detail needed to rebuild the prototyp
 |---|---|
 | [engine.md](engine.md) | kube-trigger: the engine's Go API, shared watches and polls, matching, the trimmed cache, debounce, cooldown, concurrency, compiled filters, `TriggerService` on the engine, `ActionDefinition`/`TriggerDefinition` CRDs and the legacy copy, the `kubetrigger` binary, the benchmark, and the engine extras built locally |
 | [kubevela.md](kubevela.md) | vela-core: `spec.triggers`/`status.triggers` types, the gate, the kinds ConfigTemplate, registry grants, Events and messages, the reconcile, property resolution and cycle refusal, an action's and a template's run, the status writer, `$(triggers...)` on every surface, admission in order, files and build order, the live scenario |
-| [definitions.md](definitions.md) | the 19 installed sources and 13 installed actions, their CUE, the CueX packages they call (`vela/application`, `vela/notify`, `vela/registry` listings, `vela/semver`, `vela/prometheus`, `vela/cluster`, the two `vela/kube`s), `test.#Trigger` with a worked test, and the e2e over the installed definitions ([examples/definitions-e2e.yaml](examples/definitions-e2e.yaml)) |
+| [definitions.md](definitions.md) | the 19 installed sources and 13 installed actions, their CUE, the CueX packages they call (`vela/application`, `vela/notify`, `vela/registry` listings, `vela/semver`, `vela/prometheus`, `vela/cluster`, the two `vela/kube`s), `test.#Trigger` with a worked test, and the e2e over the installed definitions ([examples/definitions-e2e.sh](examples/definitions-e2e.sh)); every shipped definition verbatim in [examples/definitions/](examples/definitions/) |
 | [clients.md](clients.md) | the vela CLI (`vela status --triggers`, `vela trigger ...`, `vela app pause|resume`, roles on every write) and VelaUX (Triggers tab, dialog, status page, overview card, graph), with screenshots in [images/](images/) and the live CLI check |
 
 Each companion carries its own rules, settings, files, tests, decisions and open items, with snippets pinned to the
@@ -34,7 +34,7 @@ commit they were read from. Where this file summarises, the companion is the aut
 | Engine extras: webhooks, `for`, trigger results, dry runs, cron catch-up, `http-request`, `kube-trigger test`, metrics | kube-trigger `feat/engine-extras`, on `feat/engine` 2a206f1 | a82c98c | built locally, unpushed, not agreed; needs a rebase onto #96 |
 | `vela/semver` | kubevela/pkg `feat/semver` | 44e91e2 | built, on the fork, no PR |
 | `spec.triggers`, controller, admission, kinds, registry grants, `$(triggers...)`, 19 sources, 13 actions, `test.#Trigger`, read CLI | kubevela `feat/application-triggers`, off master 65a913f2b | 9aeec8d37 | built, on the fork, no PR |
-| CLI writes: `vela trigger create|edit|delete|show|history|types|actions`, roles on every write | kubevela `feat/trigger-cli` (with pkg `feat/trigger-cli-pkg` 58f327d) | 0d071ff7a | built locally, unpushed |
+| CLI writes: `vela trigger create|edit|delete|show|history|types|actions`, roles on every write | kubevela `feat/trigger-cli` (with pkg `feat/trigger-cli-pkg` 58f327d) | 63c378bb9 | built locally, unpushed, so not in `feature/next` |
 | VelaUX: Triggers tab, dialog, suspend, status page, overview, graph, Webhooks rename | velaux `feat/app-triggers`, off main | 588adb26 | built, on the fork, no PR; pins an older kubevela (4e8046881), so it needs the changes in [clients.md](clients.md#velaux-lags-the-api) |
 | Actions as Operations | kubevela | | proposed, after #7610 (KEP-2.15) |
 | Watches on spokes | kubevela | | proposed, deferred to 1.13 with agent dispatch |
@@ -189,7 +189,7 @@ platform team's choice. The definition is read at each firing, so a changed temp
 A paused Application's triggers keep firing, so a pair of schedules can freeze changes for a weekend and let them
 through on Monday. The status writer does not check the pause label, so `status.triggers` keeps being written; a firing
 also shows as a `TriggerFired` Event. An edit to `spec.triggers` waits for the resume, since a paused reconcile never
-reaches the trigger sync (and see [open question 2](#open-questions)).
+reaches the trigger sync (and see [open question 3](#open-questions)).
 
 **Once actions are Operations** (after #7610, KEP-2.15), a trigger creates an `Operation` with `spec.trigger` naming
 it, and everything below comes from KEP-2.15. The installed actions stay as shorthand for the matching templates.
@@ -375,6 +375,15 @@ The prototype's benchmark on k3d: 50 `TriggerService`s watching Secrets went fro
 watch streams (5 of them k3s's own) to no workers, 17 MiB and 6 streams. Manifests and method are in
 [engine.md](engine.md#benchmark-a-worker-per-triggerservice-against-the-engine).
 
+### Triggers and revisions
+
+`spec.triggers` is part of the Application's spec, so it is part of its revision: adding, editing, removing or
+suspending a trigger cuts a new ApplicationRevision. With `app.oam.dev/publishVersion` set that is all; without it,
+the new revision restarts the workflow and reapplies every component, as any spec change does. A `rollback` sets the
+spec from the earlier revision, so that revision's triggers come back with it. Both follow from the hash as built, not
+from a decision, and are [open question 1](#open-questions). Details in
+[kubevela.md](kubevela.md#triggers-and-revisions).
+
 ### Status
 
 ```yaml
@@ -411,8 +420,9 @@ so a version published while nothing ran fires. Every field is in [kubevela.md](
 | `vela trigger show|history|types|actions` | one trigger, its firings (`--watch`), the installed sources and actions | local |
 
 Every write takes `--as-role`, `--reason` and `--for`, asks for a role the person may assume when their own rights
-say no, and in a script exits 3 with the command that would work. Every write but suspend, resume and pause refuses
-an Application VelaUX manages. VelaUX shows the same fields on the Application page: a Triggers tab with an add and
+say no, and in a script exits 3 with the command that would work; an admission refusal, which no role fixes, exits 1.
+Every trigger write, suspend and resume included, refuses an Application VelaUX manages; `vela app pause|resume` do
+not, since VelaUX keeps the pause label through a deploy. VelaUX shows the same fields on the Application page: a Triggers tab with an add and
 edit dialog and suspend, the status page's history, an overview card and the graph. Screens, routes, permissions and
 the exit codes are in [clients.md](clients.md).
 
@@ -434,8 +444,10 @@ Triggers watch and poll the hub only for now, and admission refuses `clusters`. 
 
 The `EnableApplicationTriggers` feature gate, off by default, from the chart as
 `featureGates.enableApplicationTriggers`. With it off, `spec.triggers` is admitted with a warning that nothing
-runs it. Expressions in trigger properties and `$(triggers...)` also need `EnableCelExpressions` and the
-Application's `app.oam.dev/cel-expressions` annotation, as every expression does. `helm upgrade` adds no CRD, so an
+runs it. Expressions in a trigger's source properties and `$(triggers...)` also need `EnableCelExpressions` and the
+Application's `app.oam.dev/cel-expressions` annotation, as every expression vela-core resolves does. A CEL filter and
+`$( )` in action properties are kube-trigger's own (`pkg/expression`, one root, `context`, read per event), and need
+neither. `helm upgrade` adds no CRD, so an
 upgrade applies `charts/vela-core/crds/` (the Application, ApplicationRevision, ActionDefinition and TriggerDefinition
 CRDs change).
 
@@ -517,7 +529,7 @@ ships the old CRD and needs its own change.
 
 | With | Through | Rule at the seam |
 |---|---|---|
-| kube-trigger engine | `engine.New`, `Sync(owner, triggers)`, `Remove`, `Status`, `Emit`, `Check`, `Evaluate`, `Options.OnChange`, `Trigger.Recorded`, `Shaper` | the engine knows nothing of Applications; vela-core is the only writer of `status.triggers`, sets the 10s debounce, and compiles a `TriggerDefinition` into a `Source` and its template into the `Shaper` |
+| kube-trigger engine | `engine.New`, `Sync(owner, triggers)`, `Remove`, `Status`, `Check`, `Evaluate`, `Options.OnChange`, `Trigger.Recorded`, `Shaper` | the engine knows nothing of Applications; vela-core is the only writer of `status.triggers`, sets the 10s debounce, and compiles a `TriggerDefinition` into a `Source` and its template into the `Shaper` |
 | KEP-2.16 sources | `ResolveSourceExpressions` on the `trigger` surface; the `triggers` root on source properties | trigger properties may read sources; sources may read triggers; no loop |
 | KEP-2.15 operations | none yet | actions become Operations once #7610 merges; the installed actions stay as shorthand |
 | KEP-2.29 and KEP-2.37 access | the Application's identity; `ValidateDefinitionPermissions` | an action runs as the Application in its namespace; the writer needs `get` on an ActionDefinition it names; `use` on the two kinds once definition access covers them |
@@ -525,7 +537,10 @@ ships the old CRD and needs its own change.
 | `vela workflow` | `operation.TriggerOperator` | a trigger's workflow actions are the operations a person runs |
 | addon and crate registries | `component.Registry.Namespaces` | a registry is usable from a namespace only if granted |
 | cluster metrics manager | `vela/cluster` | `cluster-health` reads its in-memory record, which restarts with vela-core |
-| VelaUX | `spec.triggers` through its own database and deploy | VelaUX's writes reach the cluster at its next deploy (open question 6) |
+| VelaUX | `spec.triggers` through its own database and deploy | VelaUX's writes reach the cluster at its next deploy (open question 7) |
+| The Cluster KEP (`ClusterPlane` and `SharedInfrastructure` triggers) | a second `engine.New` in `pkg/controller/clusterblueprint/triggers.go`, `engine.ParseSource`, `engine.Check` | a plane's trigger starts an `Operation` from an `OperationTemplate`, as a named ServiceAccount, on each cluster sent the plane; an Application's trigger cannot start one until actions become Operations. That KEP owns plane triggers and `vela plane trigger` |
+| KEP-2.9 Application Templates | `apptrigger.KindsIn`, `LoadAction`, `LoadTrigger`, `IsBuiltinSource` | a template's Applications are checked against the same kinds and definitions when it is published and installed |
+| KEP-2.37 verbs | none | triggers have no verb of their own; writing `spec.triggers` is writing the Application |
 
 ## Building it
 
@@ -586,7 +601,7 @@ then the CLI and VelaUX ([clients.md](clients.md#files)). Each step has its test
 | Direct workflow writes until Operations merge | waiting on #7610: Brian, "we will add operations in a follow up once that merges" |
 | Spokes deferred to 1.13 on written rules | building them now without the agent-dispatch work |
 | A CLI write checked by a server-side dry run | a client copy of admission's check: one source of truth, admission's words |
-| An RBAC refusal exits 3, an admission refusal 1 | one code for both: a script can tell "ask for a role" from "fix the trigger" (not yet true, open question 7) |
+| An RBAC refusal exits 3, an admission refusal 1 | one code for both: a script can tell "ask for a role" from "fix the trigger" (fixed in 63c378bb9, which also routes suspend and pause through it) |
 
 ### Alternatives
 
@@ -599,31 +614,44 @@ then the CLI and VelaUX ([clients.md](clients.md#files)). Each step has its test
 
 ## Open questions
 
-1. **What happens while no engine runs.** A polled trigger compares its first poll with what status recorded, so
+1. **Should triggers leave the revision?** Today a trigger edit, even `vela trigger suspend`, makes a new revision, and
+   on an Application without a publishVersion restarts its workflow; a rollback brings old triggers back. Recommended:
+   leave `spec.triggers` out of the revision hash and the spec comparison, so a trigger change only re-syncs the engine,
+   and keep the current triggers through a rollback. Not decided, not built.
+2. **What happens while no engine runs.** A polled trigger compares its first poll with what status recorded, so
    a version published meanwhile fires. A watch has no such record: an object changed while vela-core restarts or
    hands over leadership (about 15s) never fires. Missed cron runs are the same question: fire once on recovery,
    each missed run, or none? The engine extras' `catchUp` is one answer for schedules.
-2. **A paused Application after a restart.** A paused reconcile returns before the trigger sync, so after a vela-core
+3. **A paused Application after a restart.** A paused reconcile returns before the trigger sync, so after a vela-core
    restart or leader handover a paused Application's triggers never reach the new engine, and a
    `resume-reconciliation` schedule set before the restart does not fire until someone resumes it by hand. Read from
    the code, not yet reproduced.
-3. **A changed kinds Config** applies at each Application's next reconcile. Should the namespace's Applications be
+4. **A changed kinds Config** applies at each Application's next reconcile. Should the namespace's Applications be
    requeued at once, so a narrowing stops a watch straight away?
-4. **Triggers on a spoke when the hub is down.** Hub-side watching means no triggers while the hub is unreachable.
+5. **Triggers on a spoke when the hub is down.** Hub-side watching means no triggers while the hub is unreachable.
    The agent-dispatch design's spoke agent could run them; out of scope here.
-5. **kube-trigger's `TriggerService` users.** Its triggers now take debounce, cooldown, concurrency and suspend, and
+6. **kube-trigger's `TriggerService` users.** Its triggers now take debounce, cooldown, concurrency and suspend, and
    its status keeps history across restarts, as an Application's do. Offer a converter to Applications with triggers?
-6. **Should `spec.triggers` replace VelaUX's webhooks,** which live only in VelaUX's database? And should VelaUX's
+7. **Should `spec.triggers` replace VelaUX's webhooks,** which live only in VelaUX's database? And should VelaUX's
    trigger writes apply to the deployed Application rather than wait for the next deploy? Both in
    [clients.md](clients.md#open).
-7. **CLI gaps found while writing this KEP:** an admission refusal sent as a 403 exits 3, not 1; `suspend`, `resume`
-   and `vela app pause|resume` do not refuse a VelaUX Application. Both to fix in the CLI.
-8. **A user's `TriggerDefinition` named after a built-in source** is silently never read, and no unique-name CEL rule
+8. **VelaUX-managed Applications.** Every CLI trigger write, suspend and resume included, refuses an Application
+   VelaUX manages, since VelaUX's next deploy rewrites `spec.triggers` (63c378bb9); `vela app pause|resume` are
+   allowed, since VelaUX keeps the pause label through a deploy. A link to the VelaUX page waits on `vela login`.
+9. **A user's `TriggerDefinition` named after a built-in source** is silently never read, and no unique-name CEL rule
    is declared on `spec.triggers` (duplicates are refused by admission and reported per trigger).
-9. **Registry grants for `git-file`.** The shipped `git-file` source reads a registry from any namespace today
+10. **Registry grants for `git-file`.** The shipped `git-file` source reads a registry from any namespace today
    (kubevela#8065); applying the same grant there breaks Applications that read one now, so it is a 1.13 change.
-10. **The engine extras** (webhooks, `for`, results, dry runs, catch-up, metrics) are built but not agreed; see
+11. **The engine extras** (webhooks, `for`, results, dry runs, catch-up, metrics) are built but not agreed; see
     [engine.md](engine.md#engine-extras-built-locally-not-agreed).
+
+12. **Found in the code while writing this KEP**, to fix: the CLI's paused messages (`vela status`, `--triggers`,
+    `vela app pause` and `vela trigger history` help) say status is not written while paused, which is wrong for
+    `status.triggers`; a TriggerDefinition is not permission-checked when an
+    Application names it (only an ActionDefinition's `get` is); the `http` source probably refuses `field` at admission;
+    the `git` source's `commit` is the tag object, not the commit, for an annotated tag; the `oci` listing bypasses the
+    registry rate-limit wrapper; the `cluster-health` usage says 1m where the interval is 5m. Each is in its companion's
+    Open list.
 
 An interactive demo would fit a review board for this KEP: step an event through match, debounce, filter, action and
 status. Not built.

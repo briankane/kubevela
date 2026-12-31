@@ -44,7 +44,7 @@ wants triggers without KubeVela.
 flowchart LR
   TS[TriggerService reconciler] -- "Sync / Remove per TriggerService" --> E[pkg/engine]
   KT[kubetrigger binary] -- "Sync one owner from the config file" --> E
-  KV[KubeVela Application controller] -- "Sync / Remove / Emit per Application" --> E
+  KV[KubeVela Application controller] -- "Sync / Remove per Application" --> E
   E -- "one informer per cluster+GVR" --> API[(API servers via cluster-gateway)]
   E -- "Action.Run in the shared executor" --> A[actions]
   E -- "OnChange(owner)" --> SW[owner's status writer]
@@ -77,7 +77,7 @@ Build in this order; each step compiles and tests on its own.
 ## Engine API
 
 The exported Go API is what importers use. KubeVela calls `New`, `Start` (as a controller-runtime Runnable), `Sync`,
-`Remove`, `Status`, `Emit`, `Check`/`Validate`, `Evaluate`, `ParseSource`, and implements `Action`, `Shaper` and
+`Remove`, `Status`, `Check`/`Validate`, `Evaluate`, `ParseSource`, and implements `Action`, `Shaper` and
 `PollTarget`.
 
 ```go
@@ -207,6 +207,27 @@ takes it), `OnChange func(Owner)` and `OnFiring func(Owner, string, Firing)`, bo
 `Evaluate` takes an `Input` with exactly one of `Resource *ResourceInput{Type, Old, New, Cluster}`,
 `Poll *PollInput{Previous, Current, PreviousState, CurrentState, Key}`, `Owner *OwnerInput{Event, Data}` or
 `Schedule bool`, plus `KeepSecretData`. It returns `Evaluation{Context, Fires, Skipped, Output}`.
+
+`Skipped` is set when the event never reaches the Shaper or filter (`Fires` false); these are all its texts:
+
+| Source | `Skipped` |
+| --- | --- |
+| resource | `the source watches %s %s, not %s %s` (source apiVersion and kind, then the object's) |
+| resource | `the source watches namespace %s only` |
+| resource | `the source does not watch cluster %s` (an empty `Cluster` is `local`) |
+| resource | `the source's name, labels or events leave it out` |
+| resource | `the update changes none of <changes joined with ", ">` |
+| poll | `the first poll is the baseline` (a nil `Previous`; `Context` is still set) |
+| poll | `the poll reported no change` (states equal when either is given, else the data deeply equal) |
+| owner | `the source fires on %v only` (the source's `Events`) |
+
+A Shaper that returns `Fire: false`, or a filter that drops the event, gives `Fires: false` with `Skipped` empty. A
+create given to `Evaluate` is matched as if made after the trigger (an object without a `creationTimestamp` gets now).
+Errors, not skips: `trigger %s: give one event: a resource change, a poll, an owner event or the schedule`,
+`trigger %s watches resources: give a resource change`, `trigger %s polls %s: give a poll`,
+`trigger %s fires on %s events: give an owner event`, `trigger %s runs on a schedule: give the schedule`,
+`trigger %s: a create needs the new object`, `trigger %s: an update needs the old and new objects`,
+`trigger %s: a delete needs the old object`, `trigger %s: event type %q is not create, update or delete`.
 
 ### The context a filter and action read
 
@@ -572,7 +593,13 @@ since distroless and Alpine images have no zoneinfo. `NextFire` is the cron entr
 ### Owner events
 
 `Emit(o, kind, event, data)` queues a firing for each of `o`'s triggers with an `OwnerSource` of that `Kind` whose
-`Events` is empty or holds `event`. KubeVela emits an Application's phase changes this way.
+`Events` is empty or holds `event`.
+
+Nothing calls `Emit` now. KubeVela used it for its `application` source (eb51993eb) and dropped it when `app-event`
+and `component-event` became watch `TriggerDefinition`s (391935f82); `git grep 'Emit('` on kubevela
+`feat/application-triggers` 9aeec8d37 finds no caller, and kube-trigger's own controller and binary never had one.
+Owner sources and `Emit` stay in the engine API, covered by `engine_test.go` and `evaluate_test.go` only. Keep them or
+drop them before #96 merges: that is open.
 
 ### Shared polls
 
@@ -594,8 +621,9 @@ stateDiagram-v2
 | Interval | the shortest any subscriber asks for, default 5m; a subscriber asking for less wakes the sleeping poll so it need not wait out a long interval |
 | Late subscriber | a poll that has already reported gives a new trigger its state at once; it fires only if that differs from what the trigger recorded |
 | Recorded comparison | `sameFound` compares as `fmt.Sprint` strings, since a TriggerService records `observed` as `map[string]string`; a trigger whose source changed while the engine ran is not compared, its record being of the old source |
-| Refusal | `PollResult.Allows(owner)` erroring clears `Observed`, unseeds the trigger and shows the error as `Waiting`, so a revoked grant bites at the next poll |
-| Failure | the last state stays; `Waiting: the last poll failed: <error>`; logged `poll of %s failed: %s` |
+| Refusal | `PollResult.Allows(owner)` erroring, on every result the poll reports, for that owner only: its `Observed` is set to nil (so `status.triggers[].observed` empties), its `Waiting` is the error text exactly as `Allows` returned it, with no prefix, and it never fires. It is unseeded, so the first result after it is allowed again is a new baseline and fires nothing; a trigger refused before its first result keeps its `Recorded` and is still compared with it. Other owners on the same poll are unaffected |
+| Failure | the poll's last good state and every subscriber's baseline and `Observed` stay as they were; each subscriber's `Waiting` is `the last poll failed: <error>`; logged `poll of %s failed: %s` (Warn). The next good result clears `Waiting` and is compared with the baseline from before the failure, so a change made during it fires |
+| Where it shows | a TriggerService's `status.triggers[].waiting`; KubeVela shows the same string in its `message` |
 | Status reported | the owner is notified when a poll fires, and also when it only sets a baseline or starts or stops failing, so a restart finds the baseline recorded |
 | Stop | last subscriber gone cancels the goroutine, logged `stopped polling %s: no trigger wants it` |
 
@@ -770,6 +798,33 @@ fields a filter could read) was kept by design and documented.
 | `kubectl.kubernetes.io/last-applied-configuration` | dropped from the watch cache and from copies |
 | `config/manager/role.yaml` | adds `core.oam.dev` `actiondefinitions` (create, get, list, update, watch) and `definitions` (get, list, watch) |
 
+### Log lines
+
+The engine logs through logrus with a field `engine` of `watch-pool`, `poll-pool` or `trigger`. A GVR prints as
+`schema.GroupVersionResource.String()` gives it, `<group>/<version>, Resource=<resource>`, so a Secret watch on the hub
+logs `watching /v1, Resource=secrets in cluster local`.
+
+| Level | Text | When |
+| --- | --- | --- |
+| Info (`watch-pool`) | `watching %s in cluster %s` | an informer starts: the first subscription to a key, or at `Start` for those made before it |
+| Info (`watch-pool`) | `stopped watching %s in cluster %s: no trigger wants it` | the last subscription goes |
+| Warn (`watch-pool`) | `cannot watch %s %s in cluster %s yet, trying again every %s: %s` | apiVersion, kind, cluster, `RetryInterval`, mapping error |
+| Error (`watch-pool`) | `cannot compute changed fields for an update of %s, handling it without: %s` | the merge patch failed |
+| Info (`poll-pool`) | `polling %s` | a shared poll starts (its key) |
+| Info (`poll-pool`) | `stopped polling %s: no trigger wants it` | its last trigger goes |
+| Warn (`poll-pool`) | `poll of %s failed: %s` | a poll errors |
+| Error (`trigger`) | `trigger %s of %s: %s` | a Shaper (`source: ...`) or filter (`filter: ...`) error; owner as `Kind/namespace/name` |
+| Info (manager) | `deleted worker %s/%s: TriggerService %s now runs in the manager` | an old worker goes |
+| Info (manager) | `copying Definitions in vela-system to ActionDefinitions` | the legacy controller is set up |
+| Info (manager) | `copied Definition to ActionDefinition` with keys `definition`, `result` (`created` or `updated`) | a copy is written |
+| Info (manager) | `ActionDefinition of this name already exists, Definition not copied` with key `definition` | `kept` |
+| Info (kubetrigger) | `copied %d Definitions to ActionDefinitions` | the startup copy wrote any |
+| Warn (kubetrigger) | `cannot copy Definitions to ActionDefinitions: %s` | it failed |
+| Info / Error (kubetrigger) | `trigger %s is suspended` / `trigger %s cannot start: %v` | per trigger at start |
+
+The benchmark asserts none of these: it checks pods, memory, watch streams and EventListeners. They are what to look
+for when a trigger does not fire.
+
 There are no conditions, finalizers or Events on this branch: `OnFiring` exists for importers (KubeVela emits Events
 from it), and the manager does not set it. The `trigger.oam.dev/trigger-service-finalizer` constant is gone.
 
@@ -777,7 +832,7 @@ from it), and the manager does not set it. The `trigger.oam.dev/trigger-service-
 
 | With | Through | Rule at the seam |
 | --- | --- | --- |
-| KubeVela Application triggers | `engine.New/Start/Sync/Remove/Status/Emit/Check/Evaluate` | the engine knows nothing of who owns a trigger; KubeVela names its owner `Application`, builds `Recorded` from `status.triggers`, writes status from `OnChange`, emits phase events with `Emit`, sets the 10s default debounce |
+| KubeVela Application triggers | `engine.New/Start/Sync/Remove/Status/Check/Evaluate` | the engine knows nothing of who owns a trigger; KubeVela names its owner `Application`, builds `Recorded` from `status.triggers`, writes status from `OnChange`, sets the 10s default debounce; it calls no `Emit` (an Application's phase is watched through `app-event`) |
 | KubeVela `TriggerDefinition` sources | `engine.Shaper`, `engine.PollTarget`, `engine.ParseSource` | KubeVela compiles a `TriggerDefinition`'s `watch`, `poll` or `schedule` into a `Source` and hands its template as the `Shaper`; a watch on `vela-system` sets `Hide`, so the Application sees only the output |
 | KubeVela admission | `engine.Check` | the same refusals a `Sync` would give, before a controller runs it |
 | `vela def test` (`test.#Trigger`) | `engine.Evaluate` | same context builders as a live firing; debounce, cooldown and concurrency are left out |
@@ -834,9 +889,27 @@ One k3d node (110 pods cap, so 50 teams rather than 100), arm64, k3s with traefi
 | team-7's Secret update reaches team-7, and not team-8 | yes | yes |
 | editing team-3's TriggerService | its pod restarts | nothing restarts |
 
-To rerun: build three linux images on alpine, `manager:base` and `worker:base` from a detached checkout of upstream
-main (`go build ./cmd/manager`, `go build ./cmd/kubetrigger`), and `manager:engine` from #96 (`go build ./cmd/manager`),
-all `CGO_ENABLED=0`. On one cluster, run base then engine. Each run:
+To rerun, with [`examples/engine-bench/`](examples/engine-bench/) (needs k3d, kubectl, Docker and Go 1.27.1):
+
+```sh
+export BASE_SRC=<kube-trigger checkout at upstream main f449e60> SRC=<kube-trigger checkout at the engine branch>
+examples/engine-bench/build.sh arm64   # kt-bench/manager:base, kt-bench/worker:base, kt-bench/manager:engine
+examples/engine-bench/bench.sh base 50
+examples/engine-bench/bench.sh engine 50
+examples/engine-bench/bench.sh down
+```
+
+| File | What it is |
+| --- | --- |
+| `build.sh` | `CGO_ENABLED=0 GOOS=linux go build` of `./cmd/manager` and `./cmd/kubetrigger` from `BASE_SRC`, and `./cmd/manager` from `SRC`, each packaged by the Dockerfiles below |
+| `Dockerfile.manager` | `alpine:3.24`, the binary at `/manager`, `USER 65532` (the Deployment sets `runAsNonRoot`), entrypoint `/manager` |
+| `Dockerfile.worker` | the same with `/kube-trigger` as entrypoint: the worker template passes arguments only |
+| `trigger-role.yaml` | the worker ServiceAccount `kube-trigger` in vela-system, bound to `cluster-admin` (as kube-trigger ships it) |
+| `bench.sh` | the run below; each mode installs CRDs, definitions, RBAC and the manager from its own checkout, since main reads `Definition`s and the engine branch `ActionDefinition`s |
+
+The images the published numbers came from were not kept; these Dockerfiles rebuild the same shape (alpine plus the
+static binary). The numbers above were taken on #96 before the `ActionDefinition` rename, when both modes could share
+one checkout's definitions. Each run:
 
 1. Deletes every TriggerService, every `team-*` namespace and the manager; applies `config/crd` (server side),
    `config/definition`, `config/manager/rbac.yaml` and `trigger-role.yaml`, and the manager Deployment with its image

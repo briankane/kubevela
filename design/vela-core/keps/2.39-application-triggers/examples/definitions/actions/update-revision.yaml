@@ -1,0 +1,18 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: ActionDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Sets the Application's app.oam.dev/publishVersion, which makes a new revision.
+  name: update-revision
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "vela/application"
+
+      parameter: close({
+        // +usage=The publishVersion to set, which may read the event with $( ). Left out, an integer one goes up by one; the current one writes nothing
+        version?: string
+      })
+
+      update_revision: application.#UpdateRevision & {$params: parameter}
