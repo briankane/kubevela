@@ -120,6 +120,9 @@ func accessHub(t *testing.T) client.Client {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-api", Labels: map[string]string{tenancy.LabelTenant: "payments"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old-team", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelRetired: "true"}}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "elsewhere"}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "payments-new", Labels: map[string]string{tenancy.LabelTenant: "payments", tenancy.LabelProject: "new"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "taken-on"}, Spec: v1alpha1.ProjectSpec{Namespace: "legacy"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "live"}},
 		cluster("prod-eu", map[string]string{"team": "payments", "region": "eu"}), cluster("prod-us", map[string]string{"team": "payments", "region": "us"}),
 		&v1beta1.TraitDefinition{ObjectMeta: metav1.ObjectMeta{Name: "my-trait", Namespace: "payments-api"}},
@@ -181,6 +184,17 @@ func TestValidateAccess(t *testing.T) {
 		refused []string
 		warned  []string
 	}{
+		{name: "a project not set up yet", am: access.ModeAudit, pm: tenancy.ProjectModeEnforceWhereDefined,
+			app:     accessApp("payments-new", []string{"webservice"}, nil),
+			refused: []string{"namespace payments-new is a project's that does not hold it"}},
+		{name: "one whose access alone is held", am: access.ModeEnforce, pm: tenancy.ProjectModeOff,
+			app:     accessApp("payments-new", []string{"webservice"}, nil),
+			refused: []string{"namespace payments-new is a project's that does not hold it"}},
+		{name: "one adopting its namespace", am: access.ModeEnforce, pm: tenancy.ProjectModeEnforceWhereDefined,
+			app:     accessApp("legacy", []string{"webservice"}, nil),
+			refused: []string{"project payments/taken-on is adopting namespace legacy"}},
+		{name: "on a hub that holds projects to nothing", am: access.ModeOff, pm: tenancy.ProjectModeOff,
+			app: accessApp("payments-new", []string{"webservice"}, nil)},
 		{name: "a tenant grant and a project grant", am: access.ModeEnforce, pm: tenancy.ProjectModeEnforceWhereDefined,
 			app: accessApp("payments-api", []string{"webservice", "aws-rds"}, nil)},
 		{name: "a privileged definition nobody granted", am: access.ModeEnforce,

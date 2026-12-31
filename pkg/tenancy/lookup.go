@@ -103,6 +103,11 @@ type Membership struct {
 	Chain []*v1alpha1.Tenant
 	// Retired is set for a namespace whose project was removed under Retain.
 	Retired bool
+	// Unheld is set for a namespace labelled a project's that no Project holds: one still being set up, or one whose
+	// Project is not Ready. Applications are written in the namespaces a project holds alone.
+	Unheld bool
+	// Adopting is the Project, as <tenant>/<project>, naming a namespace no Project holds yet.
+	Adopting string
 }
 
 // IsProject reports whether the namespace is a live project's.
@@ -215,7 +220,11 @@ func Lookup(ctx context.Context, c client.Reader, namespace string) (Membership,
 		}
 	}
 	if p == nil {
-		return m, nil
+		m.Unheld = !m.Retired && ns.Labels[LabelProject] != ""
+		if !m.Retired && !m.Unheld {
+			m.Adopting, err = access.AdoptedBy(ctx, c, namespace)
+		}
+		return m, err
 	}
 	m.Project = p
 	m.Chain = roles.Chain(ProjectTenant(p), tenants)

@@ -24,6 +24,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
@@ -31,6 +33,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -61,6 +64,7 @@ func TestTopologyNamesEnvironmentsAndTargets(t *testing.T) {
 		ns, props string
 		want      []v1alpha1.PlacementDecision
 		err       string
+		old       bool
 	}{
 		"an environment":            {props: `{"environment":"prod"}`, want: at("eu", "shop-web-prod", "us", "shop-web-prod")},
 		"default":                   {props: `{"environment":"default"}`, want: at("local", "shop-web")},
@@ -76,9 +80,16 @@ func TestTopologyNamesEnvironmentsAndTargets(t *testing.T) {
 		"a target that is no use":   {props: `{"targets":["broken"]}`, err: "target broken: no environment qa"},
 		"outside a project":         {ns: "plain", props: `{"environment":"prod"}`, err: "namespace plain is no project's"},
 		"environment and namespace": {props: `{"environment":"prod","namespace":"x"}`, err: "environment or namespace, not both"},
+		"the old selector, unread":  {props: `{"environment":"prod","clusterSelector":{"region":"eu"}}`, err: "clusterSelector is not read"},
+		"beside the one read":       {props: `{"environment":"prod","clusterSelector":{"region":"us"},"clusterLabelSelector":{"region":"eu"}}`, err: "clusterSelector is not read"},
+		"beside targets":            {props: `{"targets":["home"],"clusterSelector":{"region":"eu"}}`, err: "clusterSelector is not read"},
+		"the old selector, read":    {props: `{"environment":"prod","clusterSelector":{"region":"eu"}}`, old: true, want: at("eu", "shop-web-prod")},
+		"alone, unread":             {props: `{"clusterSelector":{"region":"eu"}}`, want: at("local", "")},
+		"alone, read":               {props: `{"clusterSelector":{"region":"eu"}}`, old: true, want: at("eu", "")},
 		"targets and clusters":      {props: `{"targets":["home"],"clusters":["eu"]}`, err: "targets on their own"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.DeprecatedPolicySpec, tc.old)
 			ns := tc.ns
 			if ns == "" {
 				ns = "shop-web"

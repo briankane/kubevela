@@ -74,6 +74,12 @@ func TestLookupReadsTheProjectThatHoldsTheNamespace(t *testing.T) {
 		held("migrated", "orders", "shop-prod-eu", v1alpha1.NamespaceReady),
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "migrated-new"}},
 		held("migrated", "new", "migrated-new", v1alpha1.NamespacePending),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "migrated-made", Labels: map[string]string{LabelTenant: "migrated", LabelProject: "made"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "legacy"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace("migrated"), Name: "envs"}, Spec: v1alpha1.ProjectSpec{
+			Environments: []v1alpha1.ProjectEnvironment{{Name: "live", Namespace: "legacy"}}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "migrated-plain"}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: TenantNamespace("migrated"), Name: "plain"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "gone-eu"}},
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "old", Labels: map[string]string{LabelTenant: "migrated", LabelRetired: "true"}}},
 	).Build()
@@ -85,6 +91,19 @@ func TestLookupReadsTheProjectThatHoldsTheNamespace(t *testing.T) {
 	}
 	if m, _ := Lookup(ctx, c, "migrated-new"); m.IsProject() {
 		t.Error("a Project the controller has not claimed the namespace for holds nothing")
+	}
+	for ns, want := range map[string]Membership{
+		"shop-prod-eu":  {},
+		"migrated-made": {Unheld: true},
+		"migrated-new":  {Adopting: "migrated/new"},
+		"legacy":        {Adopting: "migrated/envs"},
+		// Named by nobody: a Tenant's admin may call a project anything, which must stop nothing in a namespace of that name.
+		"migrated-plain": {},
+	} {
+		m, err := Lookup(ctx, c, ns)
+		if err != nil || m.Unheld != want.Unheld || m.Adopting != want.Adopting {
+			t.Errorf("%s: unheld %v, adopting %q, want %v, %q (%v)", ns, m.Unheld, m.Adopting, want.Unheld, want.Adopting, err)
+		}
 	}
 	if m, _ := Lookup(ctx, c, "gone-eu"); !m.Retired {
 		t.Error("an adopted namespace retired on its Tenant's status")

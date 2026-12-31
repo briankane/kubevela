@@ -24,10 +24,12 @@ import (
 	"strings"
 
 	"k8s.io/apiserver/pkg/endpoints/request"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 )
 
@@ -35,6 +37,8 @@ import (
 // Tenant controller recorded them on the project's status.
 func namedPlacements(ctx context.Context, cli client.Client, appNs string, spec *v1alpha1.TopologyPolicySpec, labels map[string]string) ([]v1alpha1.PlacementDecision, error) {
 	switch {
+	case spec.DeprecatedClusterSelector != nil && (spec.ClusterLabelSelector != nil || !utilfeature.DefaultMutableFeatureGate.Enabled(features.DeprecatedPolicySpec)):
+		return nil, fmt.Errorf("its clusterSelector is not read, so it would go to every cluster it names: write clusterLabelSelector")
 	case spec.Targets != nil && (spec.Environment != "" || spec.Namespace != "" || spec.Clusters != nil || labels != nil):
 		return nil, fmt.Errorf("it names targets on their own, with no environment, namespace or clusters")
 	case spec.Environment != "" && spec.Namespace != "":
