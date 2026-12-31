@@ -333,6 +333,11 @@ spec:
                           description: SharedResourcePolicyRule defines the rule for
                             sharing resources
                           properties:
+                            requireSame:
+                              description: |-
+                                RequireSame refuses to share a resource with an owner that wants it otherwise. Where it is not set, the resource stays
+                                as its owner wants it, and nothing says so.
+                              type: boolean
                             selector:
                               description: |-
                                 ResourcePolicyRuleSelector select the targets of the rule

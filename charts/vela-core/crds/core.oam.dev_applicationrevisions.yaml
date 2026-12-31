@@ -1412,6 +1412,27 @@ spec:
                         - revision
                         - version
                         type: object
+                      topologies:
+                        description: |-
+                          Topologies are where the topology policies that find clusters by themselves came to when a step last deployed by them.
+                          The Application is placed again once they come to others.
+                        items:
+                          description: TopologyPlaces is where a topology policy comes
+                            to.
+                          properties:
+                            name:
+                              description: Name is the policy's.
+                              type: string
+                            places:
+                              description: Places are clusters, or <cluster>/<namespace>
+                                where the policy finds the namespace as well.
+                              items:
+                                type: string
+                              type: array
+                          required:
+                          - name
+                          type: object
+                        type: array
                       triggers:
                         description: Triggers is what the controller knows about each
                           of spec.triggers.
