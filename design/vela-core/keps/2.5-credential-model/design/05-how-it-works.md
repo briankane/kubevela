@@ -791,7 +791,7 @@ func dialAttempt(ctx context.Context, network, address string, left int) (net.Co
 
 </details>
 
-Each address gets an equal share of the time left, so one dead address of three does not use up the deadline.
+The policy here is the flag's, raised to `metadata` when that is `none`, and the raised name is the one in messages. Each address gets an equal share of the time left, 10 seconds at most, so one dead address of three does not use up the deadline.
 
 <details>
 <summary>Which addresses are refused (pkg/util/dialpolicy/dialpolicy.go)</summary>
@@ -884,6 +884,8 @@ func providerTransport(now time.Time, cluster string, tc *transport.Config, tlsC
 ```
 
 </details>
+
+A pool unused for 30 minutes is closed. As with credentials, the sweep is made on a request, once a minute at most.
 
 <details>
 <summary>Telling a rejected certificate on an upgrade (pkg/apis/cluster/v1alpha1/clustergateway_provider.go)</summary>
@@ -1066,7 +1068,7 @@ func (s *service) check(ctx context.Context, c *call, configJSON []byte, fields 
 
 - **`Authorize` runs before the cache.** An allowlist that got shorter holds from the next call.
 - **Only a denial drops the entry.** An error in `Authorize` that is marked `Unavailable` leaves it.
-- **An invalid config from the provider's own code does not drop it either.** The gateway drops its own then, and what the SDK has left is unreachable, being held under the hash of the config that was refused.
+- **An invalid config from the provider's own code does not drop it either**, though the gateway drops its own. The gateway then asks again and may be given what the SDK still holds, for as long as that is fresh. **A gap in the follow-on:** if this answer came after a `401`, the next request asks without the hash, and gets the refused credential back once more. Dropping on `InvalidConfig` too would close it.
 - **The caller's metadata is taken off the context** before the provider's code gets it, and with it the gateway's token.
 - **A panic becomes `Unavailable`.** Shared calls run in a goroutine of their own, where a panic would end the process. Its value is not logged, since it may hold a credential.
 - **One log line per call**, with fields cut to 256 characters. A caller who is not authenticated gets none of theirs logged, and a schema failure is logged without its text.
@@ -1125,7 +1127,7 @@ func (c *Credentials[V]) failed(key Key, err error) (minted[V], error) {
 }
 ```
 
-Fresh is **half** the life here and 80% in the gateway. When the gateway comes back at 80%, the SDK must have a newer one to give and not the same.
+Fresh is **half** the life here and 80% in the gateway. When the gateway comes back at 80%, the SDK must have a newer one to give and not the same. A `token-refresh-interval` shorter than half the life so changes nothing at the cloud: the gateway asks more often and is given the same one.
 
 `gen` counts drops. A credential which was being made when its entry was dropped is given to those waiting and not stored.
 
@@ -1168,7 +1170,7 @@ func (d *Descriptions[V]) Get(ctx context.Context, key Key, maxAge time.Duration
 }
 ```
 
-An answer younger than the request's `max_age` is given again. `max_age` 0 always asks. Callers at the same moment share one call. When the call fails the error is returned, and the old answer is **not** used in its place, since the gateway has its own. A provider that is no `Describer` answers `Unimplemented`.
+An answer younger than the request's `max_age` is given again. `max_age` 0 always asks. Callers at the same moment share one call. When the call fails the error is returned, and the old answer is **not** used in its place, since the gateway has its own. A provider that is no `Describer` answers `Unimplemented`. A denial here, by `Authorize` or by the cloud, drops nothing that is held: the next call for a credential finds it out.
 
 ### Running
 

@@ -133,7 +133,7 @@ In the gateway's secret namespace (`--secret-namespace`, `vela-system` in KubeVe
 
 `endpoint`, `ca.crt`, `ca`, `token`, `tls.crt` and `tls.key`, which stored credentials use, are not read on such a Secret. A stored credential with no CA means TLS is not verified. With a provider, no CA is an error.
 
-An annotation that is not a duration is ignored and logged once per cluster and value. One below a minute (for the two intervals) counts as a minute, also logged once. One that is negative is ignored. A bad annotation never makes a cluster unreachable.
+An annotation that is not a duration is ignored and logged once per cluster and value. For the two intervals `0` means the hub's default, as if it were not there, and anything between that and a minute counts as a minute, also logged once. One that is negative is ignored. A bad annotation never makes a cluster unreachable.
 
 `pkg/apis/cluster/v1alpha1/clustergateway_types_secret.go`
 
@@ -440,6 +440,8 @@ func (c *ClusterGatewayProxy) Connect(ctx context.Context, id string, options ru
 ```
 
 </details>
+
+`providerStatus`, which makes the errors the gateway gives before it asks a provider, wraps them in `providerError`, so they too go back as they are. A resolver's errors are wrapped the same way.
 
 <details>
 <summary>Choosing the transport, and answering errors (pkg/apis/cluster/v1alpha1/clustergateway_proxy.go)</summary>
@@ -781,7 +783,9 @@ KubeVela installs cluster-gateway from its own chart, `charts/vela-core`, which 
 | Serving certificate and `caBundle` | The gateway, with `--cluster-gateway-tls-secret` | **vela-core**, which has a flag of the same name, or cert-manager. The gateway is given files with `--tls-cert-file`, so its own flag stays unset: the two together are refused |
 | ServiceAccount | `cluster-gateway` | `<release>-cluster-gateway`, so `kubevela-cluster-gateway`, with #7918. Until then vela-core's |
 | Secret namespace | `open-cluster-management-credentials` | `vela-system` |
-| Values for the gate, intervals, retention and dial policy | Above | **To add**, under `multicluster.clusterGateway`. None is there yet |
+| Values for the gate, intervals, retention and dial policy | Above | **To add.** None is there yet |
+
+Proposed, under `multicluster.clusterGateway`: `featureGates.clusterCredentialProviders` and `featureGates.execCredentials` (both `false`), `clusterCredentialProviders.{tokenRefreshInterval,describeInterval,caRetention}` and `spokeDialPolicy` (all unset). Each flag and gate is rendered only when it is set or true, because a gateway that does not know one does not start.
 
 An `--allowed-caller` with the wrong one of the two names refuses every call.
 
@@ -1092,7 +1096,7 @@ A provider marks its errors. How they are marked decides whether a cluster stays
 | `sdk.Unavailable(err)`, or nothing | `Unavailable` | Serves what it holds, and tries again: `ProviderUnavailable` |
 | Anything from `Authorize` that is not marked | `PermissionDenied` | As above |
 
-**Mark trouble with the hub's own identity `Unavailable`, whatever the cloud called it.** It is the same for every cluster, so a "denied" there would drop the credentials of all of them at once.
+**Mark trouble with the hub's own identity `Unavailable`, whatever the cloud called it.** It is the same for every cluster, so a "denied" there would drop the credentials of all of them at once. [`spire`](06-provider-reference.md#spire) is the exception, on purpose.
 
 ### Flags
 
@@ -1253,16 +1257,19 @@ func (e *Error) Status() *metav1.Status {
 | | `provider-config of cluster <c>: caData is not base64` |
 | | `cluster <c>: the CA bundle holds <n> certificates, more than 16` |
 | `ProviderUnavailable` | `list registrations: <err>`, `request a token: <err>` |
-| | `GetCredential: <code>: <provider's message>` |
+| | `GetCredential: <code>: <provider's message>`, and the same with `DescribeCluster` |
+| | `nothing is held for cluster <c>`, `describe cluster <c> after its certificate was rejected: <message>` |
 | | `GetCredential: the credential for cluster <c> expired at <time>` |
 | | `the request ended before the provider answered: <err>` |
 | | `the endpoint or the CA bundle of cluster <c> changed; retry the request` |
 | | `cluster <c> refused its credential, which was replaced; retry the request` (follow-on) |
+| `AccessDenied` | `GetCredential: PermissionDenied: <provider's message>`, and the same with `DescribeCluster` |
 | `CAMismatch` | `the certificate of cluster <c> at <endpoint> does not verify against the CA bundle the provider returns` |
 
 - **The first two of `ConfigInvalid` have no `provider <name>: `**, since there is no name to give: `ConfigInvalid: cluster <c>: missing secret data key: provider`.
 - **`DialDenied` is not one of these.** It is `403`, with the cause type `DialDenied` and the message `DialDenied: cluster <c>: the gateway refuses the address of this cluster under --spoke-dial-policy=<p>; the gateway log names it`. It can come from any cluster and not only one with a provider.
 - **A schema failure names the field and the kind of fault, never the value** (`config.caData: Required value`). Kubernetes' own message quotes the value, and a config can hold a role or an account ID.
+- **`<method>: <code>: <message>`** is also the form of `ConfigInvalid` (`InvalidArgument`) and `ProviderIncompatible` (`Unimplemented`) when it was the provider that said so. The message is cut to 256 characters.
 - **`Retry-After`** is 5 seconds for `ProviderUnavailable`, 1 for the two that say to retry, and absent for the rest, which no amount of retrying fixes.
 - **A provider tells its caller only which check failed**: `caller not allowed:` with `token not authenticated`, `not the allowed caller` or `token audience not accepted`. The names are in the provider's log.
 - **A refusal the gateway gets from a provider** is written to its log without the provider's text, with the request ID that finds it in the provider's own.

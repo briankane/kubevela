@@ -21,13 +21,31 @@
 | Installed names | `credential-provider-<x>`: binary, image, chart, Deployment, Service, ServiceAccount, Lease. `spire` has no chart, and its image is `oamdev/cluster-gateway-spire-provider` |
 | Settings | A YAML file, `--config-file`. An unknown key is an error. Read once, at start |
 | Config | JSON on the cluster's Secret. An unknown field is an error, twice: in the schema and when decoded |
-| A call to a cloud | 8 seconds at most, no redirects followed. The gateway gives up at 10, and then nobody learns which side was slow |
+| A call to a cloud | 8 seconds at most, no redirects followed. The gateway gives up at 10, and then nobody learns which side was slow. `aws` is older and allows 10 for the hub's identity, which should come down |
 | Allowlist | In `Authorize`, and again where the credential is made |
 | Token file | Read again for each use, so whoever writes it can renew it |
 | The hub's own identity fails | `Unavailable`. The one exception is `spire` when SPIRE says the pod has no identity |
 | A cloud's error text | The hub's token is taken out of it before it is passed on |
 
-**`{cluster}` in an allowlist** stands for the name cluster-gateway uses. An entry with it never matches a name with anything but lower-case letters, digits and `-`: a cluster named `x@other` must not turn into someone else's account.
+**`{cluster}` in an allowlist** stands for the name cluster-gateway uses. A cluster named `x@other` must not turn into someone else's account, so the name may not change the shape of what it is put in:
+
+| | With `{cluster}` in the entry |
+| --- | --- |
+| `gcp` | The name may have lower-case letters, digits and `-` |
+| `aws` | Letters, digits, `.`, `_` and `-` |
+| `alibaba`, `vcluster` | The entry is filled in and then has to match the pattern of a role, or of a namespace and name |
+
+**The health check** decides whether a pod takes calls, so what it asks matters:
+
+| | `Check` | A cloud that is down |
+| --- | --- | --- |
+| `spire` | Fetches JWT bundles from the agent | |
+| `aws` | Gets credentials of each identity the pod has, from its cache until a minute before they end | Pods stop being ready once those have ended |
+| `gcp` | The hub's federated token, from the cache in the same way | The same |
+| `azure`, `alibaba` | Reads the token file: there, a JWT, not expired | Pods stay ready |
+| `vcluster` | None | |
+
+With no pod ready, the gateway serves what it holds.
 
 `main` is the same in each. From `gcp`:
 
@@ -780,6 +798,8 @@ ENTRYPOINT ["/spire-provider"]
 
 </details>
 
+In a KubeVela install, `--allowed-caller` is `system:serviceaccount:vela-system:kubevela-cluster-gateway`, and not the name in this example.
+
 <details>
 <summary>On the hub: identity, Deployment, Service, RBAC (credential-providers/spire/examples/provider.yaml)</summary>
 
@@ -1068,7 +1088,7 @@ What it needs of SPIRE:
 | Field | Required | |
 | --- | --- | --- |
 | `clusterName` | yes | The cluster's name in EKS |
-| `region` | yes | Lower-case letters, digits and `-` |
+| `region` | yes | Lower-case letters, digits and `-`, since it goes into a host name. Checked in code and not in the schema: `region "<r>" is not a valid AWS region name` |
 | `roleArn` | yes | The cluster's role |
 | `externalId` | yes | `<region>/<hub account>/<hub cluster>/<namespace>/<ServiceAccount>` of the provider. Sent as it is: the trust policy checks it |
 | `accountRoleArn` | no | A role to assume first |
@@ -1097,6 +1117,8 @@ type Settings struct {
 | --- | --- | --- |
 | `podIdentity` | `AWS_CONTAINER_CREDENTIALS_FULL_URI` and `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` | EKS |
 | `webIdentity` | `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN` and `AWS_REGION` | The chart |
+
+`irsa` in `identity`, `defaultIdentity` and the registration's `identities` is another name for `webIdentity`, listed whenever that is. In the chart, `irsa.roleArn` is `webIdentity.roleArn` with two differences: it annotates the ServiceAccount with `eks.amazonaws.com/role-arn`, and the region has to be given in `extraEnv` as `AWS_REGION`. Setting both is refused: `set webIdentity.roleArn or irsa.roleArn, not both`.
 
 The AWS SDK's default chain is not used. It takes the web identity whenever both are there, whatever the settings say.
 
@@ -1150,6 +1172,76 @@ func Identities(getenv func(string) string) (map[string]aws.CredentialsProvider,
 		return nil, errors.New("no AWS identity: set AWS_CONTAINER_CREDENTIALS_FULL_URI and AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE (EKS Pod Identity) or AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN (web identity, such as IRSA)")
 	}
 	return m, nil
+}
+```
+
+</details>
+
+The hub's own credentials are fetched **before** the chain starts. Left to the STS client, a failure to get them comes out of `AssumeRole`, and looks like the cluster's role refusing.
+
+<details>
+<summary>Checking a config, and the chain (aws-auth-provider: internal/provider/provider.go)</summary>
+
+```go
+// check refuses a malformed region, an empty request cluster name or an identity the pod does
+// not have (sdk.InvalidConfig), or roles that are not allowed for the request cluster (a plain error).
+func (p *Provider) check(cfg Config, cluster string) error {
+	if !regionRE.MatchString(cfg.Region) {
+		return sdk.InvalidConfig(fmt.Errorf("region %q is not a valid AWS region name", cfg.Region))
+	}
+	if cluster == "" {
+		return sdk.InvalidConfig(errors.New("the request has an empty cluster name"))
+	}
+	if _, ok := p.identities[p.identity(cfg)]; !ok {
+		return sdk.InvalidConfig(fmt.Errorf("identity %q is not available in this pod (available: %s)", p.identity(cfg), strings.Join(IdentityNames(p.identities), ",")))
+	}
+	if !p.settings.allows(cfg.RoleArn, cluster) {
+		return fmt.Errorf("roleArn %s is not allowed for cluster %s", cfg.RoleArn, cluster)
+	}
+	if cfg.AccountRoleArn != "" && !p.settings.allows(cfg.AccountRoleArn, cluster) {
+		return fmt.Errorf("accountRoleArn %s is not allowed for cluster %s", cfg.AccountRoleArn, cluster)
+	}
+	return nil
+}
+
+// session decodes and checks the config, then runs the role chain. It does not rely on the SDK
+// having called Authorize: a refused role is sdk.PermissionDenied here, never sent to STS.
+func (p *Provider) session(ctx context.Context, configJSON []byte, cluster string) (Config, aws.CredentialsProvider, error) {
+	cfg, err := decodeConfig(configJSON)
+	if err != nil {
+		return Config{}, nil, err
+	}
+	if err := p.check(cfg, cluster); err != nil {
+		if !sdk.IsInvalidConfig(err) {
+			err = sdk.PermissionDenied(err)
+		}
+		return Config{}, nil, err
+	}
+	// Retrieve the hub credentials here, so that a hub failure is not reported as the spoke
+	// role refusing: the STS client would otherwise surface it from AssumeRole.
+	name := p.identity(cfg)
+	hub := p.identities[name]
+	if _, err := hub.Retrieve(ctx); err != nil {
+		return Config{}, nil, sdk.Unavailable(fmt.Errorf("hub identity %s: %w", name, err))
+	}
+	session, err := spokeSession(ctx, p.clients, hub, cfg, cluster)
+	if err != nil {
+		return Config{}, nil, err
+	}
+	return cfg, session, nil
+}
+
+func (p *Provider) GetCredential(ctx context.Context, req sdk.CredentialRequest) (sdk.Credential, error) {
+	now := p.clock.Now()
+	cfg, session, err := p.session(ctx, req.ConfigJSON, req.Cluster)
+	if err != nil {
+		return sdk.Credential{}, err
+	}
+	token, err := eksToken(ctx, p.clients.Presigner(cfg.Region, session), cfg.ClusterName)
+	if err != nil {
+		return sdk.Credential{}, err
+	}
+	return sdk.Credential{Token: token, Expiration: now.Add(tokenLife)}, nil
 }
 ```
 
@@ -1661,7 +1753,7 @@ gcloud iam service-accounts add-iam-policy-binding \
 `SUBJECT` is `system:serviceaccount:vela-system:credential-provider-gcp`, or the SPIFFE ID. The token's audience is `https://iam.googleapis.com/<workloadIdentityProvider>`. The service account needs `container.clusters.get`, and RBAC in the cluster as the `User` of its email.
 
 - **No metadata server.** A hub on GKE uses its own issuer through a pool, like any other. One way in is one to test.
-- **GKE's DNS endpoint is not supported.** Its certificate is from a public CA, and the gateway requires a CA of the cluster's own.
+- **GKE's DNS endpoint is not supported.** Its certificate is from a public CA, and the gateway requires a CA of the cluster's own. A cluster with that endpoint alone comes back with no endpoint and the issue `NoIPEndpoint`. The gateway cannot use such an answer, so what a user sees is `ConfigInvalid`, and the issue is in no place they can read.
 - **Google's limits:** the hub's token signed with RS256 or ES256, a subject of at most 127 bytes, at most 24 hours.
 
 ## `azure`

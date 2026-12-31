@@ -28,7 +28,7 @@ flowchart TD
     A["1. Contract<br/>proto, generated Go, sha256.go"] --> B["2. SDK parts<br/>errors, schema, cache, auth,<br/>registration, servingcert, leader"]
     B --> C["3. sdk.Run<br/>options, service, run"]
     C --> D["4. Conformance suite<br/>and a fake provider"]
-    A --> E["5. Resolver in the gateway<br/>pkg/credentialprovider"]
+    B --> E["5. Resolver in the gateway<br/>pkg/credentialprovider"]
     E --> F["6. API types and proxy<br/>pkg/apis/cluster/v1alpha1"]
     F --> G["7. Wiring, flags, gate<br/>providerwiring, config, main"]
     G --> H["8. Own serving certificate<br/>pkg/util/servingcert"]
@@ -39,7 +39,7 @@ flowchart TD
     G --> L["12. Refused credentials"]
 ```
 
-The gateway's side and the SDK's meet only in step 1, and can be built side by side.
+The gateway uses three small parts of the SDK, `schema`, `auth.Audience` and the names in `registration`, so that both sides read them alike. After step 2 the two can be built side by side.
 
 | Path in cluster-gateway | Holds |
 | --- | --- |
@@ -61,6 +61,223 @@ The gateway's side and the SDK's meet only in step 1, and can be built side by s
 
 After a change to the types: `make generate generate-openapi`.
 
+### The gateway's Deployment
+
+<details>
+<summary>The Deployment (charts/cluster-gateway/templates/cluster-gateway-apiserver.yaml)</summary>
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-deployment
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: gateway
+    {{- with omit .Values.commonLabels "app" }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+        {{- with omit .Values.commonLabels "app" }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccount: cluster-gateway
+      volumes:
+        - name: proxy-client
+          secret:
+            secretName: proxy-client
+        - name: proxy-server-ca
+          secret:
+            secretName: proxy-server-ca
+        {{- if and .Values.tls .Values.tls.autoGenerateCert }}
+        - name: serving-cert
+          emptyDir: {}
+        {{- end }}
+      containers:
+        - name: gateway
+          image: {{ .Values.image }}:{{ .Values.tag | default (print "v" .Chart.Version) }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - --secure-port=9443
+            - --secret-namespace={{ .Values.secretNamespace }}
+            {{- with .Values.spokeDialPolicy }}
+            - --spoke-dial-policy={{ . }}
+            {{- end }}
+            {{ if .Values.ocmIntegration.enabled }}
+            - --ocm-integration=true
+            {{ if .Values.ocmIntegration.clusterProxy.enabled }}
+            - --proxy-host={{ .Values.ocmIntegration.clusterProxy.endpoint.host }}
+            - --proxy-port={{ .Values.ocmIntegration.clusterProxy.endpoint.port }}
+            - --proxy-ca-cert=/etc/ca/ca.crt
+            - --proxy-cert=/etc/tls/tls.crt
+            - --proxy-key=/etc/tls/tls.key
+            {{ end }}
+            {{ end }}
+            - --feature-gates={{ if .Values.featureGate.healthiness }}HealthinessCheck=true,{{ end }}{{ if .Values.featureGate.secretCache }}SecretCache=true,{{ end }}{{ if .Values.featureGate.clusterCredentialProviders }}ClusterCredentialProviders=true,{{ end }}
+            {{- if and .Values.tls .Values.tls.autoGenerateCert }}
+            - --cluster-gateway-tls-secret={{ .Values.secretNamespace }}/{{ .Values.tls.secretName | default "cluster-gateway-tls" }}
+            - --cluster-gateway-service={{ .Release.Namespace }}/gateway-service
+            - --cluster-gateway-deployment={{ .Release.Namespace }}/gateway-deployment
+            - --cluster-gateway-cert-dir=/var/run/cluster-gateway/serving-cert
+            {{- end }}
+            {{- with .Values.clusterCredentialProviders }}
+            {{- if or .tokenRefreshInterval (eq (toString .tokenRefreshInterval) "0") }}
+            - --token-refresh-interval={{ .tokenRefreshInterval }}
+            {{- end }}
+            {{- if or .describeInterval (eq (toString .describeInterval) "0") }}
+            - --describe-interval={{ .describeInterval }}
+            {{- end }}
+            {{- if or .caRetention (eq (toString .caRetention) "0") }}
+            - --ca-retention={{ .caRetention }}
+            {{- end }}
+            {{- end }}
+          {{- if or .Values.ocmIntegration.clusterProxy.enabled (and .Values.tls .Values.tls.autoGenerateCert) }}
+          volumeMounts:
+            {{- if .Values.ocmIntegration.clusterProxy.enabled }}
+            - name: proxy-client
+              mountPath: "/etc/tls/"
+              readOnly: true
+            - name: proxy-server-ca
+              mountPath: "/etc/ca/"
+              readOnly: true
+            {{- end }}
+            {{- if and .Values.tls .Values.tls.autoGenerateCert }}
+            - name: serving-cert
+              mountPath: /var/run/cluster-gateway/serving-cert
+            {{- end }}
+          {{- end }}
+          ports:
+            - containerPort: 9443
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 9443
+              scheme: HTTPS
+            periodSeconds: 2
+```
+
+</details>
+
+<details>
+<summary>The APIService (charts/cluster-gateway/templates/apiservice.yaml)</summary>
+
+```yaml
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.cluster.core.oam.dev
+  labels:
+    api: cluster-extension-apiserver
+    apiserver: "true"
+    {{- with .Values.commonLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  version: v1alpha1
+  group: cluster.core.oam.dev
+  groupPriorityMinimum: 2000
+  service:
+    name: gateway-service
+    namespace:  {{ .Release.Namespace }}
+    port: 9443
+  versionPriority: 10
+  {{- if and .Values.tls .Values.tls.autoGenerateCert }}
+  {{- $live := lookup "apiregistration.k8s.io/v1" "APIService" "" "v1alpha1.cluster.core.oam.dev" }}
+  {{- if dig "spec" "insecureSkipTLSVerify" false $live }}
+  # An upgrade from insecure TLS mode: pods of the previous release still serve a throwaway
+  # self-signed certificate. Kept as it is; the gateway writes the caBundle and switches to
+  # verified TLS once its own rollout is complete. A render without lookup (helm template,
+  # Argo CD) cannot see this and renders false: see the README upgrade notes.
+  insecureSkipTLSVerify: true
+  {{- else }}
+  # The gateway sets caBundle at startup and its background loop retries if that fails.
+  # It is never rendered, so no Helm upgrade or GitOps sync touches it.
+  insecureSkipTLSVerify: false
+  {{- end }}
+  {{- else }}
+  # null removes a caBundle the gateway set while the mode was on; the API server
+  # rejects insecureSkipTLSVerify together with a caBundle.
+  insecureSkipTLSVerify: true
+  caBundle: null
+  {{- end }}
+```
+
+</details>
+
+<details>
+<summary>The certificate's Secret and Role (charts/cluster-gateway/templates/serving-cert.yaml)</summary>
+
+```yaml
+{{- if and .Values.tls .Values.tls.autoGenerateCert }}
+{{- $secretName := .Values.tls.secretName | default "cluster-gateway-tls" }}
+{{- if not (lookup "v1" "Secret" .Values.secretNamespace $secretName) }}
+# Created empty so that the gateway needs no create permission on Secrets; the gateway fills it.
+# Kept on upgrade: it holds the CA the APIService trusts. Uninstall deletes it only with the secretNamespace Namespace, which the chart creates when createSecretNamespace is true.
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- with .Values.commonLabels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  name: {{ $secretName }}
+  namespace: {{ .Values.secretNamespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  {{- with .Values.commonLabels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  name: cluster-gateway-serving-cert
+  namespace: {{ .Values.secretNamespace }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - {{ $secretName }}
+    verbs:
+      - get
+      - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  {{- with .Values.commonLabels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  name: cluster-gateway-serving-cert
+  namespace: {{ .Values.secretNamespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: cluster-gateway-serving-cert
+subjects:
+  - kind: ServiceAccount
+    name: cluster-gateway
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+```
+
+</details>
+
 ### Versions
 
 | | |
@@ -79,6 +296,8 @@ Until the SDK has a release, each provider's own repository has this in its `go.
 ```
 replace github.com/oam-dev/cluster-gateway/credential-providers => github.com/guidewire-oss/cluster-gateway/credential-providers v0.0.0-20261210082148-b02614962941
 ```
+
+That commit is an earlier one of #224 and has no `refused_sha256`. With the follow-on, the pin moves, and `MintsForARefusedCredential` starts to run.
 
 **A `replace` counts only in the main module.** KubeVela imports cluster-gateway, so the SDK module needs a tag of its own (`credential-providers/vX.Y.Z`) before KubeVela can take the release.
 
@@ -528,7 +747,7 @@ ok   s1 back once spire-server is -> 22s after scaling it up
 all as expected
 ```
 
-The script's `workloads` command belongs to an earlier trial of SPIRE alone and is not needed. The gateway's pod names two Secrets, `proxy-client` and `proxy-server-ca`, that nothing here makes. It starts all the same, since no container mounts them: the kubelet passes over a volume nobody mounts.
+The script's `workloads` command belongs to an earlier trial of SPIRE alone and is not needed. The flags and the third volume, `serving-cert`, are in [the gateway's chart](#the-gateways-deployment). The gateway's pod names two Secrets, `proxy-client` and `proxy-server-ca`, that nothing here makes. It starts all the same, since no container mounts them: the kubelet passes over a volume nobody mounts.
 
 Three things it depends on, each of which cost time to find:
 
@@ -542,7 +761,7 @@ The same, with a vCluster (chart 0.38.1) that is uninstalled, its volume and Sec
 
 | | Time until the hub is let in again |
 | --- | --- |
-| #224 as it is | 381 seconds |
+| #224 as it is (the script gives up at 200 seconds, so raise its limit to see this) | 381 seconds |
 | With the follow-on | 3 seconds |
 
 It runs from `proof/`, with the follow-on's branch in `../refresh-on-401` and the provider in `../vcluster-auth-provider`, after `HUB_ONLY=1 OUT=runvc ./proof.sh clusters`. The images are `spiregw/cluster-gateway:dev`, from that branch, and `credential-provider-vcluster:e2e`, from the provider's `make e2e-image`.

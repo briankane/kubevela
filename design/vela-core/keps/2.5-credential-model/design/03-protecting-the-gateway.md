@@ -269,6 +269,8 @@ ENTRYPOINT ["/apiserver"]
 
 </details>
 
+(The comment above the certificate stage predates this check and overstates it: see the note on the CA bundle below.)
+
 | | |
 | --- | --- |
 | Signed by | cosign v2.5.0, keyless, in the job that pushed it, for `docker.io/oamdev/cluster-gateway` and `ghcr.io/oam-dev/cluster-gateway`, **by digest** |
@@ -317,7 +319,15 @@ var errExecCredentialsDisabled = errors.New("the credential type Dynamic runs a 
 	"enable it with --feature-gates=ExecCredentials=true")
 ```
 
-It is returned from `buildCredential`, only where a credential was asked for, so `get` and `list` go on working. `Connect` passes it on as it is, where any other error there becomes `no such cluster <name>`. The gateway's chart has `featureGate.execCredentials` (default `false`).
+It is returned from `buildCredential`, only where a credential was asked for, so `get` and `list` go on working. `Connect` passes it on as it is, where any other error there becomes `no such cluster <name>`. It is a plain error, so the caller gets a `500` with that text. In `Connect` as #224 leaves it, the check goes beside the one for `providerError`:
+
+```go
+if errors.Is(err, errExecCredentialsDisabled) {
+	return nil, err
+}
+```
+ The gateway's chart has `featureGate.execCredentials` (default `false`).
+
 
 KubeVela's chart needs `multicluster.clusterGateway.featureGates.execCredentials`, default `false`, in the change that takes the new gateway. **It passes the gate only when the value is true:** v1.10.0, which KubeVela pins now, does not know the gate and does not start with one it does not know.
 
