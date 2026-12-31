@@ -2810,6 +2810,7 @@ flowchart TD
 - **A deletion can't be taken back.** Kubernetes has no way to. A failed archive leaves the cluster connected and working, but the only ways on are Restart and Skip, and a cloud goes on charging for it meanwhile.
 - **Letting go of a cluster doesn't run its components' hooks**, since what runs there goes on running. A cluster that is destroyed is empty by then, so a backup of what was on it belongs in [its components' own hooks](#removing-a-component).
 - **It needs vela-core.** The hook holds the `SpokeCluster` with a finalizer, `cluster.oam.dev/removal`, which is only there where a template is for that cluster. Such a cluster can't be detached while vela-core is down.
+- **Taking that finalizer off is a skip.** While the removal is held it takes `skip` on the template, [as for an Application](#getting-round-it), and with the same gap: somebody who takes it off before deleting the cluster can get past, if they delete it before KubeVela puts it back. vela-core answers for this check and for no other change to a cluster, so the rest can still be edited while it is down.
 - **Take the templates away before going back to an older KubeVela.** One without this hook doesn't know that finalizer, so a cluster that still has it never finishes being deleted. Delete the `OperationTemplate`s that hook a cluster's removal first, and KubeVela takes the finalizer off every cluster that isn't being deleted. After a downgrade it has to be taken off by hand:
 
   ```bash
