@@ -2326,7 +2326,7 @@ There is no Application, so none of `context.output` and its like.
 
 **It runs in `vela-system`, on the hub, as the account the template names.** The usual answer, the project's own identity, is part of what is going, so `runAs.serviceAccountName` is required. What `runAs.requires` lists is checked in the namespace of what is being removed. The Operation is named `remove-<name>-<hash>`, belongs to nothing, and is kept until somebody deletes it: it may be the only record that the Tenant existed.
 
-**Deleting the Operation while it holds the removal starts it over**, with the template as it now is. If the template has gone by then the removal goes ahead without one. Deleting only the template lets nothing go: an Operation that has started still holds. So who may delete Operations and templates in `vela-system` is the platform's to keep to itself.
+**Deleting the Operation while it holds the removal starts it over**, with the template as it now is. If the template has gone by then the removal goes ahead without one. Deleting only the template lets nothing go: an Operation that has started still holds. It keeps the copy of the template it started with, so it can still be restarted, and skipping it, or [getting round it](#getting-round-it), still takes `skip` on that template. Deleting both does let it go, so who may delete Operations and templates in `vela-system` is the platform's to keep to itself.
 
 | Who may | |
 |---|---|
