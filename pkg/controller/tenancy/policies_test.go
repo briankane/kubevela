@@ -186,3 +186,72 @@ func TestWhoSetsWhatOfOperations(t *testing.T) {
 	require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Name: "payments"}, x))
 	require.NotNil(t, x.Spec.ProjectRoles[v1alpha1.ProjectRoleAdmin].ApproveImpact, "an empty list is kept")
 }
+
+// A Tenant's admins write what its projects may use, so the roles they name are those that give use alone. Any other hands
+// out what Kubernetes lets nobody bind who does not hold it, and takes somebody who may bind any role.
+func TestWhichRolesATenantsAdminsGrant(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	user := func(name string) rbacv1.Subject {
+		return rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: name}
+	}
+	// tess runs every Tenant and binds no roles: what she may not bind she may not grant either.
+	e.create(&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "tenants-only"}, Rules: []rbacv1.PolicyRule{{Verbs: []string{"*"}, APIGroups: []string{"core.oam.dev"}, Resources: []string{"tenants", "projects"}}}},
+		&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "tenants-only"}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "tenants-only"}, Subjects: []rbacv1.Subject{user("tess")}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: user("ann")}}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}})
+	e.reconcile()
+	tenant := func(c client.Client, f func(*v1alpha1.TenantSpec), opts ...client.UpdateOption) error {
+		x := &v1alpha1.Tenant{}
+		if err := c.Get(ctx, client.ObjectKey{Name: "payments"}, x); err != nil {
+			return err
+		}
+		f(&x.Spec)
+		return c.Update(ctx, x, opts...)
+	}
+	project := func(c client.Client, f func(*v1alpha1.ProjectSpec), opts ...client.UpdateOption) error {
+		x := &v1alpha1.Project{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, x); err != nil {
+			return err
+		}
+		f(&x.Spec)
+		return c.Update(ctx, x, opts...)
+	}
+	const no = "bind any ClusterRole"
+	ann, tess := e.as("ann"), e.as("tess")
+	// Dry runs, since one let through before the API server has the policies would leave nothing for the next try to change.
+	for _, role := range []string{"cluster-admin", "admin", "vela:system", "vela:tenant:other:admin", "vela:clusters:prod:proxy", "vela:projects:other-web:read",
+		"vela-tenant-admin", "x-vela:definitions:all", "vela:definitions"} {
+		refused(t, "a Tenant's grant of "+role, no, func() error {
+			return tenant(ann, func(s *v1alpha1.TenantSpec) { s.Grants = []string{"vela:definitions:standard", role} }, client.DryRunAll)
+		})
+		refused(t, "a Project's grant of "+role, no, func() error {
+			return project(ann, func(s *v1alpha1.ProjectSpec) { s.Grants = []string{role} }, client.DryRunAll)
+		})
+	}
+	refused(t, "a new Project's grant", no, func() error {
+		return ann.Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "new"}, Spec: v1alpha1.ProjectSpec{Grants: []string{"cluster-admin"}}}, client.DryRunAll)
+	})
+	refused(t, "a grant by one who runs every Tenant", no, func() error {
+		return tenant(tess, func(s *v1alpha1.TenantSpec) { s.Grants = []string{"cluster-admin"} }, client.DryRunAll)
+	})
+	refused(t, "a new Tenant's grant", no, func() error {
+		return tess.Create(ctx, &v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "new"}, Spec: v1alpha1.TenantSpec{Grants: []string{"cluster-admin"}}}, client.DryRunAll)
+	})
+	refused(t, "a selector's grant", no, func() error {
+		return tenant(tess, func(s *v1alpha1.TenantSpec) {
+			s.SelectorGrants = []v1alpha1.SelectorGrant{{Namespaces: []string{"payments-api"}, Grants: []string{"cluster-admin"}}}
+		}, client.DryRunAll)
+	})
+
+	made := []string{"vela:all", "vela:all:use", "vela:definitions:standard", "vela:definitions:components:vela-system.aws-rds", "vela:packages:all", "vela:operations:all", "vela:templates:all", "vela:planes:all"}
+	require.NoError(t, tenant(ann, func(s *v1alpha1.TenantSpec) { s.Grants = made }))
+	require.NoError(t, project(ann, func(s *v1alpha1.ProjectSpec) { s.Grants = made }))
+
+	require.NoError(t, tenant(e.admin, func(s *v1alpha1.TenantSpec) { s.Grants = []string{"view"} }), "somebody who may bind it")
+	require.NoError(t, tenant(ann, func(s *v1alpha1.TenantSpec) { s.Grants = []string{"view", "vela:packages:all"} }), "one already given stays through her changes")
+	require.NoError(t, tenant(ann, func(s *v1alpha1.TenantSpec) { s.Grants = nil }), "and she may take it away")
+	refused(t, "and not give it back", no, func() error {
+		return tenant(ann, func(s *v1alpha1.TenantSpec) { s.Grants = []string{"view"} }, client.DryRunAll)
+	})
+}

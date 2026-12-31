@@ -255,6 +255,22 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(err.Error()).Should(ContainSubstring("has no component type of this name that it may use"))
 	})
 
+	It("lets a Tenant's admins grant what KubeVela makes, and no role of the cluster's", func() {
+		lead := as("lead", "e2e-leads", "system:authenticated")
+		grant := func(role string) error {
+			t := &v1alpha1.Tenant{}
+			Expect(lead.Get(ctx, client.ObjectKey{Name: "e2e-pay"}, t)).Should(Succeed())
+			t.Spec.Grants = append(t.Spec.Grants, role)
+			return lead.Update(ctx, t, client.DryRunAll)
+		}
+		for _, role := range []string{"cluster-admin", "vela:system", "vela:tenant:e2e-risk:admin"} {
+			err := grant(role)
+			Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%s: %v", role, err)
+			Expect(err.Error()).Should(ContainSubstring("only somebody who may bind any ClusterRole grants " + role))
+		}
+		Expect(grant("vela:definitions:category:database")).Should(Succeed())
+	})
+
 	It("refuses a destination outside the project", func() {
 		err := hub.Create(ctx, app(webNS, "elsewhere", "e2e-db", topology(spokeName, batchNS)))
 		Expect(err).Should(HaveOccurred())

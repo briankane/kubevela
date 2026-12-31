@@ -33,19 +33,19 @@ func TestAMoveThatDoesNotFitIsRefused(t *testing.T) {
 	e := start(t)
 	ctx := context.Background()
 	e.reconcile()
-	e.create(role("standard"), role("database"))
+	e.create(role("vela:definitions:standard"), role("vela:definitions:category:database"))
 	both := []v1alpha1.TenantAdmin{{Subject: group("both")}}
 	e.create(&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "shop"}, Spec: v1alpha1.TenantSpec{Admins: both}},
-		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Admins: both, Ceiling: []string{"standard"}}})
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Admins: both, Ceiling: []string{"vela:definitions:standard"}}})
 	e.reconcile()
-	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "web"}, Spec: v1alpha1.ProjectSpec{Grants: []string{"database"}}})
+	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "web"}, Spec: v1alpha1.ProjectSpec{Grants: []string{"vela:definitions:category:database"}}})
 	e.reconcile()
 	before := e.bindings("shop-web")
 
 	c := e.as("bo", "both")
 	move := func() *v1alpha1.Project {
 		return &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "web", Annotations: map[string]string{tenancy.AnnotationMovedFrom: "shop"}},
-			Spec: v1alpha1.ProjectSpec{Namespace: "shop-web", Grants: []string{"database"}}}
+			Spec: v1alpha1.ProjectSpec{Namespace: "shop-web", Grants: []string{"vela:definitions:category:database"}}}
 	}
 	eventually(t, "an admin of both writes the move", func() error { return c.Create(ctx, move()) })
 	e.reconcile()
@@ -54,7 +54,7 @@ func TestAMoveThatDoesNotFitIsRefused(t *testing.T) {
 	ready := findCondition(in.Status.Conditions, "Ready")
 	require.NotNil(t, ready)
 	require.Equal(t, tenancy.ReasonMoveRefused, ready.Reason)
-	require.Contains(t, ready.Message, "database")
+	require.Contains(t, ready.Message, "vela:definitions:category:database")
 	require.Empty(t, in.Status.Namespace)
 	old := e.project("shop/web")
 	require.Nil(t, old.DeletionTimestamp)
@@ -62,10 +62,10 @@ func TestAMoveThatDoesNotFitIsRefused(t *testing.T) {
 	require.Equal(t, before, e.bindings("shop-web"), "nobody loses or gains anything")
 
 	// What the old Tenant withholds as well is no reason to stay.
-	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "odd"}, Spec: v1alpha1.ProjectSpec{Grants: []string{"nosuch"}}})
+	e.create(&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-shop", Name: "odd"}, Spec: v1alpha1.ProjectSpec{Grants: []string{"vela:definitions:nosuch"}}})
 	e.reconcile()
 	require.NoError(t, c.Create(ctx, &v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-risk", Name: "odd", Annotations: map[string]string{tenancy.AnnotationMovedFrom: "shop"}},
-		Spec: v1alpha1.ProjectSpec{Namespace: "shop-odd", Grants: []string{"nosuch"}}}))
+		Spec: v1alpha1.ProjectSpec{Namespace: "shop-odd", Grants: []string{"vela:definitions:nosuch"}}}))
 	e.reconcile()
 	require.Equal(t, "shop-odd", e.project("risk/odd").Status.Namespace, "%+v", e.project("risk/odd").Status)
 
@@ -80,7 +80,7 @@ func TestAMoveThatDoesNotFitIsRefused(t *testing.T) {
 	e.reconcile()
 	risk := &v1alpha1.Tenant{}
 	require.NoError(t, e.admin.Get(ctx, client.ObjectKey{Name: "risk"}, risk))
-	risk.Spec.Ceiling = append(risk.Spec.Ceiling, "database")
+	risk.Spec.Ceiling = append(risk.Spec.Ceiling, "vela:definitions:category:database")
 	require.NoError(t, e.admin.Update(ctx, risk))
 	e.reconcile()
 	e.reconcile()

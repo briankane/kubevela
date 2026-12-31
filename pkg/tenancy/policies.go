@@ -51,6 +51,11 @@ var SystemControllers = []string{
 	"system:serviceaccount:kube-system:generic-garbage-collector",
 }
 
+// grantable matches the roles a Tenant's admins may grant: those vela-access writes that give KubeVela's own verbs on what
+// Applications are made of. Not vela:system, which stays when a hub turns vela:all off, nor those that reach a Tenant, a
+// project or a cluster, which have fields of their own.
+const grantable = "^vela:(all|all:use|(definitions|packages|operations|templates|planes):.+)$"
+
 // Policies are the ValidatingAdmissionPolicies that guard what the Tenant controller owns. controllers are the
 // usernames allowed past the guards, the Tenant controller's own among them.
 func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []admissionv1.ValidatingAdmissionPolicyBinding) {
@@ -217,6 +222,25 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				Expression: "oldObject.?spec.?admins.orValue([]).filter(o, o.?assume.orValue(false)).all(o, !object.?spec.?admins.orValue([]).exists(a, a.subject == o.subject && !a.?assume.orValue(false))) || (" +
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + ")",
 				MessageExpression: "'only ' + (" + field("oldObject", "parent") + " == null ? 'a hub admin' : oldObject.spec.parent + \"'s admins\") + ' make an assume-only admin of Tenant ' + object.metadata.name + ' a standing one'"}},
+		},
+		{
+			// Binding a role takes holding it, or bind on it. The controller holds everything, so a grant asks the same of
+			// whoever writes one, but for the roles that only let definitions, packages and operations be used. A grant
+			// already there stays, and a selector's is asked of again when any selector changes, as that may widen it.
+			name:       "vela-tenancy-grants",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu), rule("core.oam.dev", "projects", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			variables: []admissionv1.Variable{
+				{Name: "had", Expression: "request.operation == 'UPDATE' ? oldObject.?spec.?grants.orValue([]) : []"},
+				{Name: "added", Expression: "object.?spec.?grants.orValue([]).filter(g, !g.matches('" + grantable + "') && !(g in variables.had))"},
+				{Name: "selected", Expression: "(request.operation == 'UPDATE' && " + field("object", "selectorGrants") + " == " + field("oldObject", "selectorGrants") + ") || " +
+					"object.?spec.?selectorGrants.orValue([]).all(s, s.grants.all(g, g.matches('" + grantable + "')))"},
+			},
+			validations: []admissionv1.Validation{{
+				Expression: "(size(variables.added) == 0 && variables.selected) || authorizer.group('rbac.authorization.k8s.io').resource('clusterroles').check('bind').allowed()",
+				MessageExpression: "'only somebody who may bind any ClusterRole grants ' + (size(variables.added) == 0 ? 'the roles in these selectorGrants' : variables.added.join(', ')) + " +
+					"': a Tenant\\'s admins grant vela:all and the vela:definitions, vela:packages, vela:operations, vela:templates and vela:planes roles'",
+			}},
 		},
 		{
 			// The Platform holds the system namespace, where write access is close to cluster-admin: its people are a
