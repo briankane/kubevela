@@ -699,7 +699,10 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
   - Its type and namespace are the entry's component in the revision it was last run for. One with no `appRevision`, whose first deploy failed, is of the newest revision that has the component as that type.
   - KubeVela asks before `pruneCompositions`, with a pass of the garbage collection that only marks trackers and asks. An entry that waits isn't pruned, and neither are its parts or the resources they have.
   - The root tracker keeps its finalizer while it has an entry, and `StillThere` counts one that is to go.
-- **`applied` and `leave` don't read them yet**, so a composition's [change of type and its move](README.md#limits-to-know-about) go ahead with no hook.
+- **A composition's change of type** is found in those entries too: `applied` takes the type from the entry itself, or from the newest revision that has the component as that type. A composition migrated with `leftovers: Keep` is let go of, so its entry goes and its `#delete` doesn't run.
+- **A composition that placement moves** is asked about as any component is. Once it is up where it went, `leave` runs its `#delete` in the cluster it left and drops the entry, with no new revision.
+- **Drift isn't corrected** in the parts of a composition that is going or being migrated.
+- **One composition changed for another** keeps [a single entry](README.md#limits-to-know-about), so the old type's `#delete` doesn't run.
 - **What the old type leaves**, with `leftovers: Keep`, is let go of by the garbage collection and not deleted:
 
 ```go
