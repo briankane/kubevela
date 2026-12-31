@@ -131,7 +131,10 @@ func RollbackApplicationWithRevision(ctx context.Context, cli client.Client, app
 
 	// freeze the application and switch it to the matched revision's spec
 	controllerRequirement, err := FreezeApplication(ctx, cli, app, func() {
+		// Triggers are not part of a revision, so the Application's own stay.
+		triggers := app.Spec.Triggers
 		app.Spec = matchedRev.Spec.Application.Spec
+		app.Spec.Triggers = triggers
 		oam.SetPublishVersion(app, publishVersion)
 	})
 	if err != nil {

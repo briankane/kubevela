@@ -115,7 +115,10 @@ func (p *Parser) GenerateAppFile(ctx context.Context, app *v1beta1.Application) 
 	if isLatest, appRev, err := p.isLatestPublishVersion(ctx, app); err != nil {
 		return nil, err
 	} else if isLatest {
+		// Triggers are not part of a revision, so the Application's own stay.
+		triggers := app.Spec.Triggers
 		app.Spec = appRev.Spec.Application.Spec
+		app.Spec.Triggers = triggers
 		return p.GenerateAppFileFromRevisionAs(ctx, appRev, app)
 	}
 	return p.GenerateAppFileFromApp(ctx, app)
