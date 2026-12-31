@@ -37,7 +37,7 @@ import (
 
 const outputsPrefix = "outputs."
 
-// reportHealth evaluates spec.health and spec.statusPaths against the live resources and
+// reportHealth evaluates spec.health and spec.observe against the live resources and
 // records the results on comp.Status.
 func (r *Reconciler) reportHealth(ctx context.Context, comp *v1alpha1.Component, index []v1alpha1.ComponentResource) {
 	spec, err := healthSpec(comp, index)
