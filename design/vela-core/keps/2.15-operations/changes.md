@@ -692,6 +692,155 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
 }
 ```
 
+**A change that no template covers is refused twice**, by the webhook on `spec.components[i].type` and by `migrations.plan`, which then holds the component as it does one that waits. Both ask the same question:
+
+```go
+// pkg/oam/operation/types.go
+// SameComponentType reports whether a and b are the same definition: neither the version either is pinned to nor a name that
+// another definition replaces makes it another.
+func SameComponentType(ctx context.Context, cli client.Reader, namespace, a, b string) (bool, error) {
+	if SameDefinition(a, b) {
+		return true, nil
+	}
+	is, err := replacementOf(ctx, cli, namespace, a)
+	if err != nil {
+		return false, err
+	}
+	other, err := replacementOf(ctx, cli, namespace, b)
+	return err == nil && is == other, err
+}
+
+// replacementOf is the type that replaces typ, or typ.
+func replacementOf(ctx context.Context, cli client.Reader, namespace, typ string) (string, error) {
+	typ = WithoutVersion(typ)
+	is, err := appfile.ResolveType(oamutil.SetNamespaceInCtx(ctx, namespace), cli, typ, types.TypeComponentDefinition)
+	switch {
+	case appfile.IsTypeReferenceError(err):
+		// It no longer resolves, so nothing replaces it.
+		return typ, nil
+	case err != nil:
+		return "", fmt.Errorf("find which definition type %s is: %w", typ, err)
+	case is.ReplacedBy != "":
+		return is.ReplacedBy, nil
+	}
+	return typ, nil
+}
+
+// MayChangeType reports whether a component of type from may become one of type to: one of templates migrates it, or it is
+// the same definition.
+func MayChangeType(ctx context.Context, cli client.Reader, templates []*v2alpha1.OperationTemplate, namespace, from, to string) (bool, error) {
+	if same, err := SameComponentType(ctx, cli, namespace, from, to); err != nil || same {
+		return same, err
+	}
+	tmpl, err := PickMigration(templates, WithoutVersion(from), WithoutVersion(to))
+	return tmpl != nil, err
+}
+
+// UnbackedType is the type that component, now typ in app, has where it is deployed, and may not change from. It is "" where it
+// may. was is the type it had in the Application as stored, or "": it is that in no more than name until a rollout with it has finished
+// or applied something.
+func UnbackedType(ctx context.Context, cli client.Client, app *v1beta1.Application, component, was, typ string) (string, error) {
+	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
+	if err != nil {
+		return "", fmt.Errorf("find what Application %s has dispatched: %w", app.Name, err)
+	}
+	if !hasAny(append(trackers.History, trackers.Root, trackers.Current), component) {
+		return "", nil
+	}
+	revisions, err := appkeeper.ListApplicationRevisions(ctx, cli, app.Name, app.Namespace)
+	if err != nil {
+		return "", fmt.Errorf("list the revisions of Application %s: %w", app.Name, err)
+	}
+	if last := LastFinished(revisions); last != nil {
+		if err := last.Spec.DecodeError(); err != nil {
+			return "", fmt.Errorf("read ApplicationRevision %s: %w", last.Name, err)
+		}
+		for _, c := range last.Spec.Application.Spec.Components {
+			if c.Name == component {
+				was = c.Type
+			}
+		}
+	}
+	if was == "" {
+		return "", nil
+	}
+	templates, err := Migrations(ctx, cli)
+	if err != nil {
+		return "", err
+	}
+	may, err := MayChangeType(ctx, cli, templates, app.Namespace, was, typ)
+	if err != nil || may {
+		return "", err
+	}
+	return WithoutVersion(was), nil
+}
+
+// hasAny reports whether any of trackers has something of component.
+func hasAny(trackers []*v1beta1.ResourceTracker, component string) bool {
+	for _, rt := range trackers {
+		if rt == nil {
+			continue
+		}
+		for i := range rt.Spec.ManagedResources {
+			if mr := &rt.Spec.ManagedResources[i]; !mr.Deleted && mr.Component == component {
+				return true
+			}
+		}
+		for i := range rt.Spec.Compositions {
+			if rt.Spec.Compositions[i].Path == component {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ChangesTypeFreely reports whether app is of the platform's own: an addon's, whose components are its author's to change
+// between releases.
+func ChangesTypeFreely(app *v1beta1.Application) bool {
+	return app.Namespace == oam.SystemDefinitionNamespace && app.Labels[oam.LabelAddonName] != ""
+}
+
+// NoMigration is why a component of type from may not become one of type to.
+func NoMigration(from, to string) string {
+	return fmt.Sprintf("a component can't change from %s to %s, as no migration covers it. Put it back to %s, or have an OperationTemplate in %s "+
+		"with attach.hook.migrate from %s to %s", from, to, from, oam.SystemDefinitionNamespace, from, to)
+}
+```
+
+```go
+// pkg/webhook/core.oam.dev/v1beta1/application/validation_type_changes.go
+// validateTypeChanges refuses a component that is deployed as one type and changes to another, unless an OperationTemplate
+// migrates it there.
+func (h *ValidatingHandler) validateTypeChanges(ctx context.Context, app, was *v1beta1.Application) field.ErrorList {
+	if h.KeepsNoRevisions || !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || operation.ChangesTypeFreely(was) {
+		return nil
+	}
+	types := map[string]string{}
+	for _, c := range was.Spec.Components {
+		types[c.Name] = c.Type
+	}
+	var errs field.ErrorList
+	for i, c := range app.Spec.Components {
+		// One that was removed may still be there.
+		from := types[c.Name]
+		if operation.SameDefinition(from, c.Type) {
+			continue
+		}
+		path := field.NewPath("spec", "components").Index(i).Child("type")
+		had, err := operation.UnbackedType(ctx, h.Client, was, c.Name, from, c.Type)
+		if err != nil {
+			errs = append(errs, field.InternalError(path, err))
+		} else if had != "" {
+			errs = append(errs, field.Forbidden(path, operation.NoMigration(had, operation.WithoutVersion(c.Type))))
+		}
+	}
+	return errs
+}
+```
+
+- **`plan` asks it of every type `had` finds**, so a component half way between two is held for whichever isn't covered. An Operation for a change nobody wants any more is ended first.
+- **A rollout with no templates at all is looked at too**, once a revision has one of its components as another type.
 - **A component that changes type again while it waits** has the first Operation ended, and waits for it to end before the next one starts.
 - **A workflow that is done** ends the migrations none of its steps waited for.
 - **A composition has only an entry in the root tracker** (KEP-2.40), and no managed resource. The removal hook reads those entries as well:
@@ -702,7 +851,11 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
 - **A composition's change of type** is found in those entries too: `applied` takes the type from the entry itself, or from the newest revision that has the component as that type. A composition migrated with `leftovers: Keep` is let go of, so its entry goes and its `#delete` doesn't run.
 - **A composition that placement moves** is asked about as any component is. Once it is up where it went, `leave` runs its `#delete` in the cluster it left and drops the entry, with no new revision.
 - **Drift isn't corrected** in the parts of a composition that is going or being migrated.
-- **One composition changed for another** keeps [a single entry](README.md#limits-to-know-about), so the old type's `#delete` doesn't run.
+- **One composition changed for another** keeps both. The tracker's entries are told apart by component, cluster and `retired`, the type the component had:
+  - As the new type is first run, the old one's entry and its parts' are given `retired`. Going back takes it off again.
+  - The garbage collection runs the old type's `#delete` for them, once the rollout is over and the new type is up. Objects, records and Secrets the new type has too are left alone. With `leftovers: Keep` it lets go of them.
+  - One whose `#delete` fails is kept and tried again. The Application's deletion waits for it as for any other.
+- **A composition in a cluster that no longer exists** has its entries dropped as placement moves it, and what they record outside the cluster is reported in `CompositionOrphaned`, with the reason `ClusterGone`.
 - **What the old type leaves**, with `leftovers: Keep`, is let go of by the garbage collection and not deleted:
 
 ```go

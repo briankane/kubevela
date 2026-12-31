@@ -2857,7 +2857,7 @@ func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application
 }
 ```
 
-A component that leaves, comes back and leaves again gets a second Operation: one that was over before it was last placed belongs to the earlier departure. A type changed to one a migration covers does not count as leaving.
+A component that leaves, comes back and leaves again gets a second Operation: one that was over before it was last placed belongs to the earlier departure. A change of type does not count as leaving.
 
 ### A component that changes type
 
@@ -3113,6 +3113,8 @@ func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, a
 	return fmt.Sprintf("%s is no longer to be migrated to %s: Application %s %s", name, to, app.Name, is), nil
 }
 ```
+
+A change of type that no template covers is [refused](changes.md#a-new-type), by the webhook and again here.
 
 `had` is what the component was, there: its type in the last rollout that finished, if a tracker still has something of it, and every type applied since. Two of them with a template each means it was changed again half way, and it is refused until one is finished.
 

@@ -2468,7 +2468,6 @@ flowchart TD
     C1["its cluster is taken out of the topology"] --> L
     C2["it is taken out of the Application"] --> L
     C3["the Application is deleted"] --> L
-    C4["its type changes, and no migration covers that"] --> L
     L{"Is there a hook<br/>for its type?"}
     L -->|no| G["it goes, as it always has"]
     L -->|yes| H["it is held in that cluster,<br/>and its Operation runs there"]
@@ -2533,7 +2532,7 @@ The page of an environment then has a card for each component that is held, with
 | Case | Why |
 |---|---|
 | The component stays in the cluster, but drops an object | the component isn't leaving. A database that turns off its replica is still there |
-| A [migration](#component-migrations) covers its change of type | that has the old type's data to look after, and its `leftovers` |
+| Its type changes | a [migration](#component-migrations) covers that, or it [isn't allowed](#a-change-that-no-migration-covers). The migration has the old type's data to look after, and its `leftovers` |
 | `vela delete --orphan`, a `garbage-collect` rule that keeps it, or an object another Application shares | nothing is deleted |
 | The namespace is being deleted | Kubernetes lets no Operation be created there: see [below](#which-applications-it-is-for) |
 | The cluster is detached | KubeVela lets go of what is there without deleting it. The [cluster has a hook of its own](#removing-a-cluster) |
@@ -3002,11 +3001,11 @@ A run isn't affected. It has [its own copy](#the-definitions-are-kept-too) of th
 
 ## Component Migrations
 
-A component moves to another type with one edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`, or `type: aws-storage/v1/bucket` becomes `type: gcp-storage/v1/bucket`. Today that edit is a re-render: the new type's resources are applied and whatever only the old one had is collected. That is fine when v2 is v1 with a new field, data loss when an S3 bucket becomes a GCS bucket, and an outage when the new type wants the same object in a shape the old one can't be patched into.
+A component moves to another type with one edit: `type: object-store/v1/bucket` becomes `type: object-store/v2/bucket`, or `type: aws-storage/v1/bucket` becomes `type: gcp-storage/v1/bucket`. Without Operations that edit is a re-render: the new type's resources are applied and whatever only the old one had is collected. That is fine when v2 is v1 with a new field, data loss when an S3 bucket becomes a GCS bucket, and an outage when the new type wants the same object in a shape the old one can't be patched into.
 
 **Whoever knows both types is the only person who knows how to get from one to the other.** For a new line of a crate that is the crate's author. Between crates it is whoever runs the platform and decided on the move. Either way it is the same encapsulation argument this KEP makes for day 2 procedures, and a migration is one: a declarative procedure, attached to the thing it acts on, and recorded when it runs. So it is an `OperationTemplate` attached to the change of type, and the platform runs it when a component makes that change.
 
-Nothing else in this KEP depends on it. It compares the type a component names with [what it last had](#which-type-it-had), so it doesn't need KEP-2.20's lock. Where that lock is in place, it has to let through a change of type that a migration covers.
+Nothing else in this KEP depends on it. It compares the type a component names with [what it last had](#which-type-it-had), so it doesn't need KEP-2.20's lock. Where that lock is in place, it has to let through a change of type that a migration covers, and [a change that none covers](#a-change-that-no-migration-covers) is refused with or without it.
 
 ### Attaching to a change of type
 
@@ -3134,7 +3133,7 @@ stateDiagram-v2
 5. The steps after it run with v2 live.
 6. When the Operation succeeds the rollout goes on, and drift is corrected again, against v2 alone. v1's leftovers go or stay as the template says when the rollout finishes, which is when an Application collects anything.
 
-With no migration template for a change of type, nothing changes: the component re-renders on v2.
+With no migration template for the change, [it is refused](#a-change-that-no-migration-covers).
 
 `spec.migration` on the Operation says what it is for. Only KubeVela writes it:
 
@@ -3169,6 +3168,43 @@ Where a migration might be due and the old type can't be worked out, because its
 
 A type that an override policy gives a component in some clusters is not a change of the component's type, and starts no migration.
 
+### A change that no migration covers
+
+**A deployed component can't become another type unless a migration covers it.** It holds for every component, a composition or not: what the old type made is deleted or orphaned by such an edit, and nobody has said which is right. It is refused as it is saved:
+
+```text
+spec.components[0].type: Forbidden: a component can't change from object-store/v1/bucket to object-store/v2/bucket, as no migration covers it.
+Put it back to object-store/v1/bucket, or have an OperationTemplate in vela-system with attach.hook.migrate from object-store/v1/bucket to object-store/v2/bucket
+```
+
+```mermaid
+flowchart TD
+    E["type changes"] --> S{"same definition?<br/>another version, or one<br/>that replaces it"}
+    S -->|yes| OK["applied as any edit is"]
+    S -->|no| D{"is anything<br/>of it deployed?"}
+    D -->|no| OK
+    D -->|yes| B{"back to what it was<br/>in the last rollout<br/>that finished?"}
+    B -->|yes| OK
+    B -->|no| M{"does a migration<br/>template cover it?"}
+    M -->|yes| O["its Operation runs"]
+    M -->|no| R["refused, naming both types"]
+```
+
+| The edit | |
+|---|---|
+| `bucket@v1` to `bucket@v2` | fine: another version of the same definition |
+| a type to the definition that replaces it, or back | fine: it is the same definition |
+| `object-store/v1/bucket` to `object-store/v2/bucket` | needs a migration: a new line may be incompatible |
+| `webservice` to `worker` | needs a migration |
+| back to `v1` once the move to `v2` is done | needs a migration of its own, from v2 to v1. The same goes for going back to an earlier revision of the Application |
+| back to `v1` while the move is half way | fine: see [Failure](#failure) |
+
+**Where a change is harmless, say so with a template whose only step is `migrate-component`.** It runs by itself, and is on record.
+
+**The webhook refuses early, and the controller checks again before it applies anything.** The controller's check is the one that counts, since a template can go between the two, or the webhook be switched off. It leaves what is there alone and says the same in the component's status.
+
+**It doesn't apply** with Operations switched off, or on a hub that keeps no revisions, where there are no migrations: a change of type is the re-render it always was. An addon's own Application is exempt too, since its components are the addon author's to change between releases, and an [addon has an upgrade hook](#hooks) for what that needs.
+
 ### A handover, not a replacement
 
 **KubeVela makes no assumption about what the migration does to v1's objects.** It may move them, reshape them or remove them, so putting them back as v1 rendered them would undo the work half way through. From when the Operation starts until it succeeds, nothing of that component is reconciled in that cluster but what `migrate-component` applies. Every other component of the Application is corrected as usual whenever the Application itself would do so.
@@ -3198,6 +3234,8 @@ flowchart LR
 **`leftovers` is required and has no default.** Deleting by default could lose data, and keeping by default would leave a bucket nobody knows about. Only the template's author knows which is right, so they say.
 
 **`Delete` acts only once the whole Operation has succeeded**, not at `migrate-component`. An import that fails half way still has its source to retry from. The Application's `garbage-collect` policy still counts: what it says to keep is kept under `Delete` too.
+
+**A composition that becomes another composition** (KEP-2.40) follows the same rule. What the old one made is recorded beside what the new one makes until the rollout finishes. With `Delete`, the old type's `#delete` runs then, for whatever the new type hasn't taken over. With `Keep`, it never runs. A `#delete` that fails is tried again, and the component's status says so.
 
 What `Keep` lets go of is nobody's from then on. It loses KubeVela's labels, and deleting the Application doesn't delete it.
 
@@ -5021,8 +5059,7 @@ All three gates are alpha, and off by default.
 | **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
 | **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
 | **A correction already on its way** | An Application in the middle of correcting drift when the first step starts can still finish, and undo what that step does. It takes the two happening within moments of each other |
-| **A composition that becomes another composition** (KEP-2.40) | The change is held and migrated like any other, but the old type's `#delete` doesn't run, even with `leftovers: Delete`. A tracker has one entry for a component in a cluster, and the new type runs over it. Until KEP-2.40 keeps both, the migration's own steps have to remove what the old type made outside the cluster. Tried on a cluster |
-| **A composition in a cluster that no longer exists** (KEP-2.40) | One that placement moves off such a cluster is taken to be gone, and its `#delete` doesn't run |
+| **A composition in a cluster that no longer exists** (KEP-2.40) | One that placement moves off such a cluster is taken to be gone, and its `#delete` doesn't run. The Application's `CompositionOrphaned` condition, with the reason `ClusterGone`, lists what it had made outside the cluster, for a person to remove |
 | **A cluster cluster-gateway can't reach** | Every step runs on the hub and goes out through cluster-gateway. This is so for a cluster that components are dispatched to as well (KEP-2.2), where `vela-agent` runs no steps of any kind. A cluster that only pulls from the hub can't be operated on |
 | **Clusters with no `SpokeCluster`** | One joined with `vela cluster join` alone is no target, and has no hooks |
 | **Tried only in tests** | A rollout to a pool's cluster with both the pool's own `beforeUpdate` and the hook. The rest of [removing](#removing-a-cluster) and [upgrading](#upgrading-a-cluster) a cluster has been run on one, a pool's `beforeRemove` with the hook after it among them |
