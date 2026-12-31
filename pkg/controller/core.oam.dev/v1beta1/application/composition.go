@@ -110,13 +110,17 @@ func (h *AppHandler) compositions() *compositionRuns {
 			},
 		}
 		if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision {
-			h.compRuns.engine.Retires = func(ctx context.Context, was, typ string) (bool, error) {
-				same, err := operation.SameComponentType(ctx, h.Client, h.app.Namespace, was, typ)
-				return !same, err
-			}
+			h.compRuns.engine.Retires = h.retires
 		}
 	}
 	return h.compRuns
+}
+
+// retires is composition.Engine's Retires: whether was and typ are different
+// definitions.
+func (h *AppHandler) retires(ctx context.Context, was, typ string) (bool, error) {
+	same, err := operation.SameComponentType(ctx, h.Client, h.app.Namespace, was, typ)
+	return !same, err
 }
 
 // isComposition reports whether comp's type is a composition, false while

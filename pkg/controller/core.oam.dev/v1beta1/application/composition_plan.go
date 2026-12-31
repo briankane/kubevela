@@ -24,14 +24,19 @@ import (
 
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/pkg/errors"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/composition"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 // PlanOptions are PlanApplication's options.
@@ -121,6 +126,10 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
 			ReadInterval: composition.DefaultReadInterval, RunScope: h.compositionScope}
+		if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision {
+			engine.Retires = h.retires
+		}
+		var plans []*composition.PlanResult
 		for _, cluster := range rootClustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
 			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
@@ -129,6 +138,14 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 				return nil, fmt.Errorf("planning %s at %s: %w", comp.Name, cluster, err)
 			}
 			out = append(out, ComponentPlan{Component: comp.Name, Cluster: cluster, Plan: plan})
+			plans = append(plans, plan)
+		}
+		was, err := h.planRetired(ctx, engine, comp, plans)
+		if err != nil {
+			return nil, fmt.Errorf("planning what %s was: %w", comp.Name, err)
+		}
+		if len(was.Changes) > 0 {
+			out = append(out, ComponentPlan{Component: comp.Name, Plan: was})
 		}
 	}
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
@@ -143,6 +160,43 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		out = append(out, ComponentPlan{Plan: removed})
 	}
 	return out, nil
+}
+
+// planRetired is what becomes of what comp was before it was of its type. What
+// decides that is said to be unknown where whoever asks may not read it.
+func (h *AppHandler) planRetired(ctx context.Context, engine *composition.Engine, comp common.ApplicationComponent, plans []*composition.PlanResult) (*composition.PlanResult, error) {
+	var templates []*v2alpha1.OperationTemplate
+	var read bool
+	var unread error
+	var problems []string
+	leftovers := map[string]bool{}
+	keep := func(was string) bool {
+		if keeps, asked := leftovers[was]; asked {
+			return keeps
+		}
+		if !read {
+			templates, unread = operation.Migrations(ctx, h.Client)
+			read = true
+		}
+		tmpl, err := operation.PickMigration(templates, was, bare(comp.Type))
+		switch {
+		case unread != nil:
+			problems = append(problems, fmt.Sprintf("%s: whether what it made as %s is deleted or kept is not known: %s", comp.Name, was, unread))
+		case err != nil:
+			problems = append(problems, comp.Name+": "+err.Error())
+		case tmpl == nil && !operation.ChangesTypeFreely(h.app):
+			problems = append(problems, comp.Name+": "+operation.NoMigration(was, bare(comp.Type)))
+		}
+		leftovers[was] = tmpl != nil && tmpl.Spec.Attach.Migration().Leftovers == v2alpha1.OperationLeftoversKeep
+		return leftovers[was]
+	}
+	res, err := engine.PlanRetired(ctx, comp.Name, plans, keep)
+	if err != nil {
+		return nil, err
+	}
+	res.Errors = append(problems, res.Errors...)
+	res.Waiting = append(res.Waiting, res.Errors...)
+	return res, nil
 }
 
 // rootClustersOf are the clusters store has comp's root entry at, or the hub.

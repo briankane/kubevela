@@ -417,6 +417,19 @@ var _ = Describe("Compositions", Ordered, func() {
 				app := running(name, compositionComponent(name, "comp-pair", srv.URL))
 				key := client.ObjectKeyFromObject(app)
 				app.Spec.Components[0] = compositionComponent(name, "comp-thing", srv.URL)
+				plans, err := PlanApplication(ctx, k8sClient, app, nil)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(plans).To(HaveLen(2), "what it is, and what it was")
+				var text strings.Builder
+				WriteCompositionPlans(&text, name, []string{name}, plans)
+				Expect(text.String()).To(ContainSubstring("+ " + name + "." + name + " (comp-thing)"))
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(text.String()).To(ContainSubstring("- " + name + "." + name + ".a (comp-thing)"))
+					Expect(text.String()).To(ContainSubstring("DELETE " + srv.URL + "/things/a"))
+				} else {
+					Expect(text.String()).To(ContainSubstring("! " + name + "." + name + ".a (comp-thing): its migration keeps it, only its record goes"))
+				}
+				api.take()
 				Expect(k8sClient.Update(ctx, app)).To(Succeed())
 				reconcileUntil(key, func(*v1beta1.Application) bool { return len(operations(name)) > 0 })
 				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
@@ -435,7 +448,7 @@ var _ = Describe("Compositions", Ordered, func() {
 				Expect(calls).To(ContainElement("PUT " + name))
 				Expect(operations(name)).To(HaveLen(1), "its migration stands for its removal")
 				cm := &corev1.ConfigMap{}
-				err := k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name + "-cm"}, cm)
+				err = k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name + "-cm"}, cm)
 				if leftovers == v2alpha1.OperationLeftoversDelete {
 					Expect(calls[len(calls)-1]).To(Equal("DELETE a"), "what it was goes once what it is is up")
 					Expect(err).To(Satisfy(apierrors.IsNotFound))
@@ -451,6 +464,10 @@ var _ = Describe("Compositions", Ordered, func() {
 			app := running("uncovered", compositionComponent("uncovered", "comp-pair", srv.URL))
 			key := client.ObjectKeyFromObject(app)
 			app.Spec.Components[0] = compositionComponent("uncovered", "comp-thing", srv.URL)
+			plans, err := PlanApplication(ctx, k8sClient, app, nil)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(WriteCompositionChanges(io.Discard, app.Name, plans)).To(MatchError(ContainSubstring("can't change from comp-pair to comp-thing")))
+			api.take()
 			Expect(k8sClient.Update(ctx, app)).To(Succeed())
 			for range 4 {
 				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})

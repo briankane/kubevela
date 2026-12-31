@@ -129,7 +129,11 @@ func WriteChanges(w io.Writer, prefix, app string, plan *composition.PlanResult,
 			line += ": " + strings.Join(c.Fields, ", ")
 		}
 		if c.Action == composition.ActionForget {
-			line += ": the drift policy keeps it, only its record goes"
+			keeps := c.Reason
+			if keeps == "" {
+				keeps = "the drift policy keeps it"
+			}
+			line += ": " + keeps + ", only its record goes"
 		}
 		_, _ = fmt.Fprintln(w, line)
 		for _, call := range c.Calls {

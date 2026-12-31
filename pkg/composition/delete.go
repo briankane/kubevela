@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -198,6 +199,9 @@ type deletePolicy struct {
 // dispatched, returning what failed.
 func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry) ([]string, deletePolicy, error) {
 	def, err := e.Definitions.Get(ctx, entry.Type)
+	if apierrors.IsNotFound(err) {
+		return []string{fmt.Sprintf("ComponentDefinition %s is gone, so what it made can't be deleted: put it back", entry.Type)}, deletePolicy{}, nil
+	}
 	if err != nil {
 		return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 	}

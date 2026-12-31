@@ -18,9 +18,13 @@ package composition
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -169,4 +173,64 @@ func TestWhatIsLeftByAClusterThatIsGoneIsSaid(t *testing.T) {
 	require.Empty(t, res.Orphaned, "the hub still has it")
 	require.Empty(t, f.api.take())
 	require.Len(t, f.store.List(), 1)
+}
+
+func TestWhatItMadeIsHeldWhereItsDefinitionIsGone(t *testing.T) {
+	f := changed(t)
+	f.e.Definitions = goneDefinition{Definitions: f.e.Definitions, typ: "thing"}
+	res, err := f.e.PruneRetired(context.Background(), none)
+	require.NoError(t, err)
+	require.Len(t, res.Held, 1)
+	require.Equal(t, "deleting x/b, as it was as pair: ComponentDefinition thing is gone, so what it made can't be deleted: put it back", res.Held[0].Message())
+}
+
+type goneDefinition struct {
+	Definitions
+	typ string
+}
+
+func (m goneDefinition) Get(ctx context.Context, typ string) (*Definition, error) {
+	if typ == m.typ {
+		return nil, fmt.Errorf("load %s: %w", typ, apierrors.NewNotFound(schema.GroupResource{Resource: "componentdefinitions"}, typ))
+	}
+	return m.Definitions.Get(ctx, typ)
+}
+
+func TestAPlanShowsWhatBecomesOfWhatItWas(t *testing.T) {
+	ctx := context.Background()
+	f, props := planFixture(t)
+	f.e.Retires = func(context.Context, string, string) (bool, error) { return true, nil }
+	east := Placement{Cluster: "east", Namespace: "default"}
+	for _, at := range []Placement{local, east} {
+		f.reconcile(t, "x", "pair", map[string]any{"base": f.base}, at)
+	}
+	f.api.take()
+	for _, tc := range []struct {
+		keep   bool
+		action string
+		calls  int
+	}{{false, ActionDelete, 2}, {true, ActionForget, 0}} {
+		var plans []*PlanResult
+		for _, at := range []Placement{local, east} {
+			p, err := f.e.Plan(ctx, "x", "res", props, at)
+			require.NoError(t, err)
+			require.Len(t, p.Changes, 1)
+			require.Equal(t, "res", p.Changes[0].Type)
+			plans = append(plans, p)
+		}
+		was, err := f.e.PlanRetired(ctx, "x", plans, func(was string) bool { return was == "pair" && tc.keep })
+		require.NoError(t, err)
+		require.Empty(t, was.Errors)
+		require.Len(t, was.Changes, 6, "x, x/a and x/b in each cluster")
+		calls := 0
+		for _, c := range was.Changes {
+			require.Equal(t, tc.action, c.Action)
+			calls += len(c.Calls)
+		}
+		require.Equal(t, tc.calls, calls, "both clusters record the same two things: the last to go deletes them")
+	}
+	for _, call := range f.api.take() {
+		require.True(t, strings.HasPrefix(call, "GET"), call)
+	}
+	require.Empty(t, f.store.Retired())
 }

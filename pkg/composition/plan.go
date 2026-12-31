@@ -52,6 +52,8 @@ type Change struct {
 	Fields []string `json:"fields,omitempty"`
 	// Calls are what would be sent; a plain part has none.
 	Calls []callmode.Call `json:"calls,omitempty"`
+	// Reason is why it is forgotten, where that is not its drift policy.
+	Reason string `json:"reason,omitempty"`
 }
 
 // PlanResult is what a component would do at one placement, or what
@@ -64,6 +66,11 @@ type PlanResult struct {
 	// Errors names what failed, which no apply of this plan would answer: a
 	// Config that is not there, an API that refused a read.
 	Errors []string `json:"errors,omitempty"`
+
+	// entries are the component's at the placement as the plan leaves them,
+	// for PlanRetired.
+	entries []v1beta1.CompositionEntry
+	cluster string
 }
 
 func partKey(path, cluster string) string { return path + "@" + cluster }
@@ -93,7 +100,20 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 			return nil, err
 		}
 	}
+	retired := pe.Store.Retired()
+	for _, entry := range retired {
+		// What it was is not updated to what it is: PlanRetired has it.
+		if e.retiredIn(&entry) == nil {
+			delete(before, partKey(entry.Path, entry.Cluster))
+		}
+	}
 	res := pe.changes(before, plan)
+	res.cluster = p.Cluster
+	for _, entry := range append(pe.Store.List(), retired...) {
+		if componentOf(entry.Path) == name && Cluster(entry.Cluster) == p.Cluster {
+			res.entries = append(res.entries, entry)
+		}
+	}
 	res.Waiting = pe.waiting(plan)
 	if len(res.Waiting) == 0 && !r.Settled && r.Message != "" {
 		res.Waiting = []string{r.Message}
@@ -205,6 +225,81 @@ func (e *Engine) PlanPrune(ctx context.Context, wanted func(entry v1beta1.Compos
 	return pe.changes(before, plan), nil
 }
 
+// PlanRetired reports what becomes of what component was before it was of
+// another type, once plans, which are its own at each placement, are applied:
+// PruneRetired deletes it, or it is let go of where keep holds. It changes
+// nothing.
+func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*PlanResult, keep func(was string) bool) (*PlanResult, error) {
+	pe, _, plan := e.planner()
+	store := NewMemoryStore()
+	planned := map[string]bool{}
+	for _, p := range plans {
+		planned[p.cluster] = true
+		for i := range p.entries {
+			_ = store.Save(ctx, &p.entries[i])
+		}
+	}
+	for _, entry := range append(e.Store.List(), e.Store.Retired()...) {
+		if componentOf(entry.Path) != component || !planned[Cluster(entry.Cluster)] {
+			_ = store.Save(ctx, &entry)
+		}
+	}
+	pe.Store = store
+	res := &PlanResult{Changes: []Change{}}
+	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
+	var was []v1beta1.CompositionEntry
+	for _, entry := range store.Retired() {
+		if componentOf(entry.Path) != component {
+			continue
+		}
+		was = append(was, entry)
+		if entry.Path == component && keep(entry.Retired) {
+			release := func(context.Context, []common.ClusterObjectReference) error { return nil }
+			if err := pe.OfRetired(entry.Retired).LetGo(ctx, entry.Path, entry.Cluster, release); err != nil {
+				return nil, err
+			}
+		}
+	}
+	pruned, err := pe.PruneRetired(ctx, func(entry v1beta1.CompositionEntry) bool { return entry.Path != component })
+	if err != nil {
+		return nil, err
+	}
+	for _, held := range pruned.Held {
+		res.Errors = append(res.Errors, held.Path+": "+strings.Join(held.Errs, "; "))
+	}
+	calls := map[string][]callmode.Call{}
+	for _, c := range plan.Calls() {
+		calls[c.Part] = append(calls[c.Part], c)
+	}
+	for _, entry := range was {
+		key := partKey(entry.Path, entry.Cluster)
+		c := Change{Path: entry.Path, Cluster: entry.Cluster, Type: entry.Type, Action: ActionDelete, Calls: calls[key]}
+		switch {
+		case keep(entry.Retired):
+			c.Action, c.Reason = ActionForget, "its migration keeps it"
+		case entry.Orphan && len(entry.Records) > 0:
+			c.Action = ActionForget
+		}
+		res.Changes = append(res.Changes, c)
+	}
+	sortChanges(res.Changes)
+	return res, nil
+}
+
+// retiredIn is entry as e's store has it retired already, or nil.
+func (e *Engine) retiredIn(entry *v1beta1.CompositionEntry) *v1beta1.CompositionEntry {
+	return retiredStore{Store: e.Store, as: entry.Retired}.Get(entry.Path, entry.Cluster)
+}
+
+func sortChanges(changes []Change) {
+	sort.Slice(changes, func(i, j int) bool {
+		if changes[i].Path != changes[j].Path {
+			return changes[i].Path < changes[j].Path
+		}
+		return changes[i].Cluster < changes[j].Cluster
+	})
+}
+
 // planner is a copy of e on a copy of its store, writing no Secrets and
 // dispatching nothing, with the entries as they were before.
 func (e *Engine) planner() (*Engine, map[string]v1beta1.CompositionEntry, *callmode.Plan) {
@@ -213,6 +308,9 @@ func (e *Engine) planner() (*Engine, map[string]v1beta1.CompositionEntry, *callm
 	for _, entry := range e.Store.List() {
 		entry := entry
 		before[partKey(entry.Path, entry.Cluster)] = entry
+		_ = store.Save(context.Background(), &entry)
+	}
+	for _, entry := range e.Store.Retired() {
 		_ = store.Save(context.Background(), &entry)
 	}
 	pe := *e
@@ -269,12 +367,7 @@ func (e *Engine) changes(before map[string]v1beta1.CompositionEntry, plan *callm
 		}
 		res.Changes = append(res.Changes, c)
 	}
-	sort.Slice(res.Changes, func(i, j int) bool {
-		if res.Changes[i].Path != res.Changes[j].Path {
-			return res.Changes[i].Path < res.Changes[j].Path
-		}
-		return res.Changes[i].Cluster < res.Changes[j].Cluster
-	})
+	sortChanges(res.Changes)
 	return res
 }
 

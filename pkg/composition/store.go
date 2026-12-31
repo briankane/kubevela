@@ -40,7 +40,7 @@ func NewMemoryStore() *MemoryStore {
 func (s *MemoryStore) Get(path, cluster string) *v1beta1.CompositionEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.entries[[3]string{path, Cluster(cluster)}]; e != nil {
+	if e := s.entries[[3]string{path, Cluster(cluster), ""}]; e != nil {
 		return e.DeepCopy()
 	}
 	return nil
@@ -78,7 +78,7 @@ func (s *MemoryStore) Save(_ context.Context, e *v1beta1.CompositionEntry) error
 func (s *MemoryStore) Remove(_ context.Context, path, cluster string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.entries, [3]string{path, Cluster(cluster)})
+	delete(s.entries, [3]string{path, Cluster(cluster), ""})
 	return nil
 }
 
