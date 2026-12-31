@@ -73,14 +73,11 @@ func LoadFS(fsys fs.FS) (*v1alpha1.ApplicationTemplate, error) {
 	if _, err := semver.StrictNewVersion(m.Version); err != nil {
 		return nil, fmt.Errorf("%s: version %q is not a semantic version, such as 1.2.0", MetadataFile, m.Version)
 	}
-	if m.Icon != "" && !iconURL.MatchString(m.Icon) {
-		return nil, fmt.Errorf("%s: icon is not a URL", MetadataFile)
-	}
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, err
 	}
-	files, size := map[string]string{}, 0
+	files := map[string]string{}
 	for _, e := range entries {
 		if !e.Type().IsRegular() || (!isTemplateCUE(e.Name()) && e.Name() != "README.md") {
 			continue
@@ -90,10 +87,6 @@ func LoadFS(fsys fs.FS) (*v1alpha1.ApplicationTemplate, error) {
 			return nil, err
 		}
 		files[e.Name()] = string(b)
-		size += len(b)
-	}
-	if size > maxSize {
-		return nil, fmt.Errorf("the template's files are %d bytes, over the limit of %d", size, maxSize)
 	}
 	t := &v1alpha1.ApplicationTemplate{
 		TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.SchemeGroupVersion.String(), Kind: "ApplicationTemplate"},
@@ -101,6 +94,9 @@ func LoadFS(fsys fs.FS) (*v1alpha1.ApplicationTemplate, error) {
 			Annotations: map[string]string{v1alpha1.AnnotationTemplateVersion: m.Version}},
 		Spec: v1alpha1.ApplicationTemplateSpec{Title: m.Title, Description: m.Description, Category: m.Category, Tags: m.Tags,
 			Icon: m.Icon, Requires: m.Requires, Files: files},
+	}
+	if err := checkFiles(t.Spec); err != nil {
+		return nil, err
 	}
 	return t, CheckRanges(t.Spec.Requires)
 }

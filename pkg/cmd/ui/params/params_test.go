@@ -115,19 +115,20 @@ func TestAScriptIsHeldToTheForm(t *testing.T) {
 		err   string
 		says  string
 	}{
-		"nothing given":           {given: form.Values{}, err: "missing region, nodes.count: set with --set <name>=<value> or --values <file>"},
-		"enough":                  {given: ok(nil), want: ok(nil)},
-		"not an option":           {given: ok(form.Values{"region": "mars"}), err: "region must be one of eu-west-1, us-east-2"},
-		"the definition's words":  {given: ok(form.Values{"version": "one"}), err: "version: Write it as 1.33."},
-		"inside a group":          {given: ok(form.Values{"nodes": map[string]any{"count": int64(11)}}), err: "nodes.count: Enter a number less than 10"},
-		"inside a list":           {given: ok(form.Values{"ports": []any{map[string]any{"name": "x"}}}), err: "missing ports[0].port: set with --set <name>=<value> or --values <file>"},
-		"a choice brings a field": {given: ok(form.Values{"expose": "ingress"}), err: "missing host: set with --set <name>=<value> or --values <file>"},
-		"a value that is hidden":  {given: ok(form.Values{"host": "a.b"}), want: ok(nil), says: "host does not apply with the other values, so it is left out"},
-		"hidden inside a group":   {given: ok(form.Values{"nodes": map[string]any{"tls": true}}), want: ok(nil), says: "nodes.tls does not apply"},
-		"a name nothing has":      {given: ok(form.Values{"regoin": "x"}), want: ok(form.Values{"regoin": "x"}), says: "regoin is not a parameter this definition describes"},
-		"an expression":           {given: ok(form.Values{"version": "$(source.v.x)"}), want: ok(form.Values{"version": "$(source.v.x)"})},
-		"the other shape":         {given: ok(form.Values{"source": map[string]any{"image": "x"}}), want: ok(form.Values{"source": map[string]any{"image": "x"}})},
-		"neither shape":           {given: ok(form.Values{"source": map[string]any{"tag": "x"}}), err: "missing source.repo: set with --set <name>=<value> or --values <file>"},
+		"nothing given":                 {given: form.Values{}, err: "missing region, nodes.count: set with --set <name>=<value> or --values <file>"},
+		"enough":                        {given: ok(nil), want: ok(nil)},
+		"not an option":                 {given: ok(form.Values{"region": "mars"}), err: "region must be one of eu-west-1, us-east-2"},
+		"the definition's words":        {given: ok(form.Values{"version": "one"}), err: "version: Write it as 1.33."},
+		"inside a group":                {given: ok(form.Values{"nodes": map[string]any{"count": int64(11)}}), err: "nodes.count: Enter a number less than 10"},
+		"inside a list":                 {given: ok(form.Values{"ports": []any{map[string]any{"name": "x"}}}), err: "missing ports[0].port: set with --set <name>=<value> or --values <file>"},
+		"a choice brings a field":       {given: ok(form.Values{"expose": "ingress"}), err: "missing host: set with --set <name>=<value> or --values <file>"},
+		"a value that is hidden":        {given: ok(form.Values{"host": "a.b"}), want: ok(nil), says: "host does not apply with the other values, so it is left out"},
+		"hidden inside a group":         {given: ok(form.Values{"nodes": map[string]any{"tls": true}}), want: ok(nil), says: "nodes.tls does not apply"},
+		"a name nothing has":            {given: ok(form.Values{"regoin": "x"}), want: ok(form.Values{"regoin": "x"}), says: "regoin is not one of its parameters"},
+		"a name nothing has, taken out": {given: ok(form.Values{"gone": nil}), want: ok(form.Values{"gone": nil})},
+		"an expression":                 {given: ok(form.Values{"version": "$(source.v.x)"}), want: ok(form.Values{"version": "$(source.v.x)"})},
+		"the other shape":               {given: ok(form.Values{"source": map[string]any{"image": "x"}}), want: ok(form.Values{"source": map[string]any{"image": "x"}})},
+		"neither shape":                 {given: ok(form.Values{"source": map[string]any{"tag": "x"}}), err: "missing source.repo: set with --set <name>=<value> or --values <file>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			u, said := script()

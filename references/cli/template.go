@@ -32,7 +32,6 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
@@ -43,9 +42,6 @@ import (
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/crate"
-	paramschema "github.com/oam-dev/kubevela/pkg/schema"
-	"github.com/oam-dev/kubevela/pkg/tenancy"
-	"github.com/oam-dev/kubevela/pkg/utils/schema"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
 
@@ -319,7 +315,7 @@ func checkTemplate(t *v1alpha1.ApplicationTemplate, warn io.Writer) error {
 	case err != nil:
 		return err
 	}
-	if err := refusePasswords(t.Spec.Files); err != nil {
+	if err := apptemplate.CheckContent(context.Background(), t.Spec); err != nil {
 		return err
 	}
 	for _, d := range t.Spec.Requires.Definitions {
@@ -333,100 +329,23 @@ func checkTemplate(t *v1alpha1.ApplicationTemplate, warn io.Writer) error {
 	return nil
 }
 
-// refusePasswords refuses a parameter that takes a password, as an Application keeps its parameters in plain text.
-func refusePasswords(files map[string]string) error {
-	src, err := apptemplate.Source(files)
-	if err != nil {
-		return err
-	}
-	schemas, err := paramschema.GenerateParameterSchemas(context.Background(), src)
-	if err != nil {
-		return err
-	}
-	if path := passwordIn(schemas.UI, ""); path != "" {
-		return fmt.Errorf("parameter %s takes a password, which every Application made from this would keep in plain text. "+
-			"Take the name of a Config instead, with // +ui:optionsFrom=configs:<config template>", path)
-	}
-	return nil
-}
-
-// passwordIn is the path of the first parameter that takes a password, if any does.
-func passwordIn(params schema.UISchema, under string) string {
-	for _, p := range params {
-		path := under + p.JSONKey
-		if p.UIType == "Password" {
-			return path
-		}
-		if found := passwordIn(p.SubParameters, path+"."); found != "" {
-			return found
-		}
-		if p.AdditionalParameter != nil {
-			if found := passwordIn(schema.UISchema{p.AdditionalParameter}, path+"."); found != "" {
-				return found
-			}
-		}
-	}
-	return ""
-}
-
 var errNoTemplates = errors.New("this hub has no Application templates: install their CRDs and turn on the EnableApplicationTemplates feature gate")
-
-// publishSettle is how long the hub is given to answer for the version just applied.
-const publishSettle = 2 * time.Second
 
 // publishTemplate applies t and waits for the hub to publish it, or to say why not.
 func publishTemplate(ctx context.Context, cli client.Client, t *v1alpha1.ApplicationTemplate, timeout time.Duration) (*v1alpha1.ApplicationTemplateRevision, error) {
-	key, version := client.ObjectKeyFromObject(t), t.Annotations[v1alpha1.AnnotationTemplateVersion]
-	name := tenancy.RevisionName(t.Name, version)
-	rev := &v1alpha1.ApplicationTemplateRevision{}
-	err := cli.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: name}, rev)
-	switch {
-	case meta.IsNoMatchError(err):
+	rev, err := apptemplate.Published(ctx, cli, t)
+	if meta.IsNoMatchError(err) {
 		return nil, errNoTemplates
-	case err == nil && rev.Spec.Hash == tenancy.SpecHash(t.Spec):
-		return rev, nil
-	case err == nil:
-		return nil, fmt.Errorf("version %s of %s is published with other content: a change needs a new version", version, t.Name)
-	case !kerrors.IsNotFound(err):
+	}
+	if err != nil || rev != nil {
+		return rev, err
+	}
+	if err := apptemplate.Send(ctx, cli, t); err != nil {
 		return nil, err
 	}
-	live := &v1alpha1.ApplicationTemplate{}
-	switch err := cli.Get(ctx, key, live); {
-	case kerrors.IsNotFound(err):
-		live = t.DeepCopy()
-		if err := cli.Create(ctx, live); err != nil {
-			return nil, err
-		}
-	case err != nil:
-		return nil, err
-	default:
-		if live.Annotations == nil {
-			live.Annotations = map[string]string{}
-		}
-		live.Annotations[v1alpha1.AnnotationTemplateVersion] = version
-		live.Spec = t.Spec
-		if err := cli.Update(ctx, live); err != nil {
-			return nil, err
-		}
-	}
-	applied := time.Now()
-	why, answered := "nothing on the hub has looked at it: is the EnableApplicationTemplates feature gate on?", false
-	err = wait.PollUntilContextTimeout(ctx, 500*time.Millisecond, timeout, true, func(ctx context.Context) (bool, error) {
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: name}, rev); err == nil || !kerrors.IsNotFound(err) {
-			return err == nil, err
-		}
-		if err := cli.Get(ctx, key, live); err != nil {
-			return false, err
-		}
-		if c := meta.FindStatusCondition(live.Status.Conditions, "Published"); c != nil && c.ObservedGeneration == live.Generation && c.Status == "False" {
-			// A new version of the same content leaves the generation as it was, so an answer this soon may be about the last one.
-			why, answered = c.Message, time.Since(applied) > publishSettle
-		}
-		return answered, nil
-	})
-	// The client gives up a little before the deadline, with an error of its own.
-	if answered || err != nil && time.Since(applied) > timeout-2*time.Second {
-		return nil, fmt.Errorf("%s %s is not published: %s", t.Name, version, why)
+	rev, err = apptemplate.Answer(ctx, cli, t, timeout)
+	if errors.As(err, &apptemplate.Refused{}) || errors.Is(err, apptemplate.ErrNoAnswer) {
+		return nil, fmt.Errorf("%s %s is not published: %w", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], err)
 	}
 	return rev, err
 }

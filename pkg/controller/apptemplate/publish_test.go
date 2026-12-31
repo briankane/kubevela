@@ -19,6 +19,7 @@ package apptemplate
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -173,6 +174,15 @@ func TestPublishRefuses(t *testing.T) {
 		"half a version":    {func(tpl *v1alpha1.ApplicationTemplate) { tpl.Annotations[v1alpha1.AnnotationTemplateVersion] = "1.2" }, ReasonBadVersion},
 		"a revision's name": {func(tpl *v1alpha1.ApplicationTemplate) { tpl.Spec.Requires.Definitions[0].Name = "redis-cluster@v7" }, ReasonInvalid},
 		"broken CUE":        {func(tpl *v1alpha1.ApplicationTemplate) { tpl.Spec.Files["template.cue"] = "output: {" }, ReasonInvalid},
+		"a password": {func(tpl *v1alpha1.ApplicationTemplate) {
+			tpl.Spec.Files["parameter.cue"] = "parameter: {\n// +ui:type=Password\nlogin: string\n}"
+		}, ReasonInvalid},
+		"over the size a folder may be": {func(tpl *v1alpha1.ApplicationTemplate) { tpl.Spec.Files["README.md"] = strings.Repeat("a", 1<<20) }, ReasonInvalid},
+		"an icon that is no URL":        {func(tpl *v1alpha1.ApplicationTemplate) { tpl.Spec.Icon = "javascript:alert(1)" }, ReasonInvalid},
+		"a password, and nothing it requires": {func(tpl *v1alpha1.ApplicationTemplate) {
+			tpl.Spec.Requires.Addons[0].Version = ">=9"
+			tpl.Spec.Files["parameter.cue"] = "parameter: {\n// +ui:type=Password\nlogin: string\n}"
+		}, ReasonInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tpl := redis("1.2.0")
@@ -190,6 +200,19 @@ func TestPublishRefuses(t *testing.T) {
 	require.Equal(t, ReasonDoesNotFit, cond.Reason, "in range, and still not a fit")
 	require.Equal(t, retry, res.RequeueAfter, "the definition may be put right")
 	require.Contains(t, cond.Message, "conflicting values")
+}
+
+func TestTheLatestIsARelease(t *testing.T) {
+	h := newHub(t, append(definition("1.4.0"), redis("1.0.0-beta.1"), addon("2.1.0"))...)
+	_, latest, _ := h.published()
+	require.Equal(t, "redis-v1.0.0-beta.1", latest, "where there is no release")
+	for _, c := range []struct{ version, latest string }{{"1.0.0", "redis-v1.0.0"}, {"1.1.0-beta.1", "redis-v1.0.0"}, {"1.1.0", "redis-v1.1.0"}} {
+		h.change(func(tpl *v1alpha1.ApplicationTemplate) {
+			tpl.Annotations[v1alpha1.AnnotationTemplateVersion] = c.version
+		})
+		_, latest, _ = h.published()
+		require.Equal(t, c.latest, latest, c.version)
+	}
 }
 
 // a-v1.0.0 at 2.0.0 and a at 1.0.0-v2.0.0 would have the same revision name.

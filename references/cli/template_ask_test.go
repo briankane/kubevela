@@ -183,7 +183,7 @@ func TestUpgradeAsks(t *testing.T) {
 	require.JSONEq(t, `{"size":"small","password":"old-s3cret","zone":"zone-a"}`, string(now.Spec.Parameters.Raw), said.String())
 	require.Equal(t, "two", oam.GetPublishVersion(now))
 	require.Contains(t, said.String(), "New in db 2.0.0: zone")
-	require.NotContains(t, said.String(), "gone is not a parameter")
+	require.NotContains(t, said.String(), "gone is not")
 	require.Contains(t, said.String(), "cache would go from db 1.0.0 to db 2.0.0")
 	require.NotContains(t, said.String(), "s3cret")
 	require.Contains(t, said.String(), "vela template upgrade cache -n demo --version 2.0.0 --publish-version two --set size=small --set zone=zone-a --set gone=null\n")

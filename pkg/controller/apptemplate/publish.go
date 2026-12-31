@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/apptemplate"
+	"github.com/oam-dev/kubevela/pkg/apptemplate/registry"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/validation"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
@@ -81,7 +82,7 @@ func (r *Publisher) Reconcile(ctx context.Context, req reconcile.Request) (recon
 		return reconcile.Result{}, nil
 	}
 	message, err := r.publish(ctx, t)
-	cond := metav1.Condition{Type: "Published", Status: metav1.ConditionTrue, Reason: ReasonPublished, Message: message, ObservedGeneration: t.Generation}
+	cond := metav1.Condition{Type: apptemplate.ConditionPublished, Status: metav1.ConditionTrue, Reason: ReasonPublished, Message: message, ObservedGeneration: t.Generation}
 	var refused refusal
 	switch {
 	case errors.As(err, &refused):
@@ -135,6 +136,16 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 		return "", err
 	}
 
+	out, err := apptemplate.Render(t.Spec, apptemplate.Install{Name: t.Name})
+	// Some of its parameters may have no default, so there is nothing to render until it is installed.
+	rendered := err == nil
+	if err != nil && !errors.Is(err, apptemplate.ErrParameters) {
+		return "", refusal{ReasonInvalid, err.Error()}
+	}
+	if err := apptemplate.CheckContent(ctx, t.Spec); err != nil {
+		return "", refusal{ReasonInvalid, err.Error()}
+	}
+
 	ctx = oamutil.SetNamespaceInCtx(ctx, t.Namespace)
 	pinned, err := apptemplate.Resolve(ctx, r.Client, t.Spec.Requires)
 	var unmet apptemplate.Unmet
@@ -146,14 +157,7 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 	case err != nil:
 		return "", refusal{ReasonInvalid, err.Error()}
 	}
-	out, err := apptemplate.Render(t.Spec, apptemplate.Install{Name: t.Name})
-	switch {
-	case errors.Is(err, apptemplate.ErrParameters):
-		// Some of its parameters have no default, so there is nothing to render until it is installed.
-		said += "; not rendered here, as it has parameters that must be set"
-	case err != nil:
-		return "", refusal{ReasonInvalid, err.Error()}
-	default:
+	if rendered {
 		out.Pin(pinned)
 		check := r.Check
 		if check == nil {
@@ -163,6 +167,8 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 		if err := check(ctx, r.Client, app); err != nil {
 			return "", refusal{ReasonDoesNotFit, "with its defaults it does not render on this hub: " + err.Error()}
 		}
+	} else {
+		said += "; not rendered here, as it has parameters that must be set"
 	}
 	rev = &v1alpha1.ApplicationTemplateRevision{
 		ObjectMeta: metav1.ObjectMeta{Namespace: t.Namespace, Name: name, Labels: map[string]string{oam.LabelTemplateName: t.Name}},
@@ -188,7 +194,7 @@ func checkComponents(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	return p.ValidateCUESchematicAppfile(ctx, af)
 }
 
-// latest is the newest published revision of t by semver.
+// latest is the revision of the newest release of t, or of its newest prerelease where it has no release.
 func (r *Publisher) latest(ctx context.Context, t *v1alpha1.ApplicationTemplate) (string, error) {
 	var list v1alpha1.ApplicationTemplateRevisionList
 	if err := r.Client.List(ctx, &list, client.InNamespace(t.Namespace), client.MatchingLabels{oam.LabelTemplateName: t.Name}); err != nil {
@@ -198,7 +204,7 @@ func (r *Publisher) latest(ctx context.Context, t *v1alpha1.ApplicationTemplate)
 	for _, rev := range list.Items {
 		versions = append(versions, rev.Spec.Version)
 	}
-	if newest := tenancy.Newest(versions); newest != "" {
+	if newest, _ := registry.Newest(registry.NewestFirst(versions)); newest != "" {
 		return tenancy.RevisionName(t.Name, newest), nil
 	}
 	return "", nil
