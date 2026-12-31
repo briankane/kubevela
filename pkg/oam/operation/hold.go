@@ -150,9 +150,9 @@ func holdersOf(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, m
 	case RemovalLetGo(op):
 		return nil, nil
 	}
-	tmpl, err := TemplateOf(ctx, cli, op.Namespace, op)
-	if err != nil {
-		return nil, client.IgnoreNotFound(err)
+	tmpl, err := holderOf(ctx, cli, op)
+	if err != nil || tmpl == nil {
+		return nil, err
 	}
 	return []*v2alpha1.OperationTemplate{tmpl}, nil
 }

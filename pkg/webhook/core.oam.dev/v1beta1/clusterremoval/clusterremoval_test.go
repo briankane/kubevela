@@ -62,6 +62,10 @@ func TestAHeldClusterKeepsItsFinalizer(t *testing.T) {
 	}
 	export := template("export", "eu")
 	failed := func(o *v2alpha1.Operation) { o.Status.Phase = v2alpha1.OperationPhaseFailed }
+	started := func(o *v2alpha1.Operation) {
+		failed(o)
+		o.Status.Template = &v2alpha1.OperationTemplateSnapshot{Namespace: "vela-system", Name: "export"}
+	}
 	for name, tc := range map[string]struct {
 		there  []client.Object
 		op     func(*v2alpha1.Operation)
@@ -78,7 +82,9 @@ func TestAHeldClusterKeepsItsFinalizer(t *testing.T) {
 		"by who may skip another":           {there: []client.Object{export}, op: failed, skips: "drain", denied: true},
 		"with no Operation yet":             {there: []client.Object{export}, denied: true},
 		"with two templates, one of theirs": {there: []client.Object{export, template("all", "")}, skips: "export", denied: true},
-		"once the template is gone":         {op: failed},
+		"once the template is gone":         {op: started, denied: true},
+		"by who may skip one that is gone":  {op: started, skips: "export"},
+		"of one gone before it started":     {op: failed},
 		"once no template is for it":        {there: []client.Object{template("us", "us")}},
 		"once the Operation is skipped": {there: []client.Object{export}, op: func(o *v2alpha1.Operation) {
 			o.Status.Phase, o.Status.Skipped = v2alpha1.OperationPhaseCancelled, &v2alpha1.OperationSkipped{}
