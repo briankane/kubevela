@@ -13,11 +13,11 @@ Part of [KEP-2.9](README.md): what to add, in what order, every setting, and wha
 
 | Repo | Base | Carries |
 |---|---|---|
-| kubevela | `feat/tenants-prototype` at 5a5b3759d (KEP-2.36, 2.37 and 2.38) | `feat/template-cli-rebased` at 9ca38c5ec: 0e07458c3 is the core, and the commits after 671c1e52a are the CLI |
+| kubevela | `feat/tenants-prototype` at 5a5b3759d (KEP-2.36, 2.37 and 2.38) | `feat/template-cli-rebased` at 5370c3f2c: 0e07458c3 is the core, the commits after 671c1e52a are the CLI, and 5370c3f2c is what has changed since a template was published |
 | kubevela | the CLI's prompts, `pkg/cmd/ui`, at 4328614b6 | merged in by 671c1e52a. Lists, forms, confirmations, output and exit codes shared by every `vela` command. |
 | kubevela | `feat/application-triggers` (KEP-2.39) | a21e57cf1 and ff0305a29, triggers in templates. They need both this and KEP-2.39, so they go in after the two. |
 | kubevela/pkg | 983405c56a83, over v1.12.0 | what the Tenants branch needs from `cue/cuex` |
-| velaux | the 1.13 line at d7474f8b | `feat/app-templates` at 58be9914 |
+| velaux | the 1.13 line at d7474f8b | `feat/app-templates` at 0e1f4a033 |
 | catalog | `main` | the starters, `feat/app-templates` at ddf25191 |
 
 If those branches are gone, this is what each has to give:
@@ -69,6 +69,7 @@ Each step builds and passes its tests before the next.
 | 2 | `pkg/apptemplate/folder.go` | A folder to an `ApplicationTemplate`, and `metadata.yaml`'s checks |
 | | `pkg/apptemplate/render.go` | Files and parameters to the parts of an Application, and what it refuses |
 | | `pkg/apptemplate/requires.go` | Ranges, addons, definitions, and pinning |
+| | `pkg/apptemplate/changed.go` | Which of a published version's definitions have changed since |
 | 3 | `pkg/controller/apptemplate/publish.go`, `cmd/core/app/server.go` | The publisher |
 | 4 | `pkg/apptemplate/expand.go` | An Application with a template to one with components |
 | | `pkg/controller/core.oam.dev/v1beta1/application/template.go`, `application_controller.go`, `workflow.go` | Expanding in a reconcile, status, and the marker |
@@ -285,6 +286,7 @@ version's `spec` whoever asks.
 | `pkg/apptemplate/crd_test.go` **e** | No field of a revision's spec can be changed |
 | `pkg/apptemplate/render_test.go` | What a template can make; that parameters are checked and unknown ones refused; every type listed; imports, `metadata`, `topology` and `env-binding` refused; pinning; properties as the API server stores them |
 | `pkg/apptemplate/expand_test.go` | Pinned definitions, the version, a definition hidden by a nearer one, status, and a project's triggers beside the template's |
+| `pkg/apptemplate/changed_test.go` | A crate's definition that changed, went, was put back or was never recorded, and that a pinned one is left out |
 | `pkg/controller/apptemplate/publish_test.go` | Every row of the publisher's reasons, that it waits for what is required, that another's revision is left alone, and pinning with and without `spec.version` |
 | `pkg/controller/core.oam.dev/v1beta1/application/template_test.go` | A status write keeps what the template made and clears what its status loses; the marker is set, and is no requirement here |
 | `pkg/appfile/template_mark_test.go` | The marker is not passed on |

@@ -130,7 +130,7 @@ There is one condition, `Published`. Its reasons and messages:
 ### ApplicationTemplateRevision
 
 ```go
-// apis/core.oam.dev/v1alpha1/applicationtemplate_types.go, 9ca38c5ec
+// apis/core.oam.dev/v1alpha1/applicationtemplate_types.go, 5370c3f2c
 // PinnedDefinition is what this hub resolved a required definition to.
 type PinnedDefinition struct {
 	Kind DefinitionKind `json:"kind"`
@@ -141,6 +141,9 @@ type PinnedDefinition struct {
 	// Version is the definition's own, where it has one.
 	// +optional
 	Version string `json:"version,omitempty"`
+	// RevisionHash is of the revision the definition had, where Type does not hold an install to it.
+	// +optional
+	RevisionHash string `json:"revisionHash,omitempty"`
 }
 
 // ApplicationTemplateRevisionSpec is a template as published.
@@ -170,6 +173,8 @@ type ApplicationTemplateRevision struct {
 - **Name:** `<template>-v<version>`, such as `redis-v1.2.0`. **Label:** `template.oam.dev/name: redis`. The label is what says whose it is: the
   name alone is ambiguous, since a template can be called `redis-v1`.
 - **`spec.hash`** is the first 16 hex characters of the SHA-256 of the template's `spec` as JSON.
+- **`revisionHash`** is there for a type from a crate, and is `status.latestRevision.revisionHash` of its definition at the time. It is what says later that
+  the definition has [changed](flows.md#saying-what-has-changed). A pinned type has none.
 - **It has no owner reference**, so deleting the template leaves its versions, and what runs on them.
 
 ```go

@@ -41,7 +41,7 @@ They work together: the valkey addon installs the operator and its definitions, 
 - A developer, with a role in one project and nothing in `vela-system`, installs it with a few parameters and upgrades it when they choose.
 - They need no grant on the definitions inside it, and it can do no more than their project may.
 - An upgraded definition reaches nobody until the template is published again, so what was tested is what runs. Types from an addon's crates are the
-  exception: see [what is not pinned](#what-is-not-pinned).
+  exception, and the Platform is shown when one has changed: see [what is not pinned](#what-is-not-pinned).
 - Templates are shared between hubs through the registries addons use.
 
 ### Not for
@@ -181,6 +181,7 @@ The whole of it, refusals included, is in [scenario/output.txt](scenario/output.
 | Grants on templates, by name, category or all | Built | kubevela 76cf7b853, in KEP-2.37's branch, and 4f9489c88 for the published category |
 | The `templates` view, and renders | Built | kubevela 9ca38c5ec, on KEP-2.38 |
 | The CLI, with forms, tests and Configs | Built | kubevela 9ca38c5ec |
+| Showing which definitions have changed since a template was published | Built | kubevela 5370c3f2c, velaux 0e1f4a033 |
 | Triggers in templates | Built | kubevela a21e57cf1, ff0305a29, on KEP-2.39 |
 | VelaUX: Templates, Library, an Application's Settings | Built | velaux 58be9914 |
 | Starter templates | Built, not tagged | catalog ddf25191 |
@@ -206,9 +207,20 @@ What the branches do today that this document would not ask for:
 
 #### What is not pinned
 
-A definition from an addon's crate (`valkey/v1alpha1/cluster`) is used at whatever its line holds now, since a line promises to stay compatible and the addon upgrades it in place.
-So an addon's upgrade can reach installs of `redis` and `postgres` at once. A TriggerDefinition or ActionDefinition has no revisions, and is used as it is too. All other
-definitions are pinned.
+A definition from an addon's crate (`valkey/v1alpha1/cluster`) is used as the hub has it, since the addon upgrades it in place and its line promises to stay compatible. This is
+when an upgrade of the addon reaches an Application, whether or not a template made it:
+
+| Application | Gets the upgraded definition |
+|---|---|
+| A new install, at any version of the template | At once |
+| One already there | At its next change, such as a parameter. Not at a resync, nor when what it made is deleted and put back. |
+| One with `app.oam.dev/autoUpdate: "true"` | At once |
+
+So the next small change to an install can bring a definition nobody has tested the template with. The Platform is shown that it can: the published version records the hash of the
+definition's revision, and `vela template show` and VelaUX's Templates pages say which have changed since. Testing the template and publishing a new version clears it. So does
+putting the definition back. A version published before the hash was recorded says nothing.
+
+A TriggerDefinition or ActionDefinition has no revisions, is used as it is too, and is not shown as changed. All other definitions are pinned.
 
 And limits that follow from the design:
 
@@ -250,7 +262,9 @@ This replaces the earlier draft's `ApplicationDefinition`, one CUE file named by
 | Rendering on each reconcile, in memory | Writing the components into the Application | A GitOps tool sees no drift, an upgrade is one field, and nobody edits half of it |
 | A folder with `metadata.yaml` and CUE | One CUE file | It is an addon's shape, so tests, readme and registries come with it |
 | Versions as objects that cannot change, written only by KubeVela | A version field on one object | What is tested is what runs, and a version cannot skip the checks |
-| Pinned definition revisions | Resolving them at each install | A definition upgraded for one team would otherwise change everybody's installs. A crate's line is left free, as its contract is that it stays compatible. |
+| Pinned definition revisions | Resolving them at each install | A definition upgraded for one team would otherwise change everybody's installs. |
+| A crate's definitions left as the hub has them, and shown when they change | Pinning their revisions | The addon's operator is upgraded with them, so an old definition would run against a newer operator. KubeVela refuses `@v<n>` on a crate's type for that reason, unless `allowCrateRevisionPins` is set. |
+| Showing that they changed | Saying nothing | An install would change at somebody's next edit with nobody at the Platform knowing to test it |
 | `requires` as version ranges | Definition revisions | `@v3` counts the changes made on one hub, and is something else on the next |
 | Every type listed | Working the types out from the CUE | A type can come from a parameter, so what it can reach is known only by rendering every value. A list can be checked and pinned. |
 | `use` on the template alone | `use` on what is inside it too | The Platform could not offer a template without opening up its parts |

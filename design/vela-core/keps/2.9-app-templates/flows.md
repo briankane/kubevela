@@ -10,6 +10,7 @@ built, from kubevela `feat/template-cli-rebased` at 9ca38c5ec unless it names an
 - [Reconciling an install](#reconciling-an-install)
 - [Deleting a version](#deleting-a-version)
 - [Keeping what is pinned](#keeping-what-is-pinned)
+- [Saying what has changed](#saying-what-has-changed)
 - [Who may install](#who-may-install)
 - [Rules that are easy to get wrong](#rules-that-are-easy-to-get-wrong)
 
@@ -312,9 +313,11 @@ func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) 
 `pin` ends by naming the pinned type from the definition's newest `DefinitionRevision`:
 
 ```go
-// pkg/apptemplate/requires.go, 9ca38c5ec
+// pkg/apptemplate/requires.go, 5370c3f2c
 	// A crate's type names its line, and stays on it.
-	if !strings.Contains(d.Name, "/") {
+	if strings.Contains(d.Name, "/") {
+		out.RevisionHash = latest.RevisionHash
+	} else {
 		// The revision's name says how it is pinned: @v1.4.0 for a definition with a version of its own, where @v7 would mean
 		// release 7, and @v7 for one without.
 		out.Type = resolved.Name + "@" + strings.TrimPrefix(latest.Name, resolved.Name+"-")
@@ -1285,6 +1288,75 @@ func pinnedRevisions(ctx context.Context, cli client.Client, kind common.Definit
 	return pinned, nil
 }
 ```
+
+## Saying what has changed
+
+A type from a crate is not pinned, so what it is now can differ from what the template was published with ([when that reaches an install](README.md#what-is-not-pinned)).
+`Changed` compares the hash each published version recorded with the hub's. Nothing is stored or watched: whoever shows a template asks.
+
+```go
+// pkg/apptemplate/changed.go, 5370c3f2c
+// ChangedDefinition is a definition that is not what it was when a template using it was published.
+type ChangedDefinition struct {
+	Kind v1alpha1.DefinitionKind `json:"kind"`
+	// Name is the type as the template writes it.
+	Name string `json:"name"`
+	// From and To are its own versions, where it has them and they differ.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// Gone is that the hub has it no more.
+	Gone bool `json:"gone,omitempty"`
+}
+
+// Changed says which of a published version's definitions have changed on the hub since. One held at a revision does not
+// change for an install, so it is left out, and so is one published before its hash was recorded.
+func Changed(ctx context.Context, cli client.Client, pinned []v1alpha1.PinnedDefinition) ([]ChangedDefinition, error) {
+	ctx = oamutil.SetNamespaceInCtx(ctx, oam.SystemDefinitionNamespace)
+	var changed []ChangedDefinition
+	for _, was := range pinned {
+		if was.RevisionHash == "" || was.Type != was.Name {
+			continue
+		}
+		now, missing, err := pin(ctx, cli, v1alpha1.RequiredDefinition{Kind: was.Kind, Name: was.Name})
+		c := ChangedDefinition{Kind: was.Kind, Name: was.Name}
+		switch {
+		case err != nil:
+			return nil, err
+		case missing != "":
+			// One that is there and has no revision yet is being applied.
+			if c.Gone, err = gone(ctx, cli, was); err != nil {
+				return nil, err
+			}
+			if !c.Gone {
+				continue
+			}
+		case now.RevisionHash == was.RevisionHash:
+			continue
+		case now.Version != was.Version:
+			c.From, c.To = was.Version, now.Version
+		}
+		changed = append(changed, c)
+	}
+	return changed, nil
+}
+
+func gone(ctx context.Context, cli client.Client, was v1alpha1.PinnedDefinition) (bool, error) {
+	def, kind, err := definitionOf(was.Kind)
+	if err != nil {
+		return false, err
+	}
+	resolved, err := appfile.ResolveType(ctx, cli, was.Name, kind)
+	if err != nil {
+		return true, nil //nolint:nilerr // what is there now is not what the type names
+	}
+	err = oamutil.GetDefinition(ctx, cli, def, resolved.Name)
+	return kerrors.IsNotFound(err), client.IgnoreNotFound(err)
+}
+```
+
+- It compares hashes and not `spec.version`, as the definitions in the catalog's addons have none. `From` and `To` are filled in where there is one.
+- A definition put back to what it was has a new revision with the old hash, so it is no longer changed.
+- It reads as whoever asks. The CLI says nothing to somebody who may not read definitions, and VelaUX reads with its own account.
 
 ## Who may install
 

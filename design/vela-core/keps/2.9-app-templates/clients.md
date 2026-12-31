@@ -1,7 +1,7 @@
 # The CLI and VelaUX
 
 Part of [KEP-2.9](README.md). Everything here is built. The CLI is in kubevela's `references/cli/template*.go`, and VelaUX's part in velaux
-`feat/app-templates` at 58be9914.
+`feat/app-templates` at 0e1f4a033.
 
 - [The CLI](#the-cli)
 - [VelaUX](#velaux)
@@ -102,7 +102,7 @@ So `unhealthy`, a failed step that is being retried and a template that does not
 `-o json` and `-o yaml` give the same fields. `list` and `installs` give an array, and `show` one object:
 
 ```go
-// references/cli/template_show.go, 9ca38c5ec
+// references/cli/template_show.go, 5370c3f2c
 // listedTemplate is a template as a list answers with it.
 type listedTemplate struct {
 	Name  string `json:"name"`
@@ -124,6 +124,8 @@ type templateData struct {
 	Requires *v1alpha1.TemplateRequires `json:"requires,omitempty"`
 	// Definitions are what the hub resolved the ones it requires to.
 	Definitions []v1alpha1.PinnedDefinition `json:"definitions,omitempty"`
+	// Changed are those that have changed on the hub since this version was published.
+	Changed []apptemplate.ChangedDefinition `json:"changed,omitempty"`
 	// Schema is of its parameters, as OpenAPI v3.
 	Schema *openapi3.Schema `json:"schema,omitempty"`
 	Readme string           `json:"readme,omitempty"`
@@ -237,10 +239,10 @@ func passwordIn(params schema.UISchema, under string) string {
 password, which every Application made from this would keep in plain text. Take the name of a Config instead, with // +ui:optionsFrom=configs:<config template>`, however deep it is.
 
 `show` prints, in this order: `<title>: <name> <version> from <where>`, the description, then those of `Category:`, `Tags:`, `Versions:`, `Needs:` (what `requires` has) and `Uses here:` (the pinned
-definitions) that have a value, a `Parameters` table (`NAME`, `TYPE`, `DEFAULT`, `DESCRIPTION`, a nested one by its path), and `Readme`.
+definitions) that have a value, what has [changed since it was published](flows.md#saying-what-has-changed), a `Parameters` table (`NAME`, `TYPE`, `DEFAULT`, `DESCRIPTION`, a nested one by its path), and `Readme`.
 
 ```go
-// references/cli/template_show.go, 9ca38c5ec
+// references/cli/template_show.go, 5370c3f2c
 func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 	title := s.spec.Title
 	if title == "" {
@@ -278,6 +280,13 @@ func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 	if len(facts.Rows) > 0 {
 		streams.Info(facts.String())
 	}
+	if len(s.changed) > 0 {
+		streams.Infof("\nChanged on this hub since %s was published:\n", tl(s.version))
+		for _, c := range s.changed {
+			streams.Infof("  %s\n", tl(changedDefinition(c)))
+		}
+		streams.Info("A new install uses these as they are now, and one already here does from its next change. Test the template with them, and publish a new version.")
+	}
 
 	streams.Info("\nParameters")
 	params, err := s.listParameters(ctx)
@@ -298,6 +307,28 @@ func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 		streams.Infof("\nReadme\n\n%s\n", tb(readme))
 	}
 }
+```
+
+```go
+// references/cli/template_show.go, 5370c3f2c
+func changedDefinition(c apptemplate.ChangedDefinition) string {
+	said := string(c.Kind) + " " + c.Name
+	switch {
+	case c.Gone:
+		return said + ", which is not here any more"
+	case c.From != "" && c.To != "":
+		return said + " " + c.From + " is " + c.To
+	}
+	return said
+}
+```
+
+After the addon behind `demo/v1alpha1/server` is upgraded it says this, for a version already published:
+
+```text
+Changed on this hub since 1.2.0 was published:
+  component demo/v1alpha1/server
+A new install uses these as they are now, and one already here does from its next change. Test the template with them, and publish a new version.
 ```
 
 `push` takes a target with `://` in it as an OCI reference, and anything else as a registry's name. It refuses a version that is there already unless `--force` is given. For a Git registry it says to commit the folder
@@ -658,6 +689,11 @@ A template's page has its versions, the definitions each uses, who may install i
 
 ![A template's page, with a version open](images/template.png)
 
+When a definition that the newest release uses has [changed since it was published](flows.md#saying-what-has-changed), the list marks the template **Definitions Changed**,
+and its page says which they are and what to do. One that is not on the hub any more is marked **Removed**. Each version's own definitions are marked where it is opened.
+
+![A template whose definition has changed](images/changed.png)
+
 **From A Registry** (`/app-templates?from=<registry>`) lists the templates in one of the registries set up for addons and crates.
 
 ![Templates in a registry](images/registry.png)
@@ -874,7 +910,7 @@ type ObjectChange struct {
 (The last type holds an `AppTemplateObject` and `Change string`.) The Platform's side:
 
 ```go
-// pkg/server/interfaces/api/dto/v1/app_template_publish.go, 58be9914
+// pkg/server/interfaces/api/dto/v1/app_template_publish.go, 0e1f4a033
 // PublishedAppTemplate is an Application template on the hub, as the Platform sees it.
 type PublishedAppTemplate struct {
 	// Version is the newest release, and is empty where nothing has been published.
@@ -885,6 +921,8 @@ type PublishedAppTemplate struct {
 	Installs *AppTemplateInstalls `json:"installs,omitempty"`
 	// Access is who may install it, and is absent with Tenants off.
 	Access *AppTemplateAccess `json:"access,omitempty"`
+	// Changed is that a definition its newest release uses is not what it was when that was published.
+	Changed bool `json:"changed,omitempty"`
 }
 
 // AppTemplateInstalls count the Applications made from a template.
@@ -930,6 +968,11 @@ type AppTemplateDefinition struct {
 	Kind    string `json:"kind"`
 	Type    string `json:"type"`
 	Version string `json:"version,omitempty"`
+	// Changed is that it has changed on the hub since the template was published, and Now is its version there, where it
+	// has one. Gone is that the hub has it no more.
+	Changed bool   `json:"changed,omitempty"`
+	Now     string `json:"now,omitempty"`
+	Gone    bool   `json:"gone,omitempty"`
 }
 
 // AppTemplateMade is an Application made from a template.
