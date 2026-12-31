@@ -81,6 +81,13 @@ type Doomed struct {
 // nor let go of, and its tracker stays. It is asked when there is nothing to delete too. With an error, nothing is deleted.
 type WaitGCOption func(trackers resourcetracker.Trackers, doomed []Doomed) (waits func(v1beta1.ManagedResource) bool, err error)
 
+// MovedGCOption reports whether the owner is about to delete, itself, a resource that a tracker which stays records, as its
+// component was moved. WaitGCOption is asked about those too. The collection does not delete them.
+type MovedGCOption func(v1beta1.ManagedResource) bool
+
+// ApplyToGCConfig apply change to gc config
+func (option MovedGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.moved = option }
+
 // ApplyToGCConfig apply change to gc config
 func (option WaitGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.wait = option }
 
