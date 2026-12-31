@@ -22,6 +22,7 @@ import (
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	"github.com/stretchr/testify/require"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -34,6 +35,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/composition"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -79,4 +81,29 @@ func TestWhetherACompositionRetiresIsAskedAtTheHub(t *testing.T) {
 	retires, err := h.retires(pkgmulticluster.WithCluster(context.Background(), "east"), "bucket", "blob")
 	require.NoError(t, err)
 	require.True(t, retires)
+}
+
+// hubOnlyClient answers reads only for a context at the hub, as vela-core's
+// client does, which follows the cluster a context names.
+type hubOnlyClient struct{ client.Client }
+
+func (c hubOnlyClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if cluster, ok := pkgmulticluster.ClusterFrom(ctx); ok && !pkgmulticluster.IsLocal(cluster) {
+		return kerrors.NewNotFound(schema.GroupResource{Resource: "configs"}, key.Name)
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+// A composition running for a joined cluster reads the settings Config at
+// the hub, where it is kept.
+func TestTheSettingsAreReadAtTheHubForAnyPlacement(t *testing.T) {
+	settings := &configv1alpha1.Config{
+		ObjectMeta: metav1.ObjectMeta{Name: CompositionSettingsName, Namespace: "vela-system"},
+		Spec:       configv1alpha1.ConfigSpec{Properties: &runtime.RawExtension{Raw: []byte(`{"allowedNamespaces":["platform"]}`)}},
+	}
+	cli := hubOnlyClient{fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithRuntimeObjects(settings).Build()}
+	ctx := multicluster.ContextWithClusterName(context.Background(), "east")
+	props, err := compositionSettings(ctx, cli)
+	require.NoError(t, err)
+	require.Equal(t, []string{"platform"}, props.AllowedNamespaces)
 }
