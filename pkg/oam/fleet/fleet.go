@@ -231,7 +231,12 @@ func (f *Fleet) SpokesIn(namespace string) []v1beta1.SpokeCluster {
 
 // Requiring is what in namespace may require another.
 func (f *Fleet) Requiring(namespace string) clusterrequires.Fleet {
-	out := clusterrequires.Fleet{Clusters: f.SpokesIn(namespace)}
+	out := clusterrequires.Fleet{Clusters: f.SpokesIn(namespace), Rolling: func(sc *v1beta1.SpokeCluster) (string, error) {
+		if sc.Status.Rollout == nil {
+			return "", nil
+		}
+		return clusterrequires.RollingIn(sc, f.Rollouts[sc.Status.Rollout.UID]), nil
+	}}
 	for i := range f.Pools {
 		if f.Pools[i].Namespace == namespace {
 			out.Pools = append(out.Pools, f.Pools[i])

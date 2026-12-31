@@ -27,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -35,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -102,6 +104,58 @@ func TestWhereTopologiesCameToIsReported(t *testing.T) {
 	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(prod))
 	af.Policies = af.Policies[:1]
 	require.Equal(t, []common.TopologyPlaces{prod}, report())
+}
+
+// A cluster that a component was counted on can be deleted once its topology names another.
+func TestPlacementsThatEndAreNotKeptInTheStoredStatus(t *testing.T) {
+	ctx := context.Background()
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"}}
+	app.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a"}, MinClusters: 1}}
+	app.Status.Topologies = []common.TopologyPlaces{{Name: "prod", Places: []string{"a"}}}
+	app.Status.ReadPlaces = []common.ComponentPlaces{{Component: "db", Places: []common.ComponentPlace{{Cluster: "a", Namespace: "default"}}}}
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "vela-system"}}
+	sc.Status.Connection = v1beta1.ConnectionStateConnected
+	cli := fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(app, sc).WithStatusSubresource(app, sc).Build()
+	_, err := minclusters.AdmitDelete(ctx, cli, sc)
+	require.ErrorContains(t, err, "too few clusters")
+
+	read := func() *v1beta1.Application {
+		got := &v1beta1.Application{}
+		require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(app), got))
+		return got
+	}
+	now := read()
+	af := &appfile.Appfile{Components: []common.ApplicationComponent{{Name: "db"}}, Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology"}}}
+	h := &AppHandler{app: now}
+	h.placements.record([]string{"prod"}, []string{"db"}, nil)
+	h.reportPlacements(af, &now.Status)
+	require.Empty(t, now.Status.Placements)
+	r := &Reconciler{Client: cli, APIReader: cli}
+	require.NoError(t, r.patchStatus(withOriginalApp(ctx, read()), now, common.ApplicationRunning))
+	require.Empty(t, read().Status.Placements)
+	_, err = minclusters.AdmitDelete(ctx, cli, sc)
+	require.NoError(t, err)
+
+	now = read()
+	require.NotEmpty(t, now.Status.Topologies)
+	now.Status.Topologies = nil
+	require.NoError(t, r.patchStatus(withOriginalApp(ctx, read()), now, common.ApplicationRunning))
+	require.Empty(t, read().Status.Topologies)
+	now = read()
+	require.NotEmpty(t, now.Status.ReadPlaces)
+	now.Status.ReadPlaces = nil
+	require.NoError(t, r.patchStatus(withOriginalApp(ctx, read()), now, common.ApplicationRunning))
+	require.Empty(t, read().Status.ReadPlaces)
+
+	// One that came and went within a reconcile.
+	now = read()
+	inOne := withOriginalApp(ctx, now)
+	now.Status.Placements = app.Status.Placements
+	require.NoError(t, r.patchStatus(inOne, now, common.ApplicationRunning))
+	require.Len(t, read().Status.Placements, 1)
+	now.Status.Placements = nil
+	require.NoError(t, r.patchStatus(inOne, now, common.ApplicationRunning))
+	require.Empty(t, read().Status.Placements)
 }
 
 // leavingKeeper has what it is given, and deletes it from cli.
@@ -242,4 +296,109 @@ func TestLeavingAClusterThatDoesntAnswerWaits(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, still, "nothing to look at again soon for")
 	require.Equal(t, []string{"a"}, status.Placements[0].Leaving)
+}
+
+// leaver is an Application whose db is on b, and has something left on a, which is recorded there.
+func leaver(t *testing.T, objects ...client.Object) (*AppHandler, *leavingKeeper, *appfile.Appfile) {
+	t.Helper()
+	multicluster.ClusterGatewaySecretNamespace = "vela-system"
+	keeper := &leavingKeeper{managed: map[string][]v1beta1.ManagedResource{}}
+	for _, name := range []string{"one", "two"} {
+		objects = append(objects, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name}})
+		keeper.managed["db"] = append(keeper.managed["db"], v1beta1.ManagedResource{ClusterObjectReference: common.ClusterObjectReference{Cluster: "a",
+			ObjectReference: corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Namespace: "shop", Name: name}}})
+	}
+	objects = append(objects, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "vela-system",
+		Labels: map[string]string{clustercommon.LabelKeyClusterCredentialType: "X509Certificate"}}, Data: map[string][]byte{"endpoint": []byte("https://a")}})
+	keeper.cli = fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(objects...).Build()
+	h := &AppHandler{Client: keeper.cli, resourceKeeper: keeper, app: &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "shop"}}}
+	h.app.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"b"}, Leaving: []string{"a"}}}
+	return h, keeper, &appfile.Appfile{Components: []common.ApplicationComponent{{Name: "db"}}, Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology"}}}
+}
+
+func TestWhatWaitsIsNotTakenOffACluster(t *testing.T) {
+	h, keeper, af := leaver(t)
+	waits := map[string]bool{"one": true, "two": true}
+	h.frees = func(mr v1beta1.ManagedResource) bool { return !waits[mr.Name] }
+	leave := func() bool {
+		still, err := h.leaveClusters(context.Background(), af, &h.app.Status)
+		require.NoError(t, err)
+		return still
+	}
+	require.True(t, leave())
+	require.Empty(t, keeper.deleted)
+	require.Equal(t, []string{"a"}, h.app.Status.Placements[0].Leaving)
+
+	delete(waits, "two")
+	require.True(t, leave())
+	require.Equal(t, []string{"a/two"}, keeper.deleted)
+
+	delete(waits, "one")
+	require.True(t, leave())
+	require.Equal(t, []string{"a/two", "a/one"}, keeper.deleted)
+	require.False(t, leave())
+	require.Empty(t, h.app.Status.Placements[0].Leaving)
+	require.Empty(t, h.app.Status.Placements[0].LeavingSince)
+}
+
+func TestSinceWhenAComponentLeavesACluster(t *testing.T) {
+	h, _, af := leaver(t)
+	h.frees = func(v1beta1.ManagedResource) bool { return false }
+	status := &h.app.Status
+	pass := func(clusters ...string) *common.ComponentPlacement {
+		if clusters != nil {
+			h.placements = recordedPlacements{}
+			applicationPlacements{h}.Record([]string{"prod"}, []string{"db"}, []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: clusters}})
+		}
+		h.reportPlacements(af, status)
+		_, err := h.leaveClusters(context.Background(), af, status)
+		require.NoError(t, err)
+		return &status.Placements[0]
+	}
+	since := func(p *common.ComponentPlacement) metav1.Time {
+		require.Len(t, p.LeavingSince, 1)
+		at := p.LeavingSince["a"]
+		require.WithinDuration(t, time.Now(), at.Time, time.Hour)
+		require.Zero(t, at.Nanosecond(), "it is stored to the second")
+		return at
+	}
+	since(pass())
+	early := metav1.NewTime(time.Now().Add(-time.Minute)).Rfc3339Copy()
+	status.Placements[0].LeavingSince["a"] = early
+	require.Equal(t, early, since(pass()), "it stays for as long as it leaves")
+	require.Equal(t, early, since(pass("b")), "and when the workflow runs again")
+
+	p := pass("a", "b")
+	require.Empty(t, p.Leaving)
+	require.Empty(t, p.LeavingSince, "it is back")
+	require.NotEqual(t, early, since(pass("b")), "it leaves again")
+}
+
+func TestAClusterIsNotLeftWhereItIsNotSettled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		objects []client.Object
+		change  func(h *AppHandler, af *appfile.Appfile)
+		leaving []string
+	}{
+		"it doesn't answer": {leaving: []string{"a"}, objects: []client.Object{
+			&v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "a"}, Status: v1beta1.SpokeClusterStatus{UnansweredSince: ptr.To(metav1.Now())}}}},
+		"this run had something else put it there": {leaving: []string{"a"}, change: func(h *AppHandler, _ *appfile.Appfile) {
+			h.services = []common.ApplicationComponentStatus{{Name: "db", Cluster: "a"}}
+		}},
+		"another topology that recorded nothing has it there": {change: func(_ *AppHandler, af *appfile.Appfile) {
+			af.Policies = append(af.Policies, v1beta1.AppPolicy{Name: "more", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(`{"clusters":["a"]}`)}})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, keeper, af := leaver(t, tc.objects...)
+			if tc.change != nil {
+				tc.change(h, af)
+			}
+			_, err := h.leaveClusters(context.Background(), af, &h.app.Status)
+			require.NoError(t, err)
+			require.Empty(t, keeper.deleted)
+			require.Equal(t, tc.leaving, h.app.Status.Placements[0].Leaving)
+			require.Empty(t, h.app.Status.Placements[0].LeavingSince)
+		})
+	}
 }
