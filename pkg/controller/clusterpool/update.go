@@ -166,7 +166,7 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 		}
 		says = append(says, held...)
 		for _, m := range picked {
-			if err := r.leave(ctx, m); err != nil {
+			if _, err := r.leave(ctx, pool, m); err != nil {
 				return update{says: says}, fmt.Errorf("%s: %w", m.name, err)
 			}
 		}

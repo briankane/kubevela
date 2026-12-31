@@ -432,14 +432,19 @@ var _ = Describe("ClusterRollouts", func() {
 					}
 					convert(o, &c)
 					for _, w := range c.Webhooks {
-						if strings.HasSuffix(w.Name, ".clusterrollouts") {
+						if strings.HasSuffix(w.Name, ".clusterrollouts") || strings.HasSuffix(w.Name, ".clusterrolloutstrategies") {
 							policies = append(policies, w.FailurePolicy)
 						}
 					}
 				}
 				return policies
 			}
-			Expect(seen(clusterInfraOn)).To(Equal([]string{"Fail"}), kind)
+			want := []string{"Fail"}
+			if kind == "ValidatingWebhookConfiguration" {
+				// One for ClusterRollouts and one for their strategies.
+				want = append(want, "Fail")
+			}
+			Expect(seen(clusterInfraOn)).To(Equal(want), kind)
 			Expect(seen()).To(BeEmpty(), kind)
 		}
 	})

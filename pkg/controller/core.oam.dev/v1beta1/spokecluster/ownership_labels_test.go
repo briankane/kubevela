@@ -143,6 +143,7 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 		live.Status.NeedsReplacement = "plane net: cidr"
 		live.Status.PlaneRequest = &v1beta1.ClusterPlaneRequest{Action: v1beta1.ClusterPlaneRestart, Plane: "net", By: "ann"}
 		live.Status.PlaneRequests = []v1beta1.ClusterPlaneRequest{{Action: v1beta1.ClusterPlaneTerminate, Plane: "net", By: "bob"}}
+		live.Status.PoolOperations = []v1beta1.SpokeClusterPoolOperation{{Operation: "o", When: v1beta1.PoolJoin, Template: "smoke", Result: v1beta1.PoolOperationSucceeded}}
 		Expect(r.Status().Update(context.Background(), live)).To(Succeed())
 		Expect(r.updateStatus(context.Background(), sc, mine)).To(Succeed())
 		Expect(r.Get(context.Background(), client.ObjectKeyFromObject(sc), live)).To(Succeed())
@@ -160,6 +161,7 @@ var _ = Describe("Gateway Secret ownership labels", func() {
 		Expect(live.Status.PlaneRequest).NotTo(BeNil())
 		Expect(live.Status.NeedsReplacement).To(Equal("plane net: cidr"))
 		Expect(live.Status.PlaneRequests).To(HaveLen(1))
+		Expect(live.Status.PoolOperations).To(HaveLen(1))
 	})
 
 	It("are added to a pre-existing Secret that lacks them", func() {

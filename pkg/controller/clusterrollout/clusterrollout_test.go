@@ -52,6 +52,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -118,7 +119,7 @@ parameter: {}
 func newScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, authorizationv1.AddToScheme, v1alpha1.AddToScheme, v1beta1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, authorizationv1.AddToScheme, v1alpha1.AddToScheme, v1beta1.AddToScheme, v2alpha1.AddToScheme} {
 		require.NoError(t, add(s))
 	}
 	return s
@@ -149,7 +150,7 @@ func published(t *testing.T) []client.Object {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{T: t, broken: map[string]bool{}, denied: map[string]bool{}, wrote: map[string]string{}}
-	w.Client = fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(published(t)...).WithStatusSubresource(&v1beta1.ClusterRollout{}, &v1beta1.SpokeCluster{}, &v1beta1.SharedInfrastructure{}).WithInterceptorFuncs(interceptor.Funcs{
+	w.Client = fake.NewClientBuilder().WithScheme(newScheme(t)).WithObjects(published(t)...).WithStatusSubresource(&v1beta1.ClusterRollout{}, &v1beta1.SpokeCluster{}, &v1beta1.SharedInfrastructure{}, &v2alpha1.Operation{}).WithInterceptorFuncs(interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			switch o := o.(type) {
 			case *authorizationv1.SubjectAccessReview:
@@ -164,6 +165,9 @@ func newWorld(t *testing.T) *world {
 					who = u.GetName()
 				}
 				w.wrote[o.GetName()] = who
+				if op, ok := o.(*v2alpha1.Operation); ok {
+					op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who}
+				}
 			}
 			if ro, ok := o.(*v1beta1.ClusterRollout); ok && ro.UID == "" {
 				w.made++

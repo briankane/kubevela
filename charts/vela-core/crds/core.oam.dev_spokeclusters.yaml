@@ -1895,6 +1895,47 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              poolOperations:
+                description: PoolOperations are what its pool ran on it, for the last
+                  change of each kind. They outlast the Operations.
+                items:
+                  description: SpokeClusterPoolOperation is an Operation that the
+                    cluster's pool ran on it.
+                  properties:
+                    for:
+                      description: For is the change it is for. Another change has
+                        its own.
+                      type: string
+                    message:
+                      description: Message says why, where it did not succeed.
+                      type: string
+                    operation:
+                      description: Operation is its name.
+                      type: string
+                    result:
+                      description: Result is what came of it.
+                      type: string
+                    template:
+                      description: Template it was made from.
+                      type: string
+                    when:
+                      description: When is the point that waits for it.
+                      enum:
+                      - join
+                      - beforeUpdate
+                      - afterUpdate
+                      - beforeRemove
+                      type: string
+                  required:
+                  - operation
+                  - result
+                  - template
+                  - when
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - operation
+                x-kubernetes-list-type: map
               requirements:
                 description: |-
                   Requirements are the other clusters that this one requires: first those of the revision it is on, then those of the
