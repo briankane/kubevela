@@ -33,7 +33,7 @@ commit they were read from. Where this file summarises, the companion is the aut
 | `TriggerDefinition`, `Shaper`, `context.old`, watch `changes`, compiled filters, refused watches as Waiting | kube-trigger `feat/trigger-definitions`, stacked on #96 | e1578c5 | built, on the fork, no PR |
 | Engine extras: webhooks, `for`, trigger results, dry runs, cron catch-up, `http-request`, `kube-trigger test`, metrics | kube-trigger `feat/engine-extras`, on `feat/engine` 2a206f1 | a82c98c | built locally, unpushed, not agreed; needs a rebase onto #96 |
 | `vela/semver` | kubevela/pkg `feat/semver` | 44e91e2 | built, on the fork, no PR |
-| `spec.triggers`, controller, admission, kinds, registry grants, `$(triggers...)`, 19 sources, 13 actions, `test.#Trigger`, read CLI | kubevela `feat/application-triggers`, off master 65a913f2b | 9aeec8d37 on the fork, plus e27621fc3 and 4c27e7a10 (triggers out of the revision) local | built, no PR |
+| `spec.triggers`, controller, admission, kinds, registry grants, `$(triggers...)`, 19 sources, 13 actions, `test.#Trigger`, read CLI | kubevela `feat/application-triggers`, off master 65a913f2b | 9aeec8d37 on the fork, plus e27621fc3 to b2e0c9242 local (triggers out of the revision, five fixes) | built, no PR |
 | CLI writes: `vela trigger create|edit|delete|show|history|types|actions`, roles on every write | kubevela `feat/trigger-cli` (with pkg `feat/trigger-cli-pkg` 58f327d) | 33df1d51e | built locally, unpushed, so not in `feature/next` |
 | VelaUX: Triggers tab, dialog, suspend, status page, overview, graph, Webhooks rename | velaux `feat/app-triggers`, off main | 588adb26 | built, on the fork, no PR; pins an older kubevela (4e8046881), so it needs the changes in [clients.md](clients.md#velaux-lags-the-api) |
 | Actions as Operations | kubevela | | proposed, after #7610 (KEP-2.15) |
@@ -547,8 +547,8 @@ ships the old CRD and needs its own change.
 |---|---|---|---|
 | kube-trigger | upstream main f449e60 (Go 1.27.1, client-go 0.37.1, controller-runtime 0.25.2) | `feat/engine` 77b8ac8 (#96), then `feat/trigger-definitions` e1578c5 | |
 | kubevela/pkg | upstream main | `feat/semver` 44e91e2 | |
-| kubevela | upstream master 65a913f2b | `feat/application-triggers` 4c27e7a10 (9aeec8d37 on the fork) | the two `replace` lines below, in `Chore:` pin commits that are never merged |
-| kubevela (CLI writes) | `feat/application-triggers` merged with the CLI kit, params and role assumption | `feat/trigger-cli` 33df1d51e, local | a `go.work` over it and pkg `feat/trigger-cli-pkg` 58f327d, until those are pushed and pinned |
+| kubevela | upstream master 65a913f2b | `feat/application-triggers` b2e0c9242 (9aeec8d37 on the fork) | the two `replace` lines below, in `Chore:` pin commits that are never merged |
+| kubevela (CLI writes) | `feat/application-triggers` merged with the CLI kit, params and role assumption | `feat/trigger-cli` 36d9ef70f, local | a `go.work` over it and pkg `feat/trigger-cli-pkg` 58f327d, until those are pushed and pinned |
 | velaux | upstream main | `feat/app-triggers` 588adb26 | `Chore:` commits pinning the kubevela and kube-trigger forks |
 
 ```
@@ -643,11 +643,10 @@ then the CLI and VelaUX ([clients.md](clients.md#files)). Each step has its test
 11. **The engine extras** (webhooks, `for`, results, dry runs, catch-up, metrics) are built but not agreed; see
     [engine.md](engine.md#engine-extras-built-locally-not-agreed).
 
-12. **Found in the code while writing this KEP**, to fix: a TriggerDefinition is not permission-checked when an
-    Application names it (only an ActionDefinition's `get` is); the `http` source probably refuses `field` at admission;
-    the `git` source's `commit` is the tag object, not the commit, for an annotated tag; the `oci` listing bypasses the
-    registry rate-limit wrapper; the `cluster-health` usage says 1m where the interval is 5m. Each is in its companion's
-    Open list.
+12. **Found in the code while writing this KEP, all fixed test first on `feat/application-triggers` (local)**: a
+    source's TriggerDefinition needs `get` as its ActionDefinition does (959b56838); an `http` trigger with `field` is
+    admitted (6b6870079); `git` records the commit an annotated tag names (8baa515cb); an `oci` tag listing honours the
+    registry's rate-limit hold (ec16ce934); `cluster-health` looks every 1m unless set, as its usage says (b2e0c9242).
 
 An interactive demo would fit a review board for this KEP: step an event through match, debounce, filter, action and
 status. Not built.

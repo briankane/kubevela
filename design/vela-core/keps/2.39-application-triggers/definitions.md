@@ -8,7 +8,7 @@ Code, all on the forks:
 
 | Repo | Branch | Commit |
 |---|---|---|
-| kubevela | `feat/application-triggers` | `9aeec8d37` |
+| kubevela | `feat/application-triggers` | `9aeec8d37` (snippets), `b2e0c9242` local for the fixes marked with their commit; `http.yaml` and `cluster-health.yaml` in examples/ are at `b2e0c9242` |
 | kubevela/pkg | `feat/semver` | `44e91e2` (kubevela pins `github.com/briankane/pkg v0.0.0-20261223213629-44e91e2f3301`) |
 | kube-trigger | `feat/trigger-definitions` | `e1578c5` (kubevela pins `github.com/briankane/kube-trigger v0.0.0-20261224075101-e1578c551de7`) |
 
@@ -257,7 +257,7 @@ What each takes, fires on and records:
 | `crate` | poll | `registry`; `crate`; `version?`; `interval?` | a crate's highest published version in range changes | `registry`, `crate`, `version` |
 | `addon` | poll | `registry` (Helm or OCI addon registry); `addon`; `version?`; `interval?` | an addon's highest version in range changes | `registry`, `addon`, `version` |
 | `metric` | poll | `config` (in vela-system); `query`; `above?` number or `below?` number, exactly one; `interval?` | `state` moves between `ok`, `firing`, `none` | `query`, `state` |
-| `cluster-health` | poll | `clusters?` [...string]; `matchingLabels?`; `for?` 2m; `interval?` (unset: 5m, though its usage says 1m) | a cluster passes `for` unhealthy, or recovers | `unhealthy` [...string] |
+| `cluster-health` | poll | `clusters?` [...string]; `matchingLabels?`; `for?` 2m; `interval?` 1m (b2e0c9242; it was the engine's 5m before) | a cluster passes `for` unhealthy, or recovers | `unhealthy` [...string] |
 | `config` | watch Config | `name` | created, or `spec` changed | `name`, `generation` |
 | `secret` | watch Secret | `name` | created, or `data` changed | `name`, `digest` |
 | `configmap` | watch ConfigMap | `name` | created, or `data`/`binaryData` changed | `name`, `digest` |
@@ -270,8 +270,9 @@ What each takes, fires on and records:
 | `cluster-event` | watch Secret in vela-system, hidden | `name?`; `matchingLabels?`; `events` of `joined`, `left`, `labels-changed` | a cluster Secret (label `cluster.core.oam.dev/cluster-credential-type`) is created, deleted or relabelled, selected before or after | `name`, `event`, `labels`, `selected` bool |
 | `definition-update` | watch DefinitionRevision in vela-system, hidden (Kind) | `definitions` [...string], at least one | a DefinitionRevision is created for a named definition | `name`, `type`, `revision` int |
 
-The interval note: every poll template passes `interval` only when set, so an unset one is the engine's 5m. The
-`cluster-health` usage text says "1m by default", which the template does not do (see [Open](#open)).
+The interval note: every poll template but `cluster-health` passes `interval` only when set, so an unset one is the
+engine's 5m. `cluster-health` sets `poll: interval: [if parameter.interval != _|_ {parameter.interval}, "1m"][0]`
+(b2e0c9242), since the engine's 5m would outlast its 2m grace period.
 
 What each watch declares in `changes`, so other updates cost nothing:
 
@@ -326,9 +327,9 @@ listed version is offered; `#Highest` drops the non-semver ones and, with no ran
 the chosen tag is pushed again with new content.
 
 **`git`.** Branch mode records `ref` and the branch's head commit; tag mode records `tag`, `version` (both the tag's
-name) and `commit` as the ref listing gives it. A lightweight tag points at its commit; an annotated tag's ref is the
-tag object, and the listing does not peel it, so `commit` is then the tag object's id (see the git refs note under
-[`vela/registry` listings](#vela-registry-listings)). With `path`, `commit` is the newest commit that changed the
+name) and `commit` as the ref listing gives it. A lightweight tag points at its commit; for an annotated tag
+the listing is peeled, so `commit` is the commit the tag names, not the tag object (8baa515cb; see the git refs note
+under [`vela/registry` listings](#vela-registry-listings)). With `path`, `commit` is the newest commit that changed the
 path (empty past the last 100) and `tree` the path's object at the tip, so only a change under the path fires.
 
 **`http`.** One `GET` through guarded `vela/http`. A non-2xx answer is not an error: its `statusCode` and the digest
@@ -999,9 +1000,9 @@ Each listing reuses the client KubeVela's addon and crate code already has; noth
 | Call | Request | Parsing |
 |---|---|---|
 | `#ChartVersions` | `GET <url>/index.yaml` (`cm://` read as `https://`), basic auth from the registry, 1 minute timeout, 50 MiB cap, `InsecureSkipTLS` honoured | `helmrepo.IndexFile` from YAML; the `version` of every entry under `entries.<chart>`, in index order; a chart not in the index is `<chart> is not in the index of <url>` |
-| `#Tags` | the Helm registry client (`helm.sh/helm/v3/pkg/registry`, oras-go v2 underneath) on `<host>/<prefix>/<repository>`, logged in with the registry's username and token from a credentials file of its own; `GET /v2/<repo>/tags/list`, following the `Link` header's pages as oras-go does | Helm's `Client.Tags` keeps only tags that are strict semver once `_` is read as `+`, sorted highest first, so a tag such as `latest` is never listed (`oci` with `tag` still follows it, through `#Digest`); `http://` URLs use plain HTTP |
+| `#Tags` | the Helm registry client (`helm.sh/helm/v3/pkg/registry`, oras-go v2 underneath) on `<host>/<prefix>/<repository>`, logged in with the registry's username and token from a credentials file of its own; `GET /v2/<repo>/tags/list`, following the `Link` header's pages as oras-go does | Helm's `Client.Tags` keeps only tags that are strict semver once `_` is read as `+`, sorted highest first, so a tag such as `latest` is never listed (`oci` with `tag` still follows it, through `#Digest`); `http://` URLs use plain HTTP; through `component.ListOCITags` (or `ListOCITagsWithPlainHTTP`), so the per-host rate-limit hold and call timeout apply, as for `#Digest` (ec16ce934) |
 | `#Digest` | `HEAD <scheme>://<host>/v2/<repo>/manifests/<url-escaped tag>`, `Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json`, a pull-scoped token, 15s timeout | `Docker-Content-Digest`, else the `ETag`; none is `registry did not report a digest for <repo>:<tag>`; 429 trips a per-host hold from `Retry-After` |
-| `#Refs` | go-git `Remote.ListContext` (the smart-HTTP ref advertisement, as `git ls-remote`), with the default peeling option, which drops `^{}` peeled entries | `refs/heads/*` to `branches`, `refs/tags/*` to `tags` (an annotated tag maps to its tag object), `HEAD`'s target to `branch` when the URL names none |
+| `#Refs` | go-git `Remote.ListContext` (the smart-HTTP ref advertisement, as `git ls-remote`), with `PeelingOption: git.AppendPeeled` (8baa515cb) | `refs/heads/*` to `branches`, `refs/tags/*` to `tags`, each tag to the commit it names (a `<tag>^{}` entry overrides the tag object's id), `HEAD`'s target to `branch` when the URL names none |
 | `#PathCommit` | go-git shallow clone of one branch into memory: depth 100, no checkout, no tags | first-parent walk, [above](#vela-registry-listings) |
 | `#AddonVersions` | Helm index registry: the addon code's index read (`GetIndexInfo`) and its entries for the addon. OCI registry: the same tag listing as `#Tags`, on `<host>/<prefix>/<addon>` | the versions as listed; a git addon registry is refused |
 | `#CrateVersions` | the crate service's source for the registry kind: OCI tags, a Helm index, git tags | `semver.StrictNewVersion` filter, sorted highest first, `v.Original()` |
@@ -1524,11 +1525,11 @@ Delete the cluster with `down` when done.
 
 - `vela def test` does not run a TriggerDefinition's own `fire` and `output`; they are tested in Go only. Proposed: a
   `test.#TriggerDefinition` case running a template over a given `context` and provider returns.
-- `cluster-health`'s `interval` usage says "1m by default", but an unset one is the engine's 5m.
-- `http` with `field`: before the first call `_body` is `""`, and `json.Unmarshal("")` is an error, so admission likely
-  refuses any `http` trigger that sets `field`. No test covers `http`; a fix guards the unmarshal on a body.
-- `git` in tag mode records an annotated tag's object id as `commit`, since the ref listing is not peeled. Either peel
-  (`PeelingOption: AppendPeeled`, then read `<tag>^{}`) or name the field for what it holds.
+- Fixed on `feat/application-triggers` (local), each with a test: `cluster-health` defaults to 1m (b2e0c9242,
+  `TestClusterHealthLooksEveryMinuteByDefault`); `http` with `field` is admitted, reading the field only once there is a
+  body (6b6870079, `TestPollAURL`); `git` peels annotated tags (8baa515cb,
+  `TestAGitTriggerRecordsTheCommitAnAnnotatedTagNames`); `oci` tag listings honour the rate-limit hold (ec16ce934,
+  `TestAnOCITagListingWaitsWhenTheRegistrySaysTo`).
 - `test.#Trigger`'s `kinds` comment in `pkg/definition/cuetest/schema.cue` says Secrets and ConfigMaps; the default is four
   kinds. The comment wants correcting in the code.
 - A user's TriggerDefinition named after a built-in source is silently never read; no webhook refuses it.

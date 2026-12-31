@@ -1005,4 +1005,7 @@ is right).
 8. The cluster health record restarts with vela-core, so a `cluster-health` grace period begins afresh.
 9. **Fixed at e27621fc3:** suspending or editing a trigger restarted the workflow, as `spec.triggers` was in the revision
    hash; see [Triggers and revisions](#triggers-and-revisions).
-10. `ValidateDefinitionPermissions` checks `get` on the ActionDefinition only, not the source's TriggerDefinition.
+10. **Fixed at 959b56838:** under `ValidateDefinitionPermissions` a trigger needs `get` on its source's TriggerDefinition
+    (`triggerdefinitions`, `core.oam.dev/v1alpha1`, vela-system) as well as its ActionDefinition, refused at
+    `spec.triggers[i].source.type` with `user "<u>" cannot get TriggerDefinition "<type>" in namespace "vela-system"`.
+    `resource-watcher` and `cronjob` (`apptrigger.IsBuiltinSource`) have no definition and are not checked.
