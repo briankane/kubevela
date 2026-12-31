@@ -318,7 +318,7 @@ $ vela cluster pool failover web --to us-east
 
 | | |
 | --- | --- |
-| **Who may** | Whoever may change the pool and shrink it, as clusters go. Agreeing to lose a component's writes takes updating its Application as well: those that the person may not are listed, and wait for somebody who may. An on-call person assumes a role for both |
+| **Who may** | Whoever may change the pool and shrink it, as clusters go. Agreeing to lose a component's writes takes more, and [how much is a setting](design/01-building-it.md#who-may-agree-to-a-loss): by default `operate-irreversible` on its Application, which a project's admins have and its developers don't. Those where the person may not are listed, and wait for somebody who may. An on-call person assumes a role for it |
 | **In a script** | `--yes` doesn't agree to losing writes. That takes `--accept-data-loss` |
 | **By itself** | Off, unless the pool sets `failoverAfter`. It then moves only from `primary`, if no cluster there answers and a ready standby does, and it waits for a person where a component has a copy |
 | **Going back** | Always a person. The side that was lost is made again as a copy and catches up well before |
@@ -428,8 +428,7 @@ A cluster known not to answer has to be passed over at once before 4: with one f
 
 - [Building it](design/01-building-it.md#three-things-that-act) has roles change outside the Application's workflow, so that one that waits for an approval doesn't hold up a database. What goes with the component, or reads it, still follows by the workflow. Is that right for both?
 - There is one copy, on the first place that isn't the primary's. A pool that goes to another leaves the component where it is, named, until its copy was made there by hand.
-- Should an upgrade that replaces a cluster have a copy take over by itself? As drafted a person starts it, and the cluster is passed over until then.
-- Agreeing to a loss takes updating the Application, as `move-off` does today. Should it take more?
+- **Clusters with a database may stay on old versions**, as a person has to start each move and nobody may. Should an upgrade have the copy take over by itself? [The concern, and what would have to hold](design/01-building-it.md#replacing-a-cluster-with-a-database). To be decided once the switch was run on real clusters.
 - A component with a copy needs an Application with only one topology, and can't read others. Both could be lifted later, for more to get wrong.
 - Two pools that fail over together, one with the databases and one with what uses them.
 - Whether `copies` may name where they go, by labels.

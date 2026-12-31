@@ -585,11 +585,26 @@ A pool doesn't replace a cluster that has data on it, and a rollout passes over 
 | 2 | `vela failover rebuild shop orders-db` | The old side is deleted, and a copy is made on another cluster, as one that is outdated isn't a candidate. If the place has no other, the component is without a copy until the pool has made one |
 | 3 | | The old cluster has nothing on it now, and is replaced |
 
-Whether an upgrade should do this by itself is an [open question](../README.md#open-questions).
+**The concern: nobody may do it.** The three steps are a person's, and the pool passes over the cluster until they are taken. So a cluster with a database can stay on an old version for as long as nobody acts, and it is those clusters that matter most. With many databases it is many small jobs at each upgrade. It was raised while the pools were built, and belongs here because the answer is a switch of roles, not a change to pools: without copies there is nothing for an upgrade to move to.
+
+| | Good | Bad |
+| --- | --- | --- |
+| **A person starts it** (as drafted) | Nobody's database moves unasked. Somebody is there if it goes wrong | Old versions stay |
+| The copy takes over by itself, where the component says so | Upgrades finish by themselves | Writes stop for as long as the switch takes, at a time nobody chose. It depends on the definition being right about whether the copy follows |
+| The same, within hours that the component gives | As above, at a better time | One more thing to set |
+
+If it is built, these hold in any case:
+
+- It is off unless a component asks for it, and never the pool's to turn on.
+- Only a planned switch, with both sides answering and the copy following. Never one that needs `accept-data-loss`.
+- One component at a time in a pool, and the next only once the last has a copy that follows again.
+- A failure stops it, and it isn't tried again by itself.
+
+**It isn't decided, and nothing here depends on it.** It waits until the switch was run on real clusters ([milestone 4](../README.md#milestones)). Until then the pool's message names what holds each cluster, so that it is at least seen.
 
 ## What Somebody Asks For
 
-All of it is annotations on the Application, as `app.oam.dev/move-off` is, so it takes `update` on the Application and nothing else. The controller never writes them. Each is a list with commas, of `<component>/<cluster>@<term>`. **The term is the record's at that time**, so an entry is good once: after the switch or rebuild it asked for, the term is higher, and it means nothing any more. The CLI and VelaUX write them, and take out entries whose term has passed.
+All of it is annotations on the Application, as `app.oam.dev/move-off` is, so it takes `update` on the Application. [Agreeing to a loss](#who-may-agree-to-a-loss) takes more. The controller never writes them. Each is a list with commas, of `<component>/<cluster>@<term>`. **The term is the record's at that time**, so an entry is good once: after the switch or rebuild it asked for, the term is higher, and it means nothing any more. The CLI and VelaUX write them, and take out entries whose term has passed.
 
 | Annotation | `cluster` is | Asks for |
 | --- | --- | --- |
@@ -600,7 +615,54 @@ All of it is annotations on the Application, as `app.oam.dev/move-off` is, so it
 
 Example: `app.oam.dev/accept-data-loss: "orders-db/web-x7k2p@2"`. `roles.Asks` reads them. An entry that can't be read is refused at admission: `app.oam.dev/fail-over: "orders-db" has to be <component>/<cluster>@<term>`.
 
-**Failing over a pool** writes `spec.active`, and `accept-data-loss` on each Application with a component that would lose writes. The second needs `update` on that Application. The CLI asks beforehand, and lists those that the person may not change: their components wait for somebody who may, and the pool's other Applications don't.
+**Failing over a pool** writes `spec.active`, and `accept-data-loss` on each Application with a component that would lose writes. The second needs `update` on that Application, and the right to agree to a loss there. The CLI asks beforehand, and lists those where the person doesn't have both: their components wait for somebody who does, and the pool's other Applications don't.
+
+### Who may agree to a loss
+
+Many more people may update an Application than should decide that its writes are given up. So it takes a second right, and **which one is a setting**, as a team of three and a bank won't want the same:
+
+| `acceptDataLoss` | Who may agree | Fits |
+| --- | --- | --- |
+| `operate-irreversible`, the default | Whoever holds that verb on the Application. It is there already, for Operations that can't be undone. Of the project roles of 2.37 only `admin` has it, and so does anyone with `verbs: ["*"]` | Production |
+| `update` | Whoever may update the Application | Development, or a hub with one team |
+
+It is the Config `failover-settings` in `vela-system`, of a ConfigTemplate by that name in the chart. **Only the one in `vela-system` is read**, so that no namespace can make it easier for itself:
+
+```cue
+template: parameter: {
+	// +usage=What it takes, besides updating the Application, to agree that a component loses writes.
+	acceptDataLoss: *"operate-irreversible" | "update"
+	// +usage=The same for single namespaces, by name.
+	namespaces?: [string]: "operate-irreversible" | "update"
+}
+```
+
+```yaml
+apiVersion: config.oam.dev/v1alpha1
+kind: Config
+metadata:
+  name: failover-settings
+  namespace: vela-system
+spec:
+  templateRef:
+    name: failover-settings
+  properties:
+    namespaces:
+      shop-dev: update
+```
+
+**The Application's webhook asks**, by `access.Decider`, as the webhook for Operations does for the same verb. The controller can't: an annotation doesn't say who wrote it.
+
+| | |
+| --- | --- |
+| When | On create and update, for every entry that the old object doesn't have. Entries that stay, or are taken out, need nothing |
+| Of what | `accept-data-loss`. `set-primary` too, as it puts one side in charge whatever the others have. And `rebuild-copy` where the record has `rebuild` on that copy, as it may have writes that nobody else has |
+| Who is asked about | Whoever sends the request. With GitOps that is the tool's account, which needs the right, or somebody writes the annotation by hand |
+| No Config, or a field that isn't set | The default |
+| The Config can't be read, or has another value | Such an entry is refused, and the message says why. Everything else about the Application is let through |
+| The setting changes | It holds for the next entry. One that was accepted stays good for its term |
+
+What this is not: protection from somebody who wants the data gone. Whoever may update an Application can still take the component out of it.
 
 ## Rendering a Role
 
@@ -813,7 +875,8 @@ type MoveComponent struct {
 	To          string       `json:"to,omitempty"`
 	LosesSince  *metav1.Time `json:"losesSince,omitempty"`
 	Reason      string       `json:"reason,omitempty"` // why it stays, or won't follow
-	// Allowed is whether the person who asks may update the Application. Where they may not, somebody else has to agree.
+	// Allowed is whether the person who asks may do it: update the Application and, where writes are lost, agree to that.
+	// Where they may not, somebody else has to.
 	Allowed bool `json:"allowed"`
 }
 ```
@@ -864,6 +927,8 @@ As they are to appear. In conditions the reason is in brackets.
 | Pool, webhook | `this change can delete clusters of the pool, and alice may not delete spokeclusters in vela-system` |
 | | `failover us-east: spec.properties.cluster.region: ...`, then what is wrong, as for the pool's own template |
 | | `failover us-east: its clusters' names would begin with "my-long-pool-name-for-everything-us-east", which can be at most 40 characters` |
+| Application, webhook | `alice may not agree to losing data of Application shop in shop: that takes operate-irreversible on it, by the Config vela-system/failover-settings` |
+| | `can't tell who may agree to losing data: the Config vela-system/failover-settings can't be read: ...` |
 | Application, condition `CopyKept` False (`NoCluster`) | `orders-db keeps no copy: no cluster of pool web outside its primary place is ready` |
 | (`NotReady`) | `orders-db keeps no copy yet: web-x7k2p can't be copied from until its first backup is complete`: the second half is the definition's `customStatus`, if it says anything |
 | (`NotFollowing`) | `orders-db: the copy on web-us-east-k4d9t doesn't follow web-x7k2p, so it can't take over` |
@@ -882,10 +947,11 @@ As they are to appear. In conditions the reason is in brackets.
 | Feature gates | None for pools: a pool without `failovers` is as it was. `EnableComponentCopies`, off by default, for `copies`. With it off the field is refused, and Applications that have it have no roles pass: the component is [left alone](#who-is-in-charge) |
 | Labels | On SpokeClusters: `clusterpool.core.oam.dev/failover`, `clusterpool.core.oam.dev/standby`. Both are read from the SpokeCluster only. Labels with an `oam.dev` domain never get to cluster-gateway's record (`reservedLabel` in `spokecluster/connect.go`), so a topology can't select by them |
 | Annotations | On SpokeClusters: `clusterpool.core.oam.dev/standby-at`, `clusterpool.core.oam.dev/hand-over-at`. On every resource of a component with copies: `app.oam.dev/failover-primary`, `-term`, `-role` and `-made`. On Applications: the four that [somebody asks by](#what-somebody-asks-for) |
+| Config | `failover-settings` in `vela-system`: [who may agree to a loss](#who-may-agree-to-a-loss). Read at each such request, so a change needs no restart |
 | Conditions | `CopyKept`, `RolesKnown`, `TakeoverAgreed` (Application). None appears until it is first False, as `EnoughClusters` |
 | Fixed times | A switch asks again after 5 s, and says that it is stuck after 10 minutes. A copy is looked at every minute |
-| Webhooks | No new ones. `clusterdeletions`, which asks for `delete` when somebody takes `placed-at` off, has to do the same for `standby-at` and for a changed `hand-over-at`: in its match conditions in the chart, in `hack/debug-webhook-setup.sh`, and in its handler. ClusterPool's (`/validating-core-oam-dev-v1beta1-clusterpools`) checks the merged templates, names, and removed failovers. The Application's has `CheckCopies`, and the form of the annotations |
-| RBAC | Nothing new for the controllers. `vela-core` already reads SpokeClusters and patches Applications |
+| Webhooks | No new ones. `clusterdeletions`, which asks for `delete` when somebody takes `placed-at` off, has to do the same for `standby-at` and for a changed `hand-over-at`: in its match conditions in the chart, in `hack/debug-webhook-setup.sh`, and in its handler. ClusterPool's (`/validating-core-oam-dev-v1beta1-clusterpools`) checks the merged templates, names, and removed failovers. The Application's has `CheckCopies`, the form of the annotations, and who may agree to a loss |
+| RBAC | Nothing new for the controllers. `vela-core` already reads SpokeClusters and patches Applications. No new verb for people either: `operate-irreversible` is in `pkg/access/decider.go` |
 
 ## Where It Goes in the Code
 
@@ -909,6 +975,7 @@ In the order to build it. Each row is a commit or a few, starting with failing t
 | | `application/roles.go` (new), `application_controller.go` (called before the workflow; the new watch), `pkg/resourcekeeper/` (`statekeep.go`, `gc.go`, `prune.go`) | The roles pass, but for the switch. What is left alone |
 | 4 | `application/switch.go` (new) | The phases |
 | | `pkg/multicluster/`, `application/dispatcher.go`, `pkg/resourcekeeper/` | Passing over a cluster known not to answer |
+| | `charts/vela-core/config-templates/failover-settings.cue`, `templates/failover-settings.yaml`, `application/validation_failover.go` in the webhook (new) | Who may agree to a loss |
 | 5 | `apis/core.oam.dev/v2alpha1/`, `pkg/oam/operation/failover.go`, `v2alpha1/operation/failover.go`, `providers/operation/`, a `switch-roles` step definition in `vela-templates/definitions/internal/workflowstep/` | The hooks |
 | 6 | catalog: the `cloudnative-pg` addon's `cluster` definition | Postgres |
 | 7 | `pkg/oam/fleet/move.go` (`MoveOf`), `references/cli/cluster_pool_failover.go`, `references/cli/failover.go`; VelaUX `pages/ClusterInfra` (pool page), the application page | Preview first, then the change |
@@ -923,7 +990,7 @@ Two compilers have to know a changed CueX provider: `pkg/cue/cuex/compiler.go` a
 | [Cluster infrastructure](../../../kep-cluster-infrastructure.md) | This changes its pools and its placement, by [what the KEP lists](../README.md#changes-to-placement). Its rule that a pool never deletes a cluster with data stays as it is |
 | [2.15 Operations](../../2.15-operations/README.md) | Owns hooks and the Operation's life. This adds two hooks and one step. How a step's `if` reads `context.failover` is for that KEP |
 | 2.36 Projects and Tenants | A Tenant's destinations select clusters by `placementLabels`, which a standby lacks. **Proposed: whoever may use the active place of a pool may keep copies on its standbys.** To be agreed there |
-| 2.37 Access model | Moving a pool takes `update` on it and `delete` on its clusters. Failing one component over, and agreeing to a loss, takes `update` on the Application. A role that has only these is what an on-call person assumes |
+| 2.37 Access model | Moving a pool takes `update` on it and `delete` on its clusters. Failing one component over takes `update` on the Application, and [agreeing to a loss](#who-may-agree-to-a-loss) `operate-irreversible` as well, unless the hub is set otherwise. A role that has only these is what an on-call person assumes |
 | 2.40 Compositions | A component that is a composition can't keep a copy to begin with |
 
 ## Tests
@@ -937,6 +1004,7 @@ Two compilers have to know a changed CueX provider: `pkg/cue/cuex/compiler.go` a
 | 3 | `application/roles_test.go` | A deploy, a renamed topology and a changed property keep `term`, `copies` and `shared`. An overtaken manifest isn't kept in state, a trait's neither. With the gate off, or roles unknown, a new revision deletes nothing. Rendering one side deletes nothing on the other |
 | 3 | `vela def test` on a small definition that only prints its role; a round trip through `vela def get` | The context, that a type without `status.failover` is refused, and that it is stored |
 | 4 | `application/switch_test.go`, with the controller stopped after every write | From any point it ends with one primary. The record never names a cluster that wasn't told. `From` that returns during the switch, and an hour after it, is told before anything else. A healthy database is told to stop. Called off in `Demoting`, with a crash or a silent `From`, it is a primary again. An `accept-data-loss` from before doesn't skip a handover |
+| 4 | The Application webhook's `validation_failover_test.go` | With each setting, and none: who may add an entry, and that one which was there needs nothing. A namespace's own Config changes nothing. With one that can't be read, only such an entry is refused. `set-primary`, and `rebuild-copy` of a copy marked `rebuild`, ask for the same |
 | 2, 4 | An envtest with both controllers, and a pool move with a copied component | The pool's closing and the switch don't wait for each other |
 | 5 | `test/e2e-test` | The Operation runs once for a switch, and a failed one changes no roles |
 | 6 | A live run, as below | Every acknowledged write is counted |
