@@ -195,6 +195,7 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 		return nil, deletePolicy{}, nil
 	}
 	r := newRun(e, entry, Placement{Cluster: entry.Cluster, Namespace: entry.Namespace})
+	r.placements = e.placementsFor(def, entry.Path)
 	v, runErr := e.run(ctx, r, def, "#delete", mapOf(entry.Properties), entry)
 	if r.err != nil {
 		return nil, deletePolicy{}, r.err

@@ -225,3 +225,76 @@ parameter: {base: string}
 	require.False(t, r.Settled)
 	require.Contains(t, r.Message, `cat: hubOnly can't change on a part that exists`)
 }
+
+// listed makes a thing per placement, sized for its cluster, and one at the
+// hub listing every placement's size, read from context.placements.
+const listed = `import (
+	"list"
+	"strings"
+	"vela/composition"
+)
+
+parameter: {base: string}
+#apply: {
+	db: composition.#Component & {$params: {name: "db", type: "thing", properties: {base: parameter.base, perCluster: true, size: context.cluster}}}
+	_sizes: list.SortStrings([for _, p in context.placements if p.db != _|_ {p.db.outputs.size}])
+	cat: composition.#Component & {$params: {name: "cat", type: "thing", hubOnly: true,
+		properties: {base: parameter.base, size: strings.Join(_sizes, ",")}}}
+	outputs: {}
+	errs: []
+}
+`
+
+// rounds reconciles every placement once a round, a recheck apart, until
+// done holds; it says how many rounds that took.
+func (f *fixture) rounds(t *testing.T, props map[string]any, ps []Placement, done func() bool) int {
+	t.Helper()
+	for n := 1; n <= 5; n++ {
+		for _, p := range ps {
+			f.reconcile(t, "x", "listed", props, p)
+		}
+		if done() {
+			return n
+		}
+		f.now = f.now.Add(DefaultRecheck)
+	}
+	msg := ""
+	if cat := f.store.Get("x/cat", "local"); cat != nil {
+		msg = cat.Message
+	}
+	t.Fatalf("not done after 5 rounds: cat is %q, %s; east says %s", f.api.items["cat"], msg, f.store.Get("x", "east").Message)
+	return 0
+}
+
+// A hub-only part reads every placement's outputs through context.placements,
+// and follows them as placements come and change.
+func TestAHubOnlyPartSeesEveryPlacement(t *testing.T) {
+	f := newFixture(t, "", "")
+	f.defs["listed"] = &Definition{Name: "listed", Namespace: "vela-system", Revision: "1", Composition: true, Template: listed}
+	props := map[string]any{"base": f.base}
+
+	n := f.rounds(t, props, []Placement{east, west}, func() bool { return f.api.items["cat"] == "east,west" })
+	require.LessOrEqual(t, n, 3)
+	require.LessOrEqual(t, count(f.api.take(), "PUT cat"), 3)
+
+	f.rounds(t, props, []Placement{east, west, south}, func() bool { return f.api.items["cat"] == "east,south,west" })
+	require.NotContains(t, f.store.Get("x/cat", "local").Message, "agree")
+
+	// Settled, nothing runs #apply again.
+	f.api.take()
+	f.reconcile(t, "x", "listed", props, east)
+	f.reconcile(t, "x", "listed", props, west)
+	require.Empty(t, f.api.take())
+}
+
+// A composition that doesn't read context.placements keeps no hash of it.
+func TestOnlyAPartReadingThePlacementsKeepsTheirHash(t *testing.T) {
+	f := newFixture(t, "", "")
+	f.defs["listed"] = &Definition{Name: "listed", Namespace: "vela-system", Revision: "1", Composition: true, Template: listed}
+	f.defs["hubbed"] = &Definition{Name: "hubbed", Namespace: "vela-system", Revision: "1", Composition: true, Template: hubbed}
+	props := map[string]any{"base": f.base}
+	f.reconcile(t, "x", "listed", props, east)
+	f.reconcile(t, "y", "hubbed", props, east)
+	require.NotEmpty(t, f.store.Get("x", "east").PlacementsHash)
+	require.Empty(t, f.store.Get("y", "east").PlacementsHash)
+}

@@ -423,11 +423,20 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	// waited is whether that #apply waited itself, as on an operation it
 	// started: there is nothing for #read to find yet.
 	waited := false
-	if entry.InputHash != hash || !entry.Settled {
+	// A template reading context.placements runs #apply again when what it
+	// read there changed.
+	placements := e.placementsFor(def, entry.Path)
+	placementsHash := ""
+	if placements != nil {
+		placementsHash = hashOf(placements)
+	}
+	if entry.InputHash != hash || !entry.Settled || entry.PlacementsHash != placementsHash {
 		if err := e.keepCreateKey(ctx, entry, def); err != nil {
 			return nil, err
 		}
 		r := newRun(e, entry, p)
+		r.placements = placements
+		entry.PlacementsHash = placementsHash
 		adopt := e.Drift.adopting(entry)
 		v, runErr := e.run(ctx, r, def, "#apply", properties, entry)
 		if err := r.err; err != nil {
@@ -669,6 +678,7 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 	}
 	if due {
 		r := newRun(e, entry, p)
+		r.placements = e.placementsFor(def, entry.Path)
 		v, runErr := e.run(ctx, r, def, "#read", properties, entry)
 		if r.err != nil {
 			return false, false, "", 0, r.err

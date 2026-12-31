@@ -133,3 +133,43 @@ func disagreeing(asks []v1beta1.CompositionAsk) []string {
 	}
 	return nil
 }
+
+// placementsKey is how a template reads every placement's parts.
+const placementsKey = "context.placements"
+
+// placementsView is context.placements for the composition at path: by
+// cluster, the outputs of each part settled there, hub-only parts aside.
+func (e *Engine) placementsView(path string) map[string]any {
+	view := map[string]any{}
+	for _, other := range e.Store.List() {
+		if other.Path != path {
+			continue
+		}
+		parts := map[string]any{}
+		for _, c := range other.Children {
+			if c.HubOnly {
+				continue
+			}
+			child := e.Store.Get(path+"/"+c.Name, other.Cluster)
+			if child == nil || !child.Settled {
+				continue
+			}
+			outputs := mapOf(child.Outputs)
+			if outputs == nil {
+				outputs = map[string]any{}
+			}
+			parts[c.Name] = map[string]any{"outputs": outputs}
+		}
+		view[other.Cluster] = parts
+	}
+	return view
+}
+
+// placementsFor is context.placements for def's runs at path, nil when def
+// doesn't read it.
+func (e *Engine) placementsFor(def *Definition, path string) map[string]any {
+	if !strings.Contains(def.Template, placementsKey) {
+		return nil
+	}
+	return e.placementsView(path)
+}

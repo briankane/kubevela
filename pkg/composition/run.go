@@ -54,6 +54,9 @@ type run struct {
 	waiting     bool
 	waitMessage string
 	conflicts   []Conflict
+	// placements is context.placements, nil for a template that doesn't
+	// read it.
+	placements map[string]any
 	// backoff collects the waits APIs asked this run's calls for.
 	backoff callmode.Backoff
 	// err is a Store failure inside a call, which fails the reconcile.
@@ -285,6 +288,9 @@ func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, pr
 	}
 	if entry.CreateKey != "" {
 		c["createKey"] = entry.CreateKey
+	}
+	if r.placements != nil {
+		c["placements"] = r.placements
 	}
 	if o := contextObserved(mapOf(entry.Observed)); o != nil {
 		c["observed"] = o
