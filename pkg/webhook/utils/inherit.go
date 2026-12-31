@@ -90,7 +90,7 @@ func validateOwnTemplate(ctx context.Context, name, template string) (cue.Value,
 		ctx, openTemplate(template)+"\n"+inherit.SuperField+": _\n",
 		cuex.DisableResolveProviderFunctions{})
 	if err == nil {
-		err = checkPackageNames(template, compiler.GetImports())
+		err = checkPackageNames(ctx, template, compiler.GetImports())
 	}
 	if err != nil {
 		return cue.Value{}, fmt.Errorf("%s: %w", name, err)
