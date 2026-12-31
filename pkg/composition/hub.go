@@ -114,18 +114,34 @@ func (e *Engine) awaitAgreement(ctx context.Context, hub *v1beta1.CompositionEnt
 }
 
 // leaveHub stops cluster's placement asking for the hub-only part at path,
-// and deletes the part once nothing asks for it.
-func (e *Engine) leaveHub(ctx context.Context, path, cluster string, res *DeleteResult) error {
+// unless it asks as another type of the component as well. Once nothing asks
+// for the part, last is given the engine it runs with, to delete it or let go
+// of it; it keeps its last ask until it is gone.
+func (e *Engine) leaveHub(ctx context.Context, path, cluster string, last func(*Engine) error) error {
 	defer e.lockHub(path)()
-	hub := e.Store.Get(path, hubCluster)
-	if hub == nil {
+	current, as := e.current()
+	hub := current.Store.Get(path, hubCluster)
+	if hub == nil || current.hasChild(path, cluster, true, func(parent v1beta1.CompositionEntry) bool { return parent.Retired != as }) {
 		return nil
 	}
-	hub.Asks = slices.DeleteFunc(hub.Asks, func(a v1beta1.CompositionAsk) bool { return a.Cluster == cluster })
-	if len(hub.Asks) > 0 {
-		return e.Store.Save(ctx, hub)
+	asks := slices.DeleteFunc(slices.Clone(hub.Asks), func(a v1beta1.CompositionAsk) bool { return a.Cluster == cluster })
+	// The hub's placement may have a part of its own there now.
+	own := current.hasChild(path, hubCluster, false, func(parent v1beta1.CompositionEntry) bool { return parent.Retired == "" })
+	if len(asks) == 0 && !own {
+		return last(current)
 	}
-	return e.delete(ctx, path, hubCluster, res)
+	hub.Asks = asks
+	return current.Store.Save(ctx, hub)
+}
+
+// hasChild reports whether an entry in cluster that of holds for has the part
+// at path as its child, hub-only or not.
+func (e *Engine) hasChild(path, cluster string, hubOnly bool, of func(v1beta1.CompositionEntry) bool) bool {
+	i := strings.LastIndex(path, "/")
+	return slices.ContainsFunc(append(e.Store.List(), e.Store.Retired()...), func(parent v1beta1.CompositionEntry) bool {
+		return parent.Path == path[:i] && Cluster(parent.Cluster) == Cluster(cluster) && of(parent) &&
+			slices.ContainsFunc(parent.Children, func(c v1beta1.CompositionChild) bool { return c.Name == path[i+1:] && c.HubOnly == hubOnly })
+	})
 }
 
 func setAsk(asks []v1beta1.CompositionAsk, cluster, hash string) []v1beta1.CompositionAsk {
@@ -159,10 +175,10 @@ func disagreeing(asks []v1beta1.CompositionAsk) []string {
 const placementsKey = "context.placements"
 
 // placementsView is context.placements for the composition at path: by
-// cluster, the outputs of each part settled there, hub-only parts aside.
+// cluster it is in as the type that e is for, the outputs of each part settled there, hub-only parts aside.
 func (e *Engine) placementsView(path string) map[string]any {
 	view := map[string]any{}
-	for _, other := range e.Store.List() {
+	for _, other := range e.placements() {
 		if other.Path != path {
 			continue
 		}

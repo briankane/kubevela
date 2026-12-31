@@ -48,6 +48,27 @@ func (s retiredStore) Remove(ctx context.Context, path, cluster string) error {
 	return s.Drop(ctx, &v1beta1.CompositionEntry{Path: path, Cluster: cluster, Retired: s.as})
 }
 
+// current is e for what is not retired, and the type that e is for, "" where
+// that is what the components are.
+func (e *Engine) current() (*Engine, string) {
+	s, retired := e.Store.(retiredStore)
+	if !retired {
+		return e, ""
+	}
+	of := *e
+	of.Store = s.Store
+	return &of, s.as
+}
+
+// placements are the entries of the type that e is for.
+func (e *Engine) placements() []v1beta1.CompositionEntry {
+	s, retired := e.Store.(retiredStore)
+	if !retired {
+		return e.Store.List()
+	}
+	return slices.DeleteFunc(s.Retired(), func(entry v1beta1.CompositionEntry) bool { return entry.Retired != s.as })
+}
+
 func withoutVersion(typ string) string {
 	name, _, _ := strings.Cut(typ, "@")
 	return name
@@ -124,19 +145,28 @@ func (e *Engine) PruneRetired(ctx context.Context, keep func(entry v1beta1.Compo
 	return res, nil
 }
 
-// takenOver are the other types' runs of entry's component in its cluster.
-// What they have is not entry's to delete.
+// anotherRun reports whether a and b are of one component but not of one run
+// of it: it has them as different types, or one is in a hub-only part, which
+// outlives the placements asking for it, that the other is not in.
+func anotherRun(entries []v1beta1.CompositionEntry, a, b *v1beta1.CompositionEntry) bool {
+	return componentOf(a.Path) == componentOf(b.Path) &&
+		(a.Retired != b.Retired || resourcetracker.HubPart(entries, a) != resourcetracker.HubPart(entries, b))
+}
+
+// takenOver are the other runs of entry's component in its cluster. What they
+// have is not entry's to delete.
 func (e *Engine) takenOver(entry *v1beta1.CompositionEntry) []v1beta1.CompositionEntry {
 	var out []v1beta1.CompositionEntry
-	for _, o := range append(e.Store.List(), e.Store.Retired()...) {
-		if o.Retired != entry.Retired && componentOf(o.Path) == componentOf(entry.Path) && Cluster(o.Cluster) == Cluster(entry.Cluster) {
+	entries := append(e.Store.List(), e.Store.Retired()...)
+	for _, o := range entries {
+		if anotherRun(entries, &o, entry) && Cluster(o.Cluster) == Cluster(entry.Cluster) {
 			out = append(out, o)
 		}
 	}
 	return out
 }
 
-// objectsOf are the objects of entry that no other type of its component has.
+// objectsOf are the objects of entry that no other run of its component has.
 func (e *Engine) objectsOf(entry *v1beta1.CompositionEntry) []common.ClusterObjectReference {
 	if len(entry.Objects) == 0 {
 		return nil
@@ -150,7 +180,7 @@ func (e *Engine) objectsOf(entry *v1beta1.CompositionEntry) []common.ClusterObje
 	return slices.DeleteFunc(slices.Clone(entry.Objects), func(ref common.ClusterObjectReference) bool { return taken[objectKey(ref)] })
 }
 
-// secretsOf are the Secrets of entry that no other type of its component has.
+// secretsOf are the Secrets of entry that no other run of its component has.
 func (e *Engine) secretsOf(entry *v1beta1.CompositionEntry) []string {
 	if len(entry.Secrets) == 0 {
 		return nil
@@ -167,7 +197,9 @@ func (e *Engine) secretsOf(entry *v1beta1.CompositionEntry) []string {
 }
 
 // Abandon drops the entries of component in a cluster that is no longer
-// there, and its parts', and says what they made elsewhere. No #delete runs.
+// there, and its parts', and says what they made elsewhere. No #delete runs but
+// that of a hub-only part nothing else asks for: the hub is still there. While
+// that is held, so is the component's entry, to be abandoned again.
 func (e *Engine) Abandon(ctx context.Context, path, cluster string) (*DeleteResult, error) {
 	res := &DeleteResult{}
 	return res, e.abandon(ctx, path, cluster, res)
@@ -178,10 +210,20 @@ func (e *Engine) abandon(ctx context.Context, path, cluster string, res *DeleteR
 	if entry == nil {
 		return nil
 	}
+	held := len(res.Held)
 	for _, c := range entry.Children {
-		if err := e.abandon(ctx, path+"/"+c.Name, cluster, res); err != nil {
+		var err error
+		if c.HubOnly {
+			err = e.deleteChild(ctx, entry, c, res)
+		} else {
+			err = e.abandon(ctx, path+"/"+c.Name, cluster, res)
+		}
+		if err != nil {
 			return err
 		}
+	}
+	if len(res.Held) > held {
+		return nil
 	}
 	if own := e.unshared(entry); len(own.Records) > 0 {
 		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: own.Records, ClusterGone: true})

@@ -643,26 +643,42 @@ func (h *AppHandler) leaveComposition(ctx context.Context, component, cluster st
 
 // partHeld reports which resources are of a part of a composition that is not
 // to be kept from drifting: it was moved, is being migrated, waits to go, or
-// is of a type the component had.
+// is of a type the component had. One at the hub is, once that is so of every
+// placement asking for it.
 func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 	store := h.resourceKeeper.Compositions()
 	entries := store.List()
 	done := h.app.Status.Workflow != nil && h.app.Status.Workflow.Finished
-	held := map[string]bool{}
-	for _, of := range entries {
-		if resourcetracker.IsPart(of) {
-			continue
-		}
-		as := resourcetracker.CompositionResource(of)
-		if !h.movedAway(as) && !h.migrations.has(as) && (!done || h.keepsComposition(of)) {
-			continue
-		}
-		for _, e := range entries {
-			if normaliseCluster(e.Cluster) == normaliseCluster(of.Cluster) && strings.HasPrefix(e.Path, of.Path+"/") {
-				for _, o := range e.Objects {
-					held[(&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey()] = true
-				}
+	type placement struct{ component, cluster string }
+	kept, hubs := map[placement]bool{}, map[string][]v1beta1.CompositionAsk{}
+	for _, e := range entries {
+		if resourcetracker.IsPart(e) {
+			if len(e.Asks) > 0 {
+				hubs[e.Path] = e.Asks
 			}
+			continue
+		}
+		as := resourcetracker.CompositionResource(e)
+		if !h.movedAway(as) && !h.migrations.has(as) && (!done || h.keepsComposition(e)) {
+			kept[placement{e.Path, normaliseCluster(e.Cluster)}] = true
+		}
+	}
+	held := map[string]bool{}
+	for _, e := range entries {
+		if !resourcetracker.IsPart(e) || len(e.Objects) == 0 {
+			continue
+		}
+		stays := kept[placement{rootOf(e.Path), normaliseCluster(e.Cluster)}]
+		if hub := resourcetracker.HubPart(entries, &e); hub != "" {
+			stays = slices.ContainsFunc(hubs[hub], func(a v1beta1.CompositionAsk) bool {
+				return kept[placement{rootOf(e.Path), normaliseCluster(a.Cluster)}]
+			})
+		}
+		if stays {
+			continue
+		}
+		for _, o := range e.Objects {
+			held[(&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey()] = true
 		}
 	}
 	current := map[string]bool{}
@@ -682,17 +698,23 @@ func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 }
 
 // abandonComposition drops what component has as a composition in cluster,
-// which is no longer there, and reports what it made elsewhere.
-func (h *AppHandler) abandonComposition(ctx context.Context, component, cluster string) error {
+// which is no longer there, and reports what it made elsewhere. What ran at
+// the hub for that cluster alone is deleted. It says whether it is gone.
+func (h *AppHandler) abandonComposition(ctx context.Context, component, cluster string) (bool, error) {
 	if h.resourceKeeper.Compositions().Get(component, cluster) == nil {
-		return nil
+		return true, nil
 	}
-	res, err := h.compositions().engine.Abandon(ctx, component, cluster)
+	engine := *h.compositions().engine
+	engine.Plain = &plainParts{h: h}
+	res, err := engine.Abandon(velaconfig.WithConsumerNamespace(ctx, h.app.Namespace), component, cluster)
 	if err != nil {
-		return err
+		return false, err
 	}
 	recordOrphaned(h.app, res)
-	return nil
+	if len(res.Held) > 0 {
+		return false, errors.New(res.Held[0].Message())
+	}
+	return true, nil
 }
 
 func heldRoot(held []composition.Held, root string) bool {

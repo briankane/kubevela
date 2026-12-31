@@ -221,22 +221,21 @@ func (e *Engine) waiting(plan *callmode.Plan) []string {
 func (e *Engine) PlanPrune(ctx context.Context, wanted, keep func(entry v1beta1.CompositionEntry) bool) (*PlanResult, error) {
 	pe, before, plan := e.planner()
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
-	kept := map[string]bool{}
 	for _, entry := range pe.Store.List() {
 		if resourcetracker.IsPart(entry) || wanted != nil && wanted(entry) || keep == nil || !keep(entry) {
 			continue
 		}
-		kept[partKey(entry.Path, entry.Cluster)] = true
 		if err := pe.LetGo(ctx, entry.Path, entry.Cluster, releaseNothing); err != nil {
 			return nil, err
 		}
 	}
+	left := keysOf(pe.Store.List())
 	if _, err := pe.Prune(ctx, wanted); err != nil {
 		return nil, err
 	}
 	res := pe.changes(before, plan)
 	for i := range res.Changes {
-		if c := &res.Changes[i]; kept[partKey(componentOf(c.Path), c.Cluster)] {
+		if c := &res.Changes[i]; !left[partKey(c.Path, c.Cluster)] {
 			c.Action, c.Reason = ActionForget, migrationKeeps
 		}
 	}
@@ -246,12 +245,20 @@ func (e *Engine) PlanPrune(ctx context.Context, wanted, keep func(entry v1beta1.
 // migrationKeeps is why a plan forgets what a component of another type made.
 const migrationKeeps = "its migration keeps it"
 
+func keysOf(entries []v1beta1.CompositionEntry) map[string]bool {
+	keys := map[string]bool{}
+	for _, entry := range entries {
+		keys[partKey(entry.Path, entry.Cluster)] = true
+	}
+	return keys
+}
+
 func releaseNothing(context.Context, []common.ClusterObjectReference) error { return nil }
 
 // PlanRetired reports what becomes of what component was before it was of
 // another type, once plans, which are its own at each placement, are applied:
-// PruneRetired deletes it, or it is let go of where keep holds. It changes
-// nothing.
+// PruneRetired deletes it, or it is let go of where keep holds, and so does a
+// hub-only part that nothing asks for then. It changes nothing.
 func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*PlanResult, keep func(was string) bool) (*PlanResult, error) {
 	pe, _, plan := e.planner()
 	store := NewMemoryStore()
@@ -270,6 +277,7 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 	pe.Store = store
 	res := &PlanResult{Changes: []Change{}}
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
+	current := store.List()
 	var was []v1beta1.CompositionEntry
 	for _, entry := range store.Retired() {
 		if componentOf(entry.Path) != component {
@@ -282,6 +290,7 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 			}
 		}
 	}
+	left := keysOf(store.List())
 	pruned, err := pe.PruneRetired(ctx, func(entry v1beta1.CompositionEntry) bool { return entry.Path != component })
 	if err != nil {
 		return nil, err
@@ -293,16 +302,24 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 	for _, c := range plan.Calls() {
 		calls[c.Part] = append(calls[c.Part], c)
 	}
-	for _, entry := range was {
-		key := partKey(entry.Path, entry.Cluster)
-		c := Change{Path: entry.Path, Cluster: entry.Cluster, Type: entry.Type, Action: ActionDelete, Calls: calls[key]}
+	goes := func(entry v1beta1.CompositionEntry, kept bool) {
+		c := Change{Path: entry.Path, Cluster: entry.Cluster, Type: entry.Type, Action: ActionDelete, Calls: calls[partKey(entry.Path, entry.Cluster)]}
 		switch {
-		case keep(entry.Retired):
+		case kept:
 			c.Action, c.Reason = ActionForget, migrationKeeps
 		case entry.Orphan && len(entry.Records) > 0:
 			c.Action = ActionForget
 		}
 		res.Changes = append(res.Changes, c)
+	}
+	for _, entry := range was {
+		goes(entry, keep(entry.Retired))
+	}
+	after := keysOf(store.List())
+	for _, entry := range current {
+		if key := partKey(entry.Path, entry.Cluster); !after[key] {
+			goes(entry, !left[key])
+		}
 	}
 	sortChanges(res.Changes)
 	return res, nil

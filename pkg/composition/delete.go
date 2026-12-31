@@ -162,15 +162,24 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 
 // LetGo drops a component's entry at one placement, and its parts', and leaves
 // all they made where it is. No #delete runs. The Secrets their runs wrote stay
-// as well, and from then on are nobody's, as the rest is. release is given what
-// plain parts dispatched.
+// as well, and from then on are nobody's, as the rest is. A hub-only part goes
+// with the last placement asking for it. release is given what plain parts
+// dispatched.
 func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(context.Context, []common.ClusterObjectReference) error) error {
 	entry := e.Store.Get(path, cluster)
 	if entry == nil {
 		return nil
 	}
 	for i := len(entry.Children) - 1; i >= 0; i-- {
-		if err := e.LetGo(ctx, path+"/"+entry.Children[i].Name, cluster, release); err != nil {
+		c := entry.Children[i]
+		at := path + "/" + c.Name
+		var err error
+		if c.HubOnly {
+			err = e.leaveHub(ctx, at, cluster, func(hub *Engine) error { return hub.LetGo(ctx, at, hubCluster, release) })
+		} else {
+			err = e.LetGo(ctx, at, cluster, release)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -186,7 +195,8 @@ func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(c
 // entry's placement asking for it.
 func (e *Engine) deleteChild(ctx context.Context, entry *v1beta1.CompositionEntry, c v1beta1.CompositionChild, res *DeleteResult) error {
 	if c.HubOnly {
-		return e.leaveHub(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
+		path := entry.Path + "/" + c.Name
+		return e.leaveHub(ctx, path, entry.Cluster, func(hub *Engine) error { return hub.delete(ctx, path, hubCluster, res) })
 	}
 	return e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
 }
@@ -253,8 +263,8 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 }
 
 // unshared is entry with only the records that no other placement of the same
-// part holds, nor any part of the component as another type: the objects that
-// are this placement's alone.
+// part holds, nor any part of another run of the component: the objects that are
+// this placement's alone.
 func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionEntry {
 	if len(entry.Records) == 0 {
 		return entry
@@ -271,12 +281,11 @@ func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionE
 }
 
 // heldElsewhere reports whether another placement of entry's part, or any part
-// of its component as another type, records the same object as rec.
+// of another run of its component, records the same object as rec.
 func heldElsewhere(others []v1beta1.CompositionEntry, entry *v1beta1.CompositionEntry, rec v1beta1.CompositionRecord) bool {
 	for i := range others {
 		other := &others[i]
-		anotherType := other.Retired != entry.Retired && componentOf(other.Path) == componentOf(entry.Path)
-		if !anotherType && (other.Path != entry.Path || resourcetracker.SameEntry(other, entry)) {
+		if !anotherRun(others, other, entry) && (other.Path != entry.Path || resourcetracker.SameEntry(other, entry)) {
 			continue
 		}
 		for _, theirs := range other.Records {
