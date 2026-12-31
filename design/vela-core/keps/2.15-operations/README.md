@@ -275,7 +275,7 @@ Works today. No dependency on any other KEP. Detailed in [Two ways a step gets i
 
 ### Option 2: CUE template rendered at invocation
 
-The `OperationTemplate` is a CUE template producing a workflow, as [KEP-2.9](../2.9-app-templates/README.md)'s `ApplicationDefinition` produces an Application spec. It is evaluated per `Operation`, with the target's context and the operator's parameters concrete.
+The `OperationTemplate` is a CUE template producing a workflow, as [KEP-2.9](../2.9-app-templates/README.md)'s `ApplicationTemplate` produces an Application spec. It is evaluated per `Operation`, with the target's context and the operator's parameters concrete.
 
 ```cue
 template: {
@@ -2585,7 +2585,7 @@ sequenceDiagram
     O->>O: tell. It stays as the record
 ```
 
-**The Application's hook runs first, then its components'.** Theirs start once it reaches `remove-target`, and that step waits for all of them, so `tell` runs when everything has gone. Its `timeout` ends there: a slow backup is held to its own template's, not to this one's. A composition's own teardown (KEP-2.40) is to come after the hook of its type, which is [not built](#limits-to-know-about).
+**The Application's hook runs first, then its components'.** Theirs start once it reaches `remove-target`, and that step waits for all of them, so `tell` runs when everything has gone. Its `timeout` ends there: a slow backup is held to its own template's, not to this one's. A composition's own teardown (KEP-2.40) comes after the hook of its type: its `#delete` runs once `remove-target` is reached, and the parts it made stay until then too.
 
 | | A component's hook | An Application's |
 |---|---|---|
@@ -5021,7 +5021,8 @@ All three gates are alpha, and off by default.
 | **Overrides** | `attach.allowedComponentTypes` checks the type in the Application's spec, and `context.components` is the Application's own list, whatever an override makes of either in one cluster |
 | **An `if` that reads a step yet to run** | It is [admitted](#a-steps-if-is-checked-too), and its step is skipped |
 | **A correction already on its way** | An Application in the middle of correcting drift when the first step starts can still finish, and undo what that step does. It takes the two happening within moments of each other |
-| **A composition's component** (KEP-2.40) | From reading the code, and not run: its `#delete` goes ahead without asking the type's removal hook, since that is asked of what a tracker holds and a composition has only an entry there. For the same reason, a change from a composition to another type isn't seen as one to migrate. Both should look at the entries too, and `#delete` should wait for the hook |
+| **A composition that changes type** (KEP-2.40) | A change from a composition to another type isn't seen as one to migrate: the new type is applied and `#delete` runs at once, with no Operation. Tried on a cluster. A migration looks at a tracker's resources, and a composition has only an entry there, so it has to read those too |
+| **A composition that placement moves** (KEP-2.40) | It is made in the new cluster, and what it made for the old one stays until the Application's next revision. Only then is the removal hook asked, and `#delete` run. Tried on a cluster. Leaving a cluster goes by a tracker's resources as well |
 | **A cluster cluster-gateway can't reach** | Every step runs on the hub and goes out through cluster-gateway. This is so on a cluster whose components are dispatched to it as well (KEP-2.2): their own workflows run there, and an Operation's don't. A cluster that only pulls from the hub can't be operated on |
 | **Clusters with no `SpokeCluster`** | One joined with `vela cluster join` alone is no target, and has no hooks |
 | **Tried only in tests** | A rollout to a pool's cluster with both the pool's own `beforeUpdate` and the hook. The rest of [removing](#removing-a-cluster) and [upgrading](#upgrading-a-cluster) a cluster has been run on one, a pool's `beforeRemove` with the hook after it among them |

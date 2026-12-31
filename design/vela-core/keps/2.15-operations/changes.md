@@ -694,7 +694,12 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
 
 - **A component that changes type again while it waits** has the first Operation ended, and waits for it to end before the next one starts.
 - **A workflow that is done** ends the migrations none of its steps waited for.
-- **A composition isn't seen.** `applied` and the garbage collection go by a tracker's managed resources, and a composition (KEP-2.40) has only an entry in it. [Both have to read those too](README.md#limits-to-know-about).
+- **A composition has only an entry in the root tracker** (KEP-2.40), and no managed resource. The removal hook reads those entries as well:
+  - An entry leaves once the Application is being deleted, its component is gone from the spec, or its `appRevision` isn't the one rolled out. One the drift policy orphans never does. It is asked about once the workflow has succeeded, and goes on waiting while a later revision rolls out.
+  - Its type and namespace are the entry's component in the revision it was last run for. One with no `appRevision`, whose first deploy failed, is of the newest revision that has the component as that type.
+  - KubeVela asks before `pruneCompositions`, with a pass of the garbage collection that only marks trackers and asks. An entry that waits isn't pruned, and neither are its parts or the resources they have.
+  - The root tracker keeps its finalizer while it has an entry, and `StillThere` counts one that is to go.
+- **`applied` and `leave` don't read them yet**, so a composition's [change of type and its move](README.md#limits-to-know-about) go ahead with no hook.
 - **What the old type leaves**, with `leftovers: Keep`, is let go of by the garbage collection and not deleted:
 
 ```go
