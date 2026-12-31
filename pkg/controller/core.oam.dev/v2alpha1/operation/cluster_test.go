@@ -32,6 +32,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 const tellClusterStep = `
@@ -137,4 +138,40 @@ func TestAStepSeesWhatTheOneBeforeItDidToTheCluster(t *testing.T) {
 	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 	require.Equal(t, "vpc-1", noted(t, h, "first-before")["read"])
 	require.Equal(t, "vpc-2", noted(t, h, "first-after")["read"])
+}
+
+// A step after the cluster is gone runs in the hub, and reads of the cluster what one before it did.
+func TestAClustersRemovalOutlivesIt(t *testing.T) {
+	ctx := context.Background()
+	tmpl := hubTemplate()
+	tmpl.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster, Hook: &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}}
+	say := func(name string) wfv1alpha1.WorkflowStep {
+		return wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: name, Type: "tell",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"read":"$(context.spokeCluster.planes.network.outputs.vpc) $(context.removal.destroyed)"}`)}}}
+	}
+	tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{say("before"),
+		{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: opoperation.RemoveStepType}}, say("after")}
+	h := newHub(t, append(append(installed("vela-system", "tell", tellClusterStep), tmpl), shippedStep(t, opoperation.RemoveStepType)...)...)
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "east", UID: "live"}}
+	require.NoError(t, h.Client.Create(ctx, sc))
+	h.prepare(t)
+	h.output(t, sc, "vpc-now")
+	op := opoperation.NewRemoval("run", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "east"}, v2alpha1.OperationRemoved{UID: "live", Namespace: "team",
+		Cluster: &v2alpha1.OperationRemovedCluster{Destroyed: true, OperationCluster: v2alpha1.OperationCluster{Blueprint: &v2alpha1.OperationClusterBlueprint{Name: "base", Version: "1.1.0"},
+			PlaneOutputs: map[string]map[string]string{"network": {"vpc": "vpc-then"}}}}})
+	op.Name, op.UID, op.Spec.Invoker = "bye", "u", &v2alpha1.OperationInvoker{User: "KubeVela"}
+	require.NoError(t, h.Client.Create(ctx, op))
+
+	h.look(t, op, 3)
+	require.Equal(t, v2alpha1.OperationPhaseRunning, op.Status.Phase, op.Status.Message)
+	read := map[string]string{"of": "east 1.1.0", "in": "east", "read": "vpc-then true"}
+	require.Equal(t, read, noted(t, h, "bye-before"))
+	require.True(t, opoperation.RemovalLetGo(op), "which is how the blueprint controller knows to let it go")
+	require.Contains(t, stepOn(op, "remove"), "waits for Cluster east to go")
+	require.Nil(t, noted(t, h, "bye-after"))
+
+	require.NoError(t, h.Client.Delete(ctx, sc))
+	h.look(t, op, 2)
+	require.Equal(t, read, noted(t, h, "bye-after"))
+	require.Equal(t, v2alpha1.OperationPhaseSucceeded, op.Status.Phase, op.Status.Message)
 }

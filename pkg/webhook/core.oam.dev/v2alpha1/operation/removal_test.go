@@ -67,13 +67,13 @@ func TestOnlyKubeVelaRemoves(t *testing.T) {
 		"of one nobody deleted":              {live: deletedTenant(false), refused: "Tenant acme is not being deleted"},
 		"of one there was":                   {change: func(op *v2alpha1.Operation) { op.Spec.Removal.UID = "older" }, refused: "Tenant acme is not being deleted"},
 		"of one there is not":                {change: func(op *v2alpha1.Operation) { op.Spec.Target.Name = "risk" }, refused: "Tenant risk is not being deleted"},
-		"of nothing":                         {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of a component, an Application, a Tenant, a Project or an addon"},
+		"of nothing":                         {change: func(op *v2alpha1.Operation) { op.Spec.Target = nil }, refused: "it is of a component, an Application, a cluster, a Tenant, a Project or an addon"},
 		"of a component": {change: func(op *v2alpha1.Operation) {
 			op.Spec.Target = &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"}
 		}, refused: "it goes with a target of kind Component"},
 		"that migrates too": {change: func(op *v2alpha1.Operation) {
 			op.Spec.Migration = &v2alpha1.OperationMove{From: "a", To: "b", Revision: "v1"}
-		}, refused: "it is of a component, an Application, a Tenant, a Project or an addon"},
+		}, refused: "it is of a component, an Application, a cluster, a Tenant, a Project or an addon"},
 		"in the Tenant":               {change: func(op *v2alpha1.Operation) { op.Namespace = "payments-prod" }, refused: "it runs in vela-system"},
 		"on a joined cluster":         {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"prod-us"} }, refused: "a removal runs in the hub"},
 		"with a template not there":   {change: func(op *v2alpha1.Operation) { op.Spec.Template = "none" }, refused: "no OperationTemplate none"},
@@ -298,6 +298,10 @@ func TestARemovalIsAnsweredForByWhoeverMayDeleteTheTarget(t *testing.T) {
 	require.Empty(t, ask(addon, v2alpha1.OperationActionRestart, map[string]bool{"delete applications/addon-kafka in vela-system": true}))
 	require.Contains(t, ask(addon, v2alpha1.OperationActionRestart, map[string]bool{"delete applications/addon-redis in vela-system": true}), "ann may not delete Addon kafka")
 
+	cluster := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"}
+	require.Empty(t, ask(cluster, v2alpha1.OperationActionRestart, map[string]bool{"delete spokeclusters/eu in acme-api": true}))
+	require.Contains(t, ask(cluster, v2alpha1.OperationActionRestart, nil), "ann may not delete Cluster eu")
+
 	require.NotEmpty(t, ask(tenant, v2alpha1.OperationActionSkip, map[string]bool{"delete tenants/acme in ": true}), "to delete it is not to go on without the Operation")
 }
 
@@ -351,6 +355,19 @@ func TestARemovalIsCheckedWhenItIsWritten(t *testing.T) {
 			require.Contains(t, is, refused, "it would not be there once the Application is gone")
 		}
 	}
+
+	cluster := func(name string, labels map[string]string, when string) *v2alpha1.OperationTemplate {
+		tmpl := removalTemplate(name, v2alpha1.OperationAttachScopeCluster)
+		if labels != nil {
+			tmpl.Spec.Attach.ClusterSelector = &metav1.LabelSelector{MatchLabels: labels}
+		}
+		tmpl.Spec.Workflow.Steps[0].If = when
+		return tmpl
+	}
+	require.Contains(t, strings.Join(warned(cluster("one", nil, ""), cluster("two", nil, "")), "\n"), "OperationTemplate two is for the removal of every cluster too")
+	require.NotContains(t, strings.Join(warned(cluster("one", nil, ""), cluster("two", map[string]string{"env": "prod"}, "")), "\n"), "every cluster too")
+	require.Empty(t, ask(cluster("one", nil, "$(context.removal.destroyed && context.spokeCluster.applications.size() > 0)")))
+	require.Contains(t, ask(cluster("one", nil, "$(context.removal.projects.size() > 0)")), "projects")
 
 	reads := removalTemplate("goodbye", tenant)
 	reads.Spec.Workflow.Steps[0].If = "$(context.removal.projects.map(p, p.namespace).size() > 0 && context.tenant.name == 'acme')"
@@ -474,4 +491,61 @@ func TestTheTemplateOfAComponentThatLeavesIsCheckedWhenItIsWritten(t *testing.T)
 	require.Empty(t, ask(reads))
 	reads.Spec.Workflow.Steps[0].If = "$(context.removal.version != '')"
 	require.Contains(t, ask(reads), "version")
+}
+
+func TestOnlyKubeVelaRemovesACluster(t *testing.T) {
+	enforced(t)
+	export := removalTemplate("export", v2alpha1.OperationAttachScopeCluster)
+	deleted := func(yes bool) client.Object {
+		sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "eu", UID: "live", Finalizers: []string{v1beta1.SpokeClusterRemovalFinalizer}}}
+		if yes {
+			now := metav1.Now()
+			sc.DeletionTimestamp = &now
+		}
+		return sc
+	}
+	for name, tc := range map[string]struct {
+		who     string
+		live    client.Object
+		change  func(*v2alpha1.Operation)
+		refused string
+	}{
+		"as the blueprint controller starts it": {},
+		"by anyone else":                        {who: "alice", refused: "only KubeVela writes it"},
+		"of one nobody deleted":                 {live: deleted(false), refused: "Cluster eu is not being deleted"},
+		"of one there was":                      {change: func(op *v2alpha1.Operation) { op.Spec.Removal.UID = "older" }, refused: "Cluster eu is not being deleted"},
+		"in another namespace":                  {change: func(op *v2alpha1.Operation) { op.Namespace = "vela-system" }, refused: "it runs in the SpokeCluster's own namespace"},
+		"in the hub":                            {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"local"} }, refused: "a cluster's removal runs in that cluster"},
+		"in another cluster too":                {change: func(op *v2alpha1.Operation) { op.Spec.Clusters = []string{"eu", "us"} }, refused: "a cluster's removal runs in that cluster"},
+		"that says nothing of it": {change: func(op *v2alpha1.Operation) {
+			op.Spec.Removal.Cluster, op.Spec.Removal.TenantPath = nil, []string{"acme"}
+		}, refused: "it goes with a target of kind Cluster"},
+		"with that of a Tenant": {change: func(op *v2alpha1.Operation) { op.Spec.Template = "goodbye" }, refused: "OperationTemplate goodbye is not for the removal of Cluster eu"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			op := oamoperation.NewRemoval("export", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"},
+				v2alpha1.OperationRemoved{UID: "live", Namespace: "infra", Cluster: &v2alpha1.OperationRemovedCluster{}})
+			who, live := vela, tc.live
+			if tc.who != "" {
+				who = tc.who
+			}
+			op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who, Groups: []string{"payments-oncall"}}
+			if tc.change != nil {
+				tc.change(op)
+			}
+			if live == nil {
+				live = deleted(true)
+			}
+			hub := reviewing(t, "system:serviceaccount:infra:offboarding", nil, live, export, removalTemplate("goodbye", v2alpha1.OperationAttachScopeTenant))
+			req := created(who, op)
+			req.Namespace = op.Namespace
+			resp := (&Validator{Client: hub, Live: hub, Decider: &grants{}, Self: &Self{name: vela}}).Handle(context.Background(), req)
+			if tc.refused == "" {
+				require.True(t, resp.Allowed, resp.Result)
+				return
+			}
+			require.False(t, resp.Allowed)
+			require.Contains(t, resp.Result.Message, tc.refused)
+		})
+	}
 }
