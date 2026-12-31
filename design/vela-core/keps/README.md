@@ -11,7 +11,7 @@
 > - `KEP-2.2`: vela-agent: applies, tracks and health-checks dispatched Components
 > - `KEP-2.3`: Hub application-controller integration
 > - `KEP-2.4`: Dispatcher implementations (local, cluster-gateway, OCM)
-> - `KEP-2.5`: Credential model & token rotation
+> - `KEP-2.5`: Cluster credentials & signed dispatch: short-lived credentials from providers, cluster-gateway hardening, hub signing
 > - `KEP-2.6`: KubeVela Operator (`KubeVela` CR)
 > - `KEP-2.7`: WorkflowRun controller bundling
 > - `KEP-2.8`: KubeVela v1 → v2 migration tooling
@@ -32,6 +32,7 @@
 > - `KEP-2.23`: Plugin Extension Points — named points where controller behaviour is replaced or extended by operator-supplied CUE; Go interface paired with an embedded schema, three cardinality modes, a Go base implementation per point, confined execution via `#Invoke`
 > - `KEP-2.24`: Component Configuration & Policies as Transforms — per-resource config moves onto the component, policy reduces to a CUE transform over component structure, and downstream consumers read a stable annotation contract
 > - `KEP-2.30`: Opt-in kstatus Health: a `kstatus` block in a definition's health policy judges its outputs with kstatus, strict mode and exclusions; `k8s-objects` exposes it; crate auxiliary tiers gate on it by default; an Application's `Ready` condition follows its health
+> - `KEP-2.45`: Rotating a stored cluster credential: not planned, split from KEP-2.5
 
 ---
 
@@ -81,11 +82,10 @@ The vNext Roadmap is an ambitious architectural evolution across nine major area
 - **Standalone `WorkflowRun` controller** — bundled in KubeVela Helm chart by default; eliminates current pain point where nothing can presume its presence
 
 ### 6. Security & Credential Model
-- **No long-lived static tokens** — all credentials short-lived and rotated automatically
-- **Bi-directional trust**: spoke controls its own identity (hub cannot mint spoke tokens)
+- **No long-lived static tokens**: where a cluster has a credential provider, the hub stores only the provider's name and settings, and gets a credential that lasts minutes (KEP-2.5). A cluster with no provider keeps a stored credential
+- **The spoke decides whom it trusts**: each cluster names the issuer it accepts, and what that identity may do there (KEP-2.5)
 - **Signed dispatch**: every `Component` is signed by the hub over its whole spec; the hub keeps its trusted public keys reconciled onto every cluster; rotation is manual with an overlap window (KEP-2.5)
-- **Three-factor token refresh** — requires (1) spoke cluster write access + (2) hub per-spoke signing key (signs the request Secret) + (3) secure channel; compromising any two is insufficient
-- **Spoke-initiated secure channel** — spoke drives all credential refreshes; hub is purely reactive; no hub-held spoke kubeconfigs after bootstrap
+- **Hub-initiated, renewed outside the spoke**: the hub starts every call. Credentials are renewed from an identity system that the managed cluster is no part of, so the spoke takes no part in it (KEP-2.5)
 - **Kubernetes Events for audit** — `SpokeRegistered`, `ComponentDispatched`, `SigningKeyRotated`, `WorkflowStarted/Completed/Failed`, `ComponentHealthy/Degraded` etc.; standard log pipelines scrape automatically
 
 ### 7. Platform Engineering
@@ -336,7 +336,7 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 | KEP-2.2 | vela-agent | Core | [2.2-spoke-controller/README.md](2.2-spoke-controller/README.md) |
 | KEP-2.3 | Hub application-controller integration | Core | [2.3-hub-controller/README.md](2.3-hub-controller/README.md) |
 | KEP-2.4 | Dispatcher implementations (local, cluster-gateway, OCM) | Core | [2.4-dispatchers/README.md](2.4-dispatchers/README.md) |
-| KEP-2.5 | Credential model & token rotation | Core | [2.5-credential-model/README.md](2.5-credential-model/README.md) |
+| KEP-2.5 | Cluster credentials & signed dispatch | Core | [2.5-credential-model/README.md](2.5-credential-model/README.md) |
 | KEP-2.6 | KubeVela Operator (`KubeVela` CR) | Core | [2.6-operator/README.md](2.6-operator/README.md) |
 | KEP-2.7 | WorkflowRun controller bundling | Core | [2.7-workflowrun/README.md](2.7-workflowrun/README.md) |
 | KEP-2.8 | KubeVela v1 → v2 migration tooling | Core | [2.8-migration/README.md](2.8-migration/README.md) |
@@ -357,3 +357,4 @@ This subsumes the current workaround of maintaining manual RBAC groups per defin
 | KEP-2.23 | Plugin Extension Points | High | [2.23-plugins/README.md](2.23-plugins/README.md) |
 | KEP-2.24 | Component Configuration & Policies as Transforms | High | [2.24-component-config-policies/README.md](2.24-component-config-policies/README.md) |
 | KEP-2.30 | Opt-in kstatus Health for Definitions and Crates | High | [2.30-kstatus-health/README.md](2.30-kstatus-health/README.md) |
+| KEP-2.45 | Rotating a stored cluster credential (not planned) | None | [2.45-stored-credential-rotation/README.md](2.45-stored-credential-rotation/README.md) |

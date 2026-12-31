@@ -1,6 +1,6 @@
 # Each Provider in Full
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md). Which one to use, and why each works as it does, is [Which Provider, and How Each Works](02-providers.md). This page is what it takes to build and install them.
+**Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md). Which one to use, and why each works as it does, is [Which Provider, and How Each Works](02-providers.md). This page is what it takes to build and install them.
 
 | Provider | Source | Commit | Where it is |
 | --- | --- | --- | --- |

@@ -1,10 +1,9 @@
-> ⚠️ **Early concept draft.** This KEP is an early-stage exploration. It is **incomplete and may be inaccurate**, its direction is unsettled, and it should not be relied upon for implementation or as a description of committed behaviour. Expect substantial change.
+# KEP-2.5: Cluster Credentials & Signed Dispatch
 
-# KEP-2.5: Credential Model & Token Rotation
-
-**Status:** Drafting (Not ready for consumption)
-**What is built:** credential providers and the gateway's hardening, in open pull requests and on branches. [Where each part is](design/07-building-it.md#where-each-part-is). The registration and rotation protocol on this page is design only, and the warning above is for that
+**Status:** Partly built, not merged: the provider interface, six providers, the gateway's hardening and signed dispatch are in pull requests or on branches. KubeVela's chart values and dispatch only through a provider are proposed. [Where each part is](design/07-building-it.md#where-each-part-is). SPIRE and vCluster are proved on k3d; what was added for EKS, GKE, AKS and ACK has only run against stand-ins
 **Parent:** [vNext Roadmap](../README.md)
+
+The hub should reach a managed cluster without keeping a key to it. Today `vela cluster join` stores a kubeconfig that works from anywhere until someone changes it. With this KEP the hub stores the *name* of a credential provider, and gets a credential that lasts minutes when it needs one. What it delivers is signed, so a cluster can tell vela-core's work from anyone else's.
 
 Communication between hub and spoke is entirely hub-initiated. The hub reads and writes to spoke clusters via cluster-gateway; the spoke never opens a connection to the hub. The spoke "responds" to hub requests by writing to its own local API, which the hub reads back through cluster-gateway. No persistent outbound connection from spoke to hub is required.
 
@@ -56,7 +55,9 @@ flowchart LR
 | Used from inside the gateway | Anything the hub may do | Anything the hub may do, while inside | Deliver what vela-core signed |
 | Status | What `vela cluster join` does today | In review ([cluster-gateway #224](https://github.com/oam-dev/cluster-gateway/pull/224)) | [Proposed](design/03-protecting-the-gateway.md#bringing-it-together-a-narrow-identity-from-a-provider); dispatch only is prototyped with a stored token |
 
-**Use a provider wherever there is one.** The registration and rotation protocol below is for a cluster that has none, and is design only: nothing of it is built. [Whether it is still worth building](#open-questions) is open.
+**Use a provider wherever there is one.** Nothing long-lived is left to steal or rotate, and renewal does not go through the managed cluster, so a cluster that was cut off comes back by itself.
+
+**Where there is none**, the credential stays stored, as today. That is a cluster whose API server flags cannot be set, so that it cannot trust SPIRE, and which is on no cloud with a provider. Making a stored credential rotate was designed first, and is now [KEP-2.45](../2.45-stored-credential-rotation/README.md), which is not planned. A provider for these clusters is [the better answer](#open-questions).
 
 ## Delivery
 
@@ -74,82 +75,6 @@ flowchart LR
 ```
 
 [kubevela #8099](https://github.com/kubevela/kubevela/pull/8099) (non-root, read-only) and the [dedicated nodes page](https://github.com/kubevela/kubevela.github.io/pull/1596) wait on nothing else.
-
-## Bootstrap — Spoke Registration
-
-> For a cluster with a stored credential. A cluster with a [provider](design/01-credential-providers.md) has none to register or rotate.
-
-When a spoke is registered from the hub (using a kubeconfig provided by the operator):
-
-1. Hub generates an **ECDH keypair** (P-256) for the spoke relationship
-2. Both sides perform a key agreement to derive a **shared AES-256-GCM symmetric key** — neither side transmits this secret; both independently compute the same value from the keypair material
-3. Hub stores the derived symmetric key and the spoke's public key in `vela-system/spoke-credential-<spoke-name>` on the hub
-4. Hub writes its own public key to the spoke via the bootstrap kubeconfig as `vela-system/hub-credential`
-5. Spoke derives the same shared symmetric key locally and stores it alongside the hub public key
-6. The bootstrap kubeconfig is discarded after registration — all subsequent communication uses cluster-gateway with the registered credential
-
-The shared AES-256-GCM symmetric key is the **long-lived bootstrap credential**. It persists across token rotation cycles and is only refreshed via an explicit re-registration flow (see Bootstrap Credential Refresh below).
-
-## Token Rotation Protocol
-
-The hub drives all token rotation. A request/response Secret on the spoke serves as the message bus — the hub writes a request, the spoke updates it with a response, the hub reads it back via cluster-gateway.
-
-**Step 1 — Hub initiates:**
-1. Hub generates a fresh **RSA-OAEP keypair** (2048-bit) for this rotation cycle
-2. Hub constructs: `{ newPublicKey: <RSA public key>, requestId: <uuid>, issuedAt: <timestamp> }`
-3. Hub encrypts the payload with the **shared AES-256-GCM symmetric key**
-4. Hub writes the encrypted payload to the spoke: `vela-system/token-rotation-<requestId>` labelled `oam.dev/hub-request: token-rotation`
-
-**Step 2 — Spoke processes:**
-1. Spoke watches for Secrets labelled `oam.dev/hub-request: token-rotation` on its local API
-2. Spoke decrypts the payload using its copy of the shared AES-256-GCM symmetric key
-3. Spoke generates or rotates the cluster-gateway access token
-4. Spoke encrypts the new token with the hub's **new RSA public key** from the payload — the token is now only readable by the holder of the matching private key
-5. Spoke writes `{ encryptedToken: <RSA-encrypted token>, requestId: <uuid>, respondedAt: <timestamp> }` back to the same Secret
-
-**Step 3 — Hub collects:**
-1. Hub watches the request Secret via cluster-gateway, detects response fields present
-2. Hub decrypts the token with its **new RSA private key**
-3. Hub stores the new token in `vela-system/spoke-credential-<spoke-name>`
-4. Hub deletes the request Secret from the spoke
-5. Hub logs the rotation event for audit
-
-The fresh RSA keypair per rotation cycle provides **forward secrecy on token delivery** — compromise of one cycle's private key cannot expose tokens from any other cycle.
-
-## Rotation Has a Circular Dependency
-
-The rotation request travels to the spoke **through cluster-gateway**, which needs a currently valid credential to reach it. So the channel that repairs an expired credential is the same channel the expired credential gates.
-
-A single failed rotation is harmless, since the old token is still valid and the next attempt succeeds. Sustained failure is not: once the credential expires, there is no in-band way to deliver a new one, and recovery means manual re-registration against every affected spoke. That turns a transient outage on the rotation path into an operational incident proportional to fleet size.
-
-A provider has no such loop: it renews from an identity system that the managed cluster is no part of, so a cluster comes back by itself once that system does.
-
-This needs designing for rather than discovering. Rotation must begin far enough before expiry that the retry budget exceeds any plausible outage, and the alert has to fire on *rotation failing*, not on the credential having expired. By then the channel is gone.
-
----
-
-## Secret Lifecycle & Audit
-
-Request Secrets are deleted from the spoke immediately after the hub reads and stores the response. The hub-side audit trail is maintained via structured controller logs:
-
-```
-INFO  token-rotation  spoke=prod-eu requestId=abc123 status=initiated
-INFO  token-rotation  spoke=prod-eu requestId=abc123 status=response-received respondedAt=...
-INFO  token-rotation  spoke=prod-eu requestId=abc123 status=complete secret-deleted=true
-```
-
-## Bootstrap Credential Refresh
-
-If the long-lived shared symmetric key needs manual rotation the operator triggers a re-registration flow — providing a fresh kubeconfig, repeating the ECDH key agreement, and overwriting the symmetric key on both sides. Existing token rotation resumes using the new symmetric key on the next scheduled cycle.
-
-## Cryptographic Primitives
-
-| Purpose | Algorithm | Rationale |
-|---|---|---|
-| Bootstrap key agreement | ECDH (P-256) | Standard, no key transmission required |
-| Request/response envelope | AES-256-GCM | Fast authenticated symmetric encryption |
-| Token delivery | RSA-OAEP (2048-bit) | Token readable only by hub even if symmetric key is later compromised |
-| Key material storage | Kubernetes Secret | Standard; can be KMS-backed (see Open Questions) |
 
 ## Dispatch Integrity: Hub Signing
 
@@ -243,7 +168,7 @@ Until a Component is re-signed, vela-agent refuses its spec (`UntrustedKey`) and
 
 ## Open Questions
 
-1. **Is the rotation protocol still wanted?** It makes a stored credential safer to store. Providers remove the need to store one, for EKS, GKE, AKS, ACK, vClusters and any cluster that can trust SPIRE. What is left is a cluster whose API server flags cannot be set and which has no provider. Proposed: do not build it, and give those clusters a provider that mints short-lived ServiceAccount tokens instead.
+1. **What do clusters with no provider get?** Proposed: a provider that asks the managed cluster for short-lived ServiceAccount tokens, as `vcluster` does. It still needs something to sign in with, so it narrows and shortens what the gateway holds and does not remove the stored credential. The alternative is [KEP-2.45](../2.45-stored-credential-rotation/README.md).
 2. **Should SPIRE be the default on clusters KubeVela makes?** Those clusters can be created trusting the hub from the start, with no kubeconfig at any point.
 3. **Which providers are KubeVela's to release?** `aws` has a repository in the organisation. The others are prototypes, and each needs someone with the cloud account to test and own it.
 4. **Provider clusters behind `ClusterProxy`.** The tunnel solves reach and the provider solves identity, and neither works with the other yet.

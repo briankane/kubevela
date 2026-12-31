@@ -1,6 +1,6 @@
 # How the Gateway and the SDK Work
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md). What they agree on is [The Contract in Full](04-contract-reference.md). This page is the algorithms, and the rules that are easy to get wrong.
+**Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md). What they agree on is [The Contract in Full](04-contract-reference.md). This page is the algorithms, and the rules that are easy to get wrong.
 
 Code is quoted from cluster-gateway at `5a42d21`: [#224](https://github.com/oam-dev/cluster-gateway/pull/224) at `913322f` with the follow-on for refused credentials.
 

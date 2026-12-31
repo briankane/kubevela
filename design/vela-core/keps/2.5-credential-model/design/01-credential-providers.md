@@ -1,6 +1,6 @@
 # Credential Providers
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md)
+**Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md)
 
 A credential provider gives cluster-gateway a short-lived credential for a managed cluster at the moment one is needed. The hub then stores where a cluster is and which provider to ask, and never a kubeconfig or a token.
 
@@ -305,7 +305,7 @@ Rules every provider in [02](02-providers.md) follows:
 | --- | --- |
 | **A command the gateway runs** (credential type `Dynamic`) | It runs in the gateway's process, with the gateway's rights, for anyone who can write a Secret. [Off by default from #242](03-protecting-the-gateway.md#commands-in-cluster-secrets) |
 | **A sidecar plugin in the gateway's pod** (our first prototype) | A provider's crash, upgrade or cloud SDK is then the gateway's. A pod of its own has its own ServiceAccount and release |
-| **Rotating a stored token** | Still a stored token, and the rotation needs the credential it replaces. See [Rotation Has a Circular Dependency](../README.md#rotation-has-a-circular-dependency) |
+| **Rotating a stored token** | Still a stored token, and the rotation needs the credential it replaces. See [Rotation Has a Circular Dependency](../../2.45-stored-credential-rotation/README.md#rotation-has-a-circular-dependency) |
 | **The provider proxies requests itself** | Every provider would carry cluster traffic, impersonation and streaming |
 
 ## Not solved

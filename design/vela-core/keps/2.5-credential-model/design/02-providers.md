@@ -1,6 +1,6 @@
 # Which Provider, and How Each Works
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md). The contract they share is [Credential Providers](01-credential-providers.md). Their settings, code and cloud setup are in [Each Provider in Full](06-provider-reference.md).
+**Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md). The contract they share is [Credential Providers](01-credential-providers.md). Their settings, code and cloud setup are in [Each Provider in Full](06-provider-reference.md).
 
 ## Choosing one
 

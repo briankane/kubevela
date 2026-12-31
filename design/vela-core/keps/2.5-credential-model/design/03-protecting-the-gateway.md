@@ -1,6 +1,6 @@
 # Protecting the Gateway
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md)
+**Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md)
 
 cluster-gateway is the one pod that can act on every managed cluster. This page is what keeps others out of it, and what limits the damage if they get in.
 

@@ -1,6 +1,6 @@
 # Building It, and Proving It
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md). What to build is in [The Contract in Full](04-contract-reference.md), [How the Gateway and the SDK Work](05-how-it-works.md), [Each Provider in Full](06-provider-reference.md) and [Protecting the Gateway](03-protecting-the-gateway.md).
+**Parent:** [KEP-2.5: Cluster Credentials & Signed Dispatch](../README.md). What to build is in [The Contract in Full](04-contract-reference.md), [How the Gateway and the SDK Work](05-how-it-works.md), [Each Provider in Full](06-provider-reference.md) and [Protecting the Gateway](03-protecting-the-gateway.md).
 
 ## Where each part is
 
@@ -17,7 +17,7 @@
 | `spire`, `gcp`, `azure`, `alibaba`, `vcluster` | [Commits](06-provider-reference.md) | Built, not published |
 | KubeVela's chart values for all of it | | Not built |
 | Dispatch-only through a provider | | Proposed, not built |
-| The older ECDH rotation protocol in the README | | Not built |
+| Rotating a stored credential | [KEP-2.45](../../2.45-stored-credential-rotation/README.md) | Not planned, not built |
 
 "Built" is code and tests. No cloud provider here has run against its cloud with this work in it.
 
