@@ -19,6 +19,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -27,7 +28,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	corecommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -109,4 +113,32 @@ func TestHubTemplates(t *testing.T) {
 	}
 	_, err = findTemplate(ctx, hub, "", "redis", "3.0.0")
 	require.ErrorContains(t, err, "2.0.0-rc.1, 1.10.0, 1.9.0")
+}
+
+func TestTemplateShowSaysWhatHasChanged(t *testing.T) {
+	rev := publishedTemplate("cache", "1.0.0", "A cache").(*v1alpha1.ApplicationTemplateRevision)
+	rev.Spec.Definitions = append(rev.Spec.Definitions, v1alpha1.PinnedDefinition{Kind: "component", Name: "demo/v1alpha1/server", Type: "demo/v1alpha1/server", RevisionHash: "aaa"})
+	hub := func(hash string) client.Client {
+		def := v1beta1.ComponentDefinition{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "demo-v1alpha1-server",
+				Labels:      map[string]string{"definition.oam.dev/crate": "demo", "definition.oam.dev/crate-api-version": "v1alpha1", "definition.oam.dev/name": "server"},
+				Annotations: map[string]string{"definition.oam.dev/crate-full-name": "demo-v1alpha1-server"}},
+			Spec:   v1beta1.ComponentDefinitionSpec{Crate: "demo", APIVersion: "v1alpha1"},
+			Status: v1beta1.ComponentDefinitionStatus{LatestRevision: &corecommon.Revision{Name: "demo-v1alpha1-server-v2", RevisionHash: hash}}}
+		return fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(rev.DeepCopy(), &def, &v1beta1.DefinitionRevision{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "demo-v1alpha1-server-v2"}, Spec: v1beta1.DefinitionRevisionSpec{ComponentDefinition: def}}).Build()
+	}
+	out, _, err := runTemplate(t, as(hub("aaa")), "show", "cache")
+	require.NoError(t, err)
+	require.NotContains(t, out, "Changed on this hub")
+
+	out, _, err = runTemplate(t, as(hub("bbb")), "show", "cache")
+	require.NoError(t, err)
+	require.Contains(t, out, "Changed on this hub since 1.0.0 was published:\n  component demo/v1alpha1/server\n")
+
+	out, _, err = runTemplate(t, as(hub("bbb")), "show", "cache", "-o", "json")
+	require.NoError(t, err)
+	var got templateData
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Equal(t, []apptemplate.ChangedDefinition{{Kind: "component", Name: "demo/v1alpha1/server"}}, got.Changed)
 }

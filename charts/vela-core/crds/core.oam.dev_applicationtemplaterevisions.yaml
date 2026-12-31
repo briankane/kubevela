@@ -69,6 +69,10 @@ spec:
                     name:
                       description: Name is the type as the template writes it.
                       type: string
+                    revisionHash:
+                      description: RevisionHash is of the revision the definition
+                        had, where Type does not hold an install to it.
+                      type: string
                     type:
                       description: Type is the type an install uses, at the revision
                         the definition had when the template was published.

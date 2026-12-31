@@ -126,6 +126,9 @@ type PinnedDefinition struct {
 	// Version is the definition's own, where it has one.
 	// +optional
 	Version string `json:"version,omitempty"`
+	// RevisionHash is of the revision the definition had, where Type does not hold an install to it.
+	// +optional
+	RevisionHash string `json:"revisionHash,omitempty"`
 }
 
 // ApplicationTemplateRevisionSpec is a template as published.

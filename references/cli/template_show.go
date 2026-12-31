@@ -319,6 +319,10 @@ func newTemplateShowCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Co
 			if err != nil {
 				return err
 			}
+			// Whoever may read the templates and not the definitions is told the rest.
+			if s.changed, err = apptemplate.Changed(cmd.Context(), f.Client(), s.pinned); err != nil && !kerrors.IsForbidden(err) {
+				u.Notef("whether its definitions have changed could not be read: %s", err)
+			}
 			if format != ui.FormatTable {
 				return u.Print(format, s.data(cmd.Context(), u), ui.Table{})
 			}
@@ -338,6 +342,8 @@ type shownTemplate struct {
 	versions            []string
 	spec                v1alpha1.ApplicationTemplateSpec
 	pinned              []v1alpha1.PinnedDefinition
+	// changed are those that are not what they were when this version was published.
+	changed []apptemplate.ChangedDefinition
 	// parameters are the schema and the form the hub gives where the code is not to be read, or nil to read them from spec.
 	parameters func(context.Context) (*openapi3.Schema, uischema.UISchema, error)
 	// unread is that the hub says nothing of it to whoever asks.
@@ -396,6 +402,8 @@ type templateData struct {
 	Requires *v1alpha1.TemplateRequires `json:"requires,omitempty"`
 	// Definitions are what the hub resolved the ones it requires to.
 	Definitions []v1alpha1.PinnedDefinition `json:"definitions,omitempty"`
+	// Changed are those that have changed on the hub since this version was published.
+	Changed []apptemplate.ChangedDefinition `json:"changed,omitempty"`
 	// Schema is of its parameters, as OpenAPI v3.
 	Schema *openapi3.Schema `json:"schema,omitempty"`
 	Readme string           `json:"readme,omitempty"`
@@ -411,7 +419,7 @@ func (s *shownTemplate) data(ctx context.Context, u *ui.UI) templateData {
 	if err != nil {
 		u.Notef("the parameters could not be read: %s", err)
 	}
-	out := templateData{listedTemplate: about, From: s.from, Icon: s.spec.Icon, Definitions: s.pinned, Schema: of, Readme: s.spec.Files["README.md"]}
+	out := templateData{listedTemplate: about, From: s.from, Icon: s.spec.Icon, Definitions: s.pinned, Changed: s.changed, Schema: of, Readme: s.spec.Files["README.md"]}
 	if s.parameters == nil {
 		out.Requires = &s.spec.Requires
 	}
@@ -455,6 +463,13 @@ func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 	if len(facts.Rows) > 0 {
 		streams.Info(facts.String())
 	}
+	if len(s.changed) > 0 {
+		streams.Infof("\nChanged on this hub since %s was published:\n", tl(s.version))
+		for _, c := range s.changed {
+			streams.Infof("  %s\n", tl(changedDefinition(c)))
+		}
+		streams.Info("A new install uses these as they are now, and one already here does from its next change. Test the template with them, and publish a new version.")
+	}
 
 	streams.Info("\nParameters")
 	params, err := s.listParameters(ctx)
@@ -474,6 +489,17 @@ func (s *shownTemplate) print(ctx context.Context, streams util.IOStreams) {
 	if readme := strings.TrimSpace(s.spec.Files["README.md"]); readme != "" {
 		streams.Infof("\nReadme\n\n%s\n", tb(readme))
 	}
+}
+
+func changedDefinition(c apptemplate.ChangedDefinition) string {
+	said := string(c.Kind) + " " + c.Name
+	switch {
+	case c.Gone:
+		return said + ", which is not here any more"
+	case c.From != "" && c.To != "":
+		return said + " " + c.From + " is " + c.To
+	}
+	return said
 }
 
 type templateParameter struct{ name, typ, byDefault, description string }

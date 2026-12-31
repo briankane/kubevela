@@ -171,7 +171,9 @@ func pin(ctx context.Context, cli client.Client, d v1alpha1.RequiredDefinition) 
 	}
 	out.Type = d.Name
 	// A crate's type names its line, and stays on it.
-	if !strings.Contains(d.Name, "/") {
+	if strings.Contains(d.Name, "/") {
+		out.RevisionHash = latest.RevisionHash
+	} else {
 		// The revision's name says how it is pinned: @v1.4.0 for a definition with a version of its own, where @v7 would mean
 		// release 7, and @v7 for one without.
 		out.Type = resolved.Name + "@" + strings.TrimPrefix(latest.Name, resolved.Name+"-")
