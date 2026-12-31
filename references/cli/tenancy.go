@@ -37,10 +37,9 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/access/roles"
-	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
-	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	"github.com/oam-dev/kubevela/pkg/tenancy/grants"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/env"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -348,8 +347,8 @@ func loadTenancyState(ctx context.Context, c client.Client) (tenancy.State, erro
 	if st.LocalDefinitions, err = tenancy.LocalDefinitions(ctx, c); err != nil {
 		return st, err
 	}
-	st.Config = (&velaaccess.ConfigSource{Client: c, SystemNamespace: oam.SystemDefinitionNamespace}).Get(ctx)
-	return st, nil
+	st.Config, err = grants.Config(ctx, c)
+	return st, err
 }
 
 func sortedSetKeys(m map[string]map[string]bool) []string {

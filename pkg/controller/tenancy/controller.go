@@ -148,7 +148,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	}
 	cfg := roles.Parity()
 	if r.Config != nil {
-		cfg = r.Config.Get(ctx)
+		if cfg, err = r.Config.Get(ctx); err != nil {
+			return reconcile.Result{}, err
+		}
 	}
 	planned := map[string]*v1alpha1.Project{}
 	for k, p := range st.projects {

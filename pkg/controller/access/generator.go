@@ -19,6 +19,7 @@ package access
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/tenancy/grants"
 )
 
 // AnnotationCategory is the category a definition declares.
@@ -84,7 +86,11 @@ func (g *Generator) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 }
 
 func (g *Generator) inputs(ctx context.Context) (roles.Inputs, error) {
-	in := roles.Inputs{SystemNamespace: g.SystemNamespace, Config: g.config(ctx)}
+	in := roles.Inputs{SystemNamespace: g.SystemNamespace}
+	var err error
+	if in.Config, err = g.config(ctx); err != nil {
+		return in, err
+	}
 	lists := []struct {
 		kind roles.DefinitionKind
 		list client.ObjectList
@@ -230,52 +236,34 @@ func TemplateImpact(obj map[string]interface{}) v1alpha1.OperationImpact {
 	return best
 }
 
-// ConfigSource reads the access-roles Config: absent is parity, and a bad one keeps the last good.
+// ConfigSource reads the access-roles Config: absent is parity, and one that cannot be read keeps the last good.
 type ConfigSource struct {
-	Client          client.Reader
-	SystemNamespace string
-	mu              sync.Mutex
-	lastGood        *roles.Config
+	Client   client.Reader
+	mu       sync.Mutex
+	lastGood *roles.Config
 }
 
-// Get returns the Config to act on now.
-func (cs *ConfigSource) Get(ctx context.Context) roles.Config {
-	var c configv1alpha1.Config
-	err := cs.Client.Get(ctx, client.ObjectKey{Namespace: cs.SystemNamespace, Name: roles.ConfigName}, &c)
-	if apierrors.IsNotFound(err) {
-		return roles.Parity()
-	}
-	if err != nil {
-		klog.ErrorS(err, "vela-access: reading the access-roles Config; keeping the last good one")
-		return cs.lastGoodOr()
-	}
-	var raw []byte
-	if c.Spec.Properties != nil {
-		raw = c.Spec.Properties.Raw
-	}
-	parsed, err := roles.ParseConfig(raw)
-	if err != nil {
-		klog.ErrorS(err, "vela-access: the access-roles Config is invalid; keeping the last good one")
-		return cs.lastGoodOr()
-	}
-	cs.mu.Lock()
-	cs.lastGood = &parsed
-	cs.mu.Unlock()
-	return parsed
-}
-
-func (cs *ConfigSource) lastGoodOr() roles.Config {
+// Get returns the Config to act on now. It fails where the Config cannot be read and none was since the process began:
+// what the hub's settings are is then not known, so its access must be left as it is.
+func (cs *ConfigSource) Get(ctx context.Context) (roles.Config, error) {
+	c, err := grants.Config(ctx, cs.Client)
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if cs.lastGood != nil {
-		return *cs.lastGood
+	switch {
+	case err == nil:
+		cs.lastGood = &c
+	case err != nil && cs.lastGood != nil:
+		klog.ErrorS(err, "vela-access: keeping the last good access settings")
+		return *cs.lastGood, nil
+	case err != nil:
+		return c, fmt.Errorf("access stays as it is until its settings are mended: %w", err)
 	}
-	return roles.Parity()
+	return c, nil
 }
 
-func (g *Generator) config(ctx context.Context) roles.Config {
+func (g *Generator) config(ctx context.Context) (roles.Config, error) {
 	if g.Config == nil {
-		g.Config = &ConfigSource{Client: g.Client, SystemNamespace: g.SystemNamespace}
+		g.Config = &ConfigSource{Client: g.Client}
 	}
 	return g.Config.Get(ctx)
 }
