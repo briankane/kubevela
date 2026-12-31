@@ -15,6 +15,11 @@ A pool of clusters runs in one place. When that place is lost, KubeVela today ca
 
 Each is of use by itself. A pool of websites needs no copies, and a database in a pool with one region can still keep a copy on a second cluster.
 
+| More | |
+| --- | --- |
+| [Building it](design/01-building-it.md) | Go types, each controller's steps, rules that are easy to get wrong, messages, the files to change in order, tests |
+| [The trials](design/02-trials.md) | What was tried by hand, with every manifest and command, and what is still to try |
+
 - [Goals](#goals)
 - [Pools: failovers](#pools-failovers)
 - [Components: copies](#components-copies)
@@ -158,7 +163,8 @@ A component is already rendered once for each cluster it goes to, and is told wh
 | `context.failover` | Only with `copies`: |
 | `context.failover.primary` | Who is in charge: its `cluster`, `namespace`, `term`, and what it [shares](#what-the-two-sides-know-of-each-other) |
 | `context.failover.copies` | The copies, with the same |
-| `context.failover.term` | A number that goes up at each switch |
+| `context.failover.term` | A number that goes up at each switch, and each time a copy is made again |
+| `context.failover.made` | The term during which this side was made. It stays as it is when a copy takes over |
 | `context.failover.planned` | Whether the old side answered, and handed over |
 | `context.failover.handover` | On a planned switch: what the old primary gave, so that nothing is lost |
 
@@ -194,7 +200,7 @@ Both get the same properties, as they are one component. What a copy can't know 
 ```cue
 attributes: failover: share: {
 	host:   "\(context.output.status.writeService).\(context.namespace)"
-	folder: "\(context.name)-\(context.failover.term)"
+	folder: "\(context.name)-\(context.cluster)-\(context.failover.made)"
 }
 
 if context.role == "copy" {
@@ -330,7 +336,7 @@ Each is one run, on k3d and by hand, with nothing in KubeVela. Both bucket runs 
 | 1 | The old primary takes writes again when its region returns. In one run it did so 20 s after the return, and stopped 4 s after it was told that it is a copy, which was held back until 35 s. Left alone it doesn't stop | [Two primaries](#two-primaries), until the hub gets through |
 | 2 | The old side can't rejoin, even when nothing was lost: it writes a little as it starts, and its history then parts from the new primary's | It is always made again as a copy, which took about 20 s for a small database |
 | 3 | CloudNativePG calls the old side "in healthy state" while its Postgres is stopped, or runs and follows nothing | Health has to come from whether the copy follows |
-| 4 | A copy made again can't use its old folder in the bucket: "Expected empty archive" | The folder is named by the term, and shared |
+| 4 | A copy made again can't use its old folder in the bucket: "Expected empty archive" | Each side has a folder of its own, named by its cluster and by when it was made, and shared |
 | 5 | The writes that were lost are still on the old side's disk, until it is made again | Making it again deletes data, so a person agrees |
 | 6 | The copy sets the application's password from its own Secret when it takes over. For copying directly, it also needs new keys each time the other side is made again | No password has to travel. The keys are a reason to begin with a bucket |
 
