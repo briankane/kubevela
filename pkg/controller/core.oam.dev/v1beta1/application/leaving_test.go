@@ -52,6 +52,25 @@ type estate struct {
 	trackers resourcetracker.Trackers
 	since    time.Time
 	cli      client.Client
+	// stored is the Application as the pass read it, or nil where that is as it is.
+	stored   *v1beta1.Application
+	services []common.ApplicationComponentStatus
+	last     *leavings
+}
+
+// frees reports whether mr, of a component that was moved, may go as of the last pass.
+func (e *estate) frees(mr v1beta1.ManagedResource) bool { return e.last.frees(mr) }
+
+// trackersInHub has the hub have the trackers, and the Application roll out the revision called rev.
+func (e *estate) trackersInHub(rev string) {
+	e.app.Status.LatestRevision, e.app.Generation = &common.Revision{Name: rev}, e.trackers.Current.Spec.ApplicationGeneration
+	for _, rt := range append(slices.Clone(e.trackers.History), e.trackers.Current) {
+		tracked := rt.DeepCopy()
+		tracked.ResourceVersion, tracked.DeletionTimestamp = "", nil
+		tracked.Labels[oam.LabelAppName], tracked.Labels[oam.LabelAppNamespace], tracked.Labels[oam.LabelAppUID] = "shop", "prod", "shop"
+		_ = e.cli.Delete(context.Background(), tracked.DeepCopy())
+		require.NoError(e.t, e.cli.Create(context.Background(), tracked))
+	}
 }
 
 // at is the resource of component that is called as it is, in where: a cluster, and a namespace unless that is prod.
@@ -113,8 +132,13 @@ func (e *estate) hub() client.Client {
 func (e *estate) pass() []string {
 	e.t.Helper()
 	cli := e.hub()
-	l := (&AppHandler{Client: cli, apiReader: cli, app: e.app}).leavingsOf(context.Background())
+	stored := e.stored
+	if stored == nil {
+		stored = e.app.DeepCopy()
+	}
+	l := (&AppHandler{Client: cli, apiReader: cli, app: e.app, services: e.services}).leavingsOf(context.WithValue(context.Background(), OriginalAppKey, stored))
 	require.NotNil(e.t, l)
+	e.last = l
 	var doomed []resourcekeeper.Doomed
 	seen := map[string]bool{}
 	for _, rt := range slices.Backward(append(slices.Clone(e.trackers.History), e.trackers.Current)) {
@@ -123,7 +147,7 @@ func (e *estate) pass() []string {
 				continue
 			}
 			seen[mr.ResourceKey()] = true
-			if rt.DeletionTimestamp == nil {
+			if rt.DeletionTimestamp == nil && !l.movedOff(mr) {
 				continue
 			}
 			obj := &unstructured.Unstructured{}
@@ -326,18 +350,8 @@ func TestAComponentThatIsBackStays(t *testing.T) {
 	e := newEstate(t).rev("shop-v1", db, at("db", "eu"), at("db", "us")).rev("shop-v2", db, at("db", "eu")).rev("shop-v3", db, at("db", "eu"), at("db", "us")).with(hookFor("backup", "postgres"))
 	e.trackers.History, e.trackers.Current = e.trackers.History[:1], e.trackers.History[1]
 	e.trackers.Current.DeletionTimestamp = nil
-	back := func(to string) {
-		e.app.Status.LatestRevision, e.app.Generation = &common.Revision{Name: to}, e.trackers.Current.Spec.ApplicationGeneration
-		for _, rt := range append(e.trackers.History, e.trackers.Current) {
-			tracked := rt.DeepCopy()
-			tracked.ResourceVersion, tracked.DeletionTimestamp = "", nil
-			tracked.Labels[oam.LabelAppName], tracked.Labels[oam.LabelAppNamespace], tracked.Labels[oam.LabelAppUID] = "shop", "prod", "shop"
-			_ = e.cli.Delete(context.Background(), tracked.DeepCopy())
-			require.NoError(t, e.cli.Create(context.Background(), tracked))
-		}
-	}
 	require.Equal(t, []string{"db@us"}, e.pass())
-	back("shop-v2")
+	e.trackersInHub("shop-v2")
 	require.Equal(t, []string{"db@us"}, e.pass())
 	require.Nil(t, operationsIn(t, e.cli)[0].Status.Request, "it is wanted for as long as the component is not back")
 
@@ -345,7 +359,7 @@ func TestAComponentThatIsBackStays(t *testing.T) {
 	v3.Name, v3.Labels, v3.Spec.ManagedResources = "shop-v3", map[string]string{oam.LabelAppRevision: "shop-v3"}, []v1beta1.ManagedResource{at("db", "eu"), at("db", "us")}
 	v3.Spec.ApplicationGeneration = 3
 	e.trackers.Current, e.trackers.History = v3, nil
-	back("shop-v3")
+	e.trackersInHub("shop-v3")
 	require.Empty(t, e.pass())
 	ops := operationsIn(t, e.cli)
 	require.Equal(t, v2alpha1.OperationActionTerminate, ops[0].Status.Request.Action)

@@ -132,6 +132,8 @@ type AppHandler struct {
 	blueprintGates blueprintGates
 	// placements are where the deploy steps of this reconcile have components go (reportPlacements).
 	placements recordedPlacements
+	// frees is whether what a component has on a cluster it left may be deleted now. Nil is that all of it may.
+	frees func(v1beta1.ManagedResource) bool
 	// migrations are the components changing type through an Operation, or nil where there are none.
 	migrations *migrations
 	// leavings are the components that wait for an Operation before they leave a cluster, or nil where nothing does.

@@ -34,7 +34,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apiserver/pkg/endpoints/request"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/utils/ptr"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -49,8 +51,10 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 const poolYAML = `
@@ -99,6 +103,8 @@ type world struct {
 	refuse func() error
 	// given has the blueprint of a member that is looked at brought to what the member asks for, or say why not.
 	given func(sc *v1beta1.SpokeCluster)
+	// component is what the shop has on a member, or "" where its tracker doesn't say.
+	component string
 	// data are the members with a bound volume claim, and away those that do not answer.
 	data, away map[string]bool
 }
@@ -125,8 +131,9 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 			w.note("make", o)
 			o.SetUID(types.UID(o.GetName()))
 			if op, ok := o.(*v2alpha1.Operation); ok {
-				who, _ := request.UserFrom(ctx)
-				op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who.GetName()}
+				if who, ok := request.UserFrom(ctx); ok {
+					op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who.GetName()}
+				}
 			}
 			if sc, ok := o.(*v1beta1.SpokeCluster); ok && sc.Labels[v1beta1.LabelClusterPool] != "" {
 				sc.Finalizers = []string{takesDown}
@@ -332,6 +339,9 @@ func (w *world) track(a *v1beta1.Application) {
 			continue
 		}
 		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"namespace": a.Namespace, "name": sc.Name}}}
+		if w.component != "" {
+			o.SetLabels(map[string]string{oam.LabelAppComponent: w.component})
+		}
 		oam.SetCluster(o, sc.Name)
 		require.NoError(w, keeper.Dispatch(context.Background(), []*unstructured.Unstructured{o}, nil))
 	}
@@ -464,6 +474,29 @@ func TestAMemberWaitsForWhatIsBeingRemoved(t *testing.T) {
 	require.Equal(t, 1, w.where())
 }
 
+// What placement moves is taken off by the Application's own controller, which may have it wait.
+func TestAMemberWaitsForWhatIsMovedOff(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Hour} })
+	w.component = "db"
+	w.turn(8)
+	all := []string{w.spokes()[0].Name, w.spokes()[1].Name}
+	leaving := func(names ...string) {
+		shop := w.app("team", "shop")
+		shop.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "place", Leaving: names}, {Component: "web", Topology: "place", Leaving: all}}
+		require.NoError(t, w.Status().Update(context.Background(), shop))
+	}
+	leaving(all...)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(8)
+	require.Len(t, w.spokes(), 2)
+	require.Equal(t, 2, w.where())
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
+	leaving()
+	w.turn(6)
+	require.Len(t, w.spokes(), 1)
+	require.Equal(t, 1, w.where())
+}
+
 func TestDrainTimeout(t *testing.T) {
 	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Minute} })
 	w.turn(8)
@@ -478,6 +511,37 @@ func TestDrainTimeout(t *testing.T) {
 		}
 	}
 	w.turn(3)
+	require.Len(t, w.spokes(), 1)
+}
+
+// A backup, say, that has yet to be made of what an Application has on a member.
+func TestDrainTimeoutWaitsForAnOperation(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, true)
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Minute} })
+	w.component = "db"
+	w.turn(8)
+	w.stay = true
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(4)
+	var ops []*v2alpha1.Operation
+	for _, sc := range w.spokes() {
+		if sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] == "" {
+			continue
+		}
+		op := operation.NewLeaving("backup", w.app("team", "shop"), operation.Left{Component: "db", Cluster: sc.Name, Is: v2alpha1.OperationLeavingComponent{Type: "worker", Revision: "shop-v1"}}, 0)
+		require.NoError(t, w.Create(context.Background(), op))
+		ops = append(ops, op)
+		sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] = time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
+		require.NoError(t, w.Update(context.Background(), &sc))
+	}
+	require.Len(t, ops, 1)
+	w.turn(4)
+	require.Len(t, w.spokes(), 2)
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop (waits for Operation team/"+ops[0].Name+")")
+
+	ops[0].Status.Skipped = &v2alpha1.OperationSkipped{}
+	require.NoError(t, w.Status().Update(context.Background(), ops[0]))
+	w.turn(4)
 	require.Len(t, w.spokes(), 1)
 }
 

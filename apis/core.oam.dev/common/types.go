@@ -613,6 +613,9 @@ type ComponentPlacement struct {
 	// Leaving are the clusters it was on and that still have something of it.
 	// +optional
 	Leaving []string `json:"leaving,omitempty"`
+	// LeavingSince is when each of Leaving came to be there. One that is not here may yet turn out to stay.
+	// +optional
+	LeavingSince map[string]metav1.Time `json:"leavingSince,omitempty"`
 	// WithoutData are those of Clusters that had no data beside the component when they were last looked at.
 	// +optional
 	WithoutData []string `json:"withoutData,omitempty"`
