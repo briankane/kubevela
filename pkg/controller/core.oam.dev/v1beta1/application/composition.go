@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -54,8 +55,10 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 	deployprovider "github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 )
 
@@ -477,8 +480,35 @@ func (h *AppHandler) stampCompositionRevision(ctx context.Context, comp, cluster
 	return store.Save(ctx, entry)
 }
 
+// keepsComposition reports whether the Application still asks for e.
+func (h *AppHandler) keepsComposition(e v1beta1.CompositionEntry) bool {
+	current := ""
+	if h.currentAppRev != nil {
+		current = h.currentAppRev.Name
+	}
+	return operation.KeepsComposition(h.app, e, current)
+}
+
+// askForCompositions finds which of the compositions that are about to be
+// deleted wait for an Operation first, as the garbage collection does for what
+// the trackers record: nothing of a composition may go before its #delete.
+func (r *Reconciler) askForCompositions(ctx context.Context, h *AppHandler) error {
+	if !slices.ContainsFunc(h.resourceKeeper.Compositions().List(), func(e v1beta1.CompositionEntry) bool {
+		return !resourcetracker.IsPart(e) && !h.keepsComposition(e)
+	}) {
+		return nil
+	}
+	options := r.gcOptions(ctx, h)
+	if h.leavings == nil {
+		return nil
+	}
+	_, _, err := h.resourceKeeper.GarbageCollect(ctx, append(options, resourcekeeper.OnlyAskGCOption{})...)
+	return err
+}
+
 // pruneCompositions deletes the compositions this Application no longer
-// asks for, all of them once it is being deleted. It runs once the current
+// asks for, all of them once it is being deleted, but for those that wait for
+// an Operation, which askForCompositions has found. It runs once the current
 // revision's workflow has finished, so a placement that revision's deploy did
 // not run is one the topology no longer names, and is deleted too. A delete
 // that holds is named on its service; an orphaned part is reported.
@@ -491,20 +521,13 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	for _, c := range h.app.Spec.Components {
 		wanted[c.Name] = true
 	}
-	current := ""
-	if h.currentAppRev != nil {
-		current = h.currentAppRev.Name
-	}
 	gone := map[string]bool{}
-	var keep func(entry v1beta1.CompositionEntry) bool
-	if !all {
-		keep = func(e v1beta1.CompositionEntry) bool {
-			if wanted[e.Path] && (e.AppRevision == "" || current == "" || e.AppRevision == current) {
-				return true
-			}
-			gone[e.Path+"\x00"+e.Cluster] = true
-			return false
+	keep := func(e v1beta1.CompositionEntry) bool {
+		if !all && h.keepsComposition(e) {
+			return true
 		}
+		gone[e.Path+"\x00"+e.Cluster] = true
+		return h.leavings.hasComposition(e)
 	}
 	runs := h.compositions()
 	engine := *runs.engine

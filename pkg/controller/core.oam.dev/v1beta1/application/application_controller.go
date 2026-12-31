@@ -640,6 +640,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 
 	// A composition the Application no longer asks for runs its #delete
 	// before anything else is collected.
+	if err := r.askForCompositions(logCtx, handler); err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
+	}
 	pruned, err := handler.pruneCompositions(logCtx, false)
 	if err != nil {
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
@@ -1289,6 +1292,9 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 			}
 			// Compositions run their #delete first; one that keeps failing
 			// holds the finalizer and its service names the failing call.
+			if err := r.askForCompositions(ctx, handler); err != nil {
+				return r.result(err).end(true)
+			}
 			pruned, err := handler.pruneCompositions(ctx, true)
 			if err != nil {
 				return r.result(err).end(true)
