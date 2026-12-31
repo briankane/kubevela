@@ -118,6 +118,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 
 	var warnings []string
 	validateCtx := ctx
+	storedTemplate := ""
 	if req.Operation == admissionv1.Update && len(req.OldObject.Raw) > 0 {
 		old := &v1beta1.SourceDefinition{}
 		if err := h.Decoder.DecodeRaw(req.OldObject, old); err == nil {
@@ -126,6 +127,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 				return admission.ValidationResponse(true, "")
 			}
 			validateCtx = webhookutils.WithStoredTemplate(ctx, old.Spec.Schematic, obj.Spec.Schematic, &warnings)
+			storedTemplate = webhookutils.CUETemplateOf(old.Spec.Schematic)
 		}
 	}
 
@@ -148,6 +150,15 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	if err := webhookutils.ValidateSourceTemplate(validateCtx, cueTemplate); err != nil {
 		logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 		return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
+	}
+
+	// A stored template that calls a missing function runs as it did, so only a
+	// changed one is held to this.
+	if cueTemplate != storedTemplate {
+		if err := webhookutils.CheckSourceFunctions(ctx, cueTemplate); err != nil {
+			logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template uses functions its packages do not have")
+			return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
+		}
 	}
 
 	// A SourceDefinition without a storage key has no deterministic cache
