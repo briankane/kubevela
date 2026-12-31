@@ -986,3 +986,13 @@ func TestAGitTriggerRecordsTheCommitAnAnnotatedTagNames(t *testing.T) {
 	require.Equal(t, "v1.0.0", res.Data["tag"])
 	require.Equal(t, h.String(), res.Data["commit"])
 }
+
+// cluster-health looks every minute unless told otherwise, as its usage says, so its grace period means something.
+func TestClusterHealthLooksEveryMinuteByDefault(t *testing.T) {
+	b := Build(context.Background(), app(registrySource("cluster-health", `{}`)), withSources(t), noop, nil)
+	require.Empty(t, b.Errors())
+	require.Equal(t, time.Minute, b.Triggers[0].Source.Poll.Interval)
+	b = Build(context.Background(), app(registrySource("cluster-health", `{"interval":"3m"}`)), withSources(t), noop, nil)
+	require.Empty(t, b.Errors())
+	require.Equal(t, 3*time.Minute, b.Triggers[0].Source.Poll.Interval)
+}

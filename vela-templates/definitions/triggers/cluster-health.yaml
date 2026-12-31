@@ -25,11 +25,8 @@ spec:
         interval?: string
       })
 
-      poll: {
-        if parameter.interval != _|_ {
-          interval: parameter.interval
-        }
-      }
+      // Every minute unless set: the engine's 5m default would outlast the grace period.
+      poll: interval: [if parameter.interval != _|_ {parameter.interval}, "1m"][0]
 
       schema: {
         unhealthy: [...string]
