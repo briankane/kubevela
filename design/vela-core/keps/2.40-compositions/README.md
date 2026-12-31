@@ -1730,6 +1730,11 @@ them rather than designing its own:
   the provider called, and knows which Package wrote a call, so "`vela/http` restricted, `github/repos` granted"
   is expressible. One gap: restrictions live on Package objects, and built-in packages such as `vela/http` have
   none until phase 1's built-in Packages.
+- **The compilers a generated Package loads on.** Its functions call `vela/http`, and KEP-2.25 accepts that only
+  where every compiler a Package lists in `spec.compilers` has `vela/http`, which `workload` does not. Once that
+  field is in the Package CRD, `gen-openapi` writes `spec.compilers: [composition, source]`, where its components
+  and SourceDefinitions run, and no others: a step that calls the API adds `workflow` by hand. A generated
+  Package outside `vela-system` then imports as `local/` plus its path, which the generated definitions write.
 - **A Package as the thing granted.** A function fixes the API and the path; raw `vela/http` reaches any URL.
   Projects get `use` on `github/repos`, not on HTTP.
 - **Who it runs as.** A composition's calls run as the Application's operator identity (KEP-2.15).
