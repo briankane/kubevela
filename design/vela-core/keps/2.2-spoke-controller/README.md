@@ -4,6 +4,7 @@
 
 **Status:** Drafting (Not ready for consumption)
 **Parent:** [vNext Roadmap](../README.md)
+The build reference, with the files, types, flows, settings, messages and tests as built, is [implementation.md](implementation.md).
 
 ---
 
@@ -53,9 +54,11 @@ The controller is the same in every phase. What changes is where the `Component`
 | Phase | Component lives on | Written by | Reconciled by |
 |---|---|---|---|
 | 1. Local | The hub, for components targeting the hub itself | vela-core | vela-agent, running inside vela-core |
-| 1. Push (with a stand-in) | The spoke, for remote targets | vela-core, through cluster-gateway | vela-core on the spoke, with only vela-agent enabled |
-| 2. Push | The spoke | vela-core, through cluster-gateway | vela-agent, as its own binary |
-| 3. Pull | The spoke | The spoke fetching its own (OCM work agent, or the agent pulling) | vela-agent |
+| 1. Push (with a stand-in) | The spoke, for remote targets | vela-core, through cluster-gateway | vela-core on the spoke, run with `--agent-only` so only vela-agent runs |
+| 2. Push (proposed, not built) | The spoke | vela-core, through cluster-gateway | vela-agent, as its own binary |
+| 3. Pull (proposed, not built) | The spoke | The spoke fetching its own (OCM work agent, or the agent pulling) | vela-agent |
+
+Only phase 1 is built.
 
 ```
 HUB (vela-core)                                       SPOKE
@@ -72,31 +75,39 @@ Application ─► parse ─► policies ─► workflow
             deploy step, status ◄─────┴──── reads Component.status ◄───────────┘
 ```
 
-No KubeVela component writes to the hub from a spoke. The hub reads `Component.status` back through cluster-gateway; under OCM, the work agent carries it back as `ManifestWork` status. That is OCM's transport, not ours, and it carries only what the hub asked for.
+No KubeVela component writes to the hub from a spoke. The hub reads `Component.status` back through cluster-gateway; under OCM (proposed, not built), the work agent carries it back as `ManifestWork` status. That is OCM's transport, not ours, and it carries only what the hub asked for.
 
 ---
 
 ## Reconcile Pipeline
 
 ```
-1. Verify: signature over the whole spec, with a trusted hub key (see KEP-2.5)
-2. Verify: spec.target.cluster names this cluster
-3. Verify: spec.revision >= status.observedRevision
-4. If spec.delete (tombstone): garbage-collect everything tracked, release the finalizer, stop
-5. Read the payload, check its digest against spec.payload.sha256, decode
-6. Check every decoded resource against spec.resources (identity and sha256), and that none names a cluster
+1. Load the Component's ResourceTrackers by owner labels; a tracker of an earlier Component of the same name
+   is reported as StaleTracker
+2. Verify: signature over namespace, name and spec, with a trusted hub key (see KEP-2.5)
+3. Verify: spec.target.cluster names this cluster
+4. Verify: spec.revision is at least the highest of status.observedRevision and every current and history
+   tracker's generation
+5. Add the finalizer, now that the Component is verified
+6. If spec.delete (tombstone): garbage-collect everything tracked, then stop (see Deletion)
+7. Read the payload, check its digest against spec.payload.sha256, decode
+8. Check every decoded resource against spec.resources (identity and sha256), and that none names a cluster
    (`app.oam.dev/cluster`): a Component's resources apply only where it is delivered
-7. Apply through the ResourceKeeper, honouring spec.apply
-8. Evaluate health from spec.health against live resources
-9. Once the workload is healthy, render spec.postRender against it and apply the result the same way
-10. Garbage-collect resources tracked by earlier revisions and absent from this one, once step 9 has rendered
-11. Copy spec.observe from live resources into status.observed, sealing sensitive values into status.sealedObserved
-12. Write status: observedRevision, conditions, health, outputs
+9. Apply through the ResourceKeeper, honouring spec.apply: dispatch on a new revision, state-keep otherwise
+10. Evaluate health from spec.health against live resources, and copy spec.observe from them into
+    status.observed, sealing sensitive values into status.sealedObserved
+11. Once the workload is healthy, render spec.postRender against it, apply the result the same way, and
+    evaluate health and observations again
+12. Garbage-collect resources tracked by earlier revisions and absent from this one, once step 11 has rendered
+13. Write status: observedGeneration, observedRevision, conditions, health, observed, sealedObserved,
+    sealedWith and resources, signed with vela-agent's own key into status.signature
 ```
 
-Any verification failure stops the reconcile before anything is applied, sets `Verified=False` and `Stalled=True` (see [Status](#status)) and emits a warning event. There is no fail-open mode.
+Any verification failure stops the reconcile before anything is applied, sets `Verified=False` (see [Status](#status)) and emits a warning event. A refused signature, cluster or revision sets `Stalled=True` and waits for the resync or the trust watch. A missing or mismatched payload sets `Reconciling=True` and is checked again after 10s, since the hub writes the payload before the Component. There is no fail-open mode.
 
-Between hub updates the controller re-runs steps 7 to 12 on its own resync, so drift is corrected and health stays current whether or not the hub is reachable.
+With a trust root pinned (`vela-component-trust-root`), vela-agent trusts only the last root-signed list, recorded in `vela-component-trust-accepted`, and refuses unsigned and older lists (KEP-2.5).
+
+Between hub updates the controller runs the whole pipeline again on its own resync, every 5 minutes: trackers reloaded, the signature verified against the keys read at that moment, target, revision and payload checked, then state-keep. So drift is corrected and health stays current whether or not the hub is reachable, and a key the hub has stopped trusting refuses the Component at its next reconcile. A change to the trust Secret wakes only the Components not yet `Verified=True`. The 5 minute resync and the 10s health recheck are fixed; no flag sets them.
 
 ---
 
@@ -114,7 +125,7 @@ The full type is in [KEP-2.1](../2.1-core-api/README.md). What the controller re
 | `spec.apply` | Apply-time behaviour: take-over, read-only, apply-once, shared resources, resource update, GC |
 | `spec.health` | Health, customStatus and details CUE for the workload and each trait, with the render-time context and parameters they read |
 | `spec.observe` | Fields the hub needs back from live resources, some of them sealed |
-| `spec.signature` | Key ID and signature over all of the above |
+| `spec.signature` | Key ID and signature over the namespace, name and every other spec field |
 
 ---
 
@@ -147,16 +158,16 @@ Each Component owns its own trackers, through the same library the Application c
 
 ```
 HUB                                        COMPONENT'S CLUSTER
-Application                                Component shop-backend-prod-use1 (rev 7)
-  └─ ResourceTracker                         └─ ResourceTracker
-       ├─ Component shop-backend-prod-use1        ├─ Deployment team-a/backend
-       ├─ Component shop-backend-prod-euw1        ├─ Service    team-a/backend
-       └─ Component shop-frontend-prod-use1       └─ Secret     team-a/backend-db
+Application                                Component shop-backend-prod-use1-eb8daf62 (rev 7)
+  └─ ResourceTracker                                  └─ ResourceTracker
+       ├─ Component shop-backend-prod-use1-eb8daf62        ├─ Deployment team-a/backend
+       ├─ Component shop-backend-prod-euw1-5139ce7d        ├─ Service    team-a/backend
+       └─ Component shop-frontend-prod-use1-787720ce       └─ Secret     team-a/backend-db
 ```
 
 | Tracker | Tracks | Garbage-collects when |
 |---|---|---|
-| Application's (hub) | The Components it dispatched, per cluster | A component leaves the Application, or a cluster leaves its topology |
+| Application's (hub) | The Components it dispatched, per cluster, and their payload Secrets | A component leaves the Application, or a cluster leaves its topology |
 | Component's | The resources the controller applied | A resource drops out between revisions, or a tombstone arrives |
 
 A real tracker rather than an inventory in `Component.status`: status is not durable (backup and restore tools drop it, and by convention it is rebuildable), and this record decides what gets deleted. Versioned trackers also carry the history that `keepLegacyResource` and shared resources depend on.
@@ -169,13 +180,14 @@ Component trackers carry `owner.oam.dev/{kind,name,namespace,uid}` labels and **
 
 A Component disappearing is not enough to garbage-collect its resources: the controller cannot tell a hub-driven removal from a `kubectl delete`, and with broad apply rights behind it, an unsigned delete would be a way to tear down anything it manages.
 
-Deletion is two steps:
+Deletion takes four hand-offs:
 
 1. The hub writes a **tombstone**: the next revision, `spec.delete: true`, signed as usual.
-2. The controller garbage-collects everything the Component applied, and only then sets `status.observedRevision` to the tombstone's revision (`Applied=False`, reason `Deleting` while it collects, `Deleted` once done).
-3. The hub sees the tombstone observed and removes the Component.
+2. The controller verifies it, garbage-collects everything the Component applied, and only then sets `status.observedRevision` to the tombstone's revision (`Applied=False`, reason `Deleting` while it collects, `Deleted` once done).
+3. The hub sees the tombstone observed and deletes the Component.
+4. The controller verifies the tombstone again, collects once more (nothing is left), and releases its finalizer.
 
-The controller holds a finalizer and garbage-collects only after verifying a tombstone. A Component deleted without one keeps its resources in place, releases its finalizer, and raises a warning event naming what was left behind.
+The controller holds a finalizer and garbage-collects only after verifying a tombstone. A Component deleted without one keeps its resources in place, drops its trackers, releases its finalizer, and raises a `DeletedWithoutTombstone` warning event naming what was left behind.
 
 ---
 
@@ -185,9 +197,9 @@ Health is evaluated where the resources are, against live objects, using the hea
 
 The result is written to `Component.status.health` in the component status shape (`common.ApplicationComponentStatus`), so the hub copies it into `Application.status.services` as is.
 
-Health that today is special-cased in Go (Terraform's `Configuration` status) is expressed as health CUE by the hub instead, so the controller has no type-specific code.
+Health that today is special-cased in Go (Terraform's `Configuration` status) is not dispatched. The hub refuses a Terraform component: `component "<name>" is a Terraform component, which cannot be dispatched as a Component yet`. Expressing such health as health CUE on the hub, so the controller has no type-specific code, is proposed, not built.
 
-vela-agent does not watch what it applied, so it evaluates a Component that is not ready again on a timer: as long again as it has been not ready at this revision, from a second up to 10s (`HealthRecheck`). A workload that turns ready a moment after it is applied is seen a moment later, and one that takes minutes is evaluated every 10s, not every second. A ready Component is evaluated again on the resync.
+vela-agent does not watch what it applied, so it evaluates a Component that is not ready again on a timer: as long again as it has been not ready at this revision, from a second up to 10s (`HealthRecheck`). A workload that turns ready a moment after it is applied is seen a moment later, and one that takes minutes is evaluated every 10s, not every second. This applies to every outcome short of `Ready` except three: a refusal waits for the resync, a payload problem is checked again after a flat 10s, and unfinished collection after 1s. A ready Component is evaluated again on the resync.
 
 ---
 
@@ -211,8 +223,8 @@ Three more conditions summarise them for kstatus, and so for `kubectl wait --for
 | Condition | Rule |
 |---|---|
 | `Ready` | `True` when every stage has passed; otherwise `False`, with the first stage that has not as its reason and message |
-| `Reconciling` | `True` while that stage can still pass on its own: health, a render, collection |
-| `Stalled` | `True` when it cannot until something else changes: a refusal, a stale tracker, a render vela-agent will not do, an apply the API server rejects, health that does not evaluate |
+| `Reconciling` | `True` while that stage can still pass on its own: health, waiting for the workload, a failed apply, a missing or mismatched payload, collection |
+| `Stalled` | `True` when it cannot until something else changes: a refusal, a stale tracker, a render that fails, a PostDispatch trait with no workload, an apply the API server rejects, health that does not evaluate |
 
 `status.observedGeneration` names the generation they describe. There is no phase field: `Ready`'s reason already names where a revision is, and `kubectl get components` shows it as `READY` and `REASON` (`MESSAGE` with `-o wide`).
 
@@ -227,17 +239,19 @@ Some hub-side rendering reads a component's live state: `$(component.<name>)` re
 ```yaml
 spec:
   observe:
-    - {resource: output, name: readyReplicas, path: .status.readyReplicas}
-    - {resource: outputs.service, name: clusterIP, path: .spec.clusterIP}
-    - {resource: outputs.creds, name: password, path: .data.password, sensitive: true}
+    - {resource: output, name: '["status","readyReplicas"]', path: .status.readyReplicas}
+    - {resource: outputs.service, name: '["spec","clusterIP"]', path: .spec.clusterIP}
+    - {resource: outputs.creds, name: '["data","password"]', path: .data.password, sensitive: true}
 status:
   observed:
-    output:          {readyReplicas: 2}
-    outputs.service: {clusterIP: 10.0.0.5}
+    output:          {'["status","readyReplicas"]': 2}
+    outputs.service: {'["spec","clusterIP"]': 10.0.0.5}
   sealedObserved:
-    outputs.creds:   {password: <sealed>}
-  sealedWith: hub-2026-11
+    outputs.creds:   {'["data","password"]': <sealed>}
+  sealedWith: hub-20261101-a1b2c3   # the signing key ID, hub-<yyyymmdd>-<6 hex>
 ```
+
+The hub names each observation by the JSON list of the fields it reads.
 
 The observations are signed with the rest of the spec. They are small, explicit, and map directly onto OCM feedback rules when OCM delivery arrives. An empty `path` is the whole resource, without its managed fields.
 
@@ -268,7 +282,7 @@ Application workflows run on the hub, in the Application controller, as they do 
 
 **Component-level workflows are planned as a later addition**: lifecycle steps a definition author attaches to a component (create, upgrade, delete), which earlier drafts of this KEP placed on the spoke. Where they run, how they relate to a Component's revisions, and what state they persist are left to that work. Until then, a step that needs a component's live state reads `status.observed` through `spec.observe`.
 
-The KEP-2.15 Operations model, which runs steps spoke-side, is unresolved against this.
+The KEP-2.15 Operations model, which runs steps spoke-side, is unresolved against this. In what is built, no Operation or workflow step runs on a dispatched cluster: `--agent-only` registers no workflow, WorkflowRun or Operation controller, and a Component carries no steps.
 
 ---
 
@@ -276,8 +290,8 @@ The KEP-2.15 Operations model, which runs steps spoke-side, is unresolved agains
 
 | Phase | vela-agent ships as |
 |---|---|
-| 1 | Part of vela-core, behind a feature gate. On spokes, vela-core runs with only vela-agent enabled. |
-| 2 onwards | Its own binary, image and chart, with no rendering, workflow or provider code. |
+| 1 | Part of vela-core, behind the `EnableComponentDispatch` gate. On spokes, vela-core runs with `--agent-only` (chart value `agent.only`), so only vela-agent runs. On the hub, vela-agent runs inside the full controller. |
+| 2 onwards (proposed, not built) | Its own binary, image and chart, with no rendering, workflow or provider code. |
 
 Either way, the controller needs RBAC to apply what Components carry, which is broad. The signature (KEP-2.5) is what stops anyone but the hub directing it, and spoke-side guardrails (KEP-2.3) are what bound what the hub itself may direct.
 
