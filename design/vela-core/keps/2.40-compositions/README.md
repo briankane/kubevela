@@ -290,7 +290,7 @@ server-side after an upgrade.
 
 | Function | Does | Built on |
 |---|---|---|
-| `#Component` | runs another component inside this one, whatever its kind; see [Layers](#layers) | the engine |
+| `#Component` | runs another component inside this one, whatever its kind; `hubOnly: true` runs it once at the hub for every placement (see [Hub-only parts](#hub-only-parts)); see [Layers](#layers) | the engine |
 | `#Resource` | converges one object behind an API from four calls: find, create when missing, update what differs, record | `#Diff`, `#Record` |
 | `#Observe` | `#Resource`'s counterpart for `#read`: exists, drift, and the few fields of live to `keep` | `#Diff` |
 | `#Remove` | `#Resource`'s counterpart for `#delete`: removes only what was recorded | |
@@ -346,6 +346,7 @@ collected by onAppUpdate GC already. `#Delete` in `#apply` is for "remove X befo
 | `context.previous.outputs` | the outputs of the last settled `#apply` |
 | `context.observed` | what `#read` last kept: `{observedAt, exists, drift, keep}`; status rules only |
 | `context.path` | `<component>/<inner>`, the run's place in the composition |
+| `context.placements` | by cluster, the outputs of each part settled at every placement of this composition, hub-only parts aside: `context.placements.east.db.outputs.host`; a template that reads it runs `#apply` again when it changes |
 | `context.name`, `namespace`, `cluster`, `appName`, `appNamespace`, ... | as for any component |
 
 `#delete` is written against `context.records` and `context.previous.outputs`, never the old parameters, so a
@@ -718,6 +719,49 @@ sequenceDiagram
   `status.services` entry, with its health, its status message and its outputs as `details`, beside the
   composition's own entry under the component's name; a part's entry goes with its component.
 
+
+#### Hub-only parts
+
+A part that should exist once, whatever the placements (a catalogue entry, a DNS record for the whole service, a
+notification channel), is asked for with `hubOnly: true`. It runs once at the hub, in the Application's namespace,
+and every placement's run shares it:
+
+```cue
+#apply: {
+	db: composition.#Component & {$params: {name: "db", type: "cnpg-cluster", properties: {...}}}
+	_hosts: list.SortStrings([for _, p in context.placements if p.db != _|_ {p.db.outputs.host}])
+	catalogue: composition.#Component & {$params: {
+		name: "catalogue", type: "backstage-entity", hubOnly: true,
+		properties: {name: context.appName, endpoints: _hosts},
+	}}
+}
+```
+
+- **One entry.** The part's entry is kept at `local` under the composition's path (`shop/catalogue`), whether or not
+  the topology names the hub. One `#apply`, one `#read` per read interval, one set of records, however many
+  placements ask for it. A placement at the hub asking for it reaches the same entry.
+- **It changes once its placements agree.** Each placement asking for it is kept on the entry (`asks`, with the
+  input hash it asks with). The part runs `#apply` only while every ask is the same. Until then it keeps what it has,
+  stays healthy if it was, and its message names the placements: `shop/catalogue waits for its placements to agree:
+  east, west ask for it differently`. So a rollout that reaches clusters one at a time changes it once, when the
+  last placement asks with the new inputs, and properties that depend on `context.cluster` hold it rather than
+  change it in turns. The agreement is between asks; there is no first placement that wins.
+- **What it reads.** Its properties come from the composition's parameters, other hub-only parts, and
+  `context.placements`, which gives every placement's settled parts by cluster. A template that reads
+  `context.placements` keeps a hash of what it read (`placementsHash`) and runs `#apply` again when that changes:
+  when a placement comes, or one of its parts' outputs change. Its placements then ask alike again, so the part
+  follows within a recheck or two. Every placement's run may read a hub-only part's outputs.
+- **It goes with the last placement.** A placement that stops asking for it, or goes, drops its ask and leaves the
+  part to the rest; the last runs its `#delete`, as any part's. An Application being deleted takes it with its last
+  placement.
+- **It can't change kind while it exists.** A part that turns hub-only, or stops being, is refused on `#apply`:
+  `catalogue: hubOnly can't change on a part that exists; stop asking for it first`.
+- **Status** shows it under each placement asking for it, with the hub as its cluster.
+
+Limits: a placement removed while the others are settled leaves the part listing it until each remaining placement
+next reconciles (its read interval at most), since nothing else runs their `#apply`. `context.placements` carries
+outputs only, not health, so a health change doesn't run `#apply` everywhere.
+
 ### `CompositionCompiler`
 
 A fourth compiler beside the three in `pkg/cue/cuex/compiler.go`, with `vela/composition`, `vela/http` (guarded),
@@ -829,6 +873,8 @@ classDiagram
     inputHash, settled, healthy, failed, message
     properties, outputs
     deleteFailingSince, corrections, driftHold, hold
+    asks[]: cluster, inputHash (hub-only parts)
+    placementsHash
   }
   class CompositionRecord {
     kind, id
@@ -839,6 +885,7 @@ classDiagram
   class CompositionChild {
     name, type
     outputsHash
+    hubOnly
   }
   class Observation {
     observedAt, exists
