@@ -190,6 +190,51 @@ func TestARolloutThatBreaksWhatAnotherRequires(t *testing.T) {
 	require.Empty(t, got.Breaks)
 }
 
+func TestARolloutOfWhatRequiresAnotherCluster(t *testing.T) {
+	needs := []v1beta1.ClusterBlueprintRequirement{{Name: "db", Blueprint: "data", Version: ">=2.0.0", Use: v1beta1.RequireOne}}
+	for name, tc := range map[string]struct {
+		change func(data *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout)
+		what   Outcome
+		why    string
+	}{
+		"one that does":           {what: Updates},
+		"one that isn't healthy":  {change: func(sc *v1beta1.SpokeCluster, _ *v1beta1.ClusterRollout) { sc.Status.Health = nil }, what: Waits, why: "data-eu is not healthy"},
+		"one that is being moved": {change: inRollout, what: Waits, why: "data-eu is in rollout data-2"},
+		"one that was moved": {change: func(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+			inRollout(sc, ro)
+			ro.Status.Phase = v1beta1.RolloutSucceeded
+		}, what: Updates},
+		"one whose rollout is being deleted": {change: func(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+			inRollout(sc, ro)
+			ro.DeletionTimestamp, ro.Finalizers = ptr.To(metav1.Now()), []string{"test/stays"}
+		}, what: Updates},
+		"one whose rollout is gone, with another of its name": {change: func(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+			inRollout(sc, ro)
+			ro.UID = "another"
+		}, what: Updates},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := cluster("data-eu", "data", "data-v2.0.0")
+			data.Status.Connection = v1beta1.ConnectionStateConnected
+			data.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+			ro := rollout("data-2", nil)
+			if tc.change != nil {
+				tc.change(data, ro)
+			}
+			cli := hub(nil, data, ro, cluster("web-eu", "web", "web-v1.0.0"), version("data", "2.0.0", nil), version("web", "1.0.0", nil), version("web", "2.0.0", needs))
+			got, err := preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "web"})
+			require.NoError(t, err)
+			require.Len(t, got.Changes, 1)
+			require.Equal(t, tc.what, got.Changes[0].What, got.Changes[0].Why)
+			require.Contains(t, got.Changes[0].Why, tc.why)
+		})
+	}
+}
+
+func inRollout(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+	sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: ro.Name, UID: ro.UID}
+}
+
 func TestWhichRolloutsOneWouldWaitFor(t *testing.T) {
 	rollout := func(name string, phase v1beta1.ClusterRolloutPhase, blueprint string, change ...func(*v1beta1.ClusterRollout)) *v1beta1.ClusterRollout {
 		ro := &v1beta1.ClusterRollout{ObjectMeta: named(name)}

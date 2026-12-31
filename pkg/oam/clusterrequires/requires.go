@@ -72,10 +72,15 @@ func rolling(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: sc.Namespace, Name: in.Name}, ro); err != nil {
 		return "", client.IgnoreNotFound(err)
 	}
-	if ro.UID != in.UID || ro.DeletionTimestamp != nil || ro.Over() {
-		return "", nil
+	return RollingIn(sc, ro), nil
+}
+
+// RollingIn is the name of ro where it is moving clusters and has sc, or "". ro may be nil.
+func RollingIn(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) string {
+	if in := sc.Status.Rollout; in == nil || ro == nil || ro.UID != in.UID || ro.DeletionTimestamp != nil || ro.Over() {
+		return ""
 	}
-	return in.Name, nil
+	return ro.Name
 }
 
 // VersionOf is the version of blueprint that revision is, or "" where it is none of its revisions.
