@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
 	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
@@ -103,6 +104,58 @@ func TestWhereTopologiesCameToIsReported(t *testing.T) {
 	require.Equal(t, []common.TopologyPlaces{dev, prod}, report(prod))
 	af.Policies = af.Policies[:1]
 	require.Equal(t, []common.TopologyPlaces{prod}, report())
+}
+
+// A cluster that a component was counted on can be deleted once its topology names another.
+func TestPlacementsThatEndAreNotKeptInTheStoredStatus(t *testing.T) {
+	ctx := context.Background()
+	app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "default"}}
+	app.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "prod", Clusters: []string{"a"}, MinClusters: 1}}
+	app.Status.Topologies = []common.TopologyPlaces{{Name: "prod", Places: []string{"a"}}}
+	app.Status.ReadPlaces = []common.ComponentPlaces{{Component: "db", Places: []common.ComponentPlace{{Cluster: "a", Namespace: "default"}}}}
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "vela-system"}}
+	sc.Status.Connection = v1beta1.ConnectionStateConnected
+	cli := fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(app, sc).WithStatusSubresource(app, sc).Build()
+	_, err := minclusters.AdmitDelete(ctx, cli, sc)
+	require.ErrorContains(t, err, "too few clusters")
+
+	read := func() *v1beta1.Application {
+		got := &v1beta1.Application{}
+		require.NoError(t, cli.Get(ctx, client.ObjectKeyFromObject(app), got))
+		return got
+	}
+	now := read()
+	af := &appfile.Appfile{Components: []common.ApplicationComponent{{Name: "db"}}, Policies: []v1beta1.AppPolicy{{Name: "prod", Type: "topology"}}}
+	h := &AppHandler{app: now}
+	h.placements.record([]string{"prod"}, []string{"db"}, nil)
+	h.reportPlacements(af, &now.Status)
+	require.Empty(t, now.Status.Placements)
+	r := &Reconciler{Client: cli, APIReader: cli}
+	require.NoError(t, r.patchStatus(withOriginalApp(ctx, read()), now, common.ApplicationRunning))
+	require.Empty(t, read().Status.Placements)
+	_, err = minclusters.AdmitDelete(ctx, cli, sc)
+	require.NoError(t, err)
+
+	now = read()
+	require.NotEmpty(t, now.Status.Topologies)
+	now.Status.Topologies = nil
+	require.NoError(t, r.patchStatus(withOriginalApp(ctx, read()), now, common.ApplicationRunning))
+	require.Empty(t, read().Status.Topologies)
+	now = read()
+	require.NotEmpty(t, now.Status.ReadPlaces)
+	now.Status.ReadPlaces = nil
+	require.NoError(t, r.patchStatus(withOriginalApp(ctx, read()), now, common.ApplicationRunning))
+	require.Empty(t, read().Status.ReadPlaces)
+
+	// One that came and went within a reconcile.
+	now = read()
+	inOne := withOriginalApp(ctx, now)
+	now.Status.Placements = app.Status.Placements
+	require.NoError(t, r.patchStatus(inOne, now, common.ApplicationRunning))
+	require.Len(t, read().Status.Placements, 1)
+	now.Status.Placements = nil
+	require.NoError(t, r.patchStatus(inOne, now, common.ApplicationRunning))
+	require.Empty(t, read().Status.Placements)
 }
 
 // leavingKeeper has what it is given, and deletes it from cli.
