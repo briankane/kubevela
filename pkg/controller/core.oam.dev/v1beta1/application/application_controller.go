@@ -477,6 +477,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	handler.reportRecordRefusal(&app.Status)
 	handler.reportDestinationRefusals(&app.Status)
 	handler.reportBlueprintGates(&app.Status)
+	handler.reportPlacements(appFile, &app.Status)
 	if err != nil {
 		logCtx.Error(err, "[handle workflow]")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedWorkflow, err))
@@ -495,6 +496,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// rendered by this point.
 	app.Status.Sources = handler.sourceStatusList()
 	app.Status.Dependencies = appFile.Dependencies
+	handler.reportReadPlaces(appFile, &app.Status, false)
 
 	// Remove services[] entries for components that no longer exist in spec
 	filteredServices, componentsRemoved := filterRemovedComponentsFromStatus(
@@ -634,6 +636,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		phase = common.ApplicationUnhealthy
 	}
 
+	handler.reportReadPlaces(appFile, &app.Status, true)
+	lookAgain := handler.lookForData(logCtx, appFile, &app.Status)
 	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
 	// A composition the Application no longer asks for runs its #delete
@@ -654,11 +658,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
 	}
 	logDebug(logCtx, "Successfully garbage collect")
+	stillLeaving, err := handler.leaveClusters(logCtx, appFile, &app.Status)
+	if err != nil {
+		logCtx.Error(err, "Failed to remove components from clusters they left")
+		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
+	}
 	r.Recorder.Event(app, event.Normal(velatypes.ReasonDeployed, velatypes.MessageDeployed))
 	// Use Update instead of Patch when components were removed to properly clear status arrays
 	result, gcErr := r.gcResourceTrackers(logCtx, handler, phase, true, componentsRemoved)
 	if gcErr == nil && releaseErr != nil {
 		return ctrl.Result{}, releaseErr
+	}
+	if gcErr == nil && stillLeaving && result.RequeueAfter > leavingRequeue {
+		result.RequeueAfter = leavingRequeue
+	}
+	if gcErr == nil && lookAgain > 0 && lookAgain < result.RequeueAfter {
+		result.RequeueAfter = lookAgain
 	}
 	// Nothing else requeues a finished workflow before the resync, so a
 	// PostDispatch trait still waiting on its output is checked sooner.
@@ -1422,10 +1437,15 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 	app.Status.Phase = phase
 	updateObservedGeneration(app)
 	syncReadyCondition(&app.Status, phase)
+	baseline, _ := ctx.Value(statusBaselineKey{}).(*statusBaseline)
+	ended := baseline != nil && placementsEnd(&baseline.status, &app.Status)
+	if ended {
+		method = update // a merge patch leaves a list that is empty now as it was
+	}
 	oldApp, _ := originalAppFrom(ctx)
 	if oldApp != nil {
 		keepConditionTransitionTimes(&app.Status.ConditionedStatus, oldApp.Status.ConditionedStatus)
-		if equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
+		if !ended && equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
 			return nil
 		}
 		if oldApp.Status.Template != nil && !equality.Semantic.DeepEqual(oldApp.Status.Template, app.Status.Template) {
@@ -1449,7 +1469,6 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 	// Only onto the same Application, and only while the live status is the one this reconcile last
 	// wrote or read: a status another writer set (a workflow resume, suspend or terminate) is kept,
 	// and the conflict requeues. What Operations record is theirs alone, so it is taken as it is.
-	baseline, _ := ctx.Value(statusBaselineKey{}).(*statusBaseline)
 	for attempt := 1; ; attempt++ {
 		err := f()
 		if err == nil {
@@ -1479,6 +1498,13 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 		r.updateMetricsAndLog(ctx, app)
 	}
 	return nil
+}
+
+// placementsEnd is whether one of the lists of where components go has something in was and nothing in now.
+func placementsEnd(was, now *common.AppStatus) bool {
+	return len(was.Placements) > 0 && len(now.Placements) == 0 ||
+		len(was.Topologies) > 0 && len(now.Topologies) == 0 ||
+		len(was.ReadPlaces) > 0 && len(now.ReadPlaces) == 0
 }
 
 // resetStepGuard sets the workflow step guard back to the steps the stored status records, after a

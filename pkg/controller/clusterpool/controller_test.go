@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
+	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -96,12 +97,17 @@ type world struct {
 	refuse func() error
 	// given has the blueprint of a member that is looked at brought to what the member asks for, or say why not.
 	given func(sc *v1beta1.SpokeCluster)
+	// component is what the shop has on a member, or "" where its tracker doesn't say.
+	component string
+	// data are the members with a bound volume claim, and away those that do not answer.
+	data, away map[string]bool
 }
 
 func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	t.Helper()
 	s := runtime.NewScheme()
 	require.NoError(t, clientgoscheme.AddToScheme(s))
+	require.NoError(t, clusterv1.Install(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
 	pool := &v1beta1.ClusterPool{}
 	require.NoError(t, yaml.UnmarshalStrict([]byte(poolYAML), pool))
@@ -136,6 +142,16 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 			return c.Delete(ctx, o, opts...)
 		},
 		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			if claims, ok := l.(*corev1.PersistentVolumeClaimList); ok {
+				cluster, _ := pkgmulticluster.ClusterFrom(ctx)
+				if w.away[cluster] {
+					return errors.New("no answer")
+				}
+				if w.data[cluster] {
+					claims.Items = []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}}
+				}
+				return nil
+			}
 			u, ok := l.(*unstructured.UnstructuredList)
 			if !ok {
 				return c.List(ctx, l, opts...)
@@ -311,6 +327,9 @@ func (w *world) track(a *v1beta1.Application) {
 			continue
 		}
 		o := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"namespace": a.Namespace, "name": sc.Name}}}
+		if w.component != "" {
+			o.SetLabels(map[string]string{oam.LabelAppComponent: w.component})
+		}
 		oam.SetCluster(o, sc.Name)
 		require.NoError(w, keeper.Dispatch(context.Background(), []*unstructured.Unstructured{o}, nil))
 	}
@@ -438,6 +457,29 @@ func TestAMemberWaitsForWhatIsBeingRemoved(t *testing.T) {
 	require.Len(t, w.spokes(), 2)
 	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
 	hold(false)
+	w.turn(6)
+	require.Len(t, w.spokes(), 1)
+	require.Equal(t, 1, w.where())
+}
+
+// What placement moves is taken off by the Application's own controller, which may have it wait.
+func TestAMemberWaitsForWhatIsMovedOff(t *testing.T) {
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Hour} })
+	w.component = "db"
+	w.turn(8)
+	all := []string{w.spokes()[0].Name, w.spokes()[1].Name}
+	leaving := func(names ...string) {
+		shop := w.app("team", "shop")
+		shop.Status.Placements = []common.ComponentPlacement{{Component: "db", Topology: "place", Leaving: names}, {Component: "web", Topology: "place", Leaving: all}}
+		require.NoError(t, w.Status().Update(context.Background(), shop))
+	}
+	leaving(all...)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(8)
+	require.Len(t, w.spokes(), 2)
+	require.Equal(t, 2, w.where())
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop")
+	leaving()
 	w.turn(6)
 	require.Len(t, w.spokes(), 1)
 	require.Equal(t, 1, w.where())
@@ -572,6 +614,74 @@ func TestAMemberThatOthersRequireStays(t *testing.T) {
 	uses(v1beta1.RequireOne)
 	w.turn(6)
 	require.Empty(t, there())
+}
+
+func TestAMemberThatAComponentNeedsStays(t *testing.T) {
+	w := newWorld(t, nil)
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(4)) })
+	w.turn(8)
+	needs := func(n int) {
+		t.Helper()
+		a := w.app("team", "shop")
+		a.Status.Placements = []common.ComponentPlacement{{Component: "website", Topology: "prod", MinClusters: n}}
+		for _, sc := range w.spokes() {
+			a.Status.Placements[0].Clusters = append(a.Status.Placements[0].Clusters, sc.Name)
+		}
+		require.NoError(t, w.Status().Update(context.Background(), a))
+	}
+	size := func(replicas int32, held *int32) {
+		w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas, p.Spec.MaxHeldReplicas = &replicas, held })
+		w.turn(10)
+	}
+	needs(3)
+	size(1, nil)
+	require.Equal(t, "1 wanted, 3 there, 3 ready", w.counts())
+	require.Regexp(t, `^can't remove web-\S+: component website of team/shop needs 3 clusters; web-`, w.pool().Status.Message)
+	size(1, ptr.To(int32(2)))
+	require.Equal(t, "1 wanted, 2 there, 2 ready", w.counts(), "held no higher than the owner lets it")
+	require.NotEmpty(t, w.pool().Status.Message)
+	size(1, ptr.To(int32(0)))
+	require.Equal(t, "1 wanted, 1 there, 1 ready", w.counts())
+	require.Empty(t, w.pool().Status.Message)
+}
+
+func TestAComponentsMinimumWhileMembersAreReplaced(t *testing.T) {
+	for name, tc := range map[string]struct {
+		surge, unavailable string
+		held               bool
+	}{
+		"the new one comes first": {surge: "1", unavailable: "0"},
+		"the old one goes first":  {surge: "0", unavailable: "1", held: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, func(p *v1beta1.ClusterPool) {
+				version("1")(p)
+				strategy(tc.surge, tc.unavailable)(p)
+			})
+			w.turn(8)
+			was := names(w.spokes())
+			deploy := func() {
+				a := w.app("team", "shop")
+				a.Status.Placements = []common.ComponentPlacement{{Component: "website", Topology: "prod", MinClusters: len(was), Clusters: names(w.spokes())}}
+				require.NoError(t, w.Status().Update(context.Background(), a))
+			}
+			deploy()
+			w.edit(version("2"))
+			for range 60 {
+				w.turn(1)
+				deploy()
+			}
+			if tc.held {
+				require.ElementsMatch(t, was, names(w.spokes()))
+				require.Contains(t, w.pool().Status.Message, "updating to the new template: can't remove "+was[0])
+				return
+			}
+			require.Len(t, w.spokes(), len(was))
+			for _, n := range names(w.spokes()) {
+				require.NotContains(t, was, n)
+			}
+		})
+	}
 }
 
 // Where a cluster uses all there are, one of them may go.

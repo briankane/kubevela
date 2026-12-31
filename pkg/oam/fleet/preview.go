@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
@@ -61,6 +62,8 @@ type Preview struct {
 	Losses []Loss  `json:"losses,omitempty"`
 	// LossesUnknown is that the caller may not read what Applications have on the clusters. KubeVela can, as the rollout starts.
 	LossesUnknown bool `json:"lossesUnknown,omitempty"`
+	// Data is what is on the clusters that would be replaced and may not go with it. They stay until it is gone.
+	Data []ClusterData `json:"data,omitempty"`
 	// WaitsFor are the rollouts that have to finish before it starts, or before all of what its steps start does.
 	WaitsFor []Ahead `json:"waitsFor,omitempty"`
 }
@@ -96,6 +99,8 @@ type Change struct {
 	What Outcome `json:"what"`
 	// Why says more of it, where there is more to say.
 	Why string `json:"why,omitempty"`
+	// DeletesData is that replaced clusters are deleted though there is data on them.
+	DeletesData bool `json:"deletesData,omitempty"`
 }
 
 // Loss is an Application that would lose planes it needs.
@@ -111,6 +116,7 @@ func (f *Fleet) Preview(ctx context.Context, cli client.Reader, namespace string
 	out := &Preview{Targets: []v1beta1.ClusterRolloutTarget{}, Changes: []Change{}}
 	lost := map[types.NamespacedName]*Loss{}
 	near := f.Requiring(namespace)
+	var keeps []*v1beta1.SpokeCluster
 	for _, target := range targets {
 		all := f.VersionsOf(namespace, target.Name)
 		i := slices.IndexFunc(all, func(r *v1beta1.ClusterBlueprintRevision) bool {
@@ -144,6 +150,11 @@ func (f *Fleet) Preview(ctx context.Context, cli client.Reader, namespace string
 			change.Name = sc.Name
 			if pool := f.PoolOf(sc); pool != nil {
 				change.Name, change.Kind = pool.Name, PoolKind
+				if change.What == Replaces {
+					if change.DeletesData = pool.Spec.DeleteData || clusterdata.MayDelete(sc); !change.DeletesData {
+						keeps = append(keeps, sc)
+					}
+				}
 			}
 			same := slices.IndexFunc(out.Changes, func(c Change) bool {
 				c.Clusters = 0
@@ -155,6 +166,7 @@ func (f *Fleet) Preview(ctx context.Context, cli client.Reader, namespace string
 			out.Changes[same].Clusters++
 		}
 	}
+	out.Data = ShowData(clusterdata.Kept(ctx, cli, clusterdata.AtStake(keeps)))
 	var err error
 	if out.WaitsFor, err = f.waitsFor(namespace, out.Targets); err != nil {
 		return nil, err

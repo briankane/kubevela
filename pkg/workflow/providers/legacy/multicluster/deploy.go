@@ -69,7 +69,7 @@ type DeployWorkflowStepExecutor interface {
 }
 
 // NewDeployWorkflowStepExecutor .
-func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, renderer oamprovidertypes.WorkloadRender, parameter DeployParameter) DeployWorkflowStepExecutor {
+func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, renderer oamprovidertypes.WorkloadRender, placements oamprovidertypes.Placements, parameter DeployParameter) DeployWorkflowStepExecutor {
 	return &deployWorkflowStepExecutor{
 		cli:         cli,
 		af:          af,
@@ -77,6 +77,7 @@ func NewDeployWorkflowStepExecutor(cli client.Client, af *appfile.Appfile, apply
 		healthCheck: healthCheck,
 		renderer:    renderer,
 		parameter:   parameter,
+		placements:  placements,
 	}
 }
 
@@ -87,6 +88,7 @@ type deployWorkflowStepExecutor struct {
 	healthCheck oamprovidertypes.ComponentHealthCheck
 	renderer    oamprovidertypes.WorkloadRender
 	parameter   DeployParameter
+	placements  oamprovidertypes.Placements
 }
 
 // Deploy execute deploy workflow step
@@ -101,23 +103,35 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 		return false, "", err
 	}
 
-	// Dealing with topology, override and replication policies in order.
-	placements, err := pkgpolicy.GetPlacementsFromTopologyPolicies(ctx, executor.cli, executor.af.Namespace, policies, resourcekeeper.AllowCrossNamespaceResource)
-	if err != nil {
-		return false, "", err
-	}
+	// Dealing with override, topology and replication policies in order.
 	components, err = overrideConfiguration(policies, components)
 	if err != nil {
 		return false, "", err
 	}
+	step := pkgpolicy.Step{Policies: policies, Components: components, Dependencies: executor.af.Dependencies, App: executor.af.Name}
+	if executor.placements != nil {
+		step.Before = executor.placements
+	}
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
-		needs, err := executor.renderer.PlaneNeeds(ctx, components)
-		if err != nil {
+		step.Follows = true
+		if step.Needs, err = executor.renderer.PlaneNeeds(ctx, components); err != nil {
 			return false, "", err
 		}
-		if placements, err = pkgpolicy.WithPlanes(ctx, executor.cli, executor.af.Namespace, policies, placements, needs); err != nil {
-			return false, "", err
+	}
+	placed, err := pkgpolicy.PlaceComponents(ctx, executor.cli, executor.af.Namespace, resourcekeeper.AllowCrossNamespaceResource, step)
+	if executor.placements != nil && placed != nil {
+		executor.placements.Came(placed.Came)
+	}
+	if err != nil {
+		return false, "", err
+	}
+	if executor.placements != nil {
+		names := make([]string, len(components))
+		for i, c := range components {
+			names[i] = c.Name
 		}
+		executor.placements.Record(placed.Topologies, names, placed.Recorded)
+		executor.placements.Going(placed.At)
 	}
 	components, err = pkgpolicy.ReplicateComponents(policies, components)
 	if err != nil {
@@ -126,8 +140,8 @@ func (executor *deployWorkflowStepExecutor) Deploy(ctx context.Context) (bool, s
 	components = executor.af.ComponentsWithReadDependencies(components)
 	// On a managed cluster, the namespaces these placements use are the Application's own
 	// for what its definitions read and write there (pkg/oam/renderscope).
-	ctx = renderscope.WithPlacements(ctx, pkgpolicy.PlacementNamespaces(placements, executor.af.Namespace))
-	return applyComponents(ctx, executor.apply, executor.healthCheck, components, placements, int(executor.parameter.Parallelism))
+	ctx = renderscope.WithPlacements(ctx, pkgpolicy.PlacementNamespaces(placed.All(), executor.af.Namespace))
+	return applyComponents(ctx, executor.apply, executor.healthCheck, components, placed.At, int(executor.parameter.Parallelism))
 }
 
 func selectPolicies(policies []v1beta1.AppPolicy, policyNames []string) ([]v1beta1.AppPolicy, error) {
@@ -320,9 +334,9 @@ type applyTaskResult struct {
 	task    *applyTask
 }
 
-// applyComponents will apply components to placements.
+// applyComponents applies each component to its placements, which are by its name.
 // nolint:gocyclo
-func applyComponents(ctx context.Context, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, components []common.ApplicationComponent, placements []v1alpha1.PlacementDecision, parallelism int) (bool, string, error) {
+func applyComponents(ctx context.Context, apply oamprovidertypes.ComponentApply, healthCheck oamprovidertypes.ComponentHealthCheck, components []common.ApplicationComponent, placements map[string][]v1alpha1.PlacementDecision, parallelism int) (bool, string, error) {
 	var tasks []*applyTask
 	var cache = pkgmaps.NewSyncMap[string, cue.Value]()
 	rootValue := cuecontext.New().CompileString("{}")
@@ -338,7 +352,7 @@ func applyComponents(ctx context.Context, apply oamprovidertypes.ComponentApply,
 
 	taskHealthyMap := map[string]bool{}
 	for _, comp := range components {
-		for _, pl := range placements {
+		for _, pl := range placements[comp.Name] {
 			tasks = append(tasks, &applyTask{component: comp, placement: pl})
 		}
 	}

@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	velamulticluster "github.com/oam-dev/kubevela/pkg/multicluster"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/sources"
 )
 
@@ -87,10 +88,14 @@ func (h *ValidatingHandler) validatePostDispatchReads(ctx context.Context, app *
 			continue
 		}
 		for _, r := range reads {
-			if len(r.Path) < 2 || r.Path[0] != "outputs" {
+			path := r.Path
+			if t, err := r.Target(); err == nil && t.All && len(path) > 0 {
+				path = path[1:]
+			}
+			if len(path) < 2 || path[0] != "outputs" {
 				continue
 			}
-			if traitType, ok := late(r.Producer)[r.Path[1]]; ok {
+			if traitType, ok := late(r.Producer)[path[1]]; ok {
 				errs = append(errs, field.Invalid(readPath(i, r), r.String(),
 					fmt.Sprintf("component %q reads %s, which post-dispatch trait %q outputs; it is applied only after "+
 						"the workflow finishes, so the read would wait for ever", c.Name, r, traitType)))
@@ -197,6 +202,30 @@ func (h *ValidatingHandler) validateReadClusters(ctx context.Context, app *v1bet
 		}
 	}
 	return errs
+}
+
+// onePlaceWarnings are about reads of one of the places of a component that may be in several: which one it is changes with
+// where the component is.
+func onePlaceWarnings(app *v1beta1.Application) []string {
+	if !sources.ExpressionsEnabledFor(app.GetAnnotations()) {
+		return nil
+	}
+	var out []string
+	for _, c := range app.Spec.Components {
+		reads, err := sources.ComponentReads(c)
+		if err != nil {
+			continue
+		}
+		for _, r := range reads {
+			t, err := r.Target()
+			if err != nil || !t.All || len(r.Path) == 0 || pkgpolicy.OnePlaceAtMost(app.Spec.Policies, r.Producer) {
+				continue
+			}
+			out = append(out, fmt.Sprintf("component %s reads %s, and %s may be in several places: which of them that is can change. "+
+				"Give %s maxClusters: 1 in its topology, or read them all", c.Name, r, r.Producer, r.Producer))
+		}
+	}
+	return out
 }
 
 // readPath is the properties a read was written in: the component's own, or one

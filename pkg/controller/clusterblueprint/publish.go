@@ -22,9 +22,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/util/jsonpath"
@@ -136,6 +138,8 @@ func revisionName(kind string, ref v1beta1.BlueprintReference, versions map[stri
 // Publisher writes a revision of each ClusterPlane and ClusterBlueprint published.
 type Publisher struct {
 	Client client.Client
+	// Live reads the hub past the cache, whose kinds are not all as up to date as each other.
+	Live client.Reader
 }
 
 // Reconcile implements reconcile.Reconciler.
@@ -150,6 +154,8 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 		return reconcile.Result{}, err
 	}
 	waiting := false
+	// By plane, what of it can't be published as it is.
+	unpublished := map[client.ObjectKey]string{}
 	var planes v1beta1.ClusterPlaneList
 	if err := r.Client.List(ctx, &planes); err != nil {
 		return reconcile.Result{}, err
@@ -210,6 +216,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 			return reconcile.Result{}, err
 		}
 		waiting = waiting || wait
+		if !wait && !meta.IsStatusConditionTrue(p.Status.Conditions, "Published") {
+			unpublished[client.ObjectKeyFromObject(p)] = asWritten(p)
+		}
 	}
 	for i := range blueprints.Items {
 		b := &blueprints.Items[i]
@@ -231,6 +240,11 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				}
 				spec := *b.Spec.DeepCopy()
 				for i := range spec.Planes {
+					if spec.Planes[i].Ref.Revision == "" {
+						if err := r.planeIsPublished(ctx, client.ObjectKey{Namespace: b.Namespace, Name: spec.Planes[i].Ref.Name}, pub, unpublished); err != nil {
+							return err
+						}
+					}
 					rev, err := pub.plane(b.Namespace, spec.Planes[i].Ref)
 					if err != nil {
 						return tenancyctrl.WaitsFor("%s", err.Error())
@@ -260,6 +274,28 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 		return reconcile.Result{RequeueAfter: publishRetry}, nil
 	}
 	return reconcile.Result{}, nil
+}
+
+// planeIsPublished waits for the version of a plane that is still to be published, or that the cache does not have yet: the
+// blueprint would keep the version before it for good. One that can't be published as it is holds nothing up.
+func (r *Publisher) planeIsPublished(ctx context.Context, key client.ObjectKey, pub published, unpublished map[client.ObjectKey]string) error {
+	p := &v1beta1.ClusterPlane{}
+	if err := r.Live.Get(ctx, key, p); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	version := strings.TrimPrefix(p.Annotations[v1alpha1.AnnotationPlaneVersion], "v")
+	if pub.planes[key.Namespace+"/"+tenancy.RevisionName(key.Name, version)] != nil || unpublished[key] == asWritten(p) {
+		return nil
+	}
+	if version == "" {
+		return tenancyctrl.WaitsFor("ClusterPlane %s has just changed", key.Name)
+	}
+	return tenancyctrl.WaitsFor("version %s of ClusterPlane %s is not published yet", version, key.Name)
+}
+
+// asWritten tells a plane from itself with another version or spec.
+func asWritten(p *v1beta1.ClusterPlane) string {
+	return p.Annotations[v1alpha1.AnnotationPlaneVersion] + "/" + tenancy.SpecHash(p.Spec)
 }
 
 // pinOverrides puts each component and trait type that an override policy names at the version its definition has now,

@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -71,6 +72,9 @@ func TestWithdrawnAccess(t *testing.T) {
 	project.Status.Destinations = nil
 	require.NoError(t, hub.Update(ctx, project))
 	require.Equal(t, []string{"namespace payments-api on cluster prod-eu"}, lost(app, rules), "said once, though a topology and an object are both there")
+	byTarget := app.DeepCopy()
+	byTarget.Spec.Policies = []v1beta1.AppPolicy{{Name: "gone", Type: v1alpha1.TopologyPolicyType, Properties: &runtime.RawExtension{Raw: []byte(`{"targets":["prod-eu"]}`)}}}
+	require.Equal(t, []string{"namespace payments-api on cluster prod-eu"}, lost(byTarget, rules), "what it left running where its target no longer leads")
 
 	var bindings rbacv1.ClusterRoleBindingList
 	require.NoError(t, hub.List(ctx, &bindings))

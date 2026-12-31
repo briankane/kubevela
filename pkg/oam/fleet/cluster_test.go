@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -145,6 +146,16 @@ func TestAClusterIsNotDeletedFromUnderWhatNeedsIt(t *testing.T) {
 	cli = hub(nil, append(placedOn("shop", "web", "net", "data-eu"), kept)...)
 	require.NoError(t, DeleteCluster(ctx, cli, kept), "the cluster stays, and so do they")
 	require.True(t, gone(cli, kept))
+
+	held := dataEU()
+	held.Status.ClusterInfo = &v1beta1.SpokeClusterInfo{}
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	cli = hub(nil, held, claim)
+	var data *DataError
+	require.ErrorAs(t, DeleteCluster(ctx, cli, held), &data)
+	require.EqualError(t, data, "data would be lost with cluster data-eu: shop/pg-1")
+	held.Annotations = map[string]string{v1beta1.AnnotationDeleteData: "true"}
+	require.NoError(t, DeleteCluster(ctx, cli, held))
 
 	member := dataEU()
 	member.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: PoolKind, Name: "p", UID: "p", Controller: ptr.To(true)}}

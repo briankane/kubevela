@@ -25,7 +25,6 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/features"
-	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	"github.com/oam-dev/kubevela/pkg/policy"
 )
 
@@ -40,12 +39,14 @@ func (h *ValidatingHandler) planesMissing(ctx context.Context, app *v1beta1.Appl
 			return nil
 		}
 	}
-	var needs []planeneeds.Need
 	for _, c := range af.ParsedComponents {
-		needs = append(needs, c.PlaneNeeds()...)
+		needs := c.PlaneNeeds()
+		if len(needs) == 0 {
+			continue
+		}
+		if err := policy.NamedWithoutPlanes(ctx, h.Client, app.Namespace, app.Spec.Policies, c.Name, needs); err != nil {
+			return err
+		}
 	}
-	if len(needs) == 0 {
-		return nil
-	}
-	return policy.NamedWithoutPlanes(ctx, h.Client, app.Namespace, app.Spec.Policies, needs)
+	return nil
 }

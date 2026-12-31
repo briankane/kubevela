@@ -36,7 +36,7 @@ import (
 var applicationCalls = map[string]bool{
 	"component-render": true, "component-apply": true, "load": true, "load-comps-in-order": true, "load-policies": true,
 	"make-placement-decisions": true, "patch-application": true, "get-placements-from-topology-policies": true, "deploy": true,
-	"load-terraform-components": true,
+	"load-terraform-components": true, "place-components": true, "component-placements": true,
 }
 
 // applicationPackages are the packages applicationCalls are in.

@@ -94,6 +94,10 @@ func TestReadOfAPostDispatchOutputIsRefused(t *testing.T) {
 
 	require.Empty(t, h.validatePostDispatchReads(context.Background(), app("early-svc")))
 
+	oneOfThem := app("late-svc")
+	oneOfThem.Spec.Components[1].Properties = rawJSON(`{"image":"$(component.db.placements()[0].outputs.svc.spec.clusterIP)"}`)
+	require.Len(t, h.validatePostDispatchReads(context.Background(), oneOfThem), 1)
+
 	// Even from the reader's own post-dispatch trait: post-dispatch traits are
 	// not applied producer first, and one can render during the workflow.
 	lateReader := app("late-svc")
@@ -128,4 +132,33 @@ func TestReadOfAnUnregisteredClusterIsRefused(t *testing.T) {
 	require.Len(t, errs, 1)
 	require.Contains(t, errs[0].Error(), `no cluster "eats" is registered`)
 	require.Equal(t, "spec.components[1].properties", errs[0].Field)
+}
+
+func TestAReadOfOnePlaceOfSeveralWarns(t *testing.T) {
+	app := func(expr, topology string) *v1beta1.Application {
+		a := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{
+			{Name: "db", Type: "webservice", Properties: rawJSON(`{"image":"postgres"}`)},
+			{Name: "api", Type: "webservice", Properties: rawJSON(`{"image":"` + expr + `"}`)},
+		}}}
+		if topology != "" {
+			a.Spec.Policies = []v1beta1.AppPolicy{{Name: "where", Type: "topology", Properties: rawJSON(topology)}}
+		}
+		return a
+	}
+	const first = `$(component.db.placements()[0].cluster)`
+	several := `{"clusterLabelSelector":{"tier":"data"}}`
+
+	got := onePlaceWarnings(app(first, several))
+	require.Len(t, got, 1)
+	require.Contains(t, got[0], "component api reads component.db.placements()[0].cluster, and db may be in several places")
+
+	for name, a := range map[string]*v1beta1.Application{
+		"no topology":              app(first, ""),
+		"one cluster named":        app(first, `{"clusters":["east"]}`),
+		"one cluster at most":      app(first, `{"clusterLabelSelector":{"tier":"data"},"components":[{"name":"db","maxClusters":1}]}`),
+		"every place is read":      app(`$(component.db.placements().map(p, p.cluster))`, several),
+		"a cluster is asked after": app(`$(component.db.cluster(\"east\").output.status.x)`, several),
+	} {
+		require.Empty(t, onePlaceWarnings(a), name)
+	}
 }

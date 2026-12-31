@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
@@ -160,6 +161,38 @@ func TestAPoolThatReplacesOnlyWhatIsDeleted(t *testing.T) {
 	require.Equal(t, v1beta1.RolloutClusterPassedOver, cluster(ro, "c1").Status)
 	require.Contains(t, cluster(ro, "c1").Message, "Pool web replaces clusters only when they are deleted (OnDelete)")
 	require.Nil(t, w.get("c1").Status.Rollout.MovedAt)
+}
+
+// One with data on it could never go, so its pool is not asked for another.
+func TestAClusterWithDataIsNotReplaced(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pool     bool
+		cluster  string
+		replaced bool
+	}{"kept": {}, "the pool may lose it": {pool: true, replaced: true}, "the cluster may lose it": {cluster: "true", replaced: true}} {
+		t.Run(name, func(t *testing.T) {
+			w := making(t, nil)
+			ctx := context.Background()
+			require.NoError(t, w.Create(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "orders"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}))
+			sc := w.get("c1")
+			sc.Annotations = map[string]string{v1beta1.AnnotationPoolMemberPlaced: "2026-12-29T00:00:00Z", v1beta1.AnnotationDeleteData: tc.cluster}
+			require.NoError(t, w.Update(ctx, sc))
+			pool := &v1beta1.ClusterPool{}
+			require.NoError(t, w.Get(ctx, client.ObjectKey{Namespace: "infra", Name: "web"}, pool))
+			pool.Spec.DeleteData = tc.pool
+			require.NoError(t, w.Update(ctx, pool))
+			ro := w.begin("r", twoWaves)
+			w.pass(ro, 3)
+			require.Equal(t, tc.replaced, cluster(ro, "c1").Replace)
+			if tc.replaced {
+				return
+			}
+			w.until(ro)
+			require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+			require.Equal(t, v1beta1.RolloutClusterPassedOver, cluster(ro, "c1").Status)
+			require.Contains(t, cluster(ro, "c1").Message, "It is kept for the data on it: shop/orders")
+		})
+	}
 }
 
 // Where the new one is no good, the one it was made for stays after all.

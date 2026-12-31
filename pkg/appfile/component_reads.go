@@ -18,6 +18,7 @@ package appfile
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -119,12 +120,30 @@ func validateRead(reader string, r sources.ComponentRead, names map[string]bool)
 	if _, err := r.Target(); err != nil {
 		return fmt.Errorf("component %q reads %w", reader, err)
 	}
+	if t, _ := r.Target(); t.All {
+		if !validPlacePath(r.Path) {
+			return fmt.Errorf("component %q reads %s; placements() is a list, so read one with component.%s.placements()[0].output, "+
+				"or each with component.%s.placements().map(p, p.output)", reader, r, r.Producer, r.Producer)
+		}
+		return nil
+	}
 	if !validOutputPath(r.Path) {
 		return fmt.Errorf("component %q reads %s; read component.%s.output or component.%s.outputs.<resource>, "+
 			"optionally at a placement named with literal strings: .cluster(\"<cluster>\")",
 			reader, r, r.Producer, r.Producer)
 	}
 	return nil
+}
+
+// validPlacePath is whether path is into the list of a component's places: the list, one of them, or something it has.
+func validPlacePath(path []string) bool {
+	if len(path) == 0 {
+		return true
+	}
+	if _, err := strconv.Atoi(path[0]); err != nil {
+		return false
+	}
+	return len(path) == 1 || len(path) == 2 && (path[1] == "cluster" || path[1] == "namespace") || validOutputPath(path[1:])
 }
 
 func validOutputPath(path []string) bool {

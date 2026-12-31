@@ -134,17 +134,17 @@ func TestApplyComponentsDepends(t *testing.T) {
 		return cnt
 	}
 	ctx := context.Background()
-	healthy, _, err := applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+	healthy, _, err := applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 	r.NoError(err)
 	r.False(healthy)
 	r.Equal(n*m, countMap())
 
-	healthy, _, err = applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+	healthy, _, err = applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 	r.NoError(err)
 	r.False(healthy)
 	r.Equal(2*n*m, countMap())
 
-	healthy, _, err = applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+	healthy, _, err = applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 	r.NoError(err)
 	r.True(healthy)
 	r.Equal(3*n*m, countMap())
@@ -238,7 +238,7 @@ func TestApplyComponentsIO(t *testing.T) {
 		}
 
 		for i := 0; i < n; i++ {
-			healthy, _, err := applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+			healthy, _, err := applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 			r.NoError(err)
 			r.Equal((i+1)*m, countMap())
 			if i == n-1 {
@@ -281,11 +281,11 @@ func TestApplyComponentsIO(t *testing.T) {
 		placements := []v1alpha1.PlacementDecision{
 			{Cluster: "cluster-0"},
 		}
-		healthy, _, err := applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+		healthy, _, err := applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 		r.NoError(err)
 		r.False(healthy)
 		for i := 0; i < 2; i++ {
-			healthy, _, err := applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+			healthy, _, err := applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 			r.ErrorContains(err, "the component is healthy, but its output output.spec.error_path is not there")
 			r.False(healthy)
 		}
@@ -299,10 +299,10 @@ func TestApplyComponentsIO(t *testing.T) {
 		placements := []v1alpha1.PlacementDecision{
 			{Cluster: "cluster-0"},
 		}
-		healthy, _, err := applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+		healthy, _, err := applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 		r.NoError(err)
 		r.False(healthy)
-		healthy, _, err = applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+		healthy, _, err = applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 		r.ErrorContains(err, `invalid output path "output.spec["`)
 		r.False(healthy)
 	})
@@ -419,15 +419,15 @@ func TestApplyComponentsIO(t *testing.T) {
 		placements := []v1alpha1.PlacementDecision{
 			{Cluster: "cluster-0"},
 		}
-		healthy, _, err := applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+		healthy, _, err := applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 		r.NoError(err)
 		r.False(healthy)
 
-		healthy, _, err = applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+		healthy, _, err = applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 		r.NoError(err)
 		r.False(healthy)
 
-		healthy, _, err = applyComponents(ctx, apply, healthCheck, components, placements, parallelism)
+		healthy, _, err = applyComponents(ctx, apply, healthCheck, components, everywhere(components, placements), parallelism)
 		r.NoError(err)
 		r.True(healthy)
 
@@ -444,8 +444,16 @@ func TestApplyComponentsReportsAReadWait(t *testing.T) {
 		return false, nil, nil, nil, nil
 	}
 	healthy, reason, err := applyComponents(context.Background(), apply, healthCheck,
-		[]apicommon.ApplicationComponent{{Name: "api"}}, []v1alpha1.PlacementDecision{{Cluster: "east"}}, 1)
+		[]apicommon.ApplicationComponent{{Name: "api"}}, map[string][]v1alpha1.PlacementDecision{"api": {{Cluster: "east"}}}, 1)
 	require.NoError(t, err)
 	require.False(t, healthy)
 	require.Equal(t, `east///api is waiting for component "db" in hub to be healthy`, reason)
+}
+
+func everywhere(components []apicommon.ApplicationComponent, placements []v1alpha1.PlacementDecision) map[string][]v1alpha1.PlacementDecision {
+	at := map[string][]v1alpha1.PlacementDecision{}
+	for _, c := range components {
+		at[c.Name] = placements
+	}
+	return at
 }

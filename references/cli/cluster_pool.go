@@ -33,8 +33,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
+	"github.com/oam-dev/kubevela/pkg/oam/minclusters"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -157,13 +160,21 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 	if p.Spec.DrainTimeout != nil {
 		drain = shortTime(p.Spec.DrainTimeout)
 	}
+	held := ""
+	if n := p.Spec.MaxHeldReplicas; n != nil {
+		held = "at most " + clusters(int(*n))
+	}
+	data := "stay"
+	if p.Spec.DeleteData {
+		data = "are deleted with it"
+	}
 	deleting := ""
 	if p.Metadata.Deleting {
 		deleting = "it is being deleted"
 	}
 	t := p.Spec.Template
 	r.facts([][2]string{{"Name", p.Metadata.Name}, {"Deleting", deleting}, {"Size", size}, {"Ready", fmt.Sprintf("%d of %d", p.Status.ReadyReplicas, p.Status.DesiredReplicas)}, {"Kept in use", by},
-		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
+		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Held by applications", held}, {"Clusters with data", data}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
 		{"Placement labels", labelText(t.PlacementLabels)}, {"Message", p.Status.Message}})
 	members := ui.Table{Columns: []string{"CLUSTER", "STATUS", "VERSION", "TEMPLATE", "MESSAGE"}}
 	for _, m := range p.Status.Members {
@@ -432,12 +443,10 @@ func (r *fleetRun) changePool(ctx context.Context, c *poolChange, question strin
 		return false, err
 	}
 	switch {
-	case does.Fewer == 1:
-		r.Notef("1 cluster will be deleted with its data.")
-	case does.Fewer > 1:
-		r.Notef("%s will be deleted with their data.", clusters(does.Fewer))
+	case does.Fewer > 0:
+		r.Notef("%s will be deleted.", clusters(does.Fewer))
 	case does.Deletes && len(does.Replaced) == 0 && kept.Autoscaling != nil:
-		r.Notef("Clusters that are not needed can then be deleted with their data.")
+		r.Notef("Clusters that are not needed can then be deleted.")
 	}
 	if n := len(does.Replaced); n > 0 {
 		names := strings.Join(does.Replaced, ", ")
@@ -449,6 +458,12 @@ func (r *fleetRun) changePool(ctx context.Context, c *poolChange, question strin
 				return false, ui.Usagef("--yes does not agree to replacing clusters: add --replace-clusters")
 			}
 		}
+	}
+	switch {
+	case does.Deletes && kept.DeleteData:
+		r.Notef("Those that are deleted go with the data on them.")
+	case does.Deletes:
+		r.Notef("Those with data on them stay.")
 	}
 	if err := r.Confirm(ctx, question, ""); err != nil {
 		return false, err
@@ -480,7 +495,7 @@ func (r *fleetRun) mayDeleteClusters(ctx context.Context) error {
 func (c poolCommands) scale() *cobra.Command {
 	c.writing("update", "clusterpools")
 	cmd := c.verb("scale [name]", "Change how many clusters a pool has.",
-		"Change how many clusters a pool has or, for one that is sized by use, the fewest and the most. Clusters that go are deleted with their data, which takes leave to delete clusters.",
+		"Change how many clusters a pool has or, for one that is sized by use, the fewest and the most. A cluster with data on it stays, unless the pool has it deleted (--delete-data of vela cluster pool edit). Fewer clusters take leave to delete them.",
 		"vela cluster pool scale gpus --replicas 5\nvela cluster pool scale web --min 2 --max 10 --yes")
 	size := &poolFlags{}
 	size.addScale(cmd.Flags())
@@ -597,6 +612,9 @@ func (c poolCommands) edit() *cobra.Command {
 			case editUpdates:
 				err = r.askUpdates(ctx, &p.spec)
 				again = updateArgs(&p.spec)
+				if p.pool.Spec.DeleteData && !p.spec.DeleteData {
+					again = append(again, ui.Arg{Flag: "--delete-data=false"})
+				}
 			case editBlueprint:
 				at := ""
 				if at, err = r.askBlueprint(ctx, p.member(), nil); err == nil {
@@ -680,7 +698,8 @@ func (r *fleetRun) poolInEditor(ctx context.Context, p *poolChange) error {
 
 func (c poolCommands) remove() *cobra.Command {
 	c.writing("delete", "clusterpools")
-	cmd := c.verb("delete [name]", "Delete a pool and its clusters.", "Delete a pool. Its clusters and everything on them are deleted with it.", "vela cluster pool delete gpus --yes")
+	cmd := c.verb("delete [name]", "Delete a pool and its clusters.", "Delete a pool. Its clusters and everything on them are deleted with it. One whose clusters have data on them is not deleted: --yes does not agree to that, and takes --delete-data.", "vela cluster pool delete gpus --yes\nvela cluster pool delete gpus --delete-data --yes")
+	withData := cmd.Flags().Bool("delete-data", false, "delete the pool though there is data on its clusters")
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
 		name, err := r.pickSpec(ctx, c.kind, args, "delete")
 		if err != nil {
@@ -697,7 +716,11 @@ func (c poolCommands) remove() *cobra.Command {
 		if pool.DeletionTimestamp != nil {
 			return errors.Errorf("pool %s is being deleted already", name)
 		}
-		if err := r.may(fleetNeed("delete", "spokeclusters", r.ns, ""), fleetNeed("delete", "clusterpools", r.ns, name)); err != nil {
+		needs := []assume.Need{fleetNeed("delete", "spokeclusters", r.ns, ""), fleetNeed("delete", "clusterpools", r.ns, name)}
+		if *withData {
+			needs = append(needs, fleetNeed("patch", "clusterpools", r.ns, name))
+		}
+		if err := r.may(needs...); err != nil {
 			return err
 		}
 		if err := r.mayDeleteClusters(ctx); err != nil {
@@ -705,6 +728,10 @@ func (c poolCommands) remove() *cobra.Command {
 		}
 		gone, err := fleet.Removing(ctx, r.hub, c.kind, r.ns, name)
 		if err != nil {
+			return err
+		}
+		data := f.DataOf(ctx, r.hub, pool)
+		if err := r.loses(clusterdata.Says(data), *withData, "pool "+name); err != nil {
 			return err
 		}
 		members := f.Members(pool)
@@ -718,16 +745,31 @@ func (c poolCommands) remove() *cobra.Command {
 			if on := r.applicationsOn(ctx, names); len(on) > 0 {
 				r.Notef("Applications are still on them: %s", strings.Join(on, ", "))
 			}
+			switch short, err := r.shortWithout(ctx, names); {
+			case err != nil:
+				r.Notef("Can't tell whether applications need them: %s", err)
+			case short != "":
+				r.Notef("That leaves too few clusters: %s", short)
+			}
 			question = fmt.Sprintf("Delete pool %s, with its %s?", name, clusters(len(members)))
 		}
 		if err := r.Confirm(ctx, question, ""); err != nil {
 			return err
 		}
+		again := []ui.Arg{{Value: name}}
+		if *withData || len(data) > 0 {
+			was := pool.DeepCopy()
+			pool.Spec.DeleteData = true
+			if err := r.hub.Patch(ctx, pool, client.MergeFrom(was)); err != nil {
+				return err
+			}
+			again = append(again, ui.Arg{Flag: "--delete-data"})
+		}
 		if err := gone.Remove(ctx, r.hub); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(r.Out, "Pool %s is being deleted.\n", name)
-		r.repeat(c.kind, "delete", ui.Arg{Value: name})
+		r.repeat(c.kind, "delete", again...)
 		return nil
 	}, c.needsName("delete"))
 }
@@ -746,4 +788,22 @@ func (r *fleetRun) applicationsOn(ctx context.Context, clusters []string) []stri
 		}
 	}
 	return out
+}
+
+// shortWithout says which components need more clusters than are left without these, or that it can't be read.
+func (r *fleetRun) shortWithout(ctx context.Context, clusters []string) (string, error) {
+	f, err := minclusters.Load(ctx, r.hub, r.hub)
+	if err != nil {
+		return "", err
+	}
+	var short []minclusters.Need
+	for _, c := range clusters {
+		for _, n := range f.Keep(c) {
+			if !slices.Contains(short, n) {
+				short = append(short, n)
+			}
+		}
+		f.Gone(c)
+	}
+	return minclusters.Says(short), nil
 }

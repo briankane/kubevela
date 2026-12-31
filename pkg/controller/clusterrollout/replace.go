@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
@@ -119,6 +120,12 @@ func (f *fleet) needsNew(sc *v1beta1.SpokeCluster, revision string, requires map
 	}
 	if u := of.Spec.UpdateStrategy; u != nil && u.Type == v1beta1.PoolOnDelete {
 		return fmt.Sprintf("%s. Pool %s replaces clusters only when they are deleted (OnDelete)", why, name), "", nil
+	}
+	// Its pool would keep it beside the new one, which nothing would then make room for.
+	if !of.Spec.DeleteData {
+		if data := clusterdata.Kept(f.ctx, f.Client, clusterdata.AtStake([]*v1beta1.SpokeCluster{sc})); len(data) > 0 {
+			return why + ". It is kept for the data on it: " + data[0].What(), "", nil
+		}
 	}
 	return why, name, nil
 }

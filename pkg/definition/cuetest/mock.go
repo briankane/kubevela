@@ -205,7 +205,7 @@ var externalCalls = map[string][]string{
 // does not have: run for real, they would dereference nothing.
 var applicationCalls = map[string][]string{
 	"vela/oam":          {"component-apply", "component-render", "load", "load-comps-in-order", "load-policies"},
-	"vela/multicluster": {"deploy", "get-placements-from-topology-policies"},
+	"vela/multicluster": {"deploy", "get-placements-from-topology-policies", "place-components", "component-placements"},
 	"vela/terraform":    {"load-terraform-components", "get-connection-status"},
 	"vela/op": {"component-apply", "component-render", "load", "load-comps-in-order", "load-policies",
 		"deploy", "load-terraform-components", "patch-application", "get-placements-from-topology-policies",

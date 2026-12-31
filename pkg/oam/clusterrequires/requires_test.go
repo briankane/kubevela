@@ -205,3 +205,13 @@ func TestBroken(t *testing.T) {
 	out := db("a", "db-v0.9.0")
 	require.Empty(t, fleet(out, on(had(at, true, "one", "a"))).Broken(&out, "db", "db-v0.8.0"), "it is outside the range as it is")
 }
+
+func TestARolloutIsNotAnotherOfItsName(t *testing.T) {
+	sc := &v1beta1.SpokeCluster{}
+	ro := &v1beta1.ClusterRollout{ObjectMeta: metav1.ObjectMeta{Name: "db-2", UID: "second"}}
+	require.Empty(t, RollingIn(sc, ro))
+	sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: "db-2", UID: "second"}
+	require.Equal(t, "db-2", RollingIn(sc, ro))
+	sc.Status.Rollout.UID = "first"
+	require.Empty(t, RollingIn(sc, ro))
+}

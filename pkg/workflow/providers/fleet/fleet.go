@@ -216,6 +216,7 @@ func GetProviders() map[string]cuexruntime.ProviderFn {
 	return map[string]cuexruntime.ProviderFn{
 		"get-cluster":             provided("#GetCluster", GetCluster),
 		"list-clusters":           provided("#ListClusters", ListClusters),
+		"cluster-data":            provided("#ClusterData", ReadClusterData),
 		"get-blueprint":           provided("#GetBlueprint", GetBlueprint),
 		"current-rollout":         provided("#CurrentRollout", CurrentRollout),
 		"select-clusters":         provided("#SelectClusters", SelectClusters),

@@ -827,6 +827,10 @@ spec:
                             dependsOn:
                               description: DependsOn is the component depended on.
                               type: string
+                            everyPlace:
+                              description: EveryPlace is that an expression reads
+                                the component in every place it is in.
+                              type: boolean
                             namespace:
                               description: Namespace is the namespace an expression
                                 reads the component in, when it names one.
@@ -944,6 +948,73 @@ spec:
                           - time
                           type: object
                         type: array
+                      placements:
+                        description: Placements are the clusters of each component
+                          that a topology policy counts the clusters of, or finds
+                          by itself.
+                        items:
+                          description: ComponentPlacement is where a topology policy
+                            last had a component go.
+                          properties:
+                            clusters:
+                              description: Clusters are those the component goes to,
+                                the hub being "local".
+                              items:
+                                type: string
+                              type: array
+                            component:
+                              type: string
+                            leaving:
+                              description: Leaving are the clusters it was on and
+                                that still have something of it.
+                              items:
+                                type: string
+                              type: array
+                            leavingSince:
+                              additionalProperties:
+                                format: date-time
+                                type: string
+                              description: LeavingSince is when each of Leaving came
+                                to be there. One that is not here may yet turn out
+                                to stay.
+                              type: object
+                            minClusters:
+                              description: MinClusters is how many clusters the component
+                                needs.
+                              type: integer
+                            selection:
+                              description: Selection is a hash of what the topology
+                                asked of clusters, which tells a changed topology
+                                from a changed cluster.
+                              type: string
+                            staying:
+                              description: Staying are those of Clusters that lost
+                                a label the component asks for. It stays until it
+                                is allowed to move.
+                              items:
+                                type: string
+                              type: array
+                            suitable:
+                              description: Suitable are all the clusters it could
+                                go to, where maxClusters has it on fewer.
+                              items:
+                                type: string
+                              type: array
+                            topology:
+                              description: Topology is the name of the policy.
+                              type: string
+                            withoutData:
+                              description: WithoutData are those of Clusters that
+                                had no data beside the component when they were last
+                                looked at.
+                              items:
+                                type: string
+                              type: array
+                          required:
+                          - component
+                          - topology
+                          type: object
+                        type: array
                       policy:
                         description: |-
                           PolicyStatus records the status of policy
@@ -963,6 +1034,33 @@ spec:
                           required:
                           - name
                           - type
+                          type: object
+                        type: array
+                      readPlaces:
+                        description: 'ReadPlaces are the places of each component
+                          that another reads in every place: those where it has been
+                          healthy.'
+                        items:
+                          description: ComponentPlaces are places of a component.
+                          properties:
+                            component:
+                              type: string
+                            places:
+                              items:
+                                description: ComponentPlace is a cluster, the hub
+                                  being "local", and a namespace in it.
+                                properties:
+                                  cluster:
+                                    type: string
+                                  namespace:
+                                    type: string
+                                required:
+                                - cluster
+                                - namespace
+                                type: object
+                              type: array
+                          required:
+                          - component
                           type: object
                         type: array
                       services:
