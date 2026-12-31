@@ -42,6 +42,8 @@ const ConditionUpgradeHeld = tenancy.ConditionUpgradeHeld
 type Hold struct {
 	Held            bool
 	Reason, Message string
+	// Operation is the namespace and name of the one that has not let go, or "".
+	Operation string
 }
 
 // Removal is something that is being removed, for HoldRemoval.
@@ -176,7 +178,13 @@ func HoldUpgrade(ctx context.Context, cli client.Client, owner client.Object, ta
 			return Hold{Reason: tenancy.RemovalReleased}, nil
 		}
 	}
-	tmpl, err := FindUpgrade(ctx, cli, UpgradableOf(&target, &up), up.From, up.To)
+	find := FindUpgrade
+	if sc, cluster := owner.(*v1beta1.SpokeCluster); cluster {
+		find = func(ctx context.Context, cli client.Reader, of Upgradable, from, to string) (*v2alpha1.OperationTemplate, error) {
+			return FindClusterUpgrade(ctx, cli, sc, of, from, to)
+		}
+	}
+	tmpl, err := find(ctx, cli, UpgradableOf(&target, &up), up.From, up.To)
 	if err != nil {
 		return refused(err), nil
 	}
@@ -222,11 +230,11 @@ func standing(op *v2alpha1.Operation) Hold {
 	case LetGo(op):
 		return Hold{Reason: tenancy.RemovalReleased}
 	case op.IsTerminal() && op.Status.Request != nil && op.Status.Request.Action == v2alpha1.OperationActionRestart:
-		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name + " to run again"}
+		return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name + " to run again", Operation: name}
 	case op.IsTerminal() && last >= 0 && op.Status.Attempts[last].Action == v2alpha1.OperationActionRestart && op.Status.Attempts[last].Refused != "":
-		return Hold{Held: true, Reason: tenancy.RemovalRestartRefused, Message: fmt.Sprintf("Operation %s did not succeed, and KubeVela could not restart it: a hub admin has to restart or skip it", name)}
+		return Hold{Held: true, Reason: tenancy.RemovalRestartRefused, Message: fmt.Sprintf("Operation %s did not succeed, and KubeVela could not restart it: a hub admin has to restart or skip it", name), Operation: name}
 	case op.IsTerminal():
-		return Hold{Held: true, Reason: tenancy.RemovalOperationFailed, Message: fmt.Sprintf("Operation %s did not succeed: restart it, or skip it to go on without it", name)}
+		return Hold{Held: true, Reason: tenancy.RemovalOperationFailed, Message: fmt.Sprintf("Operation %s did not succeed: restart it, or skip it to go on without it", name), Operation: name}
 	}
-	return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name}
+	return Hold{Held: true, Reason: tenancy.RemovalWaitingForOperation, Message: "waits for Operation " + name, Operation: name}
 }

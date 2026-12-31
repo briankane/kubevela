@@ -432,13 +432,29 @@ spec:
                 minLength: 1
                 type: string
               upgrade:
-                description: Upgrade is the move of the target addon, or of the target
-                  Tenant's blueprint, from one version to a later one. Only KubeVela
-                  writes it.
+                description: Upgrade is the move of the target addon, or of the blueprint
+                  of the target Tenant or cluster, from one version to a later one.
+                  Only KubeVela writes it.
                 properties:
+                  cluster:
+                    description: Cluster is the cluster whose blueprint it is.
+                    properties:
+                      blueprint:
+                        description: Blueprint is the name of the ClusterBlueprint,
+                          which is in the SpokeCluster's namespace.
+                        minLength: 1
+                        type: string
+                      since:
+                        description: Since is when the cluster was first sent the
+                          version it moves from.
+                        format: date-time
+                        type: string
+                    required:
+                    - blueprint
+                    type: object
                   clusters:
-                    description: Clusters it has objects in, or that the Tenant's
-                      projects have environments on.
+                    description: Clusters it has objects in, that the Tenant's projects
+                      have environments on, or the cluster itself.
                     items:
                       type: string
                     type: array
@@ -447,13 +463,14 @@ spec:
                     minLength: 1
                     type: string
                   namespace:
-                    description: Namespace of the addon's Application, or the one
-                      the Tenant shares with its projects.
+                    description: Namespace of the addon's Application or of the SpokeCluster,
+                      or the one the Tenant shares with its projects.
                     minLength: 1
                     type: string
                   revision:
-                    description: Revision is the ApplicationRevision that installed
-                      From, or the TenantBlueprintRevision of it.
+                    description: |-
+                      Revision is the ApplicationRevision that installed From, or the TenantBlueprintRevision or ClusterBlueprintRevision
+                      of it.
                     minLength: 1
                     type: string
                   tenant:
@@ -529,8 +546,9 @@ spec:
                     minLength: 1
                     type: string
                   uid:
-                    description: UID of the addon's Application, or of the Tenant,
-                      since another of its name may come after it.
+                    description: UID of the addon's Application, of the Tenant or
+                      of the SpokeCluster, since another of its name may come after
+                      it.
                     type: string
                 required:
                 - from
@@ -870,8 +888,8 @@ spec:
                                   type: string
                                 remove:
                                   description: |-
-                                    Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project or an addon, whichever
-                                    attach.scope says. All of it stays as it is until the template's remove-target step runs.
+                                    Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project, an addon or a cluster,
+                                    whichever attach.scope says. All of it stays as it is until the template's remove-target step runs.
 
                                     A component leaves a cluster when the Application is deleted, no longer has the component, no longer places it there, or
                                     has it as a type nothing migrates it to. Its Operation runs in that cluster, against the component as it last was there.
@@ -882,6 +900,9 @@ spec:
                                     an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
                                     annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
                                     until only one does.
+
+                                    A cluster is one whose SpokeCluster is deleted, whether the cluster itself is destroyed or only leaves the hub. One that
+                                    the hub never reached waits for nothing.
                                   properties:
                                     addon:
                                       description: Addon is the name of the addon
@@ -899,11 +920,13 @@ spec:
                                     rule: duration(self) > duration('0s')
                                 upgrade:
                                   description: |-
-                                    Upgrade is the move of an addon, or of a Tenant's blueprint, to a later version, whichever attach.scope says. The version
-                                    that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
+                                    Upgrade is the move of an addon, or of the blueprint of a Tenant or a cluster, to a later version, whichever attach.scope
+                                    says. The version that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
 
                                     Each Tenant that follows the blueprint has an Operation of its own, after that of the Tenant above it. Its first
-                                    blueprint, an earlier version and another blueprint wait for nothing.
+                                    blueprint, an earlier version and another blueprint wait for nothing. The same goes for each cluster on a
+                                    ClusterBlueprint, when its turn comes in a rollout or when somebody changes the version it is pinned to. A rollout takes
+                                    an Operation that fails as a failure of that cluster.
                                   properties:
                                     addon:
                                       description: Addon is the name of the addon
@@ -911,9 +934,9 @@ spec:
                                       minLength: 1
                                       type: string
                                     blueprint:
-                                      description: Blueprint is the name of the TenantBlueprint
-                                        whose upgrade it is, in each Tenant that follows
-                                        it. Scope Tenant only.
+                                      description: |-
+                                        Blueprint is the name of the TenantBlueprint whose upgrade it is, in each Tenant that follows it, or of the
+                                        ClusterBlueprint, in each cluster that is on it. Scope Tenant or Cluster only.
                                       minLength: 1
                                       type: string
                                     from:
@@ -1041,20 +1064,22 @@ spec:
                           - message: hook.remove of scope Component needs allowedComponentTypes
                             rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
                               != ''Component'' || has(self.allowedComponentTypes)'
-                          - message: hook.upgrade goes with scope Addon or Tenant
+                          - message: hook.upgrade goes with scope Addon, Tenant or
+                              Cluster
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
-                              in [''Addon'', ''Tenant'']'
+                              in [''Addon'', ''Tenant'', ''Cluster'']'
                           - message: hook.upgrade.addon goes with scope Addon, and
                               is required there
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
                               == ''Addon'') == has(self.hook.upgrade.addon)'
-                          - message: hook.upgrade.blueprint goes with scope Tenant,
-                              and is required there
+                          - message: hook.upgrade.blueprint goes with scope Tenant
+                              or Cluster, and is required there
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
-                              == ''Tenant'') == has(self.hook.upgrade.blueprint)'
+                              in [''Tenant'', ''Cluster'']) == has(self.hook.upgrade.blueprint)'
                           - message: hook.upgrade.namespace goes with scope Tenant
+                              or Cluster
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__)
-                              || self.scope == ''Tenant'''
+                              || self.scope in [''Tenant'', ''Cluster'']'
                           - message: hook.remove.addon goes with scope Addon, and
                               is required there
                             rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
@@ -1996,8 +2021,8 @@ spec:
                                 type: string
                               remove:
                                 description: |-
-                                  Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project or an addon, whichever
-                                  attach.scope says. All of it stays as it is until the template's remove-target step runs.
+                                  Remove is the removal of a component from a cluster, or of an Application, a Tenant, a Project, an addon or a cluster,
+                                  whichever attach.scope says. All of it stays as it is until the template's remove-target step runs.
 
                                   A component leaves a cluster when the Application is deleted, no longer has the component, no longer places it there, or
                                   has it as a type nothing migrates it to. Its Operation runs in that cluster, against the component as it last was there.
@@ -2008,6 +2033,9 @@ spec:
                                   an Application whose namespace goes is part of whatever took the namespace. An Application is one that selector,
                                   annotations and requiredComponentTypes match, outside vela-system, and one that more than one template matches is held
                                   until only one does.
+
+                                  A cluster is one whose SpokeCluster is deleted, whether the cluster itself is destroyed or only leaves the hub. One that
+                                  the hub never reached waits for nothing.
                                 properties:
                                   addon:
                                     description: Addon is the name of the addon whose
@@ -2025,11 +2053,13 @@ spec:
                                   rule: duration(self) > duration('0s')
                               upgrade:
                                 description: |-
-                                  Upgrade is the move of an addon, or of a Tenant's blueprint, to a later version, whichever attach.scope says. The version
-                                  that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
+                                  Upgrade is the move of an addon, or of the blueprint of a Tenant or a cluster, to a later version, whichever attach.scope
+                                  says. The version that is there stays as it is, an addon's definitions too, until the template's upgrade-target step runs.
 
                                   Each Tenant that follows the blueprint has an Operation of its own, after that of the Tenant above it. Its first
-                                  blueprint, an earlier version and another blueprint wait for nothing.
+                                  blueprint, an earlier version and another blueprint wait for nothing. The same goes for each cluster on a
+                                  ClusterBlueprint, when its turn comes in a rollout or when somebody changes the version it is pinned to. A rollout takes
+                                  an Operation that fails as a failure of that cluster.
                                 properties:
                                   addon:
                                     description: Addon is the name of the addon whose
@@ -2037,9 +2067,9 @@ spec:
                                     minLength: 1
                                     type: string
                                   blueprint:
-                                    description: Blueprint is the name of the TenantBlueprint
-                                      whose upgrade it is, in each Tenant that follows
-                                      it. Scope Tenant only.
+                                    description: |-
+                                      Blueprint is the name of the TenantBlueprint whose upgrade it is, in each Tenant that follows it, or of the
+                                      ClusterBlueprint, in each cluster that is on it. Scope Tenant or Cluster only.
                                     minLength: 1
                                     type: string
                                   from:
@@ -2167,20 +2197,21 @@ spec:
                         - message: hook.remove of scope Component needs allowedComponentTypes
                           rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
                             != ''Component'' || has(self.allowedComponentTypes)'
-                        - message: hook.upgrade goes with scope Addon or Tenant
+                        - message: hook.upgrade goes with scope Addon, Tenant or Cluster
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
-                            in [''Addon'', ''Tenant'']'
+                            in [''Addon'', ''Tenant'', ''Cluster'']'
                         - message: hook.upgrade.addon goes with scope Addon, and is
                             required there
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
                             == ''Addon'') == has(self.hook.upgrade.addon)'
-                        - message: hook.upgrade.blueprint goes with scope Tenant,
-                            and is required there
+                        - message: hook.upgrade.blueprint goes with scope Tenant or
+                            Cluster, and is required there
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
-                            == ''Tenant'') == has(self.hook.upgrade.blueprint)'
-                        - message: hook.upgrade.namespace goes with scope Tenant
+                            in [''Tenant'', ''Cluster'']) == has(self.hook.upgrade.blueprint)'
+                        - message: hook.upgrade.namespace goes with scope Tenant or
+                            Cluster
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__)
-                            || self.scope == ''Tenant'''
+                            || self.scope in [''Tenant'', ''Cluster'']'
                         - message: hook.remove.addon goes with scope Addon, and is
                             required there
                           rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope

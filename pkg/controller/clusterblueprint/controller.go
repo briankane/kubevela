@@ -40,6 +40,7 @@ import (
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/tools/record"
 	"k8s.io/klog/v2"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -161,8 +162,11 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 		}
 		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, Finalizer, controllerutil.RemoveFinalizer))
 	}
-	if r.Operations && shared == nil && !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer) {
-		if err := r.finalizer(ctx, sc, v1beta1.SpokeClusterRemovalFinalizer, controllerutil.AddFinalizer); err != nil {
+	if shared == nil {
+		if err := r.mayHold(ctx, sc); err != nil {
+			return reconcile.Result{}, client.IgnoreNotFound(err)
+		}
+		if err := r.endUpgrades(ctx, sc); err != nil {
 			return reconcile.Result{}, client.IgnoreNotFound(err)
 		}
 	}
@@ -319,6 +323,14 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 				stays(sc, next, v1beta1.SpokeDegraded, "not updated to "+revision+", which needs a new cluster: "+why)
 				return r.unmoved(ctx, sc, next, 0)
 			}
+			if why, err = r.holdUpgrade(ctx, sc, revision); err != nil {
+				return reconcile.Result{}, client.IgnoreNotFound(err)
+			}
+			if why != "" {
+				next.Requirements = all
+				stays(sc, next, v1beta1.SpokeProgressing, "waiting to receive "+revision+": "+why)
+				return r.unmoved(ctx, sc, next, retry)
+			}
 		}
 	}
 	pass, err := r.Deliverer.Open(ctx, sc)
@@ -345,11 +357,15 @@ func (r *Reconciler) reconcile(ctx context.Context, req reconcile.Request) (reco
 			return reconcile.Result{}, err
 		}
 		next.AssignedBlueprint, next.DispatchedRevision, next.Health, next.Planes, next.Requirements, next.Shared = nil, "", nil, nil, nil, nil
+		next.DispatchedAt = nil
 		next.NeedsReplacement = ""
 		if err := r.write(ctx, sc, next); err != nil {
 			return reconcile.Result{}, err
 		}
 		return reconcile.Result{}, client.IgnoreNotFound(r.finalizer(ctx, sc, Finalizer, controllerutil.RemoveFinalizer))
+	}
+	if next.DispatchedRevision != revision {
+		next.DispatchedAt = ptr.To(metav1.Now().Rfc3339Copy())
 	}
 	next.DispatchedRevision, next.Planes = revision, slices.Concat(statuses, leaving)
 	next.Health = health(statuses, healthy)
@@ -686,7 +702,7 @@ func changedSince(sc *v1beta1.SpokeCluster) bool {
 func (r *Reconciler) write(ctx context.Context, sc *v1beta1.SpokeCluster, next *v1beta1.SpokeClusterStatus) error {
 	was := sc.DeepCopy()
 	sc.Status.AssignedBlueprint, sc.Status.DispatchedRevision, sc.Status.Health = next.AssignedBlueprint, next.DispatchedRevision, next.Health
-	sc.Status.NeedsReplacement = next.NeedsReplacement
+	sc.Status.NeedsReplacement, sc.Status.DispatchedAt = next.NeedsReplacement, next.DispatchedAt
 	sc.Status.Planes, sc.Status.Requirements, sc.Status.Shared = withRuns(next.Planes, was.Status.Planes), next.Requirements, next.Shared
 	waitedFor := sc.Status.Rollout != nil && sc.Status.Rollout.MovedAt != nil && next.Health != nil && next.Health.Status != v1beta1.SpokeHealthy
 	waitedFor = waitedFor || changedSince(was)
@@ -785,7 +801,7 @@ func merge(into, was, say *v1beta1.SpokeClusterStatus) {
 	if !equality.Semantic.DeepEqual(was.AssignedBlueprint, say.AssignedBlueprint) {
 		into.AssignedBlueprint = say.AssignedBlueprint
 	}
-	into.DispatchedRevision, into.Health, into.Planes = say.DispatchedRevision, say.Health, say.Planes
+	into.DispatchedRevision, into.DispatchedAt, into.Health, into.Planes = say.DispatchedRevision, say.DispatchedAt, say.Health, say.Planes
 	into.Requirements, into.Shared = say.Requirements, say.Shared
 }
 
@@ -896,7 +912,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			CreateFunc: func(event.CreateEvent) bool { return false }, UpdateFunc: func(event.UpdateEvent) bool { return false },
 			GenericFunc: func(event.GenericEvent) bool { return false }}))
 	if r.Operations && !r.Shared {
-		b = b.Watches(&v2alpha1.Operation{}, handler.EnqueueRequestsFromMapFunc(removedCluster))
+		b = b.Watches(&v2alpha1.Operation{}, handler.EnqueueRequestsFromMapFunc(changedCluster)).
+			Watches(&v1beta1.ClusterRollout{}, handler.EnqueueRequestsFromMapFunc(rolledOut), builder.WithPredicates(ends)).
+			Watches(&v2alpha1.OperationTemplate{}, handler.EnqueueRequestsFromMapFunc(r.heldBy))
 	}
 	return b.Complete(r)
 }

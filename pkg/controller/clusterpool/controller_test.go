@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -246,6 +247,13 @@ func (w *world) turn(n int) {
 		for _, sc := range w.spokes() {
 			live[sc.Name] = true
 			if sc.DeletionTimestamp != nil && len(sc.Finalizers) > 0 {
+				if slices.Contains(sc.Finalizers, v1beta1.SpokeClusterRemovalFinalizer) {
+					sc.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeDegraded, Message: "deletion blocked: waits for Operation infra/export"}
+					require.NoError(w, w.Status().Update(ctx, &sc))
+					// It stays connected, so its record follows it.
+					require.NoError(w, w.Update(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: sc.Name, Labels: sc.Labels}}))
+					continue
+				}
 				// It is seen going once before it is gone.
 				if sc.Status.Health != nil && sc.Status.Health.Message == "deleting: plane cluster" {
 					sc.Finalizers = nil
@@ -942,6 +950,24 @@ func TestAMemberThatIsDeletedIsDrained(t *testing.T) {
 		w.turn(1)
 	}
 	require.Fail(t, "it is never drained")
+}
+
+// A member whose deletion an Operation holds is gone to the pool, which says what it waits for.
+func TestAMemberWhoseDeletionIsHeldIsReplaced(t *testing.T) {
+	w := newWorld(t, nil)
+	w.turn(8)
+	gone, had := w.spokes()[0].Name, len(w.spokes())
+	sc := w.spoke(gone)
+	sc.Finalizers = append(sc.Finalizers, v1beta1.SpokeClusterRemovalFinalizer)
+	require.NoError(t, w.Client.Update(context.Background(), sc))
+	require.NoError(t, w.Client.Delete(context.Background(), sc))
+	w.turn(12)
+	require.Len(t, w.spokes(), had+1, "another took its place")
+	is := w.pool().Status
+	require.EqualValues(t, had, is.ReadyReplicas)
+	i := slices.IndexFunc(is.Members, func(m v1beta1.ClusterPoolMember) bool { return m.Name == gone })
+	require.Equal(t, v1beta1.PoolMemberLeaving, is.Members[i].Phase)
+	require.Equal(t, "deletion blocked: waits for Operation infra/export", is.Members[i].Message)
 }
 
 // Somebody else wrote it first, which the next look settles.
