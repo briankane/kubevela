@@ -297,7 +297,8 @@ page on the hub's own VelaUX.
 
 Each hub has 15s to answer, at most 25 are read at once, and a page waits 3s before listing slow hubs as pending. A hub
 that fails shows in one warning line ("N of M hubs could not be read in full"); the page never fails as a whole. Answers
-are cached per replica and per caller: fresh for 30s, served stale up to 60s old while reread, kept warm for 10 minutes
+are cached per replica and per caller: an answer under 30s old is served as is (a `fresh=true` read takes the cache only
+within 10s of the last good read), served stale up to 60s old while reread, kept warm for 10 minutes
 after last asked, failures remembered for 30s, bounded by `--all-hubs-cache-size` (512 MiB).
 
 ![All Hubs applications](images/portal-all-applications.png)
@@ -344,7 +345,7 @@ settings. The UI calls them Rollouts; the API says release.
 ### SCIM
 
 Each VelaUX serves SCIM 2.0 at `/scim/v2`, with its own bearer secrets (`vsc_...`, at most two live). Behind a portal
-the provider points at the portal: a hub that trusts a portal refuses to make SCIM secrets (32005; one made before it joined keeps working), and the portal's groups reach
+the provider points at the portal: a hub that trusts a portal (its `PortalTrust` has an `issuer` or a `portalKey`, whatever the server mode) refuses to make SCIM secrets (32005; one made before it joined keeps working), and the portal's groups reach
 each hub on every request in `X-VelaUX-Groups`. Group roles a hub gives are recorded as given by groups, so leaving a
 group takes them away and roles given by hand stay. Personal details beyond name, email and groups are dropped unless an
 admin keeps them field by field; on delete they are cleared by default.
@@ -466,16 +467,18 @@ in the same sense.
 | Gap | Where | Proposed fix |
 | --- | --- | --- |
 | With `--portal-required-groups` set, every portal-signed person is refused (portal SCIM groups are not consulted) | `portal_trust.go`; no test covers it | Not settled: Open question 5 |
-| The portal hides a hub for a missing group, not for a refused connector | `hub_groups.go` | Hide and refuse a hub whose connectors refuse the person, as for a missing group |
-| Error 26006 says "a service key may live at most 90 days" whatever `--service-key-lifetime` is | `bcode/026_service_key.go` | The message names the lifetime in force |
-| Personal and service keys can't reach `/service_keys/self/rotate` (no permission filter on the route) | `service_key.go`; no test covers it | Every kind of key may rotate itself there |
-| A definition release applies on a hub without `EnableRollouts`: `PUT /api/v1/definitions/{name}` is ungated | `release.go` | A release's definition apply is refused where `EnableRollouts` is off, as release installs are |
-| The running guard on a release is per replica, so two replicas can move one release at once | `release.go` | One move of a release at a time across replicas, held by a lease as watches and SCIM writes are |
+| The portal hides a hub for a missing group, not for a refused connector | `hub_groups.go` | Hide and refuse a hub whose connectors refuse the person, as for a missing group. The data is there: `checkTrust` reads `PortalTrust.allowedConnectors` from `GET /service_keys/self/trust` and would keep it beside `requiredGroups`; the person's connector is the portal's `User.SignIn` (`sso:<connector>`, or `password` as `local`). The portal refuses with 403, 26018, as `ClosedTo` does for groups, its message `<alias> does not take sign-ins from the login provider you used`, the connectors only in the log (proposed, not agreed) |
+| Error 26006 says "a service key may live at most 90 days" whatever `--service-key-lifetime` is | `bcode/026_service_key.go` | The message names the lifetime in force: "a service key may live at most <lifetime> here; rotate it before then" (design.md section 2 rule 15) |
+| Personal and service keys can't reach `/service_keys/self/rotate` (no permission filter on the route) | `service_key.go`; no test covers it | Every kind of key may rotate itself there: the handler passes the key limit once it has found the caller's key; the golden lines stay `signed-in` (design.md section 2 rule 16) |
+| A definition release applies on a hub without `EnableRollouts`: `PUT /api/v1/definitions/{name}` is ungated | `release.go` | The route takes `rolloutsGate`, so such a hub answers 404, 27033, as release installs do; the golden is unchanged (design.md section 9 rule 12) |
+| The running guard on a release is per replica, so two replicas can move one release at once | `release.go` | A store-row lease `release-<id>` held for each move, 10 minutes, no wait; a held one answers 409, 27035 "another VelaUX replica is moving this release; try again shortly" (design.md section 9 rule 11) |
+| A definition release's `version` and the All Hubs version of the same definition can differ: staging hashes the spec as given, All Hubs the hub's typed re-marshal | `release.go` | Staging round-trips the spec through the kind's typed `v1beta1` spec before hashing; the spec stored and sent stays as given (reference.md section 2.8) |
+| A person whose email changes at the IdP becomes a new user with no roles on each hub; the old one is left behind | `portal_trust.go` (`userByEmail`) | Not settled: Open question 6 |
 | Plugin logos load from the root, not under `/hubs/<hub>` | `plugin-card`, `AppRootPage` | Logos go through `hubPath()` |
 | The Permission Sets menu is missing on the portal, though its API is served | `MenuService.tsx` | The menu has `portal: 'also'` |
 | Webhook and Dex URLs on hub pages are built from the browser's address | `TriggerList`, `PlatformSetting` | Not settled: Open question 1 |
-| The picker shows no reachability badge | `HubPicker` | The picker shows each hub's reachability, as the portal home does |
-| Removing a hub on the portal deletes the portal's key Secret but leaves the key on the hub, where it works until it expires or is revoked there | `hub.go` | Removing a hub also revokes its portal key on the hub, or the UI says to revoke it there |
+| The picker shows no reachability badge | `HubPicker` | The picker shows each hub's reachability, as the portal home does (build.md, Known UI gaps) |
+| Removing a hub on the portal deletes the portal's key Secret but leaves the key on the hub, where it works until it expires or is revoked there | `hub.go` | The UI says to revoke it there: the remove confirm already ends "revoke the key there too"; the `Hub removed` toast becomes `Hub removed. Revoke its key on the hub: Service Keys.` (proposed, not agreed). The portal can't revoke it: a portal key reaches only the four `keyOnly` routes as itself, and `DELETE /api/v1/service_keys/{id}` needs a hub user with `serviceKey:delete`. A self-revoke route (`DELETE /api/v1/service_keys/self`, `keyOnly`, golden `signed-in`) would let it; proposed, not agreed |
 | The chart's `dbType` takes `mysql`, but `Validate` refuses any datastore type but `kubeapi`, `mongodb` and `postgres`, so a MySQL install never starts | `pkg/server/config/config.go` | `Validate` takes `mysql`, which the server already opens |
 
 ## Open questions
@@ -487,6 +490,8 @@ in the same sense.
 5. With `--portal-required-groups` set, should a hub count the SCIM groups the portal signs (`X-VelaUX-Groups`) for a
    portal-signed person, or keep counting only groups a login provider signed, and so refuse every portal-signed person?
    Today it refuses them.
+6. When a person's email changes at the IdP, should a hub carry their roles to the new `portal-<hex>` user (matching
+   by the portal's stable user ID as well as by email), or keep treating them as a newcomer, as it does today?
 
 ### Answered
 

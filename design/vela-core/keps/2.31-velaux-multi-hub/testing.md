@@ -231,6 +231,21 @@ corpus in `svc/testdata/fuzz/FuzzScimPatchGroup/`.
 The four portal token targets are in `svc/portal_token_fuzz_test.go`, the SCIM ones in `svc/scim_fuzz_test.go`, the two
 verify ones in `svc/secret_token_fuzz_test.go`.
 
+The mutants tests, and the behaviour each pins. A rebuild writes a test for each line; together they are the assertions
+the mutation tier left behind.
+
+| File | Each test pins |
+| --- | --- |
+| `svc/portal_ceiling_mutants_test.go` | A permission naming no action is not view-only. A wildcard at the top level is not viewable. |
+| `svc/portal_identity_mutants_test.go` | A token is fresh only while most of its life is left. Only a well-formed ID token names groups. The portal keeps a sign-in with either token (ID or refresh). Signing in again replaces the token sent to hubs. Forgetting a sign-in fails when its Secret can't be deleted; keeping one fails when its Secret can't be read. No identity is sent when the portal can't prove it. A user who can't be read is not treated as free of groups. An ended sign-in is not judged by its groups. A portal-signed identity is reused as the clock moves, until it is no longer fresh. A provider reply with no ID token sends no identity. A renewal keeps the old refresh token when the provider sends none, and the new one when it does. A renewal that can't be kept is not sent. The portal renews with the login provider it is configured with. |
+| `svc/portal_trust_mutants_test.go` | A person's identity naming a job is refused. A job account that is no longer a service account is refused. A role with a permission the hub can't read is held to the view ceiling. A sign-in is refused while the provider can't be reached. A portal limit is taken only while current and only as a limit; a portal identity only while current and only as an identity. A key limit that can't be checked is refused. A valid user name has 2 to `datastore.PrimaryKeyMaxLength` characters (`ab` passes, `a` and `A!` fail). A portal service account made by another call is found; one is refused when the store fails. Everyone the portal sends gets a name; nobody is made when the store fails. A portal user is found whatever the case of their email. A newcomer made by another call is found, and no one else. A portal visitor leaves the hub's admin setup open; a portal visitor made admin closes it. |
+| `svc/scim_secret_mutants_test.go` | A hub that can't read its portal trust makes no SCIM secret. A hub trusting only a login provider (an issuer, no portal key) is behind a portal. No secret is made or listed when the store fails, and one is refused when the store can't read it. A secret with no ID is invalid. A new caller address is recorded at once. |
+| `svc/scim_users_mutants_test.go` | A filter value may hold an escaped quote. The email sign-in matches is the primary one. A provisioned user joins the default projects; a user not provisioned joins none. A replaced user keeps an email. A PATCH with no path applies every attribute. The last admin is not deleted. |
+| `svc/service_key_mutants_test.go` | No personal key is made when the hub can't say keys are on. A new caller address is recorded at once. |
+| `svc/user_id_mutants_test.go` | No user ID is handed out when the store can't say it is free. A user ID is the prefix and twelve hex digits. |
+| `api/authentication_mutants_test.go` | A malformed `Authorization` header is refused even with a view token. Each refusal of a bearer token is one answer. A provider token is refused where no integration is wired. The view cookie is `Secure` only over https. A portal key posts as itself only to rotate. Every service key is refused until all its checks are wired. A portal call is background only when it says so. |
+| `api/hub_forward_mutants_test.go` | The forwarder answers with the error when it can't prove the caller, and for a hub it can't reach. Only a hub's groups refusal (26025) has the portal read the hub's groups again. |
+
 
 ## 2. Live scenarios
 
@@ -243,6 +258,10 @@ steps and what to expect, which is what a rebuilt harness must do. Counts (calls
 what the original runs found on their machines: a scenario passes when each expected statement holds, not when a count
 matches. Where an expected result rests on a Known gap, the scenario says so; a rebuild that fixes the gap expects the
 fixed behaviour there instead.
+
+No per-check list exists beyond what each scenario gives: L10's 28 checks, L14's 32, and L16's 40 and 44 are the
+original harnesses' counts over the items listed, and the original check lists did not survive. A rebuilt harness
+checks every item its scenario names, at least once each, and need not reach the same count.
 
 The cluster set-up commands, the request bodies for adding a hub by hand and for a portal key, and the stand-in issuers
 and registry (L10, L11, L17) are rebuilt from what the original runs did, not copied from their scripts. Run each once
@@ -543,7 +562,14 @@ over the run. The sign-in throttle is in L16.
    expect the user let in.
 2. Start `eu` with `--portal-required-groups=eu-access`, then `authors`. Sign in as someone outside the group. Expect
    `eu` gone from the switcher and All Hubs, a direct `/hubs/eu/...` link refused by the portal with no call to `eu`, and
-   the refusal not naming the groups.
+   the refusal not naming the groups: `EU West takes only members of certain groups, and you are in none of them`
+   (alias `EU West`). Sign in with a portal password account too: as built it is refused by `eu` whatever its SCIM
+   groups (README Known gaps, Open question 5). That stays the expected result until Open question 5 is answered; L23
+   sets no required groups, so it does not depend on it.
+3. A refused connector, with the proposed fix (README Known gaps; not agreed): as step 1 with
+   `--portal-allowed-connectors=okta-eu`, expect `eu` gone from the switcher and All Hubs for a person signed in through
+   `mock`, and a direct link refused by the portal with 403, 26018, `EU West does not take sign-ins from the login
+   provider you used`, with no call to `eu`. As built, `eu` still shows, and the hub itself refuses with 26018.
 
 ### L14. SCIM (S18, S26)
 
@@ -601,6 +627,10 @@ Attacks (44 checks):
 7. A revoked key stops at once.
 8. Sign-in attempts are throttled (429 with `Retry-After`) and a forged `X-Forwarded-For` does not reset the throttle.
 9. A join token with the wrong secret is refused; a token joins once only.
+10. Rotation, with the proposed fix (design.md section 2 rule 16; not agreed). `POST /api/v1/service_keys/self/rotate`
+    with a personal key and with a service key: each answers 200 with a new key carrying the same sets, rules, account
+    and networks, and the old key keeps working for 1h. With a session token: 401, 26001. As built, the two keys get
+    403, 26016, and only a portal key rotates.
 
 ### L17. Releases (S20 to S24)
 
@@ -635,6 +665,14 @@ on the portal's settings. Release path `canary` (`region=eu-west-1`) then `prod`
    `vela-system/portal-crate-<name>`: one component of type `crate` with properties `crate`, `version` and `registry`,
    a `take-over` policy over Applications, and the release stamps. The hub route is
    `PUT /api/v1/release_installs/crate/{definitionName}`, which needs `definition:update`.
+7. The definition gate (a Known gap; the fix is proposed, not agreed). Start `us` without `EnableRollouts` and stage a
+   definition release that reaches it. As built, `us` dry-runs and applies it like any hub. With the proposed fix
+   (design.md section 9 rule 12), expect a Won't apply conflict on `us` whose detail is "Rollouts is an experimental
+   feature that is not enabled; start VelaUX with --feature-gates=EnableRollouts=true", the row "Would fail", and
+   nothing written on `us` after acknowledging and deploying (its hub row "Failed" with the same message).
+8. Two replicas (a Known gap; the fix is proposed, not agreed). Run the portal as two replicas on one datastore and send
+   deploy to both at once. As built, both may move the release. With the proposed lease, expect one to move it and the
+   other to answer 409, 27035.
 
 ### L18. A hub goes down (S27)
 

@@ -546,10 +546,20 @@ func KeyReachesOnlyChecked(req *restful.Request, res *restful.Response, chain *r
 14. A changed per-account limit starts the bucket full; `x/time`'s `SetLimit` keeps spent
     tokens, which reads as a refusal for a raise.
 15. **Known gap:** error 26006 says "at most 90 days" whatever `--service-key-lifetime` is.
+    Proposed, not agreed: `CreateServiceKey` sets the message from `s.lifetime()`, as
+    `ErrServiceKeyExpiry.SetMessage(fmt.Sprintf("a service key may live at most %s here; rotate
+    it before then", lifetime))`, the lifetime written in whole days where it is a whole number
+    of days (`90 days`), else as a Go duration (`36h0m0s`).
 16. **Known gap:** rotation exists only as `POST /api/v1/service_keys/self/rotate`, made with
     the key itself, and that route has no permission check, so `KeyReachesOnlyChecked` refuses a
     personal or service key there with 26016. In practice only portal keys rotate. There is no
     admin rotate route and no UI action. This is read from the code; no test covers it.
+    Proposed, not agreed: the rotate handler calls `Pass()` on the key limit once it has found
+    the key the caller came with. A key may always replace itself: the new key carries the old
+    one's sets, rules, account and networks, so it reaches nothing more. The golden lines stay
+    `hub POST /api/v1/service_keys/self/rotate signed-in` and the portal's the same, since no
+    permission is checked. New tests: a personal and a service key each rotate there; a session
+    token gets 26001 (`ErrServiceKeyInvalid`).
 17. **Known gap:** bcode messages and the type say "service key" for all three kinds
     (`ServiceKey`, `vela_service_key`).
 
@@ -802,7 +812,7 @@ func (s *tokenIntegrationServiceImpl) account(ctx context.Context, rule model.To
    leave each hub trusting the portal for the issuer anyway.
 9. **Known gap:** EdDSA tokens are refused, although asymmetric.
 10. Each VelaUX holds its own integrations, so a hub may take provider tokens directly beside
-    the portal's (README Open Question 2, answered by the code).
+    the portal's (README, Open questions, Answered: "May a hub have integrations beside the portal's?").
 
 ---
 
@@ -913,7 +923,16 @@ sequenceDiagram
    A newcomer is made as `portal-<hex(HMAC-SHA256(InstallID, lower(email)))[:12]>`, with no
    roles and `ViaPortal` set. If that name belongs to someone with another email, the 24-hex
    form is used. If the add loses a race, the user the other call made for the same email is
-   taken.
+   taken. Both paths make a newcomer this way: a person proven by the IdP is a `portal-<hex>`
+   user with `ViaPortal` set and no `DexSub`, as a portal-signed one is, so neither counts as
+   the hub's first admin until given a role (rule 20). The log line is `user %q created, with
+   no roles, for %s signed in through the portal`.
+   **Known gap:** a person whose email changes at the IdP is a stranger to the hub. The new email
+   hashes to a new name, so the hub makes a second `portal-<hex>` user with no roles, and the
+   first, with its roles and project memberships, is left behind. Nothing renames or merges
+   them. The two paths can even disagree for a while: the IdP path sends the ID token's
+   `email`, the portal-signed path the portal's stored `Email`, which a portal Dex sign-in
+   (matched by email, then by `DexSub`) does not update. Not settled: README Open question 6.
 4. **Service-account copies.** `portalServiceAccount` finds or makes `{Service, FromPortal, no
    roles}` under the account's name. A hub user of that name that is not such a copy is refused
    (26020). A copy may not hold platform roles.
@@ -960,8 +979,10 @@ sequenceDiagram
      Nothing changes when the mapping declares no `platformRoles` at all;
    - **project roles** (`SyncPortalUserGroupMappings`): as the Dex sign-in sync (section
      12), except a role a group outside `SignInGroups` grants is given only where
-     `PortalProjectRoles` takes it (none by default; at `view`, only roles whose every allowing
-     permission is `list` or `detail`).
+     `PortalProjectRoles` takes it (`takesProjectRole`: none by default; at `view`, only roles
+     whose every allowing permission is `list` or `detail`; at `all`, every role, with no
+     ceiling). It replaces the roles groups gave earlier, keeps roles given by hand, and deletes a
+     project membership left with no roles.
 
    The user is saved only if groups or roles changed.
 9. **Limit.** `X-VelaUX-Limit` is verified for this key; its sets and rules go on the context,
@@ -1544,8 +1565,10 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
     hub keys) and a re-enable is refused.
 18. The datastore Namespace is its own addon component; with a Role in the same component,
     KubeVela's pre-dispatch dry run fails a fresh-cluster enable.
-19. The addon leaves `hubKeyRenewAt`'s default to VelaUX; a CUE default with bounds
-    (`*67 | int & >=1 & <=99`) breaks `vela addon enable` with a pre-1.12 CLI.
+19. The addon leaves `hubKeyRenewAt`'s default to VelaUX: catalog `75f1eb2f` declares it as an optional
+    field with bounds and no default, `hubKeyRenewAt?: int & >=1 & <=99`, so unset passes no flag and
+    VelaUX uses 67. What breaks `vela addon enable` with a pre-1.12 CLI is a default joined to the
+    bounds (`*67 | int & >=1 & <=99`); bounds on an optional field are fine.
 20. `--hub-ca-bundle` is the CA the portal checks the hub with; the hub checks the portal with
     `--portal-ca-bundle`, `$VELAUX_PORTAL_CA_BUNDLE`, `--portal-ca-bundle-file` or
     `--portal-ca-secret`.
@@ -1635,9 +1658,15 @@ func (h *hubServiceImpl) dueForRenewal(start, end time.Time) bool {
    It leaves the key on the hub, other replicas' in-memory entries for it (unused, since every
    read starts from the record), and All Hubs cache entries, which age out.
 5. **Health.** Every 30s, on every replica, `CheckHubs` checks all hubs in parallel. `check`
-   reads `GET /api/v1/system_info` with the key alone (10s). A reachable hub then has its key
-   renewed and its trust checked (section 6). `record` keeps `lastSeen` and the last KubeVela
-   version while a hub is down. Health lives in memory, per replica.
+   reads `GET /api/v1/system_info` with the key alone (10s). A hub is reachable only when it
+   answers exactly 200 with a body that decodes as JSON into `SystemInfoResponse` (no field is
+   required; `kubeVelaVersion` is read from `systemVersion.kubeVelaVersion`). Anything else is
+   unreachable, with the error: 401 or 403 "the hub refused the portal's service key"; any other
+   status, a 204 included, "the hub answered <status>"; a body that doesn't decode "the hub's
+   system info could not be read: ..."; a transport failure the Go error's text. A reachable
+   hub then has `lastSeen` set to the check's time, its key renewed and its trust checked
+   (section 6); an unreachable one is neither renewed nor checked, and `record` keeps its
+   `lastSeen` and last KubeVela version. Health lives in memory, per replica.
 6. **Closed hubs.** Required groups learned in the trust check mark a hub closed to users outside
    them, by the rule in step 3. `MarkClosed` sets `closed` on each hub of a list for the user;
    `ClosedTo` refuses one hub with 403 26025, the hub's alias (or name) in the message and the
@@ -1855,7 +1884,10 @@ sequenceDiagram
    of an object holding only the item's spec field from the hub's `/api/v1/definitions` list:
    whichever of `component`, `trait`, `policy`, `workflowStep` and `source` the item carries.
    An addon's version is its `version` field. The spec itself is fetched on demand. A
-   definition release's `version` is the same 7-hex ID (section 9).
+   definition release's `version` is meant to be the same 7-hex ID (section 9), but staging
+   hashes the spec as given while this hashes the hub's typed re-marshal, so they agree only
+   when the two are byte for byte the same once canonical (**Known gap**, reference.md section
+   2.8).
 8. `?stream=true` answers NDJSON, a hub per line, as hubs answer.
 9. The cache is bounded by `--all-hubs-cache-size` (512 MiB), dropping the least recently used
    entries (not the one just kept or those in flight) until under the bound; entries older than
@@ -2200,15 +2232,28 @@ func (s *releaseWatchServiceImpl) check(ctx context.Context, w *model.ReleaseWat
 7. KubeVela 1.12 pulls `oci://` addon registries over TLS only, so a hub can't install from a
    plain-HTTP OCI registry; the portal may read one only on loopback.
 8. Watches stage as a service account and never deploy; deploying is a person's decision.
-9. Install dry run needs only addon or definition detail; a definition dry run needs update,
-   since its diff shows the spec.
+9. An install dry run needs only `addon:detail` or `definition:detail`. A definition dry run
+   needs `definition:apply`, the same as the real apply (one filter, `CheckPerm("definition",
+   "apply")`, dry run or not), since its diff shows the spec. `update` implies `apply`, so a role
+   with `update` passes; a role granted `apply` alone passes too.
 10. The UI says "Rollouts"; the API, types and RBAC say "release", since an Application already
     has a canary "rollout".
 11. **Known gap:** the guard against moving one release twice at once (`running sync.Map`) is per
-    replica; two replicas can move the same release together.
+    replica; two replicas can move the same release together. Proposed, not agreed: deploy,
+    promote, stop and acknowledge hold a store-row lease named `release-<release ID>` through
+    `holdLease` (as `scim-writes` does), with a 10 minute life (a step of 50 hubs at 8 at once and
+    15s each needs under 2 minutes) and no wait: a held lease answers at once with a new
+    `ErrReleaseBusy`, 409, 27035, "another VelaUX replica is moving this release; try again
+    shortly", which also replaces the per-replica 27012 for a busy release. Staging takes no lease,
+    since it makes a new release.
 12. **Known gap:** definition releases go to `PUT /api/v1/definitions/{name}`, which has no
     `EnableRollouts` check, so a hub without the gate accepts them; only
-    `/api/v1/release_installs/*` is gated.
+    `/api/v1/release_installs/*` is gated. Proposed, not agreed: that route takes the same
+    `rolloutsGate` filter after `authCheckFilter`, so such a hub answers 404, 27033, "Rollouts is
+    an experimental feature that is not enabled; start VelaUX with
+    --feature-gates=EnableRollouts=true", and the portal shows it as a Won't apply conflict at
+    staging. Nothing else calls the route (it was added for releases), and the route golden is
+    unchanged, since it records permissions, not gates.
 13. **Known gap:** a watch stages only the newest tag above the last one; tags in between are
     skipped.
 14. **Known gap:** with every hub in a step skipped, promote moves to that step with nobody
@@ -2467,7 +2512,8 @@ hub can verify (section 5), and an install needs to set sign-in without anyone c
 Platform settings. These changes ship in the same merge, but most are outside this KEP's scope: build.md lists the
 sign-in hardening (`--sso`, `--disable-password-login`, `--public-url`, `--init-admin-secret`, the password sign-in
 switch, login set by the install) as work to leave out. They are described here because the portal's sign-in relies
-on them; build them with this KEP only where a portal or hub needs them.
+on parts of them. build.md, "Sign-in: which pieces KEP-2.31 keeps", lists each piece below as keep or leave out;
+build only the ones it keeps.
 
 ### Flow
 

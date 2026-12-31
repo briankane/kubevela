@@ -829,7 +829,14 @@ instead.
 
 **The `groups` claim.** The SCIM groups and the IdP's groups travel separately. An SSO ID token from the trusted issuer
 carries the IdP's own `groups` claim (`identityClaims.Groups`, `portal_trust.go`); `Identify` checks it against
-`PortalTrust.RequiredGroups` and keeps it as `SignInGroups` (`applyGroups`, `syncTokenGroups`). A portal-signed
+`PortalTrust.RequiredGroups` and keeps it as `SignInGroups` (`applyGroups`, `syncTokenGroups`). In
+`portal_trust.go`: `inRequiredGroups(trust, groups)` is true when `RequiredGroups` is empty or any of `groups` is in it;
+`applyGroups` runs `syncTokenGroups` once per ID token (its sha256 remembered 2h, forgotten on failure so the next call
+retries); `syncTokenGroups` sets the token's groups as `SignInGroups`, runs `syncGroups` (platform roles, step 4), saves
+the user if anything changed, then syncs project roles; `SyncPortalUserGroupMappings` (`group_mapping.go`) gives the
+project roles the group mappings name, replacing roles groups gave before, keeping roles given by hand, deleting a
+membership left with none, and skipping a role only a group outside `SignInGroups` grants unless
+`PortalProjectRoles` takes it (at `all`, every one). A portal-signed
 identity carries no groups. SCIM groups from `X-VelaUX-Groups` are taken after `Identify` and never count towards
 `RequiredGroups`: with required groups set, a portal-signed person is refused (reference.md 4.1, 26025) whatever their
 SCIM groups.

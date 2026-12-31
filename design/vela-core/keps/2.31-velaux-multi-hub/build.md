@@ -98,7 +98,7 @@ upstream master, no PR, not merged. Upstream catalog has no `addons/velaux-porta
 | Addon | What the branch carries |
 | --- | --- |
 | `addons/velaux` | The narrow role in `resources/privileges.cue` (the chart's `kubevela:ux:server` rules plus `workloaddefinitions`; Secret rules gated on `serviceTLS` or `joinLocalPortal`). New parameters: `serviceTLS`, `joinLocalPortal`, `localHubName`, `dexServer`, `dexConfigSecret`, `tokenIntegrations`, `enableImpersonation: *true`, `enableRollouts: *false`, `portal{url, hubName, hubURL, hubAlias, hubLabels, keyAllowedFrom, joinTokenSecret, hubCABundle, portalCASecret}`, `portalAllowedConnectors`, `portalRequiredGroups`, `trustedProxies`, `serviceKeyLifetime: *"2160h"`, `rateLimits`, `sso`, `disablePasswordLogin`, `publicURL`, `initAdminSecret`, `platformRoles`. Also `server.cue`, `sign-in.cue`, `token-integrations.cue` and CUE tests. |
-| `addons/velaux-portal` (new) | The Global Portal: version `v1.9.5`, `system.vela: ">=v1.9.0"`. velaux's parameters plus `localHub`, `serviceAccountName: *"kubevela-ux-portal"`, `hubKeyRenewAt` (1 to 99), `allHubsCacheSize` (MiB), `database` (never `vela-system`), `dexConfigSecret` (unset is `velaux-portal-dex-config`) and the Secret `velaux-local-hub-join`. Resources `made`, `param`, `privileges`, `server`, `sign-in`, `token-integrations`, a UI schema and tests. |
+| `addons/velaux-portal` (new) | The Global Portal: version `v1.9.5`, `system.vela: ">=v1.9.0"`. velaux's parameters plus `localHub`, `serviceAccountName: *"kubevela-ux-portal"`, `hubKeyRenewAt?: int & >=1 & <=99` (optional, no default, so VelaUX's 67 applies; design.md section 6 rule 19), `allHubsCacheSize` (MiB), `database` (never `vela-system`), `dexConfigSecret` (unset is `velaux-portal-dex-config`) and the Secret `velaux-local-hub-join`. Resources `made`, `param`, `privileges`, `server`, `sign-in`, `token-integrations`, a UI schema and tests. |
 
 The datastore namespace in both addons needs a garbage-collect `never` rule and a take-over rule, or `vela addon disable`
 deletes every record. velaux's chart and the addons must agree: `make test-chart-parity` runs
@@ -313,6 +313,25 @@ lines this section names below.
 | Repo plumbing | `.github/dependabot.yml`, `.github/workflows/back-port.yml`, `issue-commands.yml`, the codecov bump in `server-test.yml` |
 | Chinese strings | `locals/Zh/zh.json`, for every feature; keep the KEP-2.31 ones |
 
+**Sign-in: which pieces KEP-2.31 keeps.** The sign-in hardening rode in the same files as pieces the portal needs.
+Split them line by line:
+
+| Piece | Where | Keep or leave out | Why |
+| --- | --- | --- | --- |
+| The `via` claim (`CustomClaims.Via`, `SignedInVia()`), set on the request context | `model/user.go`, `api/authentication.go` | Keep | The 26013 fallback reads it, and the All Hubs cache key and background context carry it. Without it every token counts as `password`, so an SSO person whose kept sign-in ended would be signed for by the portal instead of getting 26013. |
+| `dexHandlerImpl.via`, `signInFrom`, `dexConnector` | `svc/authentication.go` | Keep | `via` makes the claim; `dexConnector` also reads the connector for the hub's connector check. |
+| `KeepLogin` (the portal keeps the IdP's tokens at sign-in, portal mode only) and `ForgetLogin` on user delete | `svc/authentication.go`, `svc/portal_identity.go`, `svc/user.go` | Keep | How the portal proves an SSO person to hubs. |
+| The 26013 fallback: an SSO session with no kept sign-in is refused, a password session is portal-signed | `svc/portal_identity.go` | Keep | Design section 5. |
+| `people()` counting `ViaPortal` users only once they hold a role | `svc/user.go` | Keep | Portal visitors must not close a hub's first-admin setup (design section 5 rule 20). |
+| `InitDefaultProjectEnvTarget` skipped on a portal | `svc/user.go` | Keep | A portal has no clusters to make a default target on. |
+| Last-admin guard: `canSignInAsAdmin`, `signInAdmins`, `keepAnAdmin`, 14020 | `svc/user.go`, `svc/scim_users.go`, `svc/scim_groups.go` | Keep, with `ssoOnly` always false | SCIM may not remove the last admin (rides along, above). With password sign-in always allowed, `canSignInAsAdmin` is "enabled and admin" and never reads `User.SignIn`. |
+| `User.SignIn` (`password` or `sso:<connector>`), its writes at sign-in, and `UserBase.signIn` | `model/user.go`, `svc/authentication.go`, `svc/user.go` | Leave out | Read only by `canSignInAsAdmin` while `ssoOnly`. The connector KEP-2.31 needs comes from the token's `sub`. The proposed connector hiding (README Known gaps) reads it; build it with that fix. |
+| `signedInAt` claim, `SignInTime`, `SessionAllowed`, `sessionCheck`, `PasswordSessionsEndedAt`, 12017 | `model/user.go`, `svc/authentication.go`, `api/authentication.go`, `bcode/012_authentication.go` | Leave out | Only ends password sessions when password sign-in is switched off. |
+| `PUT /api/v1/system_info/password_sign_in`, `SetPasswordSignIn`, `SSOOnly`, `adminPasswords`, `ssoAdminExists`, 12014, 12015 (`ErrPasswordSignInNoSSOAdmin`), 12016 (both the sign-in refusal and the `PUT /system_info` branch that leaves dex while `ssoOnly`) | `api/system_info.go`, `svc/system_info.go`, `svc/authentication.go` | Leave out | The password sign-in switch. Its two golden lines (`hub` and `portal` `PUT /api/v1/system_info/password_sign_in systemSetting:update`) go when the golden is regenerated; reference.md section 2.12 documents them only as what `764a4728` holds. |
+| `--sso`, `--disable-password-login`, `--public-url`, `LoginMode`, `applyInstallLogin`, 12018 (the login set by the install, and its `PUT /system_info` branch) | `config.go`, `svc/system_info.go` | Leave out | Nothing in KEP-2.31 needs a flag to set sign-in: the IdP path needs only the portal's login type to be dex at run time. |
+| `--init-admin-secret`, `readInitAdminSecret`, `AdminConfigured` for an SSO install, `ensureDefaultProject` for an IdP admin | `svc/user.go`, `svc/authentication.go`, `config.go` | Leave out | First-admin set-up from the install. |
+| `SystemInfo.ssoOnly`, `loginSetByInstall` | `dto/v1/types.go` | Leave out | Fields of the switch above. |
+
 A file marked (part) carries KEP-2.31 changes beside the other feature's. In such a file, KEP-2.31 is: the user on the
 request context, reads and writes as VelaUX (`AsVelaUXAdmin`, `NewServerClient`), platform definitions read as VelaUX,
 and the RBAC checks on the routes.
@@ -340,7 +359,7 @@ flowchart LR
 | 2 | Keys | `vsk_` keys of three scopes, permission sets, the key gate closed by default, the creator ceiling, machine access, last use, rate limits and call limits. Service Keys, Permission Sets and Integrations pages on a lone hub. | Unit: `service_key_test.go`, `key_sets_test.go`, `key_creator_test.go`, `key_gate_test.go`, `ratelimit_test.go`, the key fuzz targets. Live: L3 (keys on a lone hub), L12 (rate limits). |
 | 3 | Acting as a user | `PortalTrust` on the hub; a portal-scope key carrying `X-VelaUX-Identity` (IdP ID token or portal-signed Ed25519 JWS), `-Groups`, `-Limit`, `-Job`, `-Background`; `portal-<hash>` users; the portal roles ceiling; connector and group gates. | Unit: `portal_trust_test.go`, `portal_ceiling_test.go`, `hub_connectors_test.go`, `hub_required_groups_test.go`, `portal_token_fuzz_test.go`. Live: the attack checks (L16) with a hand-made portal key. |
 | 4 | Runtime API base | `hubBase()` from the address; axios base, history basename and SystemJS base all from it; `rootConfig` for sign-in; drop the per-method base. | UI: `hubBase.test.ts`. Live: the stand-in proxy spike (L4): no request leaves `/hubs/eu`. |
-| 5 | Portal mode and joining | `--mode=portal`, `InitAPIBean(mode)`, the hub registry, key Secrets, the forwarder with header stripping, 30s health, renewal by share of life, trust drift, join tokens, the hub's start-up join, local hub, serving TLS, the chart in both modes. | Unit: `hub_join_test.go`, `hub_local_test.go`, `join_wait_test.go`, `hub_forward_test.go`, `hub_health_test.go`, `portal_mode_test.go`, `pkg/chart/*`. Live: L5, L7, L8, L13, L19, L20. |
+| 5 | Portal mode and joining | `--mode=portal`, `InitAPIBean(mode)`, the hub registry, key Secrets, the forwarder with header stripping, 30s health, renewal by share of life, trust drift, join tokens, the hub's start-up join, local hub, serving TLS, the chart in both modes. | Unit: `hub_join_test.go`, `hub_local_test.go`, `join_wait_test.go`, `hub_forward_test.go`, `hub_health_test.go`, `portal_mode_test.go`, and the chart's render tests, `go test ./pkg/chart/` (`chart_test.go`, which renders `charts/velaux` with Helm's own loader and engine and needs nothing from the catalog). The parity test in the same package, `TestTheChartInstallsWhatTheAddonsDo`, needs the catalog's `velaux` and `velaux-portal` addons in `VELAUX_ADDONS_DIR` and reports SKIP without them, so it is not part of this step's proof until the catalog side is rebuilt. Live: L5, L7, L8, L13, L19, L20. |
 | 6 | Switcher | `HubPicker` in the top bar, `menuAt`, `pageMode`, `WrongMode`, `Refused`, `pageRefusal`, the portal home and Manage Hubs. | UI: `hubBase.test.ts`, `pageRefusal.test.ts`. Live: L21 (UI walk and wrong-mode pages). |
 | 7 | All Hubs | Fan-out as the user, per-replica cache keyed by everything that changes the answer, paging with a 3s wait, definitions and addons grouped by hash, NDJSON. | Unit: `all_hubs_*_test.go`, benchmarks. Live: L6 (two real hubs), L9 (50-hub fleet), L18 (hub down). |
 | 8 | Integrations and jobs | Token integrations keyed by issuer and audience, rules to accounts, installed integrations, CI jobs through the portal with hub-pinned issuers. | Unit: `token_integration_test.go`, `token_integration_installed_test.go`. Live: L10, L11. |
@@ -450,6 +469,13 @@ Rollouts (releases):
 
 ![A rollout with conflicts and a skipped hub](images/rollout-detail.png)
 
+This picture was taken before the merge, while the portal's group refusal still named the groups. At `764a4728` the
+Won't apply detail for that hub reads `EU West takes only members of certain groups, and you are in none of them`: the
+server writes it (`ClosedTo` in `hub_groups.go`, or the hub's own 26025 passed through `callAs`), stores it in the
+release, and the UI prints it. No path at `764a4728` names the groups; they are only logged. Match the text, not the
+picture. The old wording survives only as test fixtures (`utils/_test/pageRefusal.test.ts`, `api/hub_forward_test.go`),
+where it checks that the UI hides whatever a hub says.
+
 Service Keys and Portal trust on a hub:
 
 ![New access key](images/new-key.png)
@@ -485,7 +511,7 @@ empty).
 | `rootConfig` | `api/request.ts` | `{ baseURL: getDomain().APIBASE }` per call, for calls that must reach the portal from a hub page. Used by sign-in, sign-out, admin setup, `signInLoginType`, `signInDexConfig`, the picker's `GET /api/v1/hubs`, `Refused` and Cloud Shell's `GET /api/v1/hubs/{hub}`, and `GET /api/v1/hub_settings`. |
 | Router | `services/LocationService.ts` | `createBrowserHistory({ basename: hubBase() || '/' })`. |
 | Plugins | `services/PluginService.ts` | SystemJS `baseURL: hubBase() + '/public'`. Plugin menus are skipped at the portal root. |
-| Mode | `model/user.ts`, `utils/hubBase.ts` | `GET /api/v1/system_info` goes through the hub base, so a hub page records that hub's mode, experimental features and capabilities. `isPortalRoot` is `mode === 'portal' && hubBase() === ''`. No page mounts before the mode is known. |
+| Mode | `model/user.ts`, `utils/hubBase.ts` | `GET /api/v1/system_info` goes through the hub base, so a hub page records that hub's mode, experimental features and capabilities. `isPortalRoot` is `mode === 'portal' && hubBase() === ''`. `setServerMode(mode)` records the mode (`hub`, `portal` or unset) and `whenServerMode()` returns a promise that resolves to it once the server has said; the picker, header, left menu, `api/hub.ts` and the rule choices wait on it. No page mounts before the mode is known. |
 | Sign-in | `ResetLogin` | Sends the user to `/login` at the root, so sign-in always happens on the portal. Hub pages still ask the hub for its login type, Dex config and the user's permissions. |
 | Capabilities | `utils/useCapabilities.ts` (from #1003), `utils/capabilities.ts` | Read through the hub base, so a 1.10 hub hides resync and restart while a 1.12 hub beside it shows them. |
 
@@ -495,7 +521,8 @@ empty).
 - Options: "All hubs" first, then hubs grouped by the portal's group-by label (default `region`), each with its alias and
   KubeVela version. Search covers name, alias, labels and version.
 - Hubs closed to the user (required groups) are left out.
-- There is no reachability badge. "Unreachable since" shows only on the portal home cards.
+- There is no reachability badge (Known UI gap). "Unreachable since" shows only on the portal home cards. `health` is
+  in the data the picker reads, but it uses only `kubeVelaVersion`.
 - It reads `GET /api/v1/hubs` from the root and leaves out hubs marked `closed`. With no hubs, or on a lone VelaUX, it
   is not drawn.
 - Picking is a full page load (`window.location.assign`): the router, API client and plugins all read the hub from the
@@ -508,7 +535,11 @@ empty).
   | A portal page (`/`, `/all/...`, `/settings/hubs`) | Hub `b` | `/hubs/<b>` plus the hub page paired with the All Hubs page (`hubPathFromAllHubs`), or `/hubs/<b>/` |
   | The same hub, or All hubs at the root | | Nothing |
 
-  The pairs (`allHubsPages`), matched as the path or a path under it:
+  `switchHubPath` keeps only the first segment after the hub base: `/hubs/<to>/<section>`, or `/hubs/<to>/`. The pairs
+  (`allHubsPages`) are matched by `under(path, page)`: the path is the page, or starts with the page and `/`
+  (`/applicationsX` doesn't match). `allHubsPath` strips the hub base and returns the bare All Hubs page of the first
+  pair whose hub page matches, else `/`; `hubPathFromAllHubs` returns `/hubs/<to>` plus the bare hub page, else
+  `/hubs/<to>/`. Neither keeps what follows the matched page, nor the query or hash. The pairs:
 
   | All Hubs page | Hub page |
   | --- | --- |
@@ -519,6 +550,8 @@ empty).
   | `/all/addons` | `/addons` |
 
 - A hub that refuses the user shows `Refused` with "Pick another hub".
+- `hubOwnPage(url)` is the hub's URL, trailing slashes trimmed, plus the current path after `/hubs/<hub>` (or `/`). The
+  query and hash are dropped. Cloud Shell opens it with `_blank`, `noopener`.
 - Cloud Shell on a hub page offers to open the same page on the hub's own VelaUX. The footer item is hidden at the
   portal root.
 
@@ -548,17 +581,28 @@ each read hub's count, Hub labels, Refresh); `HubReadProgress`; the list; and `H
 
 - `RulesField` gets what a rule may name from `ruleChoices`: on a hub or lone VelaUX, its own `GET
   /api/v1/permission_actions` and projects. At the portal root, the union (`mergeKnown`) of its own actions and every
-  hub's `GET /hubs/<hub>/api/v1/permission_actions` (resources and actions joined, each hub's failure ignored), with
-  projects from `GET /api/v1/all/projects`. A key's rules are checked on the hubs, so the picker offers what they have.
+  hub's `GET /hubs/<hub>/api/v1/permission_actions` (each hub's failure ignored), with projects from `GET
+  /api/v1/all/projects`. `mergeKnown` unions the resources, and each resource's actions as a sorted set; `implies` is
+  not unioned: for each action the list from the last source wins, and the portal's own list comes last. A key's rules are checked on the hubs, so the picker offers what they have.
 - `PermissionPicker` nests each resource under the nearest resource its path is below, and groups the top level:
   Delivery (`project`, `sharedWorkflow`, `release`, `releaseWatch`), Platform (`cluster`, `target`, `hub`, `addon`,
   `addonRegistry`, `definition`, `defkit`, `package`, `config`, `configTemplate`, `artifactRegistry`, `cloudshell`,
   `managePlugin`, `systemSetting`), Access (`user`, `role`, `permission`, `permissionSet`, `serviceKey`,
   `tokenIntegration`), and Other. A filter ("Filter, such as workflows or clusters") keeps matching rows and their
   parents.
+- A resource's label (`labelOf`, `components/PermissionPicker/picker.ts`) is its last path segment's type, from this
+  map where it is there: `cloudshell` Cloud Shell, `defkit` DefKit, `envBinding` Environments, `managePlugin`
+  Plugins, `projectUser` Members, `query` VelaQL queries, `record` Runs. Otherwise the camelCase name is split into
+  words, lower-cased, and the last word pluralised (a consonant then `y` becomes `ies`; `s`, `x`, `ch`, `sh` take `es`;
+  anything else `s`), then the first letter capitalised: `artifactRegistry` Artifact registries, `releaseWatch` Release
+  watches, `serviceKey` Service keys, `policy` Policies, `portalTrust` Portal trusts. `environment` and `envBinding`
+  both read Environments.
 - Each resource has a level: None, Read (`list`, `detail`, `status`, `health`, where the resource has them), Write
   (Read plus `create`, `update`, `apply`), Manage (`*`), or Custom (any other set of actions). A level that grants
-  nothing, or the same as the level before, is not offered.
+  nothing, or the same as the level before, is not offered. The labels are the same for every resource. Read, Write
+  and Manage show a hint: their actions joined by commas, or `every action` for Manage. Custom shows an action select,
+  placeholder `Actions`. Projects: `Every project` or `These projects` (off with no projects). A filter matching
+  nothing shows `Nothing called that.`
 - Picked actions become one Allow rule per resource, every name `*` except `project:{projectName}`, or one resource per
   picked project. Rules the picker cannot show (a Deny, a named resource below a project, projects differing between
   rules) open in `RuleEditor` instead: Allow or Deny, resources, actions, and Add rule.
@@ -590,6 +634,11 @@ A hub refuses who is signed in when a read answers 403 with code 26018, 26020, 2
 is kept but not shown, since what a hub requires would tell an outsider how to get in. The picture's label is
 `<name> turns the ship away`, or `The harbour turns the ship away` with no name.
 
+The sign (`harbourSign`): the name trimmed and its spaces collapsed, wrapped at 18 characters a line, a word longer than
+18 split hard. Two lines or fewer show as they are. Past two, the second line is the text after the first, cut to 17
+characters and back to its last space (unless the 18th character is a space, or there is no space), trimmed, with `…`
+added. The whole name is the sign's hover title. An empty name draws no lines.
+
 **Wrong mode** (`components/WrongMode/`):
 
 | Mode | Where | Text |
@@ -608,13 +657,15 @@ are shown` (not translated), then one line per distinct error, `<error>:` and th
 <done> / <total>`, with ` (<n> failed)` when some failed. Once read, where the oldest answer is a minute old or more:
 `Hub data as of <n> min ago. Refresh reads every hub live.`
 
-**Join token** (`pages/ManageHubs/`): a dialog titled `Join token`:
+**Join token** (`pages/ManageHubs/`): a dialog titled `Join token`, where `<expiry>` is `YYYY/MM/DD HH:mm:ss` in
+the browser's local time, no zone shown (`momentDate`), and empty for Go's zero time:
 
 > One hub may join with this token, until <expiry>. It is shown only now. The hub makes its own portal access key and
 > trusts this Global Portal's key, so there is nothing else to copy.
 
-then the token with a copy button, `On the hub's cluster:` and this command, with the portal's origin and the token
-filled in:
+then the token with a copy button, `On the hub's cluster:` and this command. The token and `portal.url`
+(`window.location.origin`) are filled in; `<name>` and `https://<hub's VelaUX>` are shown literally, for the reader to
+replace:
 
 ```
 kubectl -n vela-system create secret generic velaux-join \
@@ -624,6 +675,57 @@ vela addon enable velaux \
   portal.joinTokenSecret=velaux-join \
   portal.hubName=<name> portal.hubURL=https://<hub's VelaUX>
 ```
+
+**Rollouts** (`pages/Releases/`: `State.tsx`, `Detail.tsx`, `next.ts`). Plain strings, not translated. Tones are the
+`StatusBadge` colours: healthy `#16a34a`, progressing `#2563eb`, suspended `#d97706`, unhealthy `#ea580c`, failed
+`#dc2626`, neutral `#94a3b8`. A release is blocked when its next move has conflicts to acknowledge (below).
+
+| Release state | Label | Tone |
+| --- | --- | --- |
+| `staged` | `Staged` | neutral |
+| `staged`, blocked | `Staged, conflicts` | suspended |
+| `deployed` | `On <step>` | progressing |
+| `deployed`, blocked | `On <step>, conflicts` | suspended |
+| `failed` | `Failed on <step>` | unhealthy |
+| `done` | `Done` | healthy |
+| `stopped` (or anything else) | `Stopped` | neutral |
+
+| Hub result | Before it is applied (staged) | Once applied | Tone |
+| --- | --- | --- | --- |
+| `skipped` | `Skipped`, with the reason muted | `Skipped` | neutral |
+| an error | `Would fail`, with the message | `Failed`, with the message | unhealthy |
+| `created` | `Would create` | `Created` | progressing |
+| `changed` | `Would change` | `Changed` | progressing |
+| `unchanged` | `Already the same` | `Unchanged` | healthy |
+| none yet | `Not checked` | `Not checked` | neutral |
+
+An applied hub also shows `by <user>`. A step with no hubs shows `No hub carries these labels`.
+
+| Conflict kind | Label |
+| --- | --- |
+| `drift` | `Drift` |
+| `in-flight` | `Another rollout in flight`, its hub column linking to the other release, detail `Not yet done or stopped` |
+| `wont-apply` | `Won't apply` |
+| anything else | the kind as stored |
+
+A conflict is suspended until acknowledged, then neutral, reading `Acknowledged by <who> <date>`. Step -1 shows as
+`every step`.
+
+The next move (`next.ts`), with the conflicts that block it: those not acknowledged whose step is the move's target or
+-1, the same rule the server applies.
+
+| State | Move | Button | Target step |
+| --- | --- | --- | --- |
+| `staged` | deploy | `Deploy to <first step>` | 0 |
+| `deployed` | promote | `Promote to <next step>` | the next |
+| `failed` | promote | `Retry <this step>` | the same |
+| `done`, `stopped` | none | none | |
+
+While blocked, a banner reads `<n> conflict to acknowledge before <button text, lower-cased>.`, `conflicts` for more than one (`1 conflict to
+acknowledge before deploy to canary.`). The move and Stop buttons show only when there is a next move, and need
+`release:update`. The move's confirm reads `<name> @ <version> is applied to <hubs> as you. Each hub checks your rights
+there.`; Stop's confirm is titled `Stop this rollout?` and reads `It goes no further. Hubs it was applied to keep what
+they were given.`
 
 **Keys off.** On Service Keys, while personal or service keys are off, a warning: `Personal and service access keys
 are` (or `Personal access keys are`, or `Service access keys are`) `switched off here, so they are refused, made or
@@ -650,8 +752,244 @@ until switched on here, and may change. Switching one off hides it and keeps wha
 `Rollouts`, and `Switched on; reloading` or `Switched off; reloading`. SCIM on a hub behind a portal: `This hub takes
 people and groups from its Global Portal. Point your identity provider at the portal instead.`
 
-Form labels, help text and the remaining strings of these pages are in the files named; the screenshots above show them
-in place.
+### Form text a rebuild must match
+
+`locals/En/en.json` is empty, so the English key is the text shown. Strings marked (plain) are bare JSX, never
+translated. Every table's empty text is Fusion's `No Data`. Dialog OK and Cancel come from the Dialog locale unless a
+button is named.
+
+**Manage Hubs** (`pages/ManageHubs/index.tsx`). Title `Manage Hubs`; subtitle `Each hub is a VelaUX the Global Portal
+calls with a portal access key minted on that hub, proving to it who is signed in here.`; buttons `Add Hub`, `Join
+Token`. Columns `Hub` (alias, with `/hubs/<name>` under it when there is one), `Labels`, `URL`, `CA bundle`, `Trust`,
+`Required groups`, `Key ends`, `Added`, `Actions` (`Edit`, `Remove`). Hover titles (plain): required groups `Someone
+signed in here must be in one of these groups to enter the hub`; key date `The Global Portal replaces the key before it
+ends`; Never `Made before keys had an end; mint a new key on the hub`; Not told `This hub's VelaUX is too old to say
+what it trusts`; the trust popup's heading `This hub`. Remove confirm: `Remove <alias or name>? The Global Portal stops
+serving it and forgets its key. The hub itself is untouched; revoke the key there too.` Toasts `Hub added`, `Hub
+saved`, `Hub removed`.
+
+Add Hub and Edit Hub (title `Add Hub` or `Edit Hub`):
+
+| Field | Label | Help (plain) | Placeholder | Error |
+| --- | --- | --- | --- | --- |
+| name (locked on edit) | `Name` | `Its address in the portal: /hubs/<name>` | `eu-west` | `Lowercase letters, numbers and dashes` |
+| alias | `Alias` | | `EU West` | |
+| labels (tags) | `Labels` | `key=value, such as region=eu-west-1 or env=prod. Hubs are grouped and filtered by these.` | `region=eu-west-1` | `Each label is key=value, in Kubernetes label syntax` |
+| url | `URL` | `Where the hub's VelaUX is served, with no path` | `https://velaux.eu.example.com` | `An https address with no path (http only for localhost)`, by `^(https://[^/]+\|http://(localhost\|127\.0\.0\.1\|\[::1\])(:\d+)?)/?$` |
+| key (password) | `Service key` (required only when adding) | adding `Minted on the hub, under Admin, Service Keys`; editing `Leave empty to keep the key it has` | `vsk_...` | `A service key from that hub (vsk_...)` |
+| caBundle (3 rows) | `CA bundle` | `Only if the hub's certificate isn't signed by a CA this Global Portal trusts` | `-----BEGIN CERTIFICATE-----` | |
+
+Group hubs by: a select labelled `Group hubs by`, placeholder `No grouping`, clearable and searchable, offering every
+label key the hubs hold; it needs `hub:update`; toast `Hub grouping saved`. Hubs without the key group under `No <key>`.
+
+What each hub should trust: a collapsed section titled `What each hub should trust`, shown once the trust is read. Line
+(plain): `On each hub: Admin, Service Keys, Portal trust. A hub that joins with a join token sets this itself.` Then
+`Portal key` with copy; `Login provider (issuer)` with copy, or (plain) `None: people sign in here with local accounts,
+which hubs know by the Global Portal's key`; `Portal client ID (audience)` when set. Copy button label `Copy`, toast
+`Copied`.
+
+**Rollouts page** (`pages/Releases/index.tsx`): buttons `Stage a rollout`, `Edit path` or `Set the path`; heading
+`Rollout path`; empty texts `No path yet. Rollouts need one before anything can be staged.` and `No rollouts yet.`; tabs
+`Rollouts`, `Watches`, `Registries`; columns `Rollout`, `State`, `Path`, `Staged`.
+
+Stage a rollout (`StageDialog.tsx`; plain): title `Stage a rollout`, button `Stage`; text `A whole definition, as
+kubectl would apply it. Staging checks it against every hub on the rollout path and applies nothing; CI stages the
+same way with POST /api/v1/releases.`; a file input (label `Definition file`, `.yaml,.yml,.json`) and an 18-row
+textarea with the placeholder `apiVersion: core.oam.dev/v1beta1` / `kind: TraitDefinition` / `metadata:` / `  name: ...`
+/ `spec:` / `  ...` on separate lines. Errors `That is not YAML: <message>` and `Give one definition, as kubectl would
+apply it.`
+
+Rollout path (`PathDialog.tsx`): title `Rollout path`, button `Save`; text `Every rollout goes along these steps in
+order. A hub goes in the first step whose labels it carries; a hub in none is never rolled out to.` Each step: its
+number; name input `Name, such as staging` (label `Step <n> name`); label tags `Hub labels, such as env=staging` (label
+`Step <n> hub labels`, offering every `key=value` the hubs hold); the hubs it takes, comma-joined, or `no hub`; remove
+(label `Remove step`). Button `Add step`.
+
+**Watches** (`Watches.tsx`). Bar (plain): `Each watch stages a rollout of every new version it finds. Deploying and
+promoting stay with people.`; button `Add a watch`. Columns: `Watch` (name, then `<kind> <artifact> · as <runAs>`);
+`Repository` (`<registry>/<repository>`, then `versions <range>` or `every release version`, then ` · hubs pull from
+<hubRegistry>`); `Latest staged` (version and release ID, or `nothing yet`, and `lastError`); `Checked` (date or `not
+yet`, then `every <n> min`). Row buttons `Check now`, `Stage a version`, remove (label `Remove <name>`); toast `Staged
+<version>`.
+
+Add a watch (title `Add a watch`, button `Add`; labels plain):
+
+| Label | Control |
+| --- | --- |
+| `Name` | input, `observability` |
+| `Watches` | kind select (`Addon`, `Crate`) and artifact input, `its name` |
+| `Registry` | select, `a registry`, options `<name> (<url>)`; repository input, placeholder the artifact or `repository` |
+| `Versions` | input, `every release version, or a range like ^1.4` |
+| `Hubs pull from` | input, `each hub's <kind> registry, by name` |
+| `Stages as` | select, `a service account`, options `<alias> (<name>)` |
+| `Check every` | number (min 1, default 5), then `minutes` |
+
+Stage a version: title `Stage a version of <artifact>`; text `Any version the repository holds, older ones too. It is
+staged as you.`; placeholder `1.4.2`; button `Stage`.
+
+**Registries** (`Registries.tsx`). Bar (plain): `Where rollout watches look for new versions. Each hub still pulls from
+its own registry.`; button `Add a registry`. Columns `Name`, `Address`, `Credentials` (`kept` or `none (public)`),
+remove (label `Remove <name>`); toast `Removed <name>`. Dialog `Add a registry`, button `Add`: `Name` (`ghcr`),
+`Address` (`oci://ghcr.io/acme`), `Username`, `Password or token`, checkboxes `Plain http (this machine only)` and
+`Skip TLS verification`.
+
+**Integrations** (`pages/TokenIntegrations/index.tsx`). Title `Integrations`; subtitle `Providers whose tokens machines
+sign in with, so VelaUX keeps no secret for them. Each rule says which tokens act as which service account, and what
+they may do.`; button `New Integration`. Columns `Name` (with `Set by the install` under an installed one), `Type`,
+`Issuer and audience`, `Rules` (a count), `Last token` (date and who, or `Never`), `Status` (`Enabled`, `Disabled`),
+`Actions` (`Edit`, `Enable` or `Disable`, `Delete`; an installed one shows `Changed only by the install`). Toasts
+`Saved`, `Integration deleted`; delete confirm `Delete <alias or name>? Machines signing in with its tokens are refused
+from now on.`
+
+| Type | Label | Issuer placeholder | Audience placeholder | Suggested claims | Help |
+| --- | --- | --- | --- | --- | --- |
+| `github` | `GitHub Actions` | `https://token.actions.githubusercontent.com` | `api://velaux` | repository, repository_owner, ref, environment, workflow, job_workflow_ref, sub | `A job asks GitHub for a token with this audience; give the job id-token write permission.` |
+| `okta` | `Okta` | `https://acme.okta.com/oauth2/default` | `api://velaux` | cid, sub, scp | `An API service app gets a token from this authorization server with client credentials, best with a key pair. Match on cid, the app's client ID.` |
+| `kubernetes` | `Kubernetes` | `https://kubernetes.default.svc.cluster.local` | `velaux` | sub | `A pod's projected ServiceAccount token. Match sub, such as system:serviceaccount:ci:deployer. Give the JWKS URL and CA where the issuer is not reachable from VelaUX.` |
+| `oidc` | `Other OIDC` | `https://idp.example.com` | `velaux` | sub, azp, client_id | `Any issuer that publishes its signing keys by OIDC discovery or at a JWKS URL.` |
+
+Integration dialog (`New Integration` or `Edit <alias or name>`): `Type` (radio), `Name` (`github-actions`), `Alias`
+(`GitHub Actions`), `Issuer` (help `The tokens' iss, exactly. It must be https, or plain http only on this machine.`),
+`Audience` (help `What a token's aud must hold, so a token minted for something else is never taken.`), `JWKS URL
+(optional)` (`https://127.0.0.1:6443/openid/v1/jwks`, help `Where the signing keys are, when VelaUX cannot find them by
+discovery at the issuer.`), `CA bundle (optional)` (`-----BEGIN CERTIFICATE-----`).
+
+Detail: `<issuer> audience <audience>`; an installed one reads `Set by the install: change it in the install's
+tokenIntegrations.`, otherwise a `New Rule` button. Rule columns `#`, `When the token has` (`<claim> equals|starts
+with|matches glob <value>`), `Acts as`, `May do` (the sets' labels joined by `, `, then `, and <n> rule(s) of its own`;
+on a portal also `Hubs labelled a, b` or `Every hub`), `Actions` (`Move up`, `Move down`, `Edit`, `Delete`). Note:
+`Rules are checked top to bottom and the first whose claims all match wins. A token no rule matches is refused.`
+
+Rule dialog (`New rule for <integration>` or `Edit rule for <integration>`): `When the token has all of`, rows of claim,
+operator and value (`acme/shop`) with `×`; `+ Add a claim`; ` Suggested for <type>: <claims>.`; with globs off,
+`Glob patterns are switched off here, so claims match exactly or by how they start.` `Acts as service account`
+(`Choose a service account`), help on a portal `Its roles here decide what it may do on this Global Portal, and each
+hub's admin grants it project roles there.`, on a hub `Its roles here decide what it may do.`, with none `No service
+accounts yet. Make one on the Users page, as a new user of the service account kind.` `Permission sets` (`Choose
+permission sets`, default `applications-read`), help `A job does what the account may and one of these sets, or its own
+permissions, allow, no more. A custom set must exist on each VelaUX the job reaches.` `More permissions` (the rules
+field, `Every project`). On a portal only, `Only hubs labelled` (`env=prod`), help `The token reaches only hubs carrying
+all of these. Empty is every hub.`
+
+Test a token: heading `Test a token`; textarea `Paste a token to see which rule it would match. Nothing is signed in.`;
+button `Test`. A match: `Matches rule <n> of <alias>. Acts as <account>, held to <sets and rules>.`, with ` on hubs
+labelled a, b` before the stop where the rule has labels. A refusal: `Matches rule <n>, but it would be refused. ` or
+`Would be refused. `, then the problem. Then one line per claim present among iss, sub, aud and the type's suggested
+claims: `<claim> <value as JSON>`.
+
+**Permission Sets** (`pages/PermissionSets/`). Title `Permission Sets`; subtitle `Rules defined once, granted in one
+project or in every project.`; buttons `Check Access`, `New Set`. Columns `Name` (a `Built in` badge), `Description`,
+`Rules` (the resources, then `Allow` or `Deny` and the actions), `Grants`, `Actions` (`Edit`, `Delete`). Edit dialog
+`New Permission Set` or `Edit Permission Set`: `Name`, `Alias`, `Description`, `Permissions` (help `Every grant takes a
+change here.`; the project choice reads `The project it is granted in`, with the hint `Named projects apply only where
+the set is granted in every project.`). Error `Name a set in lower case letters, digits and dashes`; toasts `Permission
+set saved`, `Permission set deleted`; delete confirm `Delete <alias or name>?`.
+
+A set's drawer (titled with its alias, button `Close`): sections `Rules` (a rule naming projects notes `Only in a grant
+to every project`) and `Grants`, button `Grant`. Grant form: radio `User`, `Group`, `Service account`; input `Group, as
+the login provider names it` or `Name`; project select `Every project` and each project; buttons `Grant`, `Cancel`.
+Grant columns `To` (`User x`, `Group x`, `Service account x`, `Key x`), `In` (`Every project` or the project),
+`Granted` (date, then `by <creator>`), `Actions` (`Revoke`). Confirm `Revoke <set> from <subject> in <project>?`;
+toasts `Granted`, `Grant revoked`.
+
+Check Access (a dialog with no footer): kind `User`, `Group`, `Service account`, `Key`; input `Key ID` or `Name`;
+project `Platform only` or a project; button `Check`. Output: for a key, `Acts as <account>, held to its permission
+sets and own rules: a call is allowed where the rules below allow it and one of its sets, or its own rules, taken
+alone, does too.`; `From`, either `Nothing applies.` or rows of a `Role` or `Set` badge, the name, and `granted
+directly`, `through group <g>` or `<platform|project> role`, sets adding `, in every project` or `, in <project>`;
+`Rules`, a table; `Held to`, `Its own rules` and each set with its rules, or `Deleted, allows nothing`.
+
+**Project Permission Sets tab** (`pages/ProjectPermissionSets/`). Title `Permission Sets`; subtitle `Permission sets
+granted in this project, and those granted in every project. A grant here carries only the set's rules on this
+project.`; button `Grant a Set`. Form: set select `Choose a permission set`, the same kind radio and name input,
+`Grant`, `Cancel`, and a preview of the rules kept in this project (`{projectName}` replaced), noting `Its rules beyond
+this project apply only in a grant to every project.` Columns `Set` (alias, the name under it), `To`, `In`, `Granted`,
+`Actions` (`Revoke`); the same revoke confirm.
+
+**Users** (`pages/Users/`). The add form's `Kind` radio, `Person` or `Service account`, only when adding; for a service
+account the password and email fields go and the help reads `A service account is for machines. It never signs in, so
+it has no password or email, and acts only through its Service Access Keys.` `Platform Roles`, help `Application
+developers should be assigned project roles instead of platform roles.` `Call limit`, help `How often this account's
+requests may come, its keys and tokens included. Each replica counts on its own.`, radio `The server's`, `Its own`, `No
+limit`; `Its own` shows `Calls a second` (default 20, at least 0.1) and `At once (burst)` (default 60, at least 1).
+
+| Badge | Hover title |
+| --- | --- |
+| `Service account, Global Portal` | `Made for the Global Portal's service account of this name. Grant it project roles to let its keys work here.` |
+| `Service account, set by the install` | `Made by the install for its token integrations. Disabling it here holds; to remove it, drop it from the install's tokenIntegrations.` |
+| `Service account` | |
+| `Provisioned` | `Managed by your identity provider over SCIM, which disables them and sets their groups.` |
+
+A group chip from SCIM gets ` SCIM` after it, titled `From SCIM`, `From SCIM and the last sign-in` or `From the last
+sign-in`. Status `Active` or `Disabled`.
+
+**Portal trust** (`pages/ServiceKeys/index.tsx`, on a hub). Heading `Portal trust`; intro (plain) `Who this hub
+believes a Global Portal is calling for. Someone signed in through the shared login provider is known by the verified
+email in their sign-in token. Someone with a local account on the Global Portal is known by a token the Global Portal
+signs, so this hub has only the Global Portal's word for who they are. A hub that joined with a join token set this
+itself; the Global Portal's Manage Hubs page shows the values.`
+
+| Field | Label | Placeholder | Help or note |
+| --- | --- | --- | --- |
+| issuer | `Login provider (issuer)` | `https://portal.example.com/dex` | |
+| audience | `Portal client ID (audience)` | `velaux` | |
+| portalKey | `Portal key` | `vQI9PHQC...` | `The Global Portal's Ed25519 public key, base64` |
+| allowNames | checkbox `Let the Global Portal name users without proving who they are (development only)` | | |
+| portalRoles | `Platform roles on the Global Portal's word`: `None`, `View only`, `All, admin included` | | Help `For users and service accounts the Global Portal signs for: their platform roles allow only this much through it, an admin's included, while their project roles count in full. Someone proven by the login provider always has all their roles here.` At view: `Through the Global Portal, platform roles only list and view definitions, clusters, targets, addons and projects, so an admin can read these but change nothing. None of them hold secrets. Anyone who takes over the Global Portal could read them as any user with a platform role, but could change nothing.` At all: `Every platform role is taken on the Global Portal's word, admin included. Anyone who takes over the Global Portal can act on this hub as any user with platform roles: read its secrets, and change or delete anything. Turn this on only if the Global Portal is as well protected as this hub.` |
+| portalProjectRoles | `Project roles from the Global Portal's groups`: `None`, `View only`, `All` | | Help `The project roles the Global Portal's groups give through this hub's group mappings. A role a group the login provider signed for gives is always taken, as are roles given by hand.` At view: `Only project roles whose permissions list and view are given, so a role that reads config values or changes anything is left out.` At all: `Anyone who takes over the Global Portal can put any user in this hub's projects, with any role its group mappings name.` |
+| allowedConnectors | `Sign-ins taken through the Global Portal` | `Everyone the Global Portal signs in` | `The Global Portal's sign-in connectors whose users this hub takes, such as okta-eu, and local for the Global Portal's own password users. Anyone else is refused before this hub keeps any record of them, and their groups are never applied. Empty takes everyone the Global Portal signs in. Service accounts and CI jobs are not affected.` |
+| requiredGroups | `Groups required through the Global Portal` | `Anyone the Global Portal signs in` | `Someone the Global Portal signs in must be in one of these login provider groups, such as eu-access. Anyone else is refused before this hub keeps any record of them, and the Global Portal leaves this hub out of what they see. The Global Portal's own password users carry no groups. Empty takes anyone. Service accounts and CI jobs are not affected.` |
+| jobIssuers | sub-heading `CI jobs through the Global Portal`; rows `https://token.actions.githubusercontent.com` and `Audience, such as velaux`, with `Remove provider`; button `Add CI provider` | | `A CI job that signs in on the Global Portal with its provider's token (GitHub Actions, GitLab) can act here as one of this hub's own service accounts, with all its roles. This hub checks the job's token itself against the providers below, so the Global Portal cannot fake who the job is; it only says which account its rules map the job to, and only the accounts below are allowed. A job from a provider not listed here acts as the Global Portal's own account of that name.` |
+| jobAccounts | `Accounts CI jobs may act as` | `Choose or type service accounts` | `The Global Portal may map a job only to one of these. Each acts with its own roles here, so grant them only what a job should do. A name this hub lacks is made here as a service account with no roles.` With none: `No service accounts yet. Type the name of the Global Portal's account to make it here with no roles, or make one on the Users page.` |
+
+Where the install sets connectors or groups, the field reads `Set by the install. Change it in the install values.`
+Button `Save`; toast `Portal trust saved`.
+
+**SCIM card** (`pages/PlatformSetting/components/Scim/`). Title `User provisioning (SCIM)`; hint `Lets your identity
+provider create, disable and group users here before they sign in`. Expiry select `Never` (the default), `90 days`, `1
+year`, and `Generate secret`, both off once two secrets are live. `SCIM endpoint`, `<origin>/scim/v2`, with `Copy`.
+Note `Give the identity provider this endpoint and a secret as its bearer token. Two secrets may work at once, so it
+can be moved to a new one before the old is revoked.`; when full, `Two secrets work already. Revoke one to make
+another.` Columns `Secret` (`vsc_<id>_…`), `State` (`Live`, `Expired`), `Created by`, `Created`, `Expires` (date or
+`Never`), `Last used` (date and address, or `Not yet`), revoke (label `Revoke`); confirm `The identity provider stops
+reaching VelaUX with this secret at once. Revoke it?` The new secret's dialog, `Copy the secret now`: `This is the only
+time the secret is shown. Only a hash of it is kept, so if it is lost, revoke it and make another.`
+
+Personal details: heading `Personal details`; text `VelaUX always keeps a provisioned user's display name, email and
+groups. Anything more the identity provider sends is kept only where you switch it on here; the rest is dropped as it
+arrives.`; switch `Store personal details`; fields `Given name`, `Family name`, `Full name`, `Job title`, `Department`,
+each with `(<n> user)` or `(<n> users)`; `When the identity provider deletes a user`: `Keep everything`, `Clear personal
+details`, `Mask who they were`; note `A deleted user is disabled and kept, so they come back as themselves. Mask also
+hides who they were, showing their name and email as K*** T*** and k***@example.com until the provider brings them
+back.` Saving what erases asks `Erase personal details?`, `These are erased from every user as soon as you save, and
+cannot be got back:` and `<label>: <n> user(s)`. Button `Save`; toast `SCIM settings saved`.
+
+`ScimExpiryNotice` (`components/ScimExpiryNotice/`) warns before SCIM stops. It runs only for someone with
+`systemSetting:update`, not on a hub behind a portal, and checks again on the `velaux:scim-secrets-changed` event. Judged
+by the latest expiry of the live secrets: `ok` with no secrets or any that never ends; `ended` once it has passed;
+`soon` within 14 days. A dialog opens once per sign-in (localStorage `velaux.scimExpiryShown` holds the token's last 16
+characters), titled `SCIM secret ending soon` or `SCIM has stopped`, reading `SCIM's last secret ends on <date>. After
+that the identity provider can no longer add, change or remove users and groups here.` or `SCIM has stopped: its last
+secret ended on <date>, so the identity provider can no longer add, change or remove users and groups here.` (dates by
+`toLocaleString()`). With room for a secret: `Generate a new secret, paste it into the identity provider, then revoke
+the old one. Two secrets work at once, so nothing stops in between.`, an expiry select (default `90 days`), `Generate
+new secret`, `Later`; then `Copy the secret now` and `Paste it into the identity provider, then revoke the old secret in
+Platform Settings.` Without room: `Two secrets are already live. Revoke one in Platform Settings to make a new one.`
+(the settings words a link), `OK`. Every page also shows a banner, error once ended and warning when soon: the same
+text, then `Rotate it in Platform Settings` (a link to `/settings`) and `.`.
+
+**All Hubs pages.** The filter bar's search defaults to `Search by name or description`; `Hub labels` and `Hub` selects
+have the placeholder `All`.
+
+| Page | Title | Subtitle | List |
+| --- | --- | --- | --- |
+| Projects (`pages/AllHubsProjects/`) | `Projects` | `Every hub's projects, as you see them on each hub.` | Columns `Name` (a link to `/hubs/<hub>/projects/<name>/summary`), `Hub`, `Alias`, `Description`, `Create Time`, `Owner` (`alias (name)`); noun `projects` |
+| Clusters (`pages/AllHubsClusters/`) | `Clusters` | `The clusters every hub manages. Select one for its details; manage it on its hub.` | Cards: the alias or name, the name under it when it differs, chips for provider and region ID, the create time unless its year is 2900 or later, link `On its hub →`; `Empty` with none; noun `clusters` |
+| Addons (`pages/AllHubsAddons/`) | `Addons` | `Each addon enabled on a hub, with its version on every hub it is on.` | Search `Search by name`; columns `Addon`, `Enabled on`, `Across hubs`; noun `addons` |
+
+Chinese: `locals/Zh/zh.json` has entries for some of these and not others (Add Hub, Group hubs by, Portal trust, New
+Integration, Check Access, Call limit and the All Hubs labels among those without). A rebuild keeps the entries
+`764a4728` has and may add the rest.
 
 ### Known UI gaps
 
@@ -661,7 +999,8 @@ in place.
 | Permission Sets missing on the portal | The portal serves every `/api/v1/permission_sets` route, but the menu has no `portal` key, so `/permission-sets` at the portal root shows "This page belongs to a hub". Portal sets are chosen only from the Service Keys and Integrations forms. |
 | Webhook and Dex URLs from `window.location` | The trigger webhook URL is built from the browser's host with no `/hubs/<hub>`, and the portal has no webhook route. The Dex issuer default in platform settings is built the same way. They need the hub's own address from the registry. The SCIM endpoint is built the same way, harmless since a hub behind a portal refuses SCIM secrets. |
 | Rollouts and releases | The menu, page title and tab say Rollouts. The route (`/all/releases`), the API and the server say releases. |
-| A down hub | Opening a hub that is down gives the forwarder's unreachable error as a toast on each call; there is no page-level stand-in. |
+| A down hub | Opening a hub that is down gives a toast on every failing call, titled with the forwarder's `the hub cannot be reached` (502, 27005, lower case, untranslated, 3s each), and no page-level stand-in. Don't copy the toasts. Proposed, not agreed: the first 27005 on a hub page shows a page in place of the content, as `Refused` does, with the harbour picture, heading `This hub can't be reached`, the text `The Global Portal can't reach <alias> just now. Its last answer was <time>.` (or `It has never answered.`) from `GET /api/v1/hubs/<hub>` `health.lastSeen`, and buttons `Try again` (reloads) and `Pick another hub` (goes to `/`); later 27005 answers on that page are not toasted. |
+| No reachability in the picker | Proposed, not agreed: each option shows a dot before the alias, green for `health.reachable`, grey while `health` is absent (`Checking`), red otherwise, with the hover `Reachable`, `Checking`, or `Unreachable since <lastSeen>` (`Never reached` with no `lastSeen`), the portal home's words. An unreachable hub stays pickable, since it may answer by the time the page loads, and then gets the down-hub page above. The data is the `GET /api/v1/hubs` the picker already reads; nothing new is fetched. |
 
 ## 5. CLI
 
