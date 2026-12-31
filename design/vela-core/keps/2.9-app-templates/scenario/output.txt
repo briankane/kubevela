@@ -1,0 +1,242 @@
+== The hub
+componentdefinition.core.oam.dev/cache-server created
+tenant.core.oam.dev/payments created
+tenant.core.oam.dev/risk created
+project.core.oam.dev/api created
+project.core.oam.dev/scoring created
+
+== The folder
+
+$ vela template lint cache
+cache 1.0.0 is ready to publish
+
+$ vela template test cache --verbose
+ok   cache/cache_test.cue:3 cache / its defaults
+ok   cache/cache_test.cue:7 cache / more memory
+ok   cache/cache_test.cue:13 cache / a size that is not offered
+3 passed, 0 failed
+
+== Publishing
+
+$ vela template publish cache --timeout 10s
+Error: cache 1.0.0 is not published: needs component cache-server >=2, and 1.4.0 is here
+(exit 1)
+
+$ vela template publish cache
+Published cache 1.0.0 from folder cache
+
+Whoever may install it uses these through it, with no grant on them:
+  component     cache-server@v1.4.0
+NAME                                     TITLE   LATEST         PUBLISHED   AGE
+applicationtemplate.core.oam.dev/cache   Cache   cache-v1.0.0   True        2s
+
+NAME                                                    VERSION   AGE
+applicationtemplaterevision.core.oam.dev/cache-v1.0.0   1.0.0     0s
+
+$ vela template publish cache
+Error: version 1.0.0 of cache is published with other content: a change needs a new version
+(exit 1)
+
+$ kubectl -n vela-system patch applicationtemplaterevision cache-v1.0.0 --type merge -p {"spec":{"version":"9.9.9"}}
+The ApplicationTemplateRevision "cache-v1.0.0" is invalid: spec: Invalid value: "object": a published version never changes: publish a new one
+(exit 1)
+
+$ kubectl create -f by-hand.json
+The applicationtemplaterevisions "cache-v9.9.9" is invalid: : ValidatingAdmissionPolicy 'kubevela-vela-core-template-versions' with binding 'kubevela-vela-core-template-versions' denied request: only KubeVela writes a template's versions, once they are checked: publish one with vela template publish
+(exit 1)
+
+== Installing, as a developer
+
+$ env KUBECONFIG=dev vela template list --project payments-api
+What can be installed in namespace payments-api
+
+NAME    VERSION   OTHER VERSIONS   CATEGORY   DESCRIPTION
+cache   1.0.0     -                database   A small in-memory cache for one application
+
+$ env KUBECONFIG=dev kubectl -n risk-scoring get templates.vela.oam.dev
+No resources found in risk-scoring namespace.
+
+$ env KUBECONFIG=dev vela template install cache -n risk-scoring --version 1.0.0 --no-input
+Error: there is no template cache that namespace risk-scoring may install: see vela template list --project risk-scoring
+(exit 1)
+
+$ env KUBECONFIG=dev kubectl create -f risk.yaml
+Error from server: error when creating "risk.yaml": admission webhook "validating.core.oam.dev.v1beta1.applications" denied the request:
+  1) "spec.template": project risk/scoring may not use template cache: no role it holds grants use of applicationtemplates vela-system.cache.
+(exit 1)
+
+$ env KUBECONFIG=dev vela template install cache -n payments-api --name sessions --set memory=3Gi --no-input
+Error: memory must be one of 64Mi, 128Mi, 256Mi
+(exit 2)
+
+$ env KUBECONFIG=dev vela template install cache -n payments-api --name sessions --set memory=128Mi --wait --timeout 3m --no-input
+Installed cache 1.0.0 as sessions in namespace payments-api
+sessions Waiting for the hub
+sessions running
+sessions Healthy
+
+What is stored:
+{
+  "parameters": {
+    "memory": "128Mi"
+  },
+  "template": {
+    "name": "cache",
+    "version": "1.0.0"
+  }
+}
+What its revision records:
+{
+  "components": [
+    {
+      "name": "sessions",
+      "properties": {
+        "memory": "128Mi"
+      },
+      "type": "cache-server@v1.4.0"
+    }
+  ],
+  "parameters": {
+    "memory": "128Mi"
+  },
+  "template": {
+    "name": "cache",
+    "version": "1.0.0"
+  }
+}
+{
+  "name": "cache",
+  "revision": "cache-v1.0.0",
+  "version": "1.0.0"
+}
+the mark for older controllers: application-templates
+
+$ env KUBECONFIG=dev kubectl -n payments-api patch applications.core.oam.dev sessions --type merge -p {"spec":{"components":[{"name":"x","type":"cache-server"}]}}
+Error from server: admission webhook "validating.core.oam.dev.v1beta1.applications" denied the request:
+  1) "spec.components": are the template's, in an Application made from one: put others in another Application.
+(exit 1)
+
+== A new version
+
+$ vela template publish cache
+Published cache 1.1.0 from folder cache
+
+Whoever may install it uses these through it, with no grant on them:
+  component     cache-server@v1.4.0
+the install stays where it is: 1.0.0
+
+$ env KUBECONFIG=dev vela template installs --project payments-api --outdated
+NAME       NAMESPACE      TEMPLATE   VERSION   NEWER   STATUS
+sessions   payments-api   cache      1.0.0     1.1.0   running
+
+$ env KUBECONFIG=dev vela template upgrade sessions -n payments-api --set connections=2000 --dry-run --no-input
+sessions would go from cache 1.0.0 to cache 1.1.0
+
+Parameters
+  + connections: 2000
+    memory: 128Mi
+
+What it makes
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        annotations:
+          oam.dev/kubevela-version: v1.13.0-next
+        labels:
+          app.oam.dev/appRevision: ""
+          app.oam.dev/component: sessions
+          app.oam.dev/name: sessions
+          app.oam.dev/namespace: payments-api
+          app.oam.dev/resourceType: WORKLOAD
+          workload.oam.dev/type: cache-server-v1.4.0
+        name: sessions
+        namespace: payments-api
+      spec:
+        selector:
+          matchLabels:
+            app.oam.dev/component: sessions
+        template:
+          metadata:
+            labels:
+              app.oam.dev/component: sessions
+          spec:
+            containers:
+            - args:
+              - --maxclients
+  -           - "1000"
+  +           - "2000"
+              - --save
+              - ""
+              image: valkey/valkey:8.1-alpine
+              name: server
+              ports:
+              - containerPort: 6379
+              resources:
+                limits:
+                  memory: 128Mi
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        annotations:
+          oam.dev/kubevela-version: v1.13.0-next
+        labels:
+          app.oam.dev/appRevision: ""
+          app.oam.dev/component: sessions
+          app.oam.dev/name: sessions
+          app.oam.dev/namespace: payments-api
+          app.oam.dev/resourceType: TRAIT
+          trait.oam.dev/resource: service
+          trait.oam.dev/type: AuxiliaryWorkload
+        name: sessions
+        namespace: payments-api
+      spec:
+        ports:
+        - port: 6379
+        selector:
+          app.oam.dev/component: sessions
+
+$ env KUBECONFIG=dev vela template upgrade sessions -n payments-api --set connections=2000 --wait --timeout 3m --no-input
+Moved sessions from cache 1.0.0 to cache 1.1.0
+sessions running
+sessions Healthy
+what runs: --maxclients 2000
+
+$ kubectl -n vela-system delete applicationtemplaterevision cache-v1.1.0
+Error from server (Forbidden): admission webhook "validating.core.oam.dev.v1alpha1.applicationtemplaterevisions" denied the request: cache-v1.1.0 is in use by payments-api/sessions: move them to another version first
+(exit 1)
+
+== Back to 1.0.0
+
+$ env KUBECONFIG=dev vela template upgrade sessions -n payments-api --version 1.0.0 --set connections=null --wait --timeout 3m --no-input
+connections is not a parameter this definition describes
+Moved sessions from cache 1.1.0 to cache 1.0.0
+sessions running
+sessions Healthy
+what runs: --maxclients 1000
+
+== A grant that is withdrawn
+tenant.core.oam.dev/payments patched
+deployment.apps "sessions" deleted from payments-api namespace
+application.core.oam.dev/sessions annotated
+what it made still comes back
+
+$ env KUBECONFIG=dev vela template upgrade sessions -n payments-api --version 1.1.0 --no-input
+Error: there is no template cache that namespace payments-api may install: see vela template list --project payments-api
+(exit 1)
+
+$ env KUBECONFIG=dev kubectl -n payments-api patch applications.core.oam.dev sessions --type merge -p {"spec":{"parameters":{"memory":"256Mi"}}}
+Error from server: admission webhook "validating.core.oam.dev.v1beta1.applications" denied the request:
+  1) "spec.template": project payments/api may not use template cache: no role it holds grants use of applicationtemplates vela-system.cache.
+(exit 1)
+tenant.core.oam.dev/payments patched
+
+== Removing it
+
+$ env KUBECONFIG=dev kubectl -n payments-api delete applications.core.oam.dev sessions
+application.core.oam.dev "sessions" deleted from payments-api namespace
+applicationtemplate.core.oam.dev "cache" deleted from vela-system namespace
+applicationtemplaterevision.core.oam.dev "cache-v1.0.0" deleted from vela-system namespace
+applicationtemplaterevision.core.oam.dev "cache-v1.1.0" deleted from vela-system namespace
+versions left:
+
+all as the KEP says

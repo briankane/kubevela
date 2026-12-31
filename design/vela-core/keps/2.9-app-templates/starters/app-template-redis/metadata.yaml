@@ -1,0 +1,12 @@
+name: redis
+version: 1.0.0
+title: Redis
+description: A Redis-compatible server for one application, as a cache or a store that keeps its data. It runs Valkey, the open source fork of Redis.
+category: database
+tags: [cache, valkey]
+icon: https://avatars.githubusercontent.com/u/164458127?v=4
+requires:
+  addons:
+    - {name: valkey, version: ">=1.0 <2"}
+  definitions:
+    - {kind: component, name: valkey/v1alpha1/cluster}

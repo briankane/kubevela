@@ -1,0 +1,12 @@
+name: postgres
+version: 1.0.0
+title: PostgreSQL
+description: A PostgreSQL database for one application, on its own or with standbys that take over if it fails. CloudNativePG runs it.
+category: database
+tags: [sql, postgresql]
+icon: https://raw.githubusercontent.com/cncf/artwork/main/projects/cloudnativepg/icon/color/cloudnativepg-icon-color.svg
+requires:
+  addons:
+    - {name: cloudnative-pg, version: ">=1.0 <2"}
+  definitions:
+    - {kind: component, name: cloudnative-pg/v1alpha1/cluster}

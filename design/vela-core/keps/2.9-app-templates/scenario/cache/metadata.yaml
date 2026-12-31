@@ -1,0 +1,10 @@
+name: cache
+version: 1.0.0
+title: Cache
+description: A small in-memory cache for one application
+category: database
+tags: [valkey, redis]
+requires:
+  vela: ">=1.13.0-0"
+  definitions:
+    - {kind: component, name: cache-server, version: ">=1.2 <2"}

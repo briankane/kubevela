@@ -1,0 +1,14 @@
+# Applied once the Tenants have their namespaces. `dev` is a developer in both projects and nothing on the hub.
+apiVersion: core.oam.dev/v1alpha1
+kind: Project
+metadata: {name: api, namespace: vela-tenant-payments}
+spec:
+  members: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: User, name: dev}, role: developer}]
+  environments: [{name: default, clusters: [local]}]
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Project
+metadata: {name: scoring, namespace: vela-tenant-risk}
+spec:
+  members: [{subject: {apiGroup: rbac.authorization.k8s.io, kind: User, name: dev}, role: developer}]
+  environments: [{name: default, clusters: [local]}]

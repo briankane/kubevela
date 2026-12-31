@@ -1,0 +1,12 @@
+name: web-service
+version: 1.0.0
+title: Web Service
+description: Your own image as a web service, with an address inside the cluster, health checks, and a public address and autoscaling where you want them.
+category: web
+tags: [http, stateless]
+requires:
+  definitions:
+    - {kind: component, name: webservice}
+    - {kind: trait, name: scaler}
+    - {kind: trait, name: hpa}
+    - {kind: trait, name: gateway}

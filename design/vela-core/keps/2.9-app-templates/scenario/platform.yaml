@@ -1,0 +1,59 @@
+# What a platform team has before it publishes: a definition with a version, and two Tenants with a project each. `payments` is
+# granted the templates of category `database` and no definitions. `risk` is granted nothing.
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata:
+  name: cache-server
+  namespace: vela-system
+  annotations: {definition.oam.dev/description: A Valkey server for one application}
+spec:
+  version: 1.4.0
+  workload: {definition: {apiVersion: apps/v1, kind: Deployment}}
+  schematic:
+    cue:
+      template: |
+        parameter: {
+        	memory:     string
+        	maxClients: *1000 | int
+        }
+        output: {
+        	apiVersion: "apps/v1"
+        	kind:       "Deployment"
+        	spec: {
+        		selector: matchLabels: "app.oam.dev/component": context.name
+        		template: {
+        			metadata: labels: "app.oam.dev/component": context.name
+        			spec: containers: [{
+        				name:  "server"
+        				image: "valkey/valkey:8.1-alpine"
+        				args: ["--maxclients", "\(parameter.maxClients)", "--save", ""]
+        				ports: [{containerPort: 6379}]
+        				resources: limits: memory: parameter.memory
+        			}]
+        		}
+        	}
+        }
+        outputs: service: {
+        	apiVersion: "v1"
+        	kind:       "Service"
+        	metadata: name: context.name
+        	spec: {
+        		selector: "app.oam.dev/component": context.name
+        		ports: [{port: 6379}]
+        	}
+        }
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: payments}
+spec:
+  deletionPolicy: Delete
+  grants: ["vela:templates:category:database"]
+  allowedDestinations: [{clusters: [local], envs: ["payments-*"]}]
+---
+apiVersion: core.oam.dev/v1alpha1
+kind: Tenant
+metadata: {name: risk}
+spec:
+  deletionPolicy: Delete
+  allowedDestinations: [{clusters: [local], envs: ["risk-*"]}]
