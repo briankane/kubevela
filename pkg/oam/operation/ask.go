@@ -128,7 +128,7 @@ func ClustersOfChange(ctx context.Context, cli client.Client, op *v2alpha1.Opera
 		if addon := op.Spec.Removal.Addon; addon != nil {
 			out = append(out, addon.Clusters...)
 		}
-		if IsLeaving(op) {
+		if IsLeaving(op) || op.Spec.Removal.Cluster != nil {
 			out = append(out, op.Spec.Clusters...)
 		}
 		if app := op.Spec.Removal.Application; app != nil {

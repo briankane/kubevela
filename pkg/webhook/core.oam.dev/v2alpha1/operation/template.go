@@ -176,7 +176,11 @@ func (v *TemplateValidator) Handle(ctx context.Context, req admission.Request) a
 	}
 	warnings = append(warnings, told...)
 	if anyAlso != "" {
-		warnings = append(warnings, fmt.Sprintf("OperationTemplate %s is for the removal of every Application too, so each one that is deleted is held until one of the two is gone or says which it is for", anyAlso))
+		every := "Application"
+		if oamoperation.Scope(&tmpl.Spec.Attach) == v2alpha1.OperationAttachScopeCluster {
+			every = "cluster"
+		}
+		warnings = append(warnings, fmt.Sprintf("OperationTemplate %s is for the removal of every %s too, so each one that is deleted is held until one of the two is gone or says which it is for", anyAlso, every))
 	}
 	if errs = append(append(errs, stepErrs...), dispatchErrs...); len(errs) > 0 {
 		return admission.Denied(errs.ToAggregate().Error())
