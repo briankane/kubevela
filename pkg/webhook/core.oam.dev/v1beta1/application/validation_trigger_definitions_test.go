@@ -99,3 +99,34 @@ func TestAActionDefinitionNeedsPermission(t *testing.T) {
 	require.Len(t, refused, 1, "one KubeVela installs is a definition like any other")
 	require.Contains(t, refused[0], `user "bob" cannot get ActionDefinition "restart-workflow"`)
 }
+
+// A trigger's source is a definition too: writing one needs get on its TriggerDefinition, as the action needs get on
+// its ActionDefinition. The engine's own resource-watcher and cronjob have no definition to check.
+func TestATriggerDefinitionNeedsPermission(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.ValidateDefinitionPermissions, true)
+	scheme := runtime.NewScheme()
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	h := &ValidatingHandler{Client: &mockSARClient{
+		Client: fake.NewClientBuilder().WithScheme(scheme).Build(),
+		allowedDefinitions: map[string]bool{
+			"actiondefinitions/vela-system/restart-workflow": true,
+			"triggerdefinitions/vela-system/secret":          true,
+		},
+	}}
+	check := func(source string) []string {
+		app := appActingWith(v1beta1.ApplicationTriggerAction{Type: "restart-workflow"})
+		app.Spec.Triggers[0].Source.Type = source
+		var out []string
+		for _, e := range h.ValidateDefinitionPermissions(context.Background(), app, requestBy("bob")) {
+			out = append(out, e.Error())
+		}
+		return out
+	}
+	require.Empty(t, check("secret"))
+	require.Empty(t, check("cronjob"), "a built-in source has no definition")
+	require.Empty(t, check("resource-watcher"), "a built-in source has no definition")
+	refused := check("helm-repository")
+	require.Len(t, refused, 1)
+	require.Contains(t, refused[0], `spec.triggers[0].source.type`)
+	require.Contains(t, refused[0], `user "bob" cannot get TriggerDefinition "helm-repository" in namespace "vela-system"`)
+}
