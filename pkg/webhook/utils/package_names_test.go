@@ -26,6 +26,7 @@ import (
 	upstreamcuex "github.com/kubevela/pkg/cue/cuex"
 	cuexruntime "github.com/kubevela/pkg/cue/cuex/runtime"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/definition/inherit"
 )
@@ -72,6 +73,29 @@ func TestATemplateNamingWhatItsPackageHasNot(t *testing.T) {
 			require.ErrorContains(t, err, tc.refused)
 		})
 	}
+}
+
+// The template already stored is warned of rather than refused, also where the definition extends another.
+func TestAStoredTemplateNamingWhatItsPackageHasNot(t *testing.T) {
+	schematic := func(template string) *common.Schematic {
+		return &common.Schematic{CUE: &common.CUE{Template: template}}
+	}
+	template := "import \"vela/kube\"\nx: kube.#Nope & {$params: {}}\n$super: properties: {}\nparameter: {}\n"
+	validate := func(stored *common.Schematic) ([]string, error) {
+		var warnings []string
+		ctx := WithStoredTemplate(context.Background(), stored, schematic(template), &warnings)
+		_, err := ValidateInheritedTemplate(ctx, "child", template, []inherit.Level{{Name: "parent", Template: "parameter: {}\noutput: {}\n"}}, inherit.Surface{Kind: "ComponentDefinition"})
+		return warnings, err
+	}
+	for name, stored := range map[string]*common.Schematic{"none": nil, "no CUE": {}, "another": schematic("output: {}")} {
+		warnings, err := validate(stored)
+		require.ErrorContains(t, err, "vela/kube has no #Nope", name)
+		require.Empty(t, warnings, name)
+	}
+	warnings, err := validate(schematic(template))
+	require.NoError(t, err)
+	require.Len(t, warnings, 1)
+	require.Contains(t, warnings[0], "vela/kube has no #Nope")
 }
 
 // A Package's names count as a built-in one's do, in every file it has. One whose names cannot be listed is not judged.

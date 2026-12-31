@@ -117,9 +117,10 @@ func CompilePolicyTemplate(ctx context.Context, scope v1beta1.PolicyScope, names
 // CompileOpenPolicyTemplate is CompilePolicyTemplate with the fields a render
 // supplies, context and parameter, opened. A template that reads context does
 // not compile on its own, so this is what its parameter declaration is read
-// from.
+// from. What the template names in its packages is for CompilePolicyTemplate to
+// check.
 func CompileOpenPolicyTemplate(ctx context.Context, scope v1beta1.PolicyScope, namespace, cueTemplate string) (cue.Value, error) {
-	return compileForValidation(ctx, policyCompiler(ctx, scope, namespace), openTemplate(cueTemplate))
+	return policyCompiler(ctx, scope, namespace).CompileStringWithOptions(ctx, openTemplate(cueTemplate), upstreamcuex.DisableResolveProviderFunctions{})
 }
 
 // policyCompiler returns the compiler a PolicyDefinition of the given scope,
@@ -250,7 +251,7 @@ func compileForValidation(ctx context.Context, compiler *upstreamcuex.Compiler, 
 	if err != nil {
 		return cue.Value{}, err
 	}
-	return val, checkPackageNames(cueTemplate, compiler.GetImports())
+	return val, checkPackageNames(ctx, cueTemplate, compiler.GetImports())
 }
 
 // validateCompiled is the check half of validateCuexTemplateWith, shared with
