@@ -88,15 +88,36 @@ func Requester(u authnv1.UserInfo) map[string]string {
 // SecretName is the Secret a session's token is bound to.
 func SecretName(session string) string { return SecretPrefix + session }
 
-// JoinGroups is the requester's groups as AnnotationGroups records them, in the order the API server reports.
-func JoinGroups(groups []string) string { return strings.Join(groups, ",") }
+// JoinedGroups is JoinGroups in CEL, of the list of strings groups, for admission to hold AnnotationGroups to.
+func JoinedGroups(groups string) string {
+	return groups + ".map(g, g.replace('%', '%25').replace(',', '%2C')).join(',')"
+}
+
+var (
+	escapeGroup   = strings.NewReplacer("%", "%25", ",", "%2C")
+	unescapeGroup = strings.NewReplacer("%25", "%", "%2C", ",")
+)
+
+// JoinGroups is the requester's groups as AnnotationGroups records them: in the order the API server reports, split by
+// commas, with a comma in a name written %2C and a percent sign %25.
+func JoinGroups(groups []string) string {
+	out := make([]string, len(groups))
+	for i, g := range groups {
+		out[i] = escapeGroup.Replace(g)
+	}
+	return strings.Join(out, ",")
+}
 
 // SplitGroups reads AnnotationGroups back.
 func SplitGroups(v string) []string {
 	if v == "" {
 		return nil
 	}
-	return strings.Split(v, ",")
+	groups := strings.Split(v, ",")
+	for i, g := range groups {
+		groups[i] = unescapeGroup.Replace(g)
+	}
+	return groups
 }
 
 // NewKey makes a key pair for one session: the public half goes in spec.publicKey.

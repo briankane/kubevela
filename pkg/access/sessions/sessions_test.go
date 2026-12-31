@@ -18,6 +18,7 @@ package sessions
 
 import (
 	"encoding/base64"
+	"slices"
 	"testing"
 )
 
@@ -49,5 +50,16 @@ func TestCredentialID(t *testing.T) {
 	}
 	if got := CredentialID("garbage"); got != "" {
 		t.Errorf("CredentialID of garbage = %q", got)
+	}
+}
+
+func TestGroupsAreReadBackAsTheyWere(t *testing.T) {
+	for _, groups := range [][]string{nil, {"devs", "system:authenticated"}, {"cn=leads,ou=payments,dc=acme", "devs"}, {"100%", "%2C", "a%2Cb,c", "%252C"}} {
+		if got := SplitGroups(JoinGroups(groups)); !slices.Equal(got, groups) {
+			t.Errorf("%q came back as %q", groups, got)
+		}
+	}
+	if got := JoinGroups([]string{"devs", "system:authenticated"}); got != "devs,system:authenticated" {
+		t.Errorf("groups with no comma are written as %q", got)
 	}
 }

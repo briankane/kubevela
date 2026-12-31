@@ -19,6 +19,7 @@ package tenancy
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -657,4 +658,92 @@ func TestTenantRoles(t *testing.T) {
 			t.Error("operator in the projects below, nothing in the Tenant namespace itself")
 		}
 	})
+}
+
+// A directory's group names, such as LDAP DNs, hold commas. Each is one group, never the groups its parts name.
+func TestAGroupNameWithCommasIsOneGroup(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	no := false
+	dn := "cn=devs,ou=payments,dc=acme"
+	e.create(
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{StandingGrants: &no}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
+			Members: []v1alpha1.Member{{Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper}, {Subject: group(dn), Role: v1alpha1.ProjectRoleOperator}}}},
+	)
+	e.reconcile()
+	now := time.Now()
+	roles, _, sess := e.sessionKit(&now)
+	for _, n := range []string{"developer", "operator"} {
+		if _, err := roles.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "payments-api", Name: n}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tok, _ := e.assume(sess, "payments-api", "eve-developer", "developer", "eve", []string{"visitors,api-devs"}, ""); tok != "" {
+		t.Error("a group named visitors,api-devs is not api-devs, whose role it opened")
+	}
+	clock, asked := now, &accessv1alpha1.AccessSession{}
+	key := client.ObjectKey{Namespace: "payments-api", Name: "eve-developer"}
+	for i := 0; i < 60 && asked.Status.Phase == ""; i++ {
+		res, err := sess.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(res.RequeueAfter)
+		_ = e.admin.Get(ctx, key, asked)
+	}
+	now = clock
+	if asked.Status.Phase != accessv1alpha1.SessionDenied || !strings.Contains(asked.Status.Message, "may not assume developer") {
+		t.Errorf("eve's session is %q: %s", asked.Status.Phase, asked.Status.Message)
+	}
+	many := []string{dn}
+	for i := range 300 {
+		many = append(many, fmt.Sprintf("cn=team-%d,ou=groups,dc=corp,dc=example,dc=com", i))
+	}
+	if tok, msg := e.assume(sess, "payments-api", "sam-operator", "operator", "sam", many, ""); tok == "" {
+		t.Errorf("somebody in 300 groups is one the policy can still read: %s", msg)
+	}
+	if tok, msg := e.assume(sess, "payments-api", "ann-operator", "operator", "ann", []string{dn, "100%,really"}, ""); tok == "" {
+		t.Errorf("the group %s may assume operator: %s", dn, msg)
+	}
+	if tok, msg := e.assume(sess, "payments-api", "bob-developer", "developer", "bob", []string{"api-devs"}, ""); tok == "" {
+		t.Errorf("and a plain name works as before: %s", msg)
+	}
+	pub, _, _ := sessions.NewKey()
+	refused(t, "groups joined with bare commas", "as the API server sees them", func() error {
+		return e.as("eve", "visitors,api-devs").Create(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", GenerateName: "bare-",
+			Annotations: map[string]string{sessions.AnnotationUser: "eve", sessions.AnnotationGroups: "visitors,api-devs,system:authenticated"}},
+			Spec: accessv1alpha1.AccessSessionSpec{Role: "developer", Duration: metav1.Duration{Duration: time.Minute}, PublicKey: pub}})
+	})
+}
+
+func TestBrokenAccessSettingsLeaveTheProjectsAlone(t *testing.T) {
+	e := start(t)
+	ctx := context.Background()
+	e.reconcile()
+	e.create(role("vela:definitions:standard"),
+		&configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "access-roles"},
+			Spec: configv1alpha1.ConfigSpec{Properties: &runtime.RawExtension{Raw: []byte(`{"defaultGrant":"vela:definitions:standard"}`)}}},
+		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Ceiling: []string{"vela:definitions:standard"}}},
+		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}})
+	e.r.Config = &velaaccess.ConfigSource{Client: e.admin}
+	e.reconcile()
+	before := e.bindings("payments-api")
+
+	var cfg configv1alpha1.Config
+	if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "access-roles"}, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Spec.Properties = &runtime.RawExtension{Raw: []byte(`{"defaultGrant":7}`)}
+	if err := e.admin.Update(ctx, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.reconcile()
+	e.r.Config = &velaaccess.ConfigSource{Client: e.admin}
+	if _, err := e.r.Reconcile(ctx, everything); err == nil || !strings.Contains(err.Error(), "access-roles") {
+		t.Errorf("after a restart the controller says the settings are broken: %v", err)
+	}
+	if got := e.bindings("payments-api"); !maps.Equal(got, before) {
+		t.Errorf("bindings went from %v to %v", before, got)
+	}
 }

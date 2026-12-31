@@ -310,9 +310,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions", cud)},
 			validations: []admissionv1.Validation{
 				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
-					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
+					annotation("object", sessions.AnnotationGroups) + " == " + sessions.JoinedGroups("request.userInfo.?groups.orValue([])") + ")",
 					Message: "a session records its requester as the API server sees them: set " + sessions.AnnotationUser + " and " +
-						sessions.AnnotationGroups + " from kubectl auth whoami, or use vela access assume"},
+						sessions.AnnotationGroups + " from kubectl auth whoami, with a comma in a group's name written %2C and a percent sign %25, or use vela access assume"},
 				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
 					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
@@ -359,9 +359,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accessapprovals", cud)},
 			validations: []admissionv1.Validation{
 				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
-					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
+					annotation("object", sessions.AnnotationGroups) + " == " + sessions.JoinedGroups("request.userInfo.?groups.orValue([])") + ")",
 					Message: "an approval records its approver as the API server sees them: set " + sessions.AnnotationUser + " and " +
-						sessions.AnnotationGroups + " from kubectl auth whoami"},
+						sessions.AnnotationGroups + " from kubectl auth whoami, with a comma in a group's name written %2C and a percent sign %25"},
 				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
 					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
