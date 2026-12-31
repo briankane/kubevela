@@ -134,7 +134,24 @@ func removeFixtures() {
 			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
 	}, 3*time.Minute).Should(Succeed())
+	freeNames("e2e-")
 	clearSpoke()
+}
+
+// freeNames deletes the namespaces of removed Tenants whose names start so, as the names are refused while they are there.
+func freeNames(prefix string) {
+	Eventually(func(g Gomega) {
+		var all corev1.NamespaceList
+		g.Expect(hub.List(ctx, &all, client.HasLabels{tenancy.LabelTenantNamespace})).Should(Succeed())
+		left := 0
+		for i := range all.Items {
+			if strings.HasPrefix(all.Items[i].Name, access.TenantNamespace(prefix)) {
+				_ = hub.Delete(ctx, &all.Items[i])
+				left++
+			}
+		}
+		g.Expect(left).Should(BeZero())
+	}, 3*time.Minute).Should(Succeed())
 }
 
 // clearSpoke removes the projects' namespaces from the spoke, which deleting them on the hub does not.

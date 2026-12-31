@@ -80,6 +80,7 @@ var _ = Describe("Applications where no project answers for them", Ordered, Cont
 		Eventually(func() bool {
 			return apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: tenant}, &v1alpha1.Tenant{}))
 		}, 2*time.Minute).Should(BeTrue())
+		freeNames(tenant)
 		for _, c := range []client.Client{hub, spoke} {
 			var all corev1.NamespaceList
 			Expect(c.List(ctx, &all)).Should(Succeed())

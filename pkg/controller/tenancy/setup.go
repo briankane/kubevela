@@ -238,6 +238,9 @@ func (r *Setup) load(ctx context.Context) (*hubState, error) {
 	for i := range tl.Items {
 		st.tenants[tl.Items[i].Name] = &tl.Items[i]
 	}
+	if _, err := withoutRetired(ctx, r.Client, st.tenants); err != nil {
+		return nil, err
+	}
 	var pl v1alpha1.ProjectList
 	if err := r.Client.List(ctx, &pl); err != nil {
 		return nil, err

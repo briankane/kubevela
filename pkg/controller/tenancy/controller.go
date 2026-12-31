@@ -100,6 +100,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	if err := r.finalize(ctx, st); err != nil {
 		return reconcile.Result{}, err
 	}
+	if err := r.holdNames(ctx, st); err != nil {
+		return reconcile.Result{}, err
+	}
 	if err := r.tenantNamespaces(ctx, st); err != nil {
 		return reconcile.Result{}, err
 	}
@@ -238,6 +241,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 type loaded struct {
 	tenants  map[string]*v1alpha1.Tenant
 	projects map[string]*v1alpha1.Project
+	// held are the Tenants named after a removed one whose name nobody has cleared. They count as absent.
+	held     map[string]*v1alpha1.Tenant
 	clusters []roles.Cluster
 	roles    map[string]rbacv1.ClusterRole
 	// accounts are the ServiceAccounts there already, of those Tenants and projects act as, by namespace and name.
@@ -286,6 +291,10 @@ func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
 	}
 	for i := range tl.Items {
 		st.tenants[tl.Items[i].Name] = &tl.Items[i]
+	}
+	var err error
+	if st.held, err = withoutRetired(ctx, r.Client, st.tenants); err != nil {
+		return nil, err
 	}
 	var pl v1alpha1.ProjectList
 	if err := r.Client.List(ctx, &pl); err != nil {
@@ -385,10 +394,16 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 				return err
 			}
 		}
-		if !waiting && t.DeletionPolicyOrDefault() == v1alpha1.DeletionPolicyDelete && t.Name != tenancy.PlatformTenant() {
-			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.TenantNamespace(t.Name)}}
-			if err := r.Client.Delete(ctx, ns); client.IgnoreNotFound(err) != nil {
+		if !waiting && t.Name != tenancy.PlatformTenant() {
+			// Marked even when it is to be deleted, which takes as long as what is in it.
+			if err := r.retireTenantNamespace(ctx, t.Name); err != nil {
 				return err
+			}
+			if t.DeletionPolicyOrDefault() == v1alpha1.DeletionPolicyDelete {
+				ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tenancy.TenantNamespace(t.Name)}}
+				if err := r.Client.Delete(ctx, ns); client.IgnoreNotFound(err) != nil {
+					return err
+				}
 			}
 		}
 		if !waiting && controllerutil.RemoveFinalizer(t, tenancy.Finalizer) {
@@ -441,6 +456,80 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 	return nil
 }
 
+// withoutRetired takes out of tenants, and returns, those whose namespace is still a removed Tenant's of the same name.
+// One with status.namespace, which only KubeVela writes, had the namespace before it was retired.
+func withoutRetired(ctx context.Context, c client.Reader, tenants map[string]*v1alpha1.Tenant) (map[string]*v1alpha1.Tenant, error) {
+	var retired corev1.NamespaceList
+	if err := c.List(ctx, &retired, client.MatchingLabels(tenancy.RetiredNamespaces().MatchLabels)); err != nil {
+		return nil, err
+	}
+	held := map[string]*v1alpha1.Tenant{}
+	for i := range retired.Items {
+		name, _ := tenancy.TenantOfNamespace(retired.Items[i].Name)
+		if t := tenants[name]; t != nil && name != tenancy.PlatformTenant() && t.Status.Namespace == "" {
+			held[name] = t
+			delete(tenants, name)
+		}
+	}
+	return held, nil
+}
+
+// holdNames says on each held Tenant why it has nothing, lets one being deleted go without touching the namespace, and
+// retires the namespace of any Tenant that went without the controller ending it.
+func (r *Reconciler) holdNames(ctx context.Context, st *loaded) error {
+	for _, name := range keys(st.held) {
+		t := st.held[name]
+		if t.DeletionTimestamp != nil {
+			ended := controllerutil.RemoveFinalizer(t, tenancy.Finalizer)
+			if controllerutil.RemoveFinalizer(t, tenancy.SetupFinalizer) || ended {
+				if err := r.Client.Update(ctx, t); client.IgnoreNotFound(err) != nil {
+					return err
+				}
+			}
+			continue
+		}
+		next := t.Status.DeepCopy()
+		next.ObservedGeneration = t.Generation
+		meta.SetStatusCondition(&next.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: "NamespaceRetired",
+			Message: tenancy.NameHeld(name), ObservedGeneration: t.Generation})
+		if !equality.Semantic.DeepEqual(&t.Status, next) {
+			t.Status = *next
+			if err := r.Client.Status().Update(ctx, t); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+	}
+	for sa := range st.accounts {
+		// The account is there only once a Tenant had the namespace, not when one was made ahead of its Tenant.
+		if sa.Name != access.TenantDefinitionAccount || !strings.HasPrefix(sa.Namespace, tenancy.TenantNamespacePrefix) {
+			continue
+		}
+		name, _ := tenancy.TenantOfNamespace(sa.Namespace)
+		if st.tenants[name] == nil && st.held[name] == nil {
+			if err := r.retireTenantNamespace(ctx, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// retireTenantNamespace marks a removed Tenant's namespace, unless a hub admin has cleared its name since.
+func (r *Reconciler) retireTenantNamespace(ctx context.Context, tenant string) error {
+	var ns corev1.Namespace
+	if err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.TenantNamespace(tenant)}, &ns); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if ns.Labels[tenancy.LabelRetired] != "" {
+		return nil
+	}
+	if ns.Labels == nil {
+		ns.Labels = map[string]string{}
+	}
+	ns.Labels[tenancy.LabelTenantNamespace], ns.Labels[tenancy.LabelRetired] = tenant, "true"
+	return client.IgnoreNotFound(r.Client.Update(ctx, &ns))
+}
+
 // tenantNamespaces makes each Tenant's own namespace, where its Projects, Tenant roles and definitions live, with
 // the vela-tenant ServiceAccount its definitions act as.
 func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
@@ -448,14 +537,19 @@ func (r *Reconciler) tenantNamespaces(ctx context.Context, st *loaded) error {
 		if st.tenants[name].DeletionTimestamp != nil || name == tenancy.PlatformTenant() {
 			continue
 		}
-		ns := tenancy.TenantNamespaceObject(name)
-		switch err := r.Client.Get(ctx, client.ObjectKeyFromObject(ns), &corev1.Namespace{}); {
+		ns, cur := tenancy.TenantNamespaceObject(name), &corev1.Namespace{}
+		switch err := r.Client.Get(ctx, client.ObjectKeyFromObject(ns), cur); {
 		case apierrors.IsNotFound(err):
 			if err := r.Client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
 				return err
 			}
 		case err != nil:
 			return err
+		case cur.Labels[tenancy.LabelRetired] != "":
+			delete(cur.Labels, tenancy.LabelRetired)
+			if err := r.Client.Update(ctx, cur); err != nil {
+				return err
+			}
 		}
 		sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: ns.Name, Name: access.TenantDefinitionAccount,
 			Labels: map[string]string{tenancy.LabelManaged: "true", tenancy.LabelTenant: name}}}
@@ -699,6 +793,9 @@ func (r *Reconciler) ensureNamespace(ctx context.Context, p *v1alpha1.Project, s
 	tenant, name := tenancy.ProjectTenant(p), tenancy.ProjectNamespace(p)
 	if tenant == "" {
 		return v1alpha1.NamespacePending, fmt.Sprintf("a Project lives in its Tenant's namespace, %s<tenant>", tenancy.TenantNamespacePrefix), nil
+	}
+	if _, ok := st.held[tenant]; ok {
+		return v1alpha1.NamespacePending, fmt.Sprintf("Tenant %s waits for a hub admin to clear its name", tenant), nil
 	}
 	if _, ok := st.tenants[tenant]; !ok {
 		return v1alpha1.NamespacePending, fmt.Sprintf("Tenant %s does not exist", tenant), nil
@@ -1271,7 +1368,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&v1alpha1.Tenant{}, all, notJustSetUp).
 		Watches(&v1alpha1.Project{}, all, notJustSetUp).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
-			if _, ok := o.GetLabels()[tenancy.LabelTenant]; ok {
+			if o.GetLabels()[tenancy.LabelTenant] != "" || o.GetLabels()[tenancy.LabelTenantNamespace] != "" {
 				return true
 			}
 			// One adopted without its labels written is a project's all the same, and selector grants follow its labels.

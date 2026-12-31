@@ -118,8 +118,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	credentialMessage := "in a role, " + sessions.AnnotationCredential + " is the credential ID the API server gives the session, and otherwise it is left out: vela access sets it"
 	tokenFor := annotation("object", corev1.ServiceAccountNameKey)
 	type spec struct {
-		name        string
-		selector    *metav1.LabelSelector
+		name     string
+		selector *metav1.LabelSelector
+		// retired judges the write against each retired namespace, as params.
+		retired     bool
 		rules       []admissionv1.NamedRuleWithOperations
 		conditions  []admissionv1.MatchCondition
 		variables   []admissionv1.Variable
@@ -133,7 +135,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules: []admissionv1.NamedRuleWithOperations{rule("", "namespaces", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "label-changed",
 				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + changed(LabelManaged) + " || " + changed(LabelProject) + " || " + changed(LabelEnvironment) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
-			validations: []admissionv1.Validation{{Expression: isController,
+			// A hub admin says a removed Tenant's name may be used again. What else they may not change stays as it was.
+			validations: []admissionv1.Validation{{Expression: isController + " || (request.operation == 'UPDATE' && object.metadata.name.startsWith('" + TenantNamespacePrefix + "') && " +
+				label("oldObject", LabelRetired) + " == 'true' && " + label("object", LabelRetired) + " == '" + NameCleared + "' && !(" + changed(LabelTenant) + " || " + changed(LabelManaged) + " || " +
+				changed(LabelProject) + " || " + changed(LabelEnvironment) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ") + ") && " + hubAdmin + ")",
 				Message: "the " + LabelTenant + ", " + LabelRetired + ", " + LabelManaged + ", " + LabelProject + " and " + LabelEnvironment + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
 		},
 		{
@@ -209,6 +214,16 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					field("oldObject", "parent") + " == null ? " + hubAdmin + " : " + canUpdate("oldObject.spec.parent") + "))",
 					Message: "moving a Tenant needs update on its old and its new parent"},
 			},
+		},
+		{
+			// A Tenant is given vela-tenant-<name> and all that is in it, so a removed one's name is refused to everybody,
+			// KubeVela's own included, until a hub admin clears it.
+			name:    "vela-tenancy-tenant-name",
+			rules:   []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", ops(admissionv1.Create))},
+			retired: true,
+			validations: []admissionv1.Validation{{Expression: "params.metadata.name != '" + TenantNamespacePrefix + "' + object.metadata.name",
+				Message:           "a removed Tenant's namespace still holds what it left: a hub admin clears its name first",
+				MessageExpression: "'" + strings.ReplaceAll(NameHeld("%s"), "%s", "' + object.metadata.name + '") + "'"}},
 		},
 		{
 			// A Tenant's admins run its people; everything it may reach is decided a level up, so no Tenant widens itself.
@@ -437,15 +452,21 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				s.validations[i].Reason = ptr.To(metav1.StatusReasonForbidden)
 			}
 		}
+		var kind *admissionv1.ParamKind
+		var ref *admissionv1.ParamRef
+		if s.retired {
+			kind = &admissionv1.ParamKind{APIVersion: "v1", Kind: "Namespace"}
+			ref = &admissionv1.ParamRef{ParameterNotFoundAction: ptr.To(admissionv1.AllowAction), Selector: RetiredNamespaces()}
+		}
 		pols = append(pols, admissionv1.ValidatingAdmissionPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
-			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,
+			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail, ParamKind: kind,
 				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules, ObjectSelector: s.selector},
 				MatchConditions:  append([]admissionv1.MatchCondition{notSystem}, s.conditions...), Variables: s.variables, Validations: s.validations},
 		})
 		binds = append(binds, admissionv1.ValidatingAdmissionPolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
-			Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: s.name,
+			Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: s.name, ParamRef: ref,
 				ValidationActions: []admissionv1.ValidationAction{admissionv1.Deny}},
 		})
 	}
