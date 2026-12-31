@@ -243,9 +243,9 @@ func TestARemovalTwoTemplatesAreFor(t *testing.T) {
 	require.Equal(t, tenancy.RemovalWaitingForOperation, reason)
 }
 
-func TestWhichClusterAnOperationRemoves(t *testing.T) {
+func TestWhichClusterAnOperationChanges(t *testing.T) {
 	op := operation.NewRemoval("export", v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "eu"}, v2alpha1.OperationRemoved{Namespace: "infra", Cluster: &v2alpha1.OperationRemovedCluster{}})
-	require.Equal(t, client.ObjectKey{Namespace: "infra", Name: "eu"}, removedCluster(context.Background(), op)[0].NamespacedName)
+	require.Equal(t, client.ObjectKey{Namespace: "infra", Name: "eu"}, changedCluster(context.Background(), op)[0].NamespacedName)
 	op.Spec.Removal.Cluster = nil
-	require.Empty(t, removedCluster(context.Background(), op))
+	require.Empty(t, changedCluster(context.Background(), op))
 }

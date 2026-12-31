@@ -432,13 +432,29 @@ spec:
                 minLength: 1
                 type: string
               upgrade:
-                description: Upgrade is the move of the target addon, or of the target
-                  Tenant's blueprint, from one version to a later one. Only KubeVela
-                  writes it.
+                description: Upgrade is the move of the target addon, or of the blueprint
+                  of the target Tenant or cluster, from one version to a later one.
+                  Only KubeVela writes it.
                 properties:
+                  cluster:
+                    description: Cluster is the cluster whose blueprint it is.
+                    properties:
+                      blueprint:
+                        description: Blueprint is the name of the ClusterBlueprint,
+                          which is in the SpokeCluster's namespace.
+                        minLength: 1
+                        type: string
+                      since:
+                        description: Since is when the cluster was first sent the
+                          version it moves from.
+                        format: date-time
+                        type: string
+                    required:
+                    - blueprint
+                    type: object
                   clusters:
-                    description: Clusters it has objects in, or that the Tenant's
-                      projects have environments on.
+                    description: Clusters it has objects in, that the Tenant's projects
+                      have environments on, or the cluster itself.
                     items:
                       type: string
                     type: array
@@ -447,13 +463,14 @@ spec:
                     minLength: 1
                     type: string
                   namespace:
-                    description: Namespace of the addon's Application, or the one
-                      the Tenant shares with its projects.
+                    description: Namespace of the addon's Application or of the SpokeCluster,
+                      or the one the Tenant shares with its projects.
                     minLength: 1
                     type: string
                   revision:
-                    description: Revision is the ApplicationRevision that installed
-                      From, or the TenantBlueprintRevision of it.
+                    description: |-
+                      Revision is the ApplicationRevision that installed From, or the TenantBlueprintRevision or ClusterBlueprintRevision
+                      of it.
                     minLength: 1
                     type: string
                   tenant:
@@ -529,8 +546,9 @@ spec:
                     minLength: 1
                     type: string
                   uid:
-                    description: UID of the addon's Application, or of the Tenant,
-                      since another of its name may come after it.
+                    description: UID of the addon's Application, of the Tenant or
+                      of the SpokeCluster, since another of its name may come after
+                      it.
                     type: string
                 required:
                 - from
@@ -911,9 +929,9 @@ spec:
                                       minLength: 1
                                       type: string
                                     blueprint:
-                                      description: Blueprint is the name of the TenantBlueprint
-                                        whose upgrade it is, in each Tenant that follows
-                                        it. Scope Tenant only.
+                                      description: |-
+                                        Blueprint is the name of the TenantBlueprint whose upgrade it is, in each Tenant that follows it, or of the
+                                        ClusterBlueprint, in each cluster that is on it. Scope Tenant or Cluster only.
                                       minLength: 1
                                       type: string
                                     from:
@@ -1041,20 +1059,22 @@ spec:
                           - message: hook.remove of scope Component needs allowedComponentTypes
                             rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
                               != ''Component'' || has(self.allowedComponentTypes)'
-                          - message: hook.upgrade goes with scope Addon or Tenant
+                          - message: hook.upgrade goes with scope Addon, Tenant or
+                              Cluster
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
-                              in [''Addon'', ''Tenant'']'
+                              in [''Addon'', ''Tenant'', ''Cluster'']'
                           - message: hook.upgrade.addon goes with scope Addon, and
                               is required there
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
                               == ''Addon'') == has(self.hook.upgrade.addon)'
-                          - message: hook.upgrade.blueprint goes with scope Tenant,
-                              and is required there
+                          - message: hook.upgrade.blueprint goes with scope Tenant
+                              or Cluster, and is required there
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
-                              == ''Tenant'') == has(self.hook.upgrade.blueprint)'
+                              in [''Tenant'', ''Cluster'']) == has(self.hook.upgrade.blueprint)'
                           - message: hook.upgrade.namespace goes with scope Tenant
+                              or Cluster
                             rule: '!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__)
-                              || self.scope == ''Tenant'''
+                              || self.scope in [''Tenant'', ''Cluster'']'
                           - message: hook.remove.addon goes with scope Addon, and
                               is required there
                             rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope
@@ -2037,9 +2057,9 @@ spec:
                                     minLength: 1
                                     type: string
                                   blueprint:
-                                    description: Blueprint is the name of the TenantBlueprint
-                                      whose upgrade it is, in each Tenant that follows
-                                      it. Scope Tenant only.
+                                    description: |-
+                                      Blueprint is the name of the TenantBlueprint whose upgrade it is, in each Tenant that follows it, or of the
+                                      ClusterBlueprint, in each cluster that is on it. Scope Tenant or Cluster only.
                                     minLength: 1
                                     type: string
                                   from:
@@ -2167,20 +2187,21 @@ spec:
                         - message: hook.remove of scope Component needs allowedComponentTypes
                           rule: '!has(self.hook) || !has(self.hook.remove) || self.scope
                             != ''Component'' || has(self.allowedComponentTypes)'
-                        - message: hook.upgrade goes with scope Addon or Tenant
+                        - message: hook.upgrade goes with scope Addon, Tenant or Cluster
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || self.scope
-                            in [''Addon'', ''Tenant'']'
+                            in [''Addon'', ''Tenant'', ''Cluster'']'
                         - message: hook.upgrade.addon goes with scope Addon, and is
                             required there
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
                             == ''Addon'') == has(self.hook.upgrade.addon)'
-                        - message: hook.upgrade.blueprint goes with scope Tenant,
-                            and is required there
+                        - message: hook.upgrade.blueprint goes with scope Tenant or
+                            Cluster, and is required there
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || (self.scope
-                            == ''Tenant'') == has(self.hook.upgrade.blueprint)'
-                        - message: hook.upgrade.namespace goes with scope Tenant
+                            in [''Tenant'', ''Cluster'']) == has(self.hook.upgrade.blueprint)'
+                        - message: hook.upgrade.namespace goes with scope Tenant or
+                            Cluster
                           rule: '!has(self.hook) || !has(self.hook.upgrade) || !has(self.hook.upgrade.__namespace__)
-                            || self.scope == ''Tenant'''
+                            || self.scope in [''Tenant'', ''Cluster'']'
                         - message: hook.remove.addon goes with scope Addon, and is
                             required there
                           rule: '!has(self.hook) || !has(self.hook.remove) || (self.scope

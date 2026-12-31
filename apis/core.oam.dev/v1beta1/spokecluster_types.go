@@ -384,6 +384,10 @@ type SpokeClusterStatus struct {
 	// +optional
 	DispatchedRevision string `json:"dispatchedRevision,omitempty"`
 
+	// DispatchedAt is when the hub first dispatched that revision, since the spoke was last on another.
+	// +optional
+	DispatchedAt *metav1.Time `json:"dispatchedAt,omitempty"`
+
 	// NeedsReplacement says what the cluster can't be given without a new one being made for it, which a pool does. The
 	// cluster keeps what it has.
 	// +optional

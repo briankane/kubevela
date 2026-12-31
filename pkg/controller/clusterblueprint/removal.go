@@ -76,8 +76,17 @@ func (r *Reconciler) heldBy(ctx context.Context, o client.Object) []reconcile.Re
 }
 
 // holdRemoval is whether sc, which is being deleted, waits for an Operation, which it starts. Nothing of sc may go until then.
-// The finalizer says that it was not let go yet: once it is off, sc is never held again, since some of it may be gone.
+// The finalizer says that it was not let go yet: once it is off, sc is never held again, since some of it may be gone. Whatever
+// upgrades it ends.
 func (r *Reconciler) holdRemoval(ctx context.Context, sc *v1beta1.SpokeCluster) (bool, error) {
+	if r.Operations {
+		if err := fleet.EndUpgrades(ctx, r.Client, sc); err != nil {
+			return false, err
+		}
+	}
+	if err := fleet.SayUpgrade(ctx, r.Client, sc, operation.Hold{}); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
 	if !controllerutil.ContainsFinalizer(sc, v1beta1.SpokeClusterRemovalFinalizer) {
 		return false, nil
 	}
@@ -147,10 +156,13 @@ func (r *Reconciler) sayRemoval(ctx context.Context, sc *v1beta1.SpokeCluster, h
 	return r.write(ctx, sc, next)
 }
 
-// removedCluster is the SpokeCluster that o, an Operation, removes.
-func removedCluster(_ context.Context, o client.Object) []reconcile.Request {
+// changedCluster is the SpokeCluster that o, an Operation, removes or upgrades.
+func changedCluster(_ context.Context, o client.Object) []reconcile.Request {
 	op, ok := o.(*v2alpha1.Operation)
-	if !ok || op.Spec.Removal == nil || op.Spec.Removal.Cluster == nil || op.Spec.Target == nil {
+	if !ok || op.Spec.Target == nil {
+		return nil
+	}
+	if (op.Spec.Removal == nil || op.Spec.Removal.Cluster == nil) && (op.Spec.Upgrade == nil || op.Spec.Upgrade.Cluster == nil) {
 		return nil
 	}
 	return []reconcile.Request{{NamespacedName: operation.TargetKey(op.Namespace, op.Spec.Target)}}
