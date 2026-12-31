@@ -130,7 +130,7 @@ func removeHooks() {
 // removeFixtures deletes what a run leaves, what its planes made and namespaces with it, so every run starts from nothing.
 func removeFixtures() {
 	removeHooks()
-	for _, f := range []string{"testdata/projects.yaml", "testdata/operations.yaml", "testdata/base.yaml"} {
+	for _, f := range []string{"testdata/projects.yaml", "testdata/operation-tenant-upgrade.yaml", "testdata/operations.yaml", "testdata/base.yaml"} {
 		for _, obj := range readFile(f) {
 			_ = hub.Delete(ctx, obj)
 		}
@@ -1860,6 +1860,94 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(op.Status.Attempts).Should(HaveLen(1))
 		Expect(op.Status.Attempts[0].By).Should(Equal("e2e-closer"))
 		Expect(op.Status.Attempts[0].Step).Should(Equal("archive"))
+	})
+
+	It("has a new version of a blueprint wait in each Tenant for its Operation, after the Tenant above it", func() {
+		const file = "testdata/operation-tenant-upgrade.yaml"
+		names := []string{"e2e-top", "e2e-below"}
+		down := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "snapshot-down"}}
+		snapshot := func(tenant string) *corev1.ConfigMap {
+			return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "e2e-snapshot-" + tenant}}
+		}
+		// upgrades are the Operations of the upgrades of tenant.
+		upgrades := func(tenant string) []v2alpha1.Operation {
+			GinkgoHelper()
+			list := &v2alpha1.OperationList{}
+			Expect(hub.List(ctx, list, client.InNamespace("vela-system"))).Should(Succeed())
+			return slices.DeleteFunc(list.Items, func(op v2alpha1.Operation) bool {
+				return op.Spec.Upgrade == nil || op.Spec.Target == nil || op.Spec.Target.Name != tenant
+			})
+		}
+		on := func(revision string) {
+			GinkgoHelper()
+			for _, name := range names {
+				Eventually(func(g Gomega) {
+					t := &v1alpha1.Tenant{}
+					g.Expect(hub.Get(ctx, client.ObjectKey{Name: name}, t)).Should(Succeed())
+					g.Expect(t.Status.Blueprint).ShouldNot(BeNil())
+					g.Expect(t.Status.Blueprint.Revision).Should(Equal(revision), "%s: %v", name, t.Status.Conditions)
+				}, 2*time.Minute, time.Second).Should(Succeed())
+			}
+		}
+		DeferCleanup(func() {
+			for _, name := range names {
+				for _, op := range upgrades(name) {
+					Expect(client.IgnoreNotFound(hub.Delete(ctx, &op))).Should(Succeed())
+				}
+				Expect(client.IgnoreNotFound(hub.Delete(ctx, snapshot(name)))).Should(Succeed())
+			}
+			Expect(client.IgnoreNotFound(hub.Delete(ctx, down))).Should(Succeed())
+			objs := readFile(file)
+			slices.Reverse(objs)
+			for _, obj := range objs {
+				Eventually(func() error { return client.IgnoreNotFound(hub.Delete(ctx, obj)) }, time.Minute, time.Second).Should(Succeed())
+			}
+			for _, version := range []string{"1.0.0", "2.0.0"} {
+				rev := &v1alpha1.TenantBlueprintRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "e2e-edition-v" + version}}
+				Eventually(func() error { return client.IgnoreNotFound(hub.Delete(ctx, rev)) }, time.Minute, time.Second).Should(Succeed())
+			}
+		})
+		Expect(hub.Create(ctx, down)).Should(Succeed())
+		applyFile(file)
+		on("e2e-edition-v1.0.0")
+		Expect(upgrades("e2e-top")).Should(BeEmpty(), "a first version waits for nothing")
+
+		By("holding both when the Operation of the one above fails")
+		bp := &v1alpha1.TenantBlueprint{}
+		edit(bp, client.ObjectKey{Namespace: "vela-system", Name: "e2e-edition"}, func() {
+			bp.Annotations["blueprint.oam.dev/publishVersion"] = "2.0.0"
+			bp.Spec.Description = "2.0.0"
+		})
+		for i, reason := range []string{tenancy.RemovalOperationFailed, tenancy.RemovalWaitingForOthers} {
+			Eventually(func(g Gomega) {
+				t := &v1alpha1.Tenant{}
+				g.Expect(hub.Get(ctx, client.ObjectKey{Name: names[i]}, t)).Should(Succeed())
+				c := meta.FindStatusCondition(t.Status.Conditions, tenancy.ConditionUpgradeHeld)
+				g.Expect(c).ShouldNot(BeNil())
+				g.Expect(c.Status).Should(Equal(metav1.ConditionTrue), c.Message)
+				g.Expect(c.Reason).Should(Equal(reason), c.Message)
+			}, 2*time.Minute, time.Second).Should(Succeed())
+		}
+		on("e2e-edition-v1.0.0")
+		Expect(upgrades("e2e-below")).Should(BeEmpty(), "it has none until the one above has moved")
+
+		By("running it again for whoever may change the Tenant, and nobody else")
+		top := &v1alpha1.Tenant{}
+		Expect(hub.Get(ctx, client.ObjectKey{Name: "e2e-top"}, top)).Should(Succeed())
+		Expect(hub.Delete(ctx, down)).Should(Succeed())
+		Expect(tenancy.RestartUpgrade(ctx, as("e2e-stranger", "system:authenticated"), top.DeepCopy())).ShouldNot(Succeed())
+		Expect(tenancy.RestartUpgrade(ctx, as("e2e-lead", "system:authenticated"), top.DeepCopy())).Should(Succeed())
+		on("e2e-edition-v2.0.0")
+		for _, name := range names {
+			ran := upgrades(name)
+			Expect(ran).Should(HaveLen(1), name)
+			Expect(ran[0].Spec.Template).Should(Equal("e2e-snapshot-tenant"))
+			Expect(ran[0].Spec.Upgrade.From).Should(Equal("1.0.0"))
+			taken := snapshot(name)
+			Expect(hub.Get(ctx, client.ObjectKeyFromObject(taken), taken)).Should(Succeed())
+			Expect(taken.Data).Should(Equal(map[string]string{"from": "1.0.0", "to": "2.0.0"}))
+		}
+		Expect(upgrades("e2e-top")[0].Status.Attempts[0].By).Should(Equal("e2e-lead"))
 	})
 
 	It("has an Application that is deleted wait for its Operation, which backs it up in each cluster", func() {
