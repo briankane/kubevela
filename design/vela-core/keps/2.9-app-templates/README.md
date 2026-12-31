@@ -185,27 +185,11 @@ The whole of it, refusals included, is in [scenario/output.txt](scenario/output.
 | Triggers in templates | Built | kubevela a21e57cf1, ff0305a29, on KEP-2.39 |
 | VelaUX: Templates, Library, an Application's Settings | Built | velaux 58be9914 |
 | Starter templates | Built, not tagged | catalog ddf25191 |
+| One set of checks for every way to publish; installs read as they run by the CLI's other commands and the MCP server; quotas that count them; refusals that point at what the author wrote | Built | kubevela 421b2f39d to 84042a402, f1fad7734 for triggers, velaux 4a6afca19 |
 | Publishing user documentation | Not started | |
 | `instances`, ranges, `extends`, filters, a Tenant's own templates, planes, capabilities, placements, addons carrying templates | Proposed | [proposed.md](proposed.md) |
 
-### Known faults
-
-What the branches do today that this document would not ask for:
-
-| Fault | Effect |
-|---|---|
-| `status.template.available` can name a prerelease, as it is the newest by semver | `vela template upgrade`, `installs --outdated` and VelaUX go by the newest release, so they can disagree with it |
-| `vela dry-run`, `vela live-diff` and the MCP server's tools read the stored spec, which has no components for an install | They show or check nothing of what the template makes. `vela template upgrade --dry-run` does. `vela ls` reads the ApplicationRevision, so is right. |
-| The hub's own checks on a template applied with `kubectl` are fewer than a folder's | See [api.md](api.md#checked-on-the-hub) |
-| Opening `/library/<name>` in VelaUX with no project picked | It loads for ever. It should ask for a project. A platform admin who belongs to no project has no project picker there either, so has nothing to pick with. |
-| VelaUX's labels for the definitions a template uses (`AppTemplates/templates.ts`, `kindOf`) look for `workflow-step`, where the kind is `workflowstep`, and have none for `trigger` and `action` | Those show their raw kind |
-| `vela template upgrade --set connections=null`, to a version without that parameter | It works, and also says `connections is not a parameter this definition describes`, which is needless and calls a template a definition |
-| A trigger that is refused is counted with the template's first | `spec.triggers[2]` in the error can be the project's first |
-| Quotas on definitions (KEP-2.36) count an Application's own components | What a template makes is not counted |
-| A definition pinned by its revision number that later takes a `spec.version` | The pin no longer resolves. Publish the template again. |
-| Publishing and password checks are written twice, in the CLI and in VelaUX | They can drift. They belong in `pkg/apptemplate`. |
-
-#### What is not pinned
+### What is not pinned
 
 A definition from an addon's crate (`valkey/v1alpha1/cluster`) is used as the hub has it, since the addon upgrades it in place and its line promises to stay compatible. This is
 when an upgrade of the addon reaches an Application, whether or not a template made it:

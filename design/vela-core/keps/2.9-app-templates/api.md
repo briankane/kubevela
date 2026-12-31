@@ -108,7 +108,8 @@ type ApplicationTemplate struct {
 
 ```go
 type PublishedStatus struct {
-	// LatestRevision is the newest published revision by semver.
+	// LatestRevision is the newest published by semver, and for an Application template the newest release where it has one.
+	// +optional
 	LatestRevision string             `json:"latestRevision,omitempty"`
 	Conditions     []metav1.Condition `json:"conditions,omitempty"`
 }
@@ -224,7 +225,7 @@ Two fields are new, and `components` is no longer required.
 ```
 
 ```go
-// apis/core.oam.dev/v1beta1/application_template.go, 9ca38c5ec
+// apis/core.oam.dev/v1beta1/application_template.go, 84042a402
 // ApplicationTemplateRef names the template an Application is made from.
 type ApplicationTemplateRef struct {
 	// Name is an ApplicationTemplate in vela-system.
@@ -392,8 +393,8 @@ type Metadata struct {
 
 ### Checked on the hub
 
-A template applied with `kubectl` skips the folder's checks. The publisher and the CRD still refuse one with a bad range or an `@` (`Invalid`), one that does not render, a version that is not semantic,
-one outside `vela-system`, and more than 64 files. They do not check the 1 MiB, the icon's URL or for a password.
+A template applied with `kubectl` never was a folder, so the publisher checks it itself, with the same code. One is `Invalid` with a bad range or an `@`, with files over 1 MiB, with an icon that is not a
+URL, with a parameter that takes a password, or when it does not render. The publisher and the CRD also refuse a version that is not semantic, a template outside `vela-system`, and more than 64 files.
 
 ## What a template is given, and may make
 
@@ -469,8 +470,8 @@ login: string
 | `configs:<template>;scope=project` | the same | no |
 | `configs:<template>;scope=shared` | the hub's own | no |
 
-`vela template lint`, `push` and `publish`, and VelaUX's publish dialog, refuse a parameter with `+ui:type=Password`. A plain string that happens to be
-called `password` is not caught, and neither is a template applied with `kubectl`.
+The hub, `vela template lint`, `push` and `publish`, and VelaUX's publish dialog all refuse a parameter with `+ui:type=Password`. A plain string that happens to be
+called `password` is not caught.
 
 ## A template's tests
 

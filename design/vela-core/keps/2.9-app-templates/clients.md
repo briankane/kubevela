@@ -157,62 +157,153 @@ type templateInstalled struct {
 `cache 1.0.0 is not published: <why>`. If there is no answer in time the reason is `nothing on the hub has looked at it: is the EnableApplicationTemplates feature gate on?`
 
 ```go
-// references/cli/template.go, 9ca38c5ec
+// references/cli/template.go, 84042a402
 // publishTemplate applies t and waits for the hub to publish it, or to say why not.
 func publishTemplate(ctx context.Context, cli client.Client, t *v1alpha1.ApplicationTemplate, timeout time.Duration) (*v1alpha1.ApplicationTemplateRevision, error) {
-	key, version := client.ObjectKeyFromObject(t), t.Annotations[v1alpha1.AnnotationTemplateVersion]
-	name := tenancy.RevisionName(t.Name, version)
-	rev := &v1alpha1.ApplicationTemplateRevision{}
-	err := cli.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: name}, rev)
-	switch {
-	case meta.IsNoMatchError(err):
+	rev, err := apptemplate.Published(ctx, cli, t)
+	if meta.IsNoMatchError(err) {
 		return nil, errNoTemplates
-	case err == nil && rev.Spec.Hash == tenancy.SpecHash(t.Spec):
-		return rev, nil
-	case err == nil:
-		return nil, fmt.Errorf("version %s of %s is published with other content: a change needs a new version", version, t.Name)
-	case !kerrors.IsNotFound(err):
+	}
+	if err != nil || rev != nil {
+		return rev, err
+	}
+	if err := apptemplate.Send(ctx, cli, t); err != nil {
 		return nil, err
 	}
-	live := &v1alpha1.ApplicationTemplate{}
-	switch err := cli.Get(ctx, key, live); {
-	case kerrors.IsNotFound(err):
-		live = t.DeepCopy()
-		if err := cli.Create(ctx, live); err != nil {
-			return nil, err
-		}
-	case err != nil:
-		return nil, err
-	default:
-		if live.Annotations == nil {
-			live.Annotations = map[string]string{}
-		}
-		live.Annotations[v1alpha1.AnnotationTemplateVersion] = version
-		live.Spec = t.Spec
-		if err := cli.Update(ctx, live); err != nil {
-			return nil, err
-		}
-	}
-	applied := time.Now()
-	why, answered := "nothing on the hub has looked at it: is the EnableApplicationTemplates feature gate on?", false
-	err = wait.PollUntilContextTimeout(ctx, 500*time.Millisecond, timeout, true, func(ctx context.Context) (bool, error) {
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: name}, rev); err == nil || !kerrors.IsNotFound(err) {
-			return err == nil, err
-		}
-		if err := cli.Get(ctx, key, live); err != nil {
-			return false, err
-		}
-		if c := meta.FindStatusCondition(live.Status.Conditions, "Published"); c != nil && c.ObservedGeneration == live.Generation && c.Status == "False" {
-			// A new version of the same content leaves the generation as it was, so an answer this soon may be about the last one.
-			why, answered = c.Message, time.Since(applied) > publishSettle
-		}
-		return answered, nil
-	})
-	// The client gives up a little before the deadline, with an error of its own.
-	if answered || err != nil && time.Since(applied) > timeout-2*time.Second {
-		return nil, fmt.Errorf("%s %s is not published: %s", t.Name, version, why)
+	rev, err = apptemplate.Answer(ctx, cli, t, timeout)
+	if errors.As(err, &apptemplate.Refused{}) || errors.Is(err, apptemplate.ErrNoAnswer) {
+		return nil, fmt.Errorf("%s %s is not published: %w", t.Name, t.Annotations[v1alpha1.AnnotationTemplateVersion], err)
 	}
 	return rev, err
+}
+```
+
+What it calls is in `pkg/apptemplate`. VelaUX calls all of it, and the publisher makes the same checks with `CheckContent`:
+
+```go
+// pkg/apptemplate/publish.go, 84042a402
+// ErrNoAnswer is a hub that has neither published a version nor said why not.
+var ErrNoAnswer = errors.New("nothing on the hub has looked at it: is the EnableApplicationTemplates feature gate on?")
+
+// OtherContent is a version that is published with other content.
+type OtherContent struct{ Name, Version string }
+
+// Refused is why the hub will not publish a version.
+type Refused struct{ Message string }
+
+// Published is the hub's revision of the version t carries, or nil. It is an OtherContent where t holds something else.
+func Published(ctx context.Context, cli client.Reader, t *v1alpha1.ApplicationTemplate) (*v1alpha1.ApplicationTemplateRevision, error) {
+	version := t.Annotations[v1alpha1.AnnotationTemplateVersion]
+	rev := &v1alpha1.ApplicationTemplateRevision{}
+	err := cli.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: tenancy.RevisionName(t.Name, version)}, rev)
+	switch {
+	case kerrors.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case rev.Spec.Hash != tenancy.SpecHash(t.Spec):
+		return nil, OtherContent{Name: t.Name, Version: version}
+	}
+	return rev, nil
+}
+
+// Send writes t, asking the hub to publish the version it carries.
+func Send(ctx context.Context, cli client.Client, t *v1alpha1.ApplicationTemplate) error {
+	live := &v1alpha1.ApplicationTemplate{}
+	err := cli.Get(ctx, client.ObjectKeyFromObject(t), live)
+	if kerrors.IsNotFound(err) {
+		return cli.Create(ctx, t.DeepCopy())
+	}
+	if err != nil {
+		return err
+	}
+	if live.Annotations == nil {
+		live.Annotations = map[string]string{}
+	}
+	live.Annotations[v1alpha1.AnnotationTemplateVersion] = t.Annotations[v1alpha1.AnnotationTemplateVersion]
+	live.Spec = t.Spec
+	return cli.Update(ctx, live)
+}
+
+// Answer waits for the hub to publish the version t carries. It is Refused where the hub says why not, and ErrNoAnswer where
+// it says nothing in time.
+func Answer(ctx context.Context, cli client.Reader, t *v1alpha1.ApplicationTemplate, timeout time.Duration) (*v1alpha1.ApplicationTemplateRevision, error) {
+	sent := time.Now()
+	var rev *v1alpha1.ApplicationTemplateRevision
+	var refused error
+	err := wait.PollUntilContextTimeout(ctx, poll, timeout, true, func(ctx context.Context) (bool, error) {
+		var err error
+		if rev, err = Published(ctx, cli, t); err != nil || rev != nil {
+			return rev != nil, err
+		}
+		live := &v1alpha1.ApplicationTemplate{}
+		if err := cli.Get(ctx, client.ObjectKeyFromObject(t), live); err != nil {
+			return false, err
+		}
+		refused = nil
+		c := meta.FindStatusCondition(live.Status.Conditions, ConditionPublished)
+		if c != nil && c.ObservedGeneration == live.Generation && c.Status == metav1.ConditionFalse {
+			refused = Refused{c.Message}
+		}
+		return refused != nil && time.Since(sent) > settle, nil
+	})
+	switch {
+	case rev != nil:
+		return rev, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.As(err, &OtherContent{}):
+		return nil, err
+	case err != nil && !wait.Interrupted(err) && time.Since(sent) < timeout-settle:
+		return nil, err
+	case refused != nil:
+		return nil, refused
+	}
+	// The client gives up a little before the deadline, with an error of its own.
+	return nil, ErrNoAnswer
+}
+```
+
+```go
+// pkg/apptemplate/check.go, 84042a402
+// PasswordParameter refuses a parameter that takes a password, which every Application made from the template would keep in
+// plain text.
+type PasswordParameter struct {
+	// Path is the parameter's, such as db.login.
+	Path string
+}
+
+// CheckContent refuses what no template may hold, whichever hub it is for.
+func CheckContent(ctx context.Context, spec v1alpha1.ApplicationTemplateSpec) error {
+	if err := checkFiles(spec); err != nil {
+		return err
+	}
+	src, err := Source(spec.Files)
+	if err != nil {
+		return err
+	}
+	schemas, err := paramschema.GenerateParameterSchemas(ctx, src)
+	if err != nil {
+		return err
+	}
+	if path := passwordIn(schemas.UI, ""); path != "" {
+		return PasswordParameter{Path: path}
+	}
+	return nil
+}
+
+func checkFiles(spec v1alpha1.ApplicationTemplateSpec) error {
+	if spec.Icon != "" && !iconURL.MatchString(spec.Icon) {
+		return errors.New("icon is not a URL")
+	}
+	size := 0
+	for _, content := range spec.Files {
+		size += len(content)
+	}
+	if size > maxSize {
+		return fmt.Errorf("the template's files are %d bytes, over the limit of %d", size, maxSize)
+	}
+	return nil
 }
 
 // passwordIn is the path of the first parameter that takes a password, if any does.
@@ -672,6 +763,20 @@ the Platform sees everything, a developer sees what the project may install, and
 one labelled `app.oam.dev/source-of-truth: from-velaux`, or with no such label and VelaUX's `app.oam.dev/appName` annotation. It says `payments-api/shop is managed in VelaUX, which overwrites changes made here at its next deploy.
 Edit it at <page>`, where the page is a full URL if `VELAUX_URL` is set and its path if not (`pkg/utils/velaux`). An install from VelaUX's Library has neither mark, as VelaUX never writes over it, so `vela up` may change it. `vela template upgrade` does not refuse: VelaUX reads the template and parameters back from the hub.
 
+### The other commands, and MCP
+
+An install is stored without components, so what reads an Application has to ask what its template makes. `Running` gives the last revision's spec, or a preview where nothing has run yet.
+`Preview` renders the version that is written, for a change that is still being looked at.
+
+| Reads | What of |
+|---|---|
+| `vela dry-run`, `vela live-diff` (the changed side), `dryrun_application` and `diff_application` | `Preview` |
+| `vela status --tree`, `vela debug`, `vela workflow` by step, and MCP's reads of an Application and of who uses a definition | `Running` |
+| `vela ls` | the ApplicationRevision, which has it already |
+
+Neither is ever written back: a restart, an apply and a GitOps document keep the Application as its author wrote it. MCP's `diff_application` also says `templateChanged` when the template, its version or
+its parameters differ, so a new version that renders the same is still a change, and a direct write is held to the steps and objects that the template makes.
+
 ## VelaUX
 
 The pages are there only when the hub reports the capability `applicationTemplates`: the gate `EnableApplicationTemplates` on the controller, and
@@ -706,6 +811,8 @@ already there with other content. It then lists the definitions that installers 
 ### For a project: Library
 
 `/library?project=<project>` has what the project may install, by category, with search.
+
+With no project picked, the Library and the install page ask for one. The picker in the top bar offers whoever may see every project all of them, and not only those they belong to.
 
 ![The Library](images/library.png)
 
@@ -1400,30 +1507,40 @@ func eachSecret(form schema.UISchema, values map[string]interface{}, as func(pat
 }
 ```
 
-`formOf` is the form of the version it runs. What was a secret there stays hidden even where the new version calls it plain text. A template published with `kubectl` can still ask for a password, which is
-why there are secrets to hide.
+`formOf` is the form of the version it runs. What was a secret there stays hidden even where the new version calls it plain text. A plain string can still hold something secret, and a version published before the hub
+looked for passwords can ask for one, which is why there are secrets to hide.
 
-Publishing, with the same checks as the CLI:
+Publishing, with the CLI's and the hub's own checks. Only the wording is VelaUX's:
 
 ```go
-// pkg/server/domain/service/app_template_publish.go, 58be9914
+// pkg/server/domain/service/app_template_publish.go, 4a6afca19
 // unfit is what is wrong with t itself, whatever hub it is for.
 func unfit(ctx context.Context, t *v1alpha1.ApplicationTemplate) []string {
 	if _, err := apptemplate.Render(t.Spec, apptemplate.Install{Name: t.Name}); err != nil && !errors.Is(err, apptemplate.ErrParameters) {
 		return []string{err.Error()}
 	}
-	src, err := apptemplate.Source(t.Spec.Files)
-	if err != nil {
+	err := apptemplate.CheckContent(ctx, t.Spec)
+	var password apptemplate.PasswordParameter
+	switch {
+	case errors.As(err, &password):
+		return []string{fmt.Sprintf("the parameter %s takes a password, which every application made from it would keep in plain text. It should take the name of a Config", password.Path)}
+	case err != nil:
 		return []string{err.Error()}
-	}
-	schemas, err := paramschema.GenerateParameterSchemas(ctx, src)
-	if err != nil {
-		return []string{err.Error()}
-	}
-	if path := passwordIn(schemas.UI, ""); path != "" {
-		return []string{fmt.Sprintf("the parameter %s takes a password, which every application made from it would keep in plain text. It should take the name of a Config", path)}
 	}
 	return nil
+}
+
+// published is the hub's revision of the version t carries, or nil, and why t can never be that version, if it holds other content.
+func (s *appTemplateServiceImpl) published(ctx context.Context, t *v1alpha1.ApplicationTemplate) (rev *v1alpha1.ApplicationTemplateRevision, other string, err error) {
+	rev, err = apptemplate.Published(ctx, s.ServerKubeClient, t)
+	var held apptemplate.OtherContent
+	switch {
+	case errors.As(err, &held):
+		return nil, fmt.Sprintf("version %s is published with other content, and a published version never changes. Give the change a new version", held.Version), nil
+	case meta.IsNoMatchError(err):
+		return nil, "", bcode.ErrAppTemplatesNotServed
+	}
+	return rev, "", err
 }
 
 func (s *appTemplateServiceImpl) CheckAppTemplatePublish(ctx context.Context, req apisv1.PublishAppTemplateRequest) (*apisv1.AppTemplatePublishCheck, error) {
@@ -1433,12 +1550,12 @@ func (s *appTemplateServiceImpl) CheckAppTemplatePublish(ctx context.Context, re
 	}
 	out := &apisv1.AppTemplatePublishCheck{AppTemplate: describedTemplate(t.Name, req.Version, []string{req.Version}, t.Spec), Readme: t.Spec.Files[readmeFile],
 		Problems: []string{}, Definitions: []apisv1.AppTemplateDefinition{}}
-	rev, other, err := s.published(ctx, t, req.Version)
+	rev, other, err := s.published(ctx, t)
 	switch {
 	case err != nil:
 		return nil, err
-	case other:
-		out.Problems = append(out.Problems, otherContent(req.Version))
+	case other != "":
+		out.Problems = append(out.Problems, other)
 		return out, nil
 	case rev != nil:
 		out.Published, out.Definitions = true, definitionsOf(rev.Spec.Definitions)
@@ -1466,55 +1583,35 @@ func (s *appTemplateServiceImpl) PublishAppTemplate(ctx context.Context, req api
 	}
 	out := &apisv1.PublishAppTemplateResponse{Name: t.Name, Version: req.Version}
 	refuse := func(why string) error { return bcode.ErrAppTemplateNotPublished.SetMessage(why) }
-	rev, other, err := s.published(ctx, t, req.Version)
+	rev, other, err := s.published(ctx, t)
 	switch {
 	case err != nil:
 		return nil, err
-	case other:
-		return nil, refuse(otherContent(req.Version))
+	case other != "":
+		return nil, refuse(other)
 	case rev != nil:
 		return out, nil
 	}
 	if problems := unfit(ctx, t); len(problems) > 0 {
 		return nil, refuse(problems[0])
 	}
-	if err := s.sendTemplate(ctx, t); err != nil {
+	if err := apptemplate.Send(ctx, s.KubeClient, t); err != nil {
 		if why := refusal(err); why != "" {
 			return nil, refuse(why)
 		}
 		return nil, err
 	}
-	why, err := s.answered(ctx, t, req.Version)
+	_, err = apptemplate.Answer(ctx, s.ServerKubeClient, t, publishWait)
+	var refused apptemplate.Refused
 	switch {
-	case why != "":
-		return nil, refuse(why)
-	case wait.Interrupted(err):
+	case errors.As(err, &refused):
+		return nil, refuse(refused.Message)
+	case errors.Is(err, apptemplate.ErrNoAnswer):
 		out.Pending = true
 	case err != nil:
 		return nil, err
 	}
 	return out, nil
-}
-
-// answered waits for the hub to publish version of t, and gives why where it will not.
-func (s *appTemplateServiceImpl) answered(ctx context.Context, t *v1alpha1.ApplicationTemplate, version string) (why string, err error) {
-	sent := time.Now()
-	err = wait.PollUntilContextTimeout(ctx, publishPoll, publishWait, true, func(ctx context.Context) (bool, error) {
-		rev, _, err := s.published(ctx, t, version)
-		if err != nil || rev != nil {
-			return rev != nil, err
-		}
-		live := &v1alpha1.ApplicationTemplate{}
-		if err := s.ServerKubeClient.Get(ctx, client.ObjectKeyFromObject(t), live); err != nil {
-			return false, err
-		}
-		c := meta.FindStatusCondition(live.Status.Conditions, publishedCondition)
-		if c != nil && c.Status == "False" && c.ObservedGeneration == live.Generation && time.Since(sent) > publishSettle {
-			why = c.Message
-		}
-		return why != "", nil
-	})
-	return why, err
 }
 ```
 

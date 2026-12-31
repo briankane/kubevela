@@ -13,11 +13,11 @@ Part of [KEP-2.9](README.md): what to add, in what order, every setting, and wha
 
 | Repo | Base | Carries |
 |---|---|---|
-| kubevela | `feat/tenants-prototype` at 5a5b3759d (KEP-2.36, 2.37 and 2.38) | `feat/template-cli-rebased` at 5370c3f2c: 0e07458c3 is the core, the commits after 671c1e52a are the CLI, and 5370c3f2c is what has changed since a template was published |
+| kubevela | `feat/tenants-prototype` at 5a5b3759d (KEP-2.36, 2.37 and 2.38) | `feat/template-cli-rebased` at 84042a402: 0e07458c3 is the core, the commits after 671c1e52a are the CLI, 5370c3f2c is what has changed since a template was published, and the five after it are the shared checks, pins, quotas, reads and refusals |
 | kubevela | the CLI's prompts, `pkg/cmd/ui`, at 4328614b6 | merged in by 671c1e52a. Lists, forms, confirmations, output and exit codes shared by every `vela` command. |
-| kubevela | `feat/application-triggers` (KEP-2.39) | a21e57cf1 and ff0305a29, triggers in templates. They need both this and KEP-2.39, so they go in after the two. |
+| kubevela | `feat/application-triggers` (KEP-2.39) | a21e57cf1, ff0305a29, b5bef8299 (which is 84042a402 again) and f1fad7734, triggers in templates. They need both this and KEP-2.39, so they go in after the two. |
 | kubevela/pkg | 983405c56a83, over v1.12.0 | what the Tenants branch needs from `cue/cuex` |
-| velaux | the 1.13 line at d7474f8b | `feat/app-templates` at 0e1f4a033 |
+| velaux | the 1.13 line at d7474f8b | `feat/app-templates` at 4a6afca19 |
 | catalog | `main` | the starters, `feat/app-templates` at ddf25191 |
 
 If those branches are gone, this is what each has to give:
@@ -68,14 +68,17 @@ Each step builds and passes its tests before the next.
 | | `pkg/oam/labels.go`, `pkg/features/controller_features.go`, `pkg/utils/requiredcrds` | The label, the marker for older controllers, the gate, and the CRDs a hub with the gate on must have |
 | 2 | `pkg/apptemplate/folder.go` | A folder to an `ApplicationTemplate`, and `metadata.yaml`'s checks |
 | | `pkg/apptemplate/render.go` | Files and parameters to the parts of an Application, and what it refuses |
+| | `pkg/apptemplate/check.go`, `publish.go` | What no template may hold, and sending one and waiting for the answer. The publisher, the CLI and VelaUX all call these. |
 | | `pkg/apptemplate/requires.go` | Ranges, addons, definitions, and pinning |
 | | `pkg/apptemplate/changed.go` | Which of a published version's definitions have changed since |
 | 3 | `pkg/controller/apptemplate/publish.go`, `cmd/core/app/server.go` | The publisher |
-| 4 | `pkg/apptemplate/expand.go` | An Application with a template to one with components |
+| 4 | `pkg/apptemplate/expand.go` | An Application with a template to one with components, for the hub (`Expand`) and for clients (`Preview`, `Running`) |
+| | `pkg/oam/util/helper.go`, `pkg/oam/util/inherit.go` | `WithRevisionPins` |
 | | `pkg/controller/core.oam.dev/v1beta1/application/template.go`, `application_controller.go`, `workflow.go` | Expanding in a reconcile, status, and the marker |
 | | `pkg/appfile/parser.go` | The marker is not passed on to what an Application deploys |
 | | `pkg/utils/app/operation.go`, `pkg/workflow/operation/operation.go` | Rolling back to `AsWritten()` |
 | 5 | `pkg/webhook/core.oam.dev/v1beta1/application/template.go`, `validation.go`, `validation_access.go` | Admission of an install |
+| | the same package's `quota.go`, `quota_installs.go`, and `pkg/cache` | Quotas that count installs, and their key in the usage index |
 | | `pkg/webhook/core.oam.dev/v1alpha1/applicationtemplaterevision/`, `register.go` | Refusing to delete a version in use |
 | | `charts/vela-core/templates/admission-webhooks/validatingWebhookConfiguration.yaml`, `hack/debug-webhook-setup.sh` | The same path, in the two other places it is written |
 | 6 | `pkg/controller/core.oam.dev/v1beta1/core/revison.go` | Keeping pinned DefinitionRevisions |
@@ -90,6 +93,7 @@ Each step builds and passes its tests before the next.
 | 11 | `references/cli/template*.go`, `views_templates.go` | The commands |
 | | `pkg/definition/cuetest/apptemplate.go`, `schema.cue`, `load.go`, `render.go` | `test.#TemplateRender` |
 | | `pkg/schema/form/`, `pkg/cmd/ui/params/` | VelaUX's form rules in Go, and asking with them |
+| | `references/cli/{dryrun,livediff,debug,status,workflow}.go`, `references/common/application.go`, `pkg/mcp/` | An install read as it runs |
 | | `pkg/utils/velaux/` | Which Applications VelaUX owns. It comes with the CLI's base, and templates only meet it through `vela up`. |
 | 12 | velaux `pkg/server/domain/service/app_template.go`, `_change.go`, `_publish.go` | Installing, changing and publishing |
 | | velaux `pkg/server/interfaces/api/app_template.go`, `app_template_publish.go`, `application.go`, `dto/v1/app_template*.go`, `utils/bcode/035_app_template.go` | Routes, types, errors, and the filter on edits |
@@ -286,12 +290,14 @@ version's `spec` whoever asks.
 | `pkg/apptemplate/crd_test.go` **e** | No field of a revision's spec can be changed |
 | `pkg/apptemplate/render_test.go` | What a template can make; that parameters are checked and unknown ones refused; every type listed; imports, `metadata`, `topology` and `env-binding` refused; pinning; properties as the API server stores them |
 | `pkg/apptemplate/expand_test.go` | Pinned definitions, the version, a definition hidden by a nearer one, status, and a project's triggers beside the template's |
+| `pkg/apptemplate/publish_test.go` | Sending, a version published with other content, a refusal, an old refusal, and no answer |
+| `pkg/oam/util/semver_pins_test.go`, `pkg/appfile/template_pins_test.go` | A pin by revision number once the definition has a `spec.version`, in an install and nowhere else |
 | `pkg/apptemplate/changed_test.go` | A crate's definition that changed, went, was put back or was never recorded, and that a pinned one is left out |
 | `pkg/controller/apptemplate/publish_test.go` | Every row of the publisher's reasons, that it waits for what is required, that another's revision is left alone, and pinning with and without `spec.version` |
 | `pkg/controller/core.oam.dev/v1beta1/application/template_test.go` | A status write keeps what the template made and clears what its status loses; the marker is set, and is no requirement here |
 | `pkg/appfile/template_mark_test.go` | The marker is not passed on |
 | `pkg/controller/core.oam.dev/v1beta1/core/revison_pins_test.go` | A pinned DefinitionRevision outlives the limit |
-| `pkg/webhook/core.oam.dev/v1beta1/application/template_test.go` | What may stand beside a template; a grant on the template and not on what is in it; an unchanged install is let through when its template is lost; triggers |
+| `pkg/webhook/core.oam.dev/v1beta1/application/template_test.go` | What may stand beside a template; a grant on the template and not on what is in it; an unchanged install is let through when its template is lost; triggers; quotas; that refusals point at what is written |
 | `pkg/webhook/core.oam.dev/v1alpha1/applicationtemplaterevision/validating_handler_test.go` | A version in use is not deleted, and says who uses it |
 | `cmd/core/app/template_versions_policy_test.go` **e** | The policy, as the chart renders it |
 | `cmd/core/app/identity_signature_chart_test.go`, `pkg/webhook/core.oam.dev/register_paths_test.go` | The chart's arguments, and the webhook's path in all three places |
@@ -303,6 +309,7 @@ version's `spec` whoever asks.
 | `references/cli/template_test.go`, `template_folder_test.go`, `template_registry_test.go` | lint, init, test, package, push and publish, and all three registries |
 | `references/cli/template_{list,show,installs}_test.go` | Lists, filters, JSON and YAML, and exit codes |
 | `references/cli/template_{install,ask,configs,follow}_test.go` | Install and upgrade, asked and not; no secret shown; Configs sent; following; a conflict beside the controller |
+| `references/cli/template_dryrun_test.go`, `pkg/workflow/operation/restart_template_test.go`, `pkg/mcp/template_test.go` | `dry-run`, `live-diff`, a step's restart and every MCP tool on an install, and that a direct write is held to what the template makes |
 | `references/cli/views_templates_test.go` | Somebody with only a project role finds, installs and upgrades one |
 | velaux `domain/service/app_template{,_change,_publish}_test.go` | The Library, installs with and without Tenants, changes, secrets kept, the generation check, publishing |
 | velaux `domain/service/application_template_test.go`, `interfaces/api/application_template_test.go` | Nothing in VelaUX writes over a template |

@@ -45,7 +45,7 @@ The controller is `application-template-publish`, set up in `cmd/core/app/server
 `ApplicationTemplate`, and to an `ApplicationTemplateRevision` through its `template.oam.dev/name` label, so a revision that is deleted is noticed.
 
 ```go
-// pkg/controller/apptemplate/publish.go, 9ca38c5ec
+// pkg/controller/apptemplate/publish.go, 84042a402
 // Reconcile implements reconcile.Reconciler.
 func (r *Publisher) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
 	t := &v1alpha1.ApplicationTemplate{}
@@ -56,7 +56,7 @@ func (r *Publisher) Reconcile(ctx context.Context, req reconcile.Request) (recon
 		return reconcile.Result{}, nil
 	}
 	message, err := r.publish(ctx, t)
-	cond := metav1.Condition{Type: "Published", Status: metav1.ConditionTrue, Reason: ReasonPublished, Message: message, ObservedGeneration: t.Generation}
+	cond := metav1.Condition{Type: apptemplate.ConditionPublished, Status: metav1.ConditionTrue, Reason: ReasonPublished, Message: message, ObservedGeneration: t.Generation}
 	var refused refusal
 	switch {
 	case errors.As(err, &refused):
@@ -110,6 +110,16 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 		return "", err
 	}
 
+	out, err := apptemplate.Render(t.Spec, apptemplate.Install{Name: t.Name})
+	// Some of its parameters may have no default, so there is nothing to render until it is installed.
+	rendered := err == nil
+	if err != nil && !errors.Is(err, apptemplate.ErrParameters) {
+		return "", refusal{ReasonInvalid, err.Error()}
+	}
+	if err := apptemplate.CheckContent(ctx, t.Spec); err != nil {
+		return "", refusal{ReasonInvalid, err.Error()}
+	}
+
 	ctx = oamutil.SetNamespaceInCtx(ctx, t.Namespace)
 	pinned, err := apptemplate.Resolve(ctx, r.Client, t.Spec.Requires)
 	var unmet apptemplate.Unmet
@@ -121,14 +131,7 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 	case err != nil:
 		return "", refusal{ReasonInvalid, err.Error()}
 	}
-	out, err := apptemplate.Render(t.Spec, apptemplate.Install{Name: t.Name})
-	switch {
-	case errors.Is(err, apptemplate.ErrParameters):
-		// Some of its parameters have no default, so there is nothing to render until it is installed.
-		said += "; not rendered here, as it has parameters that must be set"
-	case err != nil:
-		return "", refusal{ReasonInvalid, err.Error()}
-	default:
+	if rendered {
 		out.Pin(pinned)
 		check := r.Check
 		if check == nil {
@@ -138,6 +141,8 @@ func (r *Publisher) publish(ctx context.Context, t *v1alpha1.ApplicationTemplate
 		if err := check(ctx, r.Client, app); err != nil {
 			return "", refusal{ReasonDoesNotFit, "with its defaults it does not render on this hub: " + err.Error()}
 		}
+	} else {
+		said += "; not rendered here, as it has parameters that must be set"
 	}
 	rev = &v1alpha1.ApplicationTemplateRevision{
 		ObjectMeta: metav1.ObjectMeta{Namespace: t.Namespace, Name: name, Labels: map[string]string{oam.LabelTemplateName: t.Name}},
@@ -163,7 +168,7 @@ func checkComponents(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	return p.ValidateCUESchematicAppfile(ctx, af)
 }
 
-// latest is the newest published revision of t by semver.
+// latest is the revision of the newest release of t, or of its newest prerelease where it has no release.
 func (r *Publisher) latest(ctx context.Context, t *v1alpha1.ApplicationTemplate) (string, error) {
 	var list v1alpha1.ApplicationTemplateRevisionList
 	if err := r.Client.List(ctx, &list, client.InNamespace(t.Namespace), client.MatchingLabels{oam.LabelTemplateName: t.Name}); err != nil {
@@ -173,7 +178,7 @@ func (r *Publisher) latest(ctx context.Context, t *v1alpha1.ApplicationTemplate)
 	for _, rev := range list.Items {
 		versions = append(versions, rev.Spec.Version)
 	}
-	if newest := tenancy.Newest(versions); newest != "" {
+	if newest, _ := registry.Newest(registry.NewestFirst(versions)); newest != "" {
 		return tenancy.RevisionName(t.Name, newest), nil
 	}
 	return "", nil
@@ -674,7 +679,7 @@ func (o *Output) Pin(pinned []v1alpha1.PinnedDefinition) {
 memory, and the stored Application keeps only what its author wrote.
 
 ```go
-// pkg/apptemplate/expand.go, 9ca38c5ec
+// pkg/apptemplate/expand.go, 84042a402
 // ErrOff is an Application made from a template on a hub where templates are off.
 var ErrOff = errors.New("templates are off on this hub: turn on the EnableApplicationTemplates feature gate")
 
@@ -684,19 +689,50 @@ type NotPublished struct{ Name, Version string }
 // Expand sets app's spec, in memory, to what its template makes, with the topology policies app brings. It changes nothing
 // of an Application that names no template, and may be called again on one already expanded.
 func Expand(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
-	ref := app.Spec.Template
-	if ref == nil {
+	if app.Spec.Template == nil {
 		return nil
 	}
 	if !utilfeature.DefaultFeatureGate.Enabled(features.EnableApplicationTemplates) {
 		return ErrOff
 	}
-	rev, err := published(ctx, cli, ref)
+	return expand(ctx, cli, app, utilfeature.DefaultFeatureGate.Enabled(features.EnableTenants))
+}
+
+// Preview is Expand for a client, which has none of the hub's feature gates to go by.
+func Preview(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if app.Spec.Template == nil {
+		return nil
+	}
+	return expand(ctx, cli, app, true)
+}
+
+// Running sets app's spec, in memory, to what it runs: what its latest revision records, or what its template makes where
+// there is none yet. It changes nothing of an Application that names no template, and what it changes is not for writing back.
+func Running(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if app.Spec.Template == nil || len(app.Spec.Components) > 0 {
+		return nil
+	}
+	if app.Status.LatestRevision == nil {
+		return Preview(ctx, cli, app)
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
+		return err
+	}
+	if err := rev.Spec.DecodeError(); err != nil {
+		return err
+	}
+	app.Spec = rev.Spec.Application.Spec
+	return nil
+}
+
+func expand(ctx context.Context, cli client.Client, app *v1beta1.Application, tenants bool) error {
+	rev, err := published(ctx, cli, app.Spec.Template)
 	if err != nil {
 		return err
 	}
 	info := tenancyctx.From(ctx)
-	if !tenancyctx.Recorded(ctx) && utilfeature.DefaultFeatureGate.Enabled(features.EnableTenants) {
+	if !tenancyctx.Recorded(ctx) && tenants {
 		m, err := tenancy.Lookup(ctx, cli, app.Namespace)
 		if err != nil {
 			return err
@@ -1060,13 +1096,100 @@ func (h *ValidatingHandler) templateRefusals(ctx context.Context, app *v1beta1.A
 }
 ```
 
+```go
+// apis/core.oam.dev/v1beta1/application_template.go, f1fad7734
+// WrittenPath is where the author finds what path, or a message that starts with one, names in this spec as rendered: at its
+// own index where they wrote it, and under spec.template where the template makes it.
+func (in ApplicationSpec) WrittenPath(path string) string {
+	rest, ok := strings.CutPrefix(path, "spec.")
+	if in.Template == nil || !ok || strings.HasPrefix(rest, "template") || strings.HasPrefix(rest, "parameters") {
+		return path
+	}
+	if m := listItem.FindStringSubmatch(path); m != nil {
+		i, _ := strconv.Atoi(m[2])
+		// The template's come first in each list.
+		if theirs, shared := in.fromTemplate(m[1]); shared && i >= theirs {
+			return fmt.Sprintf("spec.%s[%d]%s", m[1], i-theirs, path[len(m[0]):])
+		}
+	}
+	return "spec.template." + rest
+}
+
+// fromTemplate is how many of a list the template makes, and whether the author adds to it.
+func (in ApplicationSpec) fromTemplate(list string) (theirs int, shared bool) {
+	switch list {
+	case "policies":
+		return len(in.Policies) - len(in.AsWritten().Policies), true
+	case "triggers":
+		return len(in.Triggers) - len(in.AsWritten().Triggers), true
+	}
+	return 0, false
+}
+```
+
+```go
+// pkg/webhook/core.oam.dev/v1beta1/application/quota_installs.go, 84042a402
+// installs gives what Applications made from templates run, each rendered once however many quotas count it.
+type installs struct {
+	cli client.Client
+	// revisions reads ApplicationRevisions, of every shard.
+	revisions client.Reader
+	made      map[string]*v1beta1.Application
+}
+
+// of is app as its template makes it. One that cannot be rendered keeps running what it last deployed, so that is what it is.
+func (i *installs) of(ctx context.Context, app *v1beta1.Application) (*v1beta1.Application, error) {
+	if app.Spec.Template == nil || !countsInstalls() {
+		return app, nil
+	}
+	key := app.Namespace + "/" + app.Name
+	if made := i.made[key]; made != nil {
+		return made, nil
+	}
+	made := app.DeepCopy()
+	if err := apptemplate.Expand(ctx, i.cli, made); err != nil {
+		if kerrors.ReasonForError(err) != "" || ctx.Err() != nil {
+			return nil, err
+		}
+		klog.InfoS("a quota counts what an Application last deployed, as its template cannot be rendered", "app", klog.KObj(app), "err", err)
+		if made, err = i.lastDeployed(ctx, app); err != nil {
+			return nil, err
+		}
+	}
+	if i.made == nil {
+		i.made = map[string]*v1beta1.Application{}
+	}
+	i.made[key] = made
+	return made, nil
+}
+
+func (i *installs) lastDeployed(ctx context.Context, app *v1beta1.Application) (*v1beta1.Application, error) {
+	last := app.Status.LatestRevision
+	if last == nil {
+		return app, nil
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	if err := i.revisions.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: last.Name}, rev); err != nil {
+		return nil, err
+	}
+	if err := rev.Spec.DecodeError(); err != nil {
+		return nil, err
+	}
+	return &rev.Spec.Application, nil
+}
+```
+
 - **Under `accessMode=audit`** the same check only warns, through `ValidateAccess`.
 - **`ValidateDefinitionPermissions` on** (chart `authorization.definitionValidationEnabled`, off by default) also asks whether the person can `get` the template in `vela-system`. A
   project's roles do not give that, so with it on they have to be given it some other way.
 - **A namespace that no project owns** is not held to grants, as for definitions: whoever may write an Application there may install any template. KEP-2.36 says how to close those.
+- **A refusal points at what the author wrote.** The checks see the template's policies and triggers first, so a project's own would be counted after them. `WrittenPath` puts each back at its own index, and what
+  the template makes under `spec.template`, such as `spec.template.components[0]`. A trigger's message in `status` goes through it too.
 - **`fromTemplate` in a spec** is refused at `spec.triggers[n].fromTemplate`: `is KubeVela's to set`.
 - **The definitions inside are not checked against the project or the user.** `ValidateDefinitionPermissions` and the project's `use` of definitions are
   skipped for an Application with a template: they are used on the template's behalf.
+- **A definition's quota counts what a template makes.** An install's components are not in its spec, so it is expanded to be counted. Where its version cannot be rendered, what its last revision deployed is
+  counted. The usage index keeps every install under the one key `template`, so only those are read as well.
 - **What it applies is still the project's.** The namespaces, clusters and cluster-scoped kinds an install may reach are those of any Application there.
 
 ## Reconciling an install
@@ -1480,6 +1603,7 @@ Each of these was a bug, or an obvious approach that fails.
 | **Leave unset fields out of the spec's hash** (`HashInclude`) | Two new fields otherwise change the hash of every Application on the hub, and each gets a revision and a deploy at the upgrade. When triggers and templates meet, `HashInclude` needs a `Triggers` case too, `len(in.Triggers) > 0`: the two branches each have one half, and Git merges them without a conflict. |
 | **`components` is `omitzero`, not `omitempty`** | An explicit `[]` is dropped otherwise, and a CRD from before templates requires the field: a workflow-only Application is refused. |
 | **Pin by the DefinitionRevision's name** | A definition with a `spec.version` is pinned `@v1.4.0`. `@v2` means its release 2 there, not its second revision. |
+| **Read a pin such as `@v3` in an install as revision 3** | The definition can take a `spec.version` after the template is published, and `@v3` would then look for a release 3 that is not there. `WithRevisionPins` says so for an install alone, and not for what a definition itself `extends`. |
 | **Never edit the stored spec** | The controller renders in memory. Writing it back would show drift to a GitOps tool, and freeze the install at today's rendering. |
 | **Check access before looking the template up** | Otherwise "may not use" and "not published" tell a project which names exist. |
 | **A project under a ceiling is told "not published"** | A ceiling hides what is outside it, so its refusal may not confirm the template is there. |

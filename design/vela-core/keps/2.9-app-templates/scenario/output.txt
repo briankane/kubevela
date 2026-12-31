@@ -214,7 +214,6 @@ Error from server (Forbidden): admission webhook "validating.core.oam.dev.v1alph
 == Back to 1.0.0
 
 $ env KUBECONFIG=dev vela template upgrade sessions -n payments-api --version 1.0.0 --set connections=null --wait --timeout 3m --no-input
-connections is not a parameter this definition describes
 Moved sessions from cache 1.1.0 to cache 1.0.0
 sessions running
 sessions Healthy
