@@ -1,0 +1,45 @@
+# What runs before a cluster on vx-cluster moves to 2.x, what runs before one goes, and one a person runs. Needs 1-export.yaml.
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: vx-snapshot-cluster, namespace: vela-system}
+spec:
+  attach: {scope: Cluster, hook: {upgrade: {blueprint: vx-cluster, from: "<2.0.0", to: ">=2.0.0"}}}
+  runAs: {serviceAccountName: vx-offboarding}
+  workflow:
+    steps:
+      - name: snapshot
+        type: vx-export
+        meta: {alias: "Snapshot the Volumes"}
+        properties: {name: "$(context.spokeCluster.name)-snapshot", projects: "$(context.upgrade.from) to $(context.upgrade.to)"}
+      - {name: upgrade, type: upgrade-target, meta: {alias: "Move the Cluster"}}
+      - name: check
+        type: vx-export
+        meta: {alias: "Check the Planes"}
+        properties: {name: "$(context.spokeCluster.name)-checked", projects: "$(context.spokeCluster.blueprint.version)"}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: vx-drain-cluster, namespace: vela-system}
+spec:
+  attach: {scope: Cluster, hook: {remove: {}}}
+  runAs: {serviceAccountName: vx-offboarding}
+  workflow:
+    steps:
+      - name: archive
+        type: vx-export
+        meta: {alias: "Archive the Logs"}
+        properties: {name: "$(context.spokeCluster.name)-logs", projects: "$(context.spokeCluster.region) $(string(context.removal.destroyed))"}
+      - {name: remove, type: remove-target, meta: {alias: "Let the Cluster Go"}}
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: vx-rotate-cluster, namespace: vela-system, annotations: {definition.oam.dev/description: "Rotates a cluster's certificates"}}
+spec:
+  attach: {scope: Cluster}
+  runAs: {serviceAccountName: vx-offboarding}
+  workflow:
+    steps:
+      - name: rotate
+        type: vx-export
+        meta: {alias: "Rotate the Certificates"}
+        properties: {name: "$(context.spokeCluster.name)-rotated", projects: "$(context.spokeCluster.blueprint.version) on $(context.spokeCluster.kubernetesVersion)"}

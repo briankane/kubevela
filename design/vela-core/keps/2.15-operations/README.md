@@ -3,6 +3,15 @@
 **Status:** Ready for Review
 **Parent:** [vNext Roadmap](../README.md)
 
+| To read | Has |
+|---|---|
+| This page | what it does, why it is this way, and [what is built](#what-is-built) |
+| [API reference](api.md) | every field, with its default and its validation |
+| [Building it](implementation.md) | how it is put together: files, the order to build them in, flows, the code that matters, and the rules that are easy to get wrong |
+| [Messages](messages.md) | what a person is told, word for word |
+| [Tests](tests.md) and [examples](examples/) | what proves it, and the manifests to run |
+| [Design notes](design/) | the Application wrapper, permission scenarios and Cluster scope |
+
 **A `ComponentDefinition` is an act of encapsulation.** Its author takes expertise about a thing: how an S3 bucket should be configured, what a Postgres instance needs, which knobs a Kafka topic exposes, and packages it so that consumers get the benefit without acquiring the expertise. That is the whole point of the abstraction, and it is why the same author also declares `healthPolicy`; judging whether the thing is *working* is expertise too, and it is theirs.
 
 **That authority currently stops at deployment, and the boundary is arbitrary.** The person who knows how a Postgres instance should be configured is the same person who knows how it is backed up, restored, failed over, and how its credentials are rotated. The definition already reaches past deployment to say what healthy means; it simply has no way to say what *operating* means. So the knowledge lands somewhere else: runbooks, Confluence pages, reactive automations, where it is separated from the component it describes, versioned separately if at all, and free to drift.
@@ -1138,7 +1147,7 @@ Referencing live would be wrong in three separate ways:
 
 | | Failure if the template is read live |
 |---|---|
-| Mid-run edit | Steps 1–4 came from one template, step 5 from another. The run is incoherent and nothing records that it happened. |
+| Mid-run edit | Steps 1 to 4 came from one template, step 5 from another. The run is incoherent and nothing records that it happened. |
 | Re-execution | `restart --step` an hour later replays against whatever the template says *now*, so the attempt history describes runs that never occurred. |
 | Audit | "What ran?" has no answer once the template has moved on, the worst case being the failed operation you retained precisely in order to investigate. |
 
@@ -1966,7 +1975,7 @@ spec:
 By hand, the CLI creates the same thing under a [generated name](#generated-names):
 
 ```
-$ vela op run payments-backup -a payments --clusters eu-west-1,eu-central-1 --param retentionDays=90 --ttl 24h
+$ vela op run payments-backup -a payments --clusters eu-west-1,eu-central-1 --set retentionDays=90 --ttl 24h
 created operation payments-backup-payments-20260806-7d20
   eu-west-1     pending
   eu-central-1  pending
@@ -2133,7 +2142,7 @@ Note `cluster` differing between steps. `pause-writes-in-primary` dispatches int
 
 ```
 $ vela op run dr-failover -a payments --clusters eu-central-1 \
-    --param from=eu-west-1 --param to=eu-central-1
+    --set from=eu-west-1 --set to=eu-central-1
 created operation dr-failover-payments-20260806-c41d
 
 $ vela op status dr-failover-payments-20260806-c41d --tree
@@ -3446,11 +3455,12 @@ The example shows what a reader meets most. The rest:
 It is aliased to **`vela op`**, following the convention the CLI already uses for its longer nouns (`vela components` is aliased `comp`, `vela config-template` is `ct`). Operations are typed most often during an incident, by someone who wants the shortest thing that works.
 
 ```
-vela op run <template> [-a|--app <app> [-C|--component <comp>] | --cluster-target <cluster>]
+vela op run [template] [-a|--app <app> [-C|--component <comp>] | --cluster-target <cluster> | --pool <pool> | --shared <infrastructure>]
             [--clusters <names|selector>]
-            [--param <key=value> ...] [-f params.yaml]
+            [--set <name=value> ...] [--values params.yaml]
             [--ttl <duration>] [--on-failure Retain|Delete]
-vela op list           [-a|--app <app>] [-C|--component <comp>]
+vela op list           [the target, as for run]
+vela op history        [the target, as for run] [--status <phase>] [--started-by <who>] [-A] [-o json|yaml]
 vela op status  <name> [--step <step>] [--cluster <c>] [-t, --tree]
 vela op logs    <name> [--step <step>] [--cluster <c>] [-o default|raw|json]
 vela op suspend <name> [--step <step>]
@@ -3509,16 +3519,16 @@ The same from VelaUX, which works out the plan before anything runs: what each s
 
 ### Supplying parameters
 
-Parameters come only through flags: a repeatable `--param key=value` (alias `--params`), or `-f` for a file. Values go through the same parser `vela addon enable` uses, `strvals.ParseInto` (`references/cli/addon.go`), which brings nested keys, list indices and type coercion without inventing anything. There are no positional parameters, so nothing on the line is a parameter unless a flag says so.
+Parameters come only through flags, the ones the rest of the CLI has: a repeatable `--set name=value`, or `--values` for a file, or `-` for stdin. `--param` and `-f` do the same. Values go through the same parser `vela addon enable` uses, `strvals.ParseInto` (`references/cli/addon.go`), which brings nested keys, list indices and type coercion without inventing anything. There are no positional parameters, so nothing on the line is a parameter unless a flag says so.
 
 ```
-vela op run s3-backup -a payments -C payments-db --param retentionDays=90 --param verify=false
+vela op run s3-backup -a payments -C payments-db --set retentionDays=90 --set verify=false
 ```
 
-`-f` takes the same values as YAML, for anything long enough that a shell line stops being readable, or for values a team wants to keep in version control rather than retype:
+`--values` takes the same as YAML, for anything long enough that a shell line stops being readable, or for values a team wants to keep in version control rather than retype:
 
 ```
-vela op run s3-backup -a payments -C payments-db -f dr-params.yaml
+vela op run s3-backup -a payments -C payments-db --values dr-params.yaml
 ```
 
 Values are checked against the template's schema at admission, not in the CLI. A wrong type or a missing required parameter is refused by the same check whether the `Operation` came from `vela op run`, `kubectl apply`, a CronJob or VelaUX, so there is one answer rather than one per entry point. The CLI's job is to render that error legibly and to have said what was needed beforehand, which is what the `PARAMETERS` column of `vela op list` is for.
@@ -3539,7 +3549,7 @@ An `Operation` runs [one workflow per target cluster](#cluster-targeting), so op
 | `--clusters region=eu` | a label selector, resolved to names before the `Operation` is created |
 | *(omitted)* | every cluster the target is dispatched to |
 
-The two are told apart by the `=`, which a cluster name cannot contain. Parameters always sit behind `--param`, so a selector is never mistaken for one.
+The two are told apart by the `=`, which a cluster name cannot contain. Parameters always sit behind `--set`, so a selector is never mistaken for one.
 
 Someone who may not list the hub's clusters has the selector matched against those their project deploys to, from the `destinations` view.
 
@@ -3559,7 +3569,7 @@ A selector on any other label is refused, and asks for the clusters' names inste
 Resolving a selector client-side is deliberate: the `Operation` always records the concrete list it targeted. Reading the record in six months tells you which clusters were operated on, rather than a selector that would resolve differently now.
 
 ```
-$ vela op run s3-backup -a payments -C payments-db --clusters region=eu --param retentionDays=90
+$ vela op run s3-backup -a payments -C payments-db --clusters region=eu --set retentionDays=90
 created operation s3-backup-payments-db-20260806-8f2a
   eu-west-1     pending
   eu-central-1  pending
@@ -4944,7 +4954,7 @@ The existing `skipUsers` list on the handler covers controller and system identi
 
 ## What Is Built
 
-A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but for what is listed here. It has been run on a hub with one joined cluster, with and without Tenants. [Cluster scope](#cluster-scope) and its two hooks need the prototype of the Cluster KEP too, and its `EnableClusterInfrastructure` gate.
+A prototype runs everything in this KEP, in KubeVela, the CLI and VelaUX, but for what is listed here. It has been run on a hub with one joined cluster, with and without Tenants. [Cluster scope](#cluster-scope) and its two hooks need the prototype of the Cluster KEP too, and its `EnableClusterInfrastructure` gate. [Building it](implementation.md) has the branches, the forks they need and how to build it again.
 
 **Described here and not built:**
 
@@ -5037,3 +5047,40 @@ VelaUX as it is in the prototype, taken against a running hub with one joined cl
 ### Operations a crate ships
 
 ![Three screens: a crate's operations offered by name, their runs, and a migration between two lines](./images/collage-5-crates.png)
+
+## Addendum: Two Stories, Start to Finish
+
+Both were run on the prototype and filmed, with narration. The recordings are too big for this repo, so here is what is in them. Each is a good test of a new build: if it can do these, it does what this KEP is for.
+
+### A certificate renewed on every cluster of a pool
+
+A pool, `web`, has three clusters. Their certificates have six days left.
+
+| | What happens | What it shows |
+|---|---|---|
+| 1 | A plane's trigger starts `check-certificates` every morning. Its log says 6 days | an Operation nobody starts, and [`vela op logs`](#logs) |
+| 2 | Sarah may look at the clusters, and is refused any change by hand. They run `renew-certificates` on the pool | [`operate` on each cluster](#may-the-invoker-act-on-the-target-there), not access to it |
+| 3 | The new certificate is made, and the run waits. Sarah can't approve it, David can, once for all three | [`approval.before`](#approval-by-somebody-else) |
+| 4 | The first cluster is done. The second fails: the authority doesn't know it. The third is never started | [`onClusterFailure: failFast`](#cluster-targeting) |
+| 5 | Sarah puts it right and restarts the run, with `--force` as one cluster has succeeded. That one has nothing left to do. David approves again | [restarting](#re-execution): a second go needs a second yes |
+| 6 | One record has every cluster, both attempts, who started each and who approved | [attempts](#attempts) |
+
+```
+vela op run renew-certificates --pool web
+vela op logs <name> --cluster <cluster>
+vela op approve <name>              # as David
+vela op restart <name> --force
+```
+
+### A bucket moved from one cloud to another
+
+`book-covers` has a bucket of one crate's type, and a page that reads it.
+
+| | What happens | What it shows |
+|---|---|---|
+| 1 | Emma changes the bucket's `type` to the other crate's, one line, and applies it | nobody runs anything: the platform's [migration](#component-migrations) does |
+| 2 | The Application waits. Files are copied to the new bucket while the page still reads the old one | the new type isn't applied until the `migrate-component` step |
+| 3 | The connection goes with 14 files of 24 across. The copy fails and the switch never runs | [failure](#failure): the page never noticed |
+| 4 | James may operate the Application and not change it. Skipping is refused them; they can restart, and Emma could go back to the old type | [who may do what](#a-platform-act-not-an-operators) |
+| 5 | James restarts from `copy`, with no `--force` as that step is `idempotent`. All 24 arrive, and the page switches | [idempotency is said, not assumed](#idempotency-is-not-assumed) |
+| 6 | The old bucket and its files are still there | [`leftovers`](#a-handover-not-a-replacement) is about what KubeVela applied. This bucket's own definition makes the bucket and never deletes it |

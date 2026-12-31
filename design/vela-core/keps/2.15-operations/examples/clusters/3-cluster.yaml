@@ -1,0 +1,9 @@
+# A cluster that is there already, joined by a kubeconfig in the Secret vx-east-kubeconfig, under the key kubeconfig:
+#   kubectl -n vela-system create secret generic vx-east-kubeconfig --from-file=kubeconfig=<its kubeconfig>
+# To upgrade it, set revision to vx-cluster-v2.0.0.
+apiVersion: core.oam.dev/v1beta1
+kind: SpokeCluster
+metadata: {name: vx-east, namespace: vela-system, labels: {region: eu, tier: prod}}
+spec:
+  credential: {type: kubeconfig, kubeconfig: {secretRef: {name: vx-east-kubeconfig}}}
+  blueprintRef: {name: vx-cluster, revision: vx-cluster-v1.0.0}

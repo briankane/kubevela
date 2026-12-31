@@ -1,0 +1,17 @@
+# Blueprint vx-cluster and its one plane, at 2.0.0.
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterPlane
+metadata: {name: vx-network, namespace: vela-system, annotations: {plane.oam.dev/publishVersion: "2.0.0"}}
+spec:
+  description: A note of the network
+  namespace: vx-network
+  components:
+    - name: note
+      type: k8s-objects
+      properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: network}, data: {edition: "2.0.0", cluster: "$(context.cluster.name)"}}]}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterBlueprint
+metadata: {name: vx-cluster, namespace: vela-system, annotations: {blueprint.oam.dev/publishVersion: "2.0.0"}}
+spec:
+  planes: [{name: network, ref: {name: vx-network, revision: vx-network-v2.0.0}}]

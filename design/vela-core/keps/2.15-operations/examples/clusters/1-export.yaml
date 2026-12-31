@@ -1,0 +1,37 @@
+# The account the hooks run as, and a step that writes a ConfigMap. It fails while the ConfigMap vx-archive-full is in
+# vela-system, which is how a failed hook is tried.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: vx-offboarding, namespace: vela-system}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: vx-offboarding}
+rules: [{apiGroups: [""], resources: [configmaps], verbs: [get, list, create, update, patch]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: vx-offboarding}
+subjects: [{kind: ServiceAccount, name: vx-offboarding, namespace: vela-system}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: vx-offboarding}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: WorkflowStepDefinition
+metadata: {name: vx-export, namespace: vela-system}
+spec:
+  idempotent: true
+  schematic:
+    cue:
+      template: |
+        import (
+          "vela/builtin"
+          "vela/kube"
+        )
+        hold: kube.#Read & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "vx-archive-full", namespace: "vela-system"}}}
+        if hold.$returns != _|_ if hold.$returns.err == _|_ {
+          fail: builtin.#Fail & {$params: message: "bucket acme-archive is full"}
+        }
+        if hold.$returns.err != _|_ {
+          write: kube.#Apply & {$params: value: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "vx-archived-\(parameter.name)", namespace: "vela-system"}, data: projects: parameter.projects}}
+        }
+        parameter: {name: string, projects: string}

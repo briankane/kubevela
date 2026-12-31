@@ -1,0 +1,58 @@
+# Pool vx-web, of one cluster: the Provision plane of its blueprint names a kubeconfig that is there rather than making one.
+# Before a member goes it exports, by an Operation of its own. vx-drain-cluster of 4-hooks.yaml then runs as the platform's hook.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: vx-pool, namespace: vela-system}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: vx-pool}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects: [{kind: ServiceAccount, name: vx-pool, namespace: vela-system}]
+---
+apiVersion: core.oam.dev/v2alpha1
+kind: OperationTemplate
+metadata: {name: vx-export-pool, namespace: vela-system}
+spec:
+  description: Exports what a cluster of the pool holds
+  attach: {scope: None}
+  runAs: {serviceAccountName: vx-offboarding}
+  workflow:
+    steps:
+      - {name: export, type: vx-export, meta: {alias: "Export the Audit Log"}, properties: {name: pool-export, projects: "$(context.operationName)"}}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterPlane
+metadata: {name: vx-made, namespace: vela-system, annotations: {plane.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  stage: provision
+  components:
+    - name: made
+      type: k8s-objects
+      properties: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: "vx-made-$(context.cluster.name)", namespace: vela-system}, data: {secret: vx-east-kubeconfig}}]}
+  outputs:
+    - {name: secret, valueFrom: {component: made, fieldPath: data.secret}}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterBlueprint
+metadata: {name: vx-pooled, namespace: vela-system, annotations: {blueprint.oam.dev/publishVersion: "1.0.0"}}
+spec:
+  planes: [{name: made, ref: {name: vx-made}}]
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ClusterPool
+metadata: {name: vx-web, namespace: vela-system}
+spec:
+  replicas: 1
+  drainTimeout: 30s
+  operations:
+    - {when: beforeRemove, template: vx-export-pool, serviceAccountName: vx-pool}
+  template:
+    namePrefix: vx-web
+    labels: {region: eu}
+    placementLabels: {pool: vx-web}
+    spec:
+      mode: provision
+      probeIntervalSeconds: 10
+      blueprintRef: {name: vx-pooled}
+      credential: {type: kubeconfig, kubeconfig: {secretRef: {name: "$(context.planes.made.secret)"}}}
