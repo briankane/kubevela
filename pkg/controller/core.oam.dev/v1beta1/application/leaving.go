@@ -20,12 +20,14 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -65,6 +67,11 @@ type leavings struct {
 	ops        map[string]*v2alpha1.Operation
 	moves      map[string]*v2alpha1.Operation
 
+	// now is the revision that is rolled out.
+	now string
+	// composed are the compositions that are to go. Their #delete is run by KubeVela itself, ahead of the garbage collection.
+	composed []v1beta1.CompositionEntry
+
 	// waits are the resources that stay as they are, by key.
 	waits map[string]bool
 	// asked is whether waits is known.
@@ -79,6 +86,11 @@ func (h *AppHandler) leavingsOf(ctx context.Context) *leavings {
 	}
 	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, services: h.services, waits: map[string]bool{}}
 	l.stored, _ = originalAppFrom(ctx)
+	if h.currentAppRev != nil {
+		l.now = h.currentAppRev.Name
+	} else if latest := h.app.Status.LatestRevision; latest != nil {
+		l.now = latest.Name
+	}
 	if h.apiReader != nil {
 		l.cli = cache.PastCache(h.Client, h.apiReader)
 	}
@@ -95,6 +107,7 @@ func (l *leavings) ask(trackers resourcetracker.Trackers, doomed []resourcekeepe
 	if err := l.takeBack(); err != nil {
 		return nil, err
 	}
+	l.composed = l.composedGoing()
 	held, err := l.held(slices.DeleteFunc(doomed, func(d resourcekeeper.Doomed) bool { return d.Tracker.DeletionTimestamp == nil && !l.due(d.Resource) }))
 	if err != nil {
 		return nil, err
@@ -107,6 +120,94 @@ func (l *leavings) ask(trackers resourcetracker.Trackers, doomed []resourcekeepe
 
 // has reports whether mr waits.
 func (l *leavings) has(mr v1beta1.ManagedResource) bool { return l != nil && l.waits[mr.ResourceKey()] }
+
+// hasComposition reports whether e, a component that is a composition, waits.
+func (l *leavings) hasComposition(e v1beta1.CompositionEntry) bool {
+	return l.has(resourcetracker.CompositionResource(e))
+}
+
+// composedGoing are the components that are compositions, and that the Application no longer asks for. As with any other, they
+// go once the new revision is rolled out, and those that waited already still do while a later one is.
+func (l *leavings) composedGoing() []v1beta1.CompositionEntry {
+	if l.trackers.Root == nil {
+		return nil
+	}
+	var out []v1beta1.CompositionEntry
+	for _, e := range l.trackers.Root.Spec.Compositions {
+		if resourcetracker.IsPart(e) || e.Orphan || operation.KeepsComposition(l.app, e, l.now) {
+			continue
+		}
+		waited := slices.ContainsFunc(l.app.Status.Leaving, func(c common.LeavingComponent) bool {
+			return c.Component == e.Path && c.Cluster == normaliseCluster(e.Cluster)
+		})
+		if l.app.DeletionTimestamp != nil || waited || l.due(resourcetracker.CompositionResource(e)) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// asDoomed is e as the garbage collection has a resource that it is about to delete, in the tracker of the revision that last
+// ran it.
+func (l *leavings) asDoomed(e v1beta1.CompositionEntry) resourcekeeper.Doomed {
+	rev := revisionIn(l.revisions, e.AppRevision)
+	if e.AppRevision == "" {
+		rev = l.lastWith(e)
+	}
+	of := &v1beta1.ResourceTracker{Spec: v1beta1.ResourceTrackerSpec{Type: v1beta1.ResourceTrackerTypeVersioned}}
+	if rev != nil {
+		of.CreationTimestamp, of.Labels = rev.CreationTimestamp, map[string]string{oam.LabelAppRevision: rev.Name}
+		for _, rt := range append(slices.Clone(l.trackers.History), l.trackers.Current) {
+			if rt != nil && rt.Labels[oam.LabelAppRevision] == rev.Name {
+				of.Spec.ApplicationGeneration = max(of.Spec.ApplicationGeneration, rt.Spec.ApplicationGeneration)
+			}
+		}
+	}
+	made := metav1.Time{}
+	for _, r := range e.Records {
+		if r.RecordedAt != nil && made.Before(r.RecordedAt) {
+			made = *r.RecordedAt
+		}
+	}
+	obj := &unstructured.Unstructured{}
+	obj.SetCreationTimestamp(made)
+	return resourcekeeper.Doomed{Tracker: of, Resource: resourcetracker.CompositionResource(e), Object: obj}
+}
+
+// lastWith is the newest revision that has e's component as what e is: no revision is on an entry whose first deploy failed.
+func (l *leavings) lastWith(e v1beta1.CompositionEntry) *v1beta1.ApplicationRevision {
+	var last *v1beta1.ApplicationRevision
+	newest := -1
+	for i := range l.revisions {
+		rev := &l.revisions[i]
+		if typ, there := typeIn(rev, e.Path); !there || !sameType(typ, e.Type) {
+			continue
+		}
+		if n, _ := oamutil.ExtractRevisionNum(rev.Name, "-"); n > newest {
+			last, newest = rev, n
+		}
+	}
+	return last
+}
+
+// holdParts has the parts of compositions that wait do so too, with the resources they have.
+func (l *leavings) holdParts() {
+	for _, of := range l.composed {
+		if !l.hasComposition(of) {
+			continue
+		}
+		for _, e := range l.trackers.Root.Spec.Compositions {
+			if normaliseCluster(e.Cluster) != normaliseCluster(of.Cluster) || e.Path != of.Path && !strings.HasPrefix(e.Path, of.Path+"/") {
+				continue
+			}
+			part := resourcetracker.CompositionResource(e)
+			l.waits[part.ResourceKey()] = true
+			for _, o := range e.Objects {
+				l.waits[(&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey()] = true
+			}
+		}
+	}
+}
 
 // movedOff reports whether mr, which a tracker that stays has, is of a component that placement took off mr's cluster. The hub
 // has to have that stored: an Operation reads there whether its component is back.
@@ -189,7 +290,7 @@ type leaver struct {
 
 // held are the components that wait. It has what each has there wait too, and what those depend on.
 func (l *leavings) held(doomed []resourcekeeper.Doomed) ([]common.LeavingComponent, error) {
-	if len(doomed) == 0 {
+	if len(doomed) == 0 && len(l.composed) == 0 {
 		return nil, nil
 	}
 	free, err := l.free()
@@ -204,6 +305,9 @@ func (l *leavings) held(doomed []resourcekeeper.Doomed) ([]common.LeavingCompone
 	}
 	if l.revisions, err = appkeeper.ListApplicationRevisions(l.ctx, l.cli, l.app.Name, l.app.Namespace); err != nil {
 		return nil, fmt.Errorf("list the Application's revisions: %w", err)
+	}
+	for _, e := range l.composed {
+		doomed = append(doomed, l.asDoomed(e))
 	}
 	if l.migrations, err = operation.Migrations(l.ctx, l.cli); err != nil {
 		return nil, err
@@ -231,6 +335,7 @@ func (l *leavings) held(doomed []resourcekeeper.Doomed) ([]common.LeavingCompone
 		out = append(out, common.LeavingComponent{Component: of.Component, Type: of.Is.Type, Cluster: of.Cluster, Namespace: of.Is.Namespace, Revision: of.Is.Revision,
 			Operation: name, State: leavingState(hold.Reason), Message: hold.Message})
 	}
+	l.holdParts()
 	return out, nil
 }
 
@@ -364,7 +469,8 @@ func (l *leavings) left(d *resourcekeeper.Doomed) (*operation.Left, error) {
 	return left, nil
 }
 
-// going is what is to go of component itself in cluster: what the trackers that go have, and what is left where it was moved from.
+// going is what is to go of component itself in cluster: what the trackers that go have, what is left where it was moved from,
+// and the composition it is.
 func (l *leavings) going(component, cluster string) []v1beta1.ManagedResource {
 	var out []v1beta1.ManagedResource
 	for _, rt := range append(slices.Clone(l.trackers.History), l.trackers.Current, l.trackers.Root) {
@@ -379,6 +485,11 @@ func (l *leavings) going(component, cluster string) []v1beta1.ManagedResource {
 			if operation.IsPrimary(mr) && mr.Component == component && (cluster == "" || normaliseCluster(mr.Cluster) == cluster) {
 				out = append(out, *mr)
 			}
+		}
+	}
+	for _, e := range l.composed {
+		if e.Path == component && (cluster == "" || normaliseCluster(e.Cluster) == cluster) {
+			out = append(out, resourcetracker.CompositionResource(e))
 		}
 	}
 	return out

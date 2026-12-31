@@ -356,6 +356,14 @@ func StillThere(ctx context.Context, cli client.Client, app *v1beta1.Application
 	if err != nil {
 		return "", fmt.Errorf("find where Application %s is dispatched: %w", app.Name, err)
 	}
+	if trackers.Root != nil {
+		now := rolledOut(app, trackers)
+		for _, e := range trackers.Root.Spec.Compositions {
+			if e.Path == left.Component && clusterName(e.Cluster) == left.Cluster && !e.Orphan && !KeepsComposition(app, e, now) {
+				return "what " + left.Component + " made", nil
+			}
+		}
+	}
 	stays := map[string]bool{}
 	var going []v1beta1.ManagedResource
 	for _, rt := range append(slices.Clone(trackers.History), trackers.Root, trackers.Current) {
@@ -420,11 +428,36 @@ func Placed(app *v1beta1.Application, trackers resourcetracker.Trackers, compone
 		}
 	}
 	add(trackers.Current, func(*v1beta1.ManagedResource) bool { return true })
+	now := rolledOut(app, trackers)
 	if trackers.Current != nil {
-		now := trackers.Current.Labels[oam.LabelAppRevision]
 		add(trackers.Root, func(mr *v1beta1.ManagedResource) bool { return RecordedFor(trackers.Root, mr) == now })
 	}
+	if trackers.Root != nil && trackers.Root.DeletionTimestamp == nil && now != "" {
+		for _, e := range trackers.Root.Spec.Compositions {
+			if e.Path == component && clusterName(e.Cluster) == clusterName(cluster) && e.AppRevision == now {
+				out = append(out, resourcetracker.CompositionResource(e))
+			}
+		}
+	}
 	return out
+}
+
+// rolledOut is the revision of app that is rolled out, or "". One of compositions alone has no current tracker.
+func rolledOut(app *v1beta1.Application, trackers resourcetracker.Trackers) string {
+	if trackers.Current != nil {
+		return trackers.Current.Labels[oam.LabelAppRevision]
+	}
+	if app.Status.LatestRevision != nil {
+		return app.Status.LatestRevision.Name
+	}
+	return ""
+}
+
+// KeepsComposition reports whether app still asks for e, a component that is a composition. now is the revision that is rolled
+// out: once it is, an entry of an earlier one is for a cluster that the component is no longer placed in.
+func KeepsComposition(app *v1beta1.Application, e v1beta1.CompositionEntry, now string) bool {
+	return app.DeletionTimestamp == nil && (e.AppRevision == "" || now == "" || e.AppRevision == now) &&
+		slices.ContainsFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == e.Path })
 }
 
 // stays is why op no longer removes its component: app, which rolls out rev, has it where it was. It is "" while that is not so.
