@@ -1459,7 +1459,10 @@ func (r *Reconciler) generateAppFile(logCtx monitorContext.Context, parser *appf
 	} else {
 		r.Recorder.Event(app, event.Warning("GlobalPolicyHeld", errors.Errorf("held at revision %s: %s",
 			rev.Name, app.Status.GetCondition(globalPoliciesCondition).Message)))
+		// Triggers are not part of a revision, so the Application's own stay.
+		triggers := app.Spec.Triggers
 		app.Spec = rev.Spec.Application.Spec
+		app.Spec.Triggers = triggers
 	}
 	// Render as the live Application's identity, never the one stored with the revision.
 	af, err := parser.GenerateAppFileFromRevisionAs(logCtx, rev, app)
@@ -1480,8 +1483,12 @@ func (r *Reconciler) unchangedRevision(ctx monitorContext.Context, app *v1beta1.
 	if err := r.Get(ctx, client.ObjectKey{Name: app.Status.LatestRevision.Name, Namespace: app.Namespace}, rev); err != nil {
 		return nil
 	}
-	if rev.GetAnnotations()[oam.AnnotationAppGeneration] != strconv.FormatInt(app.Generation, 10) ||
-		oam.GetPublishVersion(rev) != oam.GetPublishVersion(app) {
+	if oam.GetPublishVersion(rev) != oam.GetPublishVersion(app) {
+		return nil
+	}
+	// A trigger edit bumps the generation without changing what the revision records.
+	if rev.GetAnnotations()[oam.AnnotationAppGeneration] != strconv.FormatInt(app.Generation, 10) &&
+		!equality.Semantic.DeepEqual(revisionedSpec(rev.Spec.Application.Spec), revisionedSpec(app.Spec)) {
 		return nil
 	}
 	return rev

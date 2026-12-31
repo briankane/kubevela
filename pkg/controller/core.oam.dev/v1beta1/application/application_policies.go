@@ -1206,8 +1206,8 @@ func revisionLooksNew(app *v1beta1.Application, previousAppRev *v1beta1.Applicat
 	if previousAppRev == nil {
 		return true // first reconcile
 	}
-	prevSpecHash, _ := apply.ComputeSpecHash(previousAppRev.Spec.Application.Spec)
-	currSpecHash, _ := apply.ComputeSpecHash(app.Spec)
+	prevSpecHash, _ := apply.ComputeSpecHash(revisionedSpec(previousAppRev.Spec.Application.Spec))
+	currSpecHash, _ := apply.ComputeSpecHash(revisionedSpec(app.Spec))
 	if prevSpecHash != currSpecHash && !unchangedSinceRevision(app, previousAppRev) {
 		return true
 	}
