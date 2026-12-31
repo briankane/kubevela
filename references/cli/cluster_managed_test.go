@@ -483,6 +483,20 @@ func TestAClusterSaysWhatHoldsIt(t *testing.T) {
 	require.Contains(t, squeeze(out), "Upgrade:|waits for Operation vela-system/drain")
 	require.NotContains(t, out, tenancy.ConditionRemovalHeld)
 
+	now := metav1.Now()
+	going := func(name string, held metav1.ConditionStatus) *v1beta1.SpokeCluster {
+		return aSpoke(name, func(sc *v1beta1.SpokeCluster) {
+			sc.DeletionTimestamp, sc.Finalizers = &now, append(sc.Finalizers, v1beta1.SpokeClusterRemovalFinalizer)
+			sc.Status.Conditions = append(sc.Status.Conditions, metav1.Condition{Type: tenancy.ConditionRemovalHeld, Status: held, Message: "waits for Operation vela-system/export-1"})
+		})
+	}
+	gone := infraHub(going("held", metav1.ConditionTrue), going("released", metav1.ConditionFalse))
+	for name, says := range map[string]string{"held": "Deleting:|waits for Operation vela-system/export-1", "released": "Deleting:|it is being deleted"} {
+		out, _, err := onCluster(t, gone, "show", name)
+		require.NoError(t, err)
+		require.Contains(t, squeeze(out), says)
+	}
+
 	setGlobal(t, &assumeYes, true)
 	_, errOut, err := onCluster(t, h, "delete", "data-eu")
 	require.NoError(t, err)

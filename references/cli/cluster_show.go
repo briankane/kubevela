@@ -299,13 +299,15 @@ func (r *fleetRun) clusterFacts(sc *v1beta1.SpokeCluster, c *fleet.Cluster) erro
 	if string(st.Connection) == health {
 		health = ""
 	}
-	deleting := ""
-	if c.Metadata.Deleting {
-		deleting = "it is being deleted"
+	waits := func(of string) string {
+		if held := meta.FindStatusCondition(st.Conditions, of); held != nil && held.Status == metav1.ConditionTrue {
+			return held.Message
+		}
+		return ""
 	}
-	upgrade := ""
-	if held := meta.FindStatusCondition(st.Conditions, tenancy.ConditionUpgradeHeld); held != nil && held.Status == metav1.ConditionTrue {
-		upgrade = held.Message
+	deleting, upgrade := "", waits(tenancy.ConditionUpgradeHeld)
+	if c.Metadata.Deleting {
+		deleting = cmp.Or(waits(tenancy.ConditionRemovalHeld), "it is being deleted")
 	}
 	pool, rollout := "", ""
 	if c.Pool != nil {
