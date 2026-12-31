@@ -13,7 +13,8 @@ The schema of each capability, as it ships in the `capabilities` addon. **Propos
 - Adding an optional field keeps the version. Anything else is a new version, a new ConfigTemplate beside the old one.
 - `keys` maps a fixed name (what the consumer looks for) to the key in this provider's Secret. The fixed names are per
   contract, below, and an unknown one is refused.
-- A contract is closed: a property it doesn't have is refused.
+- A contract is closed, and so is **each branch of `credentials`**. Left open, both branches fit any value, so CUE can't choose
+  one: a correct Config is refused as incomplete.
 
 ## The envelope
 
@@ -25,14 +26,14 @@ endpoint: string
 // +usage=Whether it can be reached only from its own cluster, or from others too
 reach: *"cluster" | "network"
 // +usage=The Secret holding the credentials, in this Config's namespace. Unset: none are needed
-credentials?: {
+credentials?: close({
 	secret: string
 	// +usage=Which key of the Secret holds what
 	keys: [string]: string
-} | {
+}) | close({
 	// +usage=No Secret: the consumer's workload identity is what gets in
 	identity: true
-}
+})
 ```
 
 `credentials.secret` is in **the Config's namespace**, on the cluster in the Config's `capability.oam.dev/cluster`
@@ -60,7 +61,7 @@ spec:
   description: A PostgreSQL database an addon or a component can use.
   template: |
     template: {
-      parameter: {
+      parameter: close({
         // +usage=The address for writes, host:port
         endpoint: =~"^[^/:]+:[0-9]+$"
         // +usage=The address for reads, where there is one apart
@@ -70,7 +71,7 @@ spec:
         database: string
         // +usage=The libpq sslmode a client should use
         sslMode: *"require" | "disable" | "verify-ca" | "verify-full"
-        credentials: {
+        credentials: close({
           secret: string
           keys: close({
             username: string
@@ -78,8 +79,8 @@ spec:
             uri?:     string
             ca?:      string
           })
-        } | {identity: true}
-      }
+        }) | close({identity: true})
+      })
     }
 ```
 

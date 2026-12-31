@@ -5,12 +5,13 @@ schemas are in [contracts.md](contracts.md).
 
 **Status: proposed. Nothing here is built.** Statements about existing code were checked against upstream master at the
 end of December 2026. Where this file had to choose something the README's decisions don't settle, the choice is
-numbered P1 to P20 and listed in [Proposed choices](#proposed-choices); those are not agreed yet.
+numbered P1 to P22 and listed in [Proposed choices](#proposed-choices); those are not agreed yet.
 
 - [Files and build order](#files-and-build-order)
 - [Markers](#markers)
 - [Addon metadata](#addon-metadata)
 - [The in-use guard](#the-in-use-guard)
+- [`+secretRef` at render](#secretref-at-render)
 - [References](#references)
 - [Component providers](#component-providers)
 - [Dependencies](#dependencies)
@@ -28,21 +29,24 @@ Each row builds and passes its tests without the rows below it.
 
 | Order | Phase | Files | What for |
 | --- | --- | --- | --- |
-| 1 | 1 | `pkg/schema/markers.go` (new), `pkg/schema/hints.go` | one parser for every enforced marker; `parseDoc` lifts the marker lines out of descriptions |
-| 2 | 1 | `pkg/schema/markercheck.go` (new) | `CheckValues`: old and new values against markers, no cluster access |
+| 1 | 1 | `pkg/schema/markers/parse.go` (new), `pkg/schema/hints.go` | one parser for every enforced marker; `parseDoc` lifts the marker lines out of descriptions. A package of its own that imports nothing of KubeVela's: `pkg/schema` imports `pkg/appfile`, which needs the markers too |
+| 2 | 1 | `pkg/schema/markers/check.go` (new) | `CheckValues`: old and new values against markers, no cluster access |
 | 3 | 1 | `pkg/webhook/core.oam.dev/v1beta1/application/markers.go` (new), `immutable.go` | the check on Applications |
 | 4 | 1 | `pkg/webhook/config.oam.dev/v1alpha1/config/validating_handler.go` | the check on Configs |
 | 5 | 1 | `pkg/addon/parameter_markers.go` (new), called from `enableAddon` (`pkg/addon/addon.go`) and the addon component's renderer (`pkg/addon/service/renderer.go`) | the check on addon parameters |
 | 6 | 1 | `pkg/addon/conditions.go`, `lifecycle.go` (new), `plan.go`, `conditions_lint.go` | read, plan and lint the new `metadata.cue` blocks |
-| 7 | 1 | `pkg/addon/inuse/` (new) | `Check`: everything using an addon, on every cluster it's on |
-| 8 | 1 | `pkg/webhook/core.oam.dev/v1beta1/application/addon_delete.go` (new), the chart, `hack/debug-webhook-setup.sh` | the DELETE webhook |
+| 7 | 1 | `pkg/addon/inuse.go` (new) | `CheckInUse`: everything using an addon, on every cluster it's on. In `pkg/addon`, since it uses that package's plan and usage checks and `DisableAddon` calls it |
+| 8 | 1 | `pkg/webhook/core.oam.dev/v1beta1/application/addon_delete.go` (new), the chart, `hack/debug-webhook-setup.sh`, `cmd/core/app/server.go` | the DELETE webhook. The webhook and the controller don't import `pkg/addon` today; `server.go`, which does, hands both the check as a function |
 | 9 | 1 | `application_controller.go` (`handleFinalizers`), `pkg/oam/labels.go` | the finalizer |
 | 10 | 1 | `pkg/addon/helper.go` (`DisableAddon`), `references/cli/addon.go` | the CLI on the same check |
+| 10a | 1 | `pkg/controller/.../application/secret_refs.go` (new) | the render check for `+secretRef` |
+| 10b | 1 | `pkg/cue/cuex/providers/addon/addon.go`, `pkg/addon/service/api/api.go`, `vela-templates/definitions/internal/component/addon.cue` | `forceMutate` on the `addon` component |
+| 10c | 1 | `pkg/config/factory.go`, `pkg/workflow/providers/config` | `#ReadConfig` and a `+sensitive` property |
 | 11 | 2 | `apis/core.oam.dev/common/types.go`, `pkg/refs/` (new) | `status.references`; the resolver |
 | 12 | 2 | `pkg/controller/.../application/generator.go`, `pkg/cue/process/{handle,keyword}.go`, `pkg/webhook/.../application/validation.go` | `context.refs` in the render and at admission |
 | 13 | 2 | `pkg/addon/render.go`, `pkg/definition/cuetest/` | `context.refs` in addon templates and in tests |
 | 14 | 3 | `apis/core.oam.dev/v1beta1/{componentdefinition,traitdefinition}_types.go`, `pkg/controller/.../application/provides.go` (new) | component providers |
-| 15 | 3 | `pkg/workflow/step/addon_dependencies.go` (new), `pkg/appfile/parser.go` | the dependency wait |
+| 15 | 3 | `pkg/addon/dependency_step.go` (new), `pkg/cue/cuex/providers/addon/`, `vela-templates/definitions/internal/workflowstep/check-addon-dependencies.cue` | the dependency wait |
 | 16 | 3 | `pkg/addon/retention.go`, `existing.go` (new) | generated garbage-collect rules; the existing-install check |
 | 17 | 4 | `pkg/addon/offerings.go` (new), `pkg/addon/intf/` (new) | `+require`, `+inject` |
 
@@ -86,7 +90,7 @@ allowed, and each is checked on its own.
 ### One parser
 
 ```go
-// pkg/schema/markers.go
+// pkg/schema/markers/parse.go, package markers
 
 // Marker is one enforced marker on a parameter field.
 type Marker struct {
@@ -102,24 +106,28 @@ type Marker struct {
 // Markers returns the markers of block ("parameter", or "template.parameter" in
 // a ConfigTemplate). A template that does not parse, a malformed marker, or one
 // that sits where the walk does not reach is an error, never an empty result.
-func Markers(template, block string) ([]Marker, error)
+func Parse(template, block string) ([]Marker, error)
 ```
 
 KubeVela has three readers of comment markers today: the syntax walk in `pkg/schema/immutable.go`, `parseDoc` in
 `hints.go` and `RetrieveComments` in `pkg/cue/convert.go`. Enforcement uses the new one only, and
 `ImmutableFieldsFromTemplate` becomes a call to it.
 
-**Where it looks.** Nested structs, list elements, `[string]:` patterns, and fields added by `if` and `for`, the way
-`collectSensitivePaths` (`pkg/sources/source_sensitive.go`) walks today. It doesn't follow `parameter: #X` or a field
+**Where it looks.** Nested structs, list elements, `[string]:` patterns, every branch of a disjunction, and fields added by
+`if` and `for`. `collectSensitivePaths` (`pkg/sources/source_sensitive.go`) is the nearest walk today; it has no patterns or
+disjunctions, and writes a list's path without `[]`. A marker applies when its field is set, whichever branch was taken. It doesn't follow `parameter: #X` or a field
 typed by a `#Definition`. So nothing is silently unenforced, any enforced marker in the file that the walk did not
-reach is an error, naming its line.
+reach is an error, naming its line. **One exception:** `+sensitive` in a SourceDefinition's `schema:` or `output:`, which has a
+meaning of its own (below) and which the shipped `vela-config` source uses.
 
 **Failing.** `immutable.go` returns no markers when a template doesn't parse, so its check passes. The new one returns the
 error: definition admission refuses such a definition, and an Application using one already stored is refused with the
 definition's name.
 
 **`extends`.** A definition has its own markers and those of every ancestor, applied to what each ancestor receives, as
-`checkAncestorImmutableParams` does for `+immutable`. A child can add markers and can't drop one.
+`checkAncestorImmutableParams` does for `+immutable`. A child can add markers and can't drop one. That function covers
+components and traits only, and skips a definition it can't load; both change here: policies and steps are covered, and one that
+can't be loaded refuses the update, except on a write that leaves its properties as they were.
 
 **The existing `+sensitive`.** SourceDefinitions already honour `// +sensitive` in their `schema:` and `output:` blocks,
 where it redacts a value from status. This one is read in `parameter:` only. The blocks don't overlap, so both stand.
@@ -127,7 +135,7 @@ where it redacts a value from status. This one is read in `parameter:` only. The
 ### Checking values
 
 ```go
-// pkg/schema/markercheck.go
+// pkg/schema/markers/check.go
 
 type CheckInput struct {
 	Old, New map[string]any    // Old is nil on create
@@ -153,6 +161,9 @@ func CheckValues(in CheckInput) []Violation
 
 A message about a field that is also `+sensitive` never quotes the value: it prints `***`. List elements compare by index.
 
+`CheckInput` and `Violation` use paths from the parameter's root, with list indexes as numbers (`users.0.password`); a marker's
+`users[].password` matches each. The webhook strips and adds the `components.<name>.properties.` in front.
+
 ### Where each surface is checked
 
 | What a person writes | Checked in | `Platform` | Notes |
@@ -160,13 +171,18 @@ A message about a field that is also `+sensitive` never quotes the value: it pri
 | component, trait, policy and step properties of an Application | the Application webhook, CREATE and UPDATE | the Application is in the system namespace | the walk of `ValidateImmutableFields`. Traits still compare by index |
 | what an override policy sets | the same, against the overridden component's definition | the same | and again at render, on the final properties, for `+sensitive` and `+platformOnly`. Render is the authority |
 | addon parameters: CLI, VelaUX, the `addon` component | `pkg/addon/parameter_markers.go`, before anything renders | the **requesting** namespace is the system namespace (`AddonRequest.Namespace` for a component) | see below |
-| a Config's `spec.properties` | the Config webhook, against its template | the Config is in the system namespace | a `+sensitive` property must come through `spec.propertiesFrom`. `+immutable` compares `spec.properties` only |
+| a Config's `spec.properties` | the Config webhook, against its template | the Config is in the system namespace | a `+sensitive` property must come through `spec.propertiesFrom`, and since a Config takes one or the other, so do the rest of its properties. `+immutable` compares `spec.properties` only |
 
 **Addon parameters are not on the Application.** They're in the Secret `addon-secret-<addon>` (`Addon2SecName`), so
 admission of the addon's Application can't see them. The check runs in the code every enable goes through, against
 `installedParameters`. Someone who writes the *rendered* addon Application by hand bypasses it, as they bypass
 the addon's parameters altogether. An `addon` component is rendered as an empty placeholder at admission, so its
-violations show on the component at render, not on `kubectl apply`.
+violations show on the component at render, not on `kubectl apply`. One that only warns becomes a Warning Event,
+`ParameterWarning`, on the parent Application, once per revision.
+
+**Reading a Config back.** `config.#ReadConfig` already refuses a Config that uses `propertiesFrom`. For one stored before its
+template gained the marker, with the value still in `properties`, it returns the rest and leaves the marked property out,
+with `secret: <name>` beside them. An enabled `capability` Config never meets this: contracts hold no values.
 
 **The system namespace** is `oam.SystemDefinitionNamespace` everywhere, `vela-system` unless
 `--system-definition-namespace` says otherwise.
@@ -176,7 +192,7 @@ violations show on the component at render, not on `kubectl apply`.
 | Marker | How | Recorded |
 | --- | --- | --- |
 | `+immutable`, Application | the annotation `app.oam.dev/force-param-mutations: "true"`, as today: every field at once | it's the annotation |
-| `+immutable`, addon | `--force-mutate <path>`, repeatable; the component's `forceMutate: [...string]` | `addons.oam.dev/forced-parameters`, comma-separated. Each enable replaces an addon's annotations, so it lasts one write |
+| `+immutable`, addon | `--force-mutate <path>=<new value>`, repeatable; the component's `forceMutate: [...string]`, in the same form | `addons.oam.dev/forced-parameters`, the paths, comma-separated. It lets through that one value, so an entry left in an `addon` component doesn't cover the next change. For a struct or list the value is JSON |
 | `+confirm`, Application | the annotation `app.oam.dev/confirm`, a JSON object of path to text | an entry counts **only on the write that adds or changes it** (P9), so one left in git doesn't cover the next change |
 | `+confirm`, addon | `--acknowledge <path>=<text>` | `addons.oam.dev/acknowledged` |
 
@@ -289,12 +305,15 @@ dependency with no name.
 ### One check
 
 ```go
-// pkg/addon/inuse/inuse.go
-type Options struct {
+// pkg/addon/inuse.go
+type InUseOptions struct {
 	Timeout time.Duration // per cluster
 	Limit   int           // matches named per cluster, 5
+	// Registry reads the registry for an addon that recorded no definitions, as
+	// disable does today. Set by the CLI only; nil skips it.
+	Registry *rest.Config
 }
-type Result struct {
+type InUseResult struct {
 	Dependents   []string  // addons, "spire (scenario cert-manager-ca)"
 	Applications []string  // namespace/name, using its definitions
 	Consumers    []string  // Applications and addons naming its capability Configs (phase 2)
@@ -302,9 +321,10 @@ type Result struct {
 	More         map[string]bool // clusters with more than Limit
 	Unchecked    map[string]string // cluster to why
 }
-func (r Result) InUse() bool     // any of the first four, or Unchecked, is not empty
-func (r Result) Message() string // sorted, so the same state gives the same text
-func Check(ctx context.Context, clusters client.Reader, app *v1beta1.Application, o Options) (Result, error)
+func (r InUseResult) InUse() bool     // any of the first four, or Unchecked, is not empty
+func (r InUseResult) Message() string // sorted, so the same state gives the same text
+// hub answers for Applications, definitions and plans; clusters for the inUse kinds.
+func CheckInUse(ctx context.Context, hub client.Client, clusters client.Reader, app *v1beta1.Application, o InUseOptions) (InUseResult, error)
 ```
 
 | Rule | Why |
@@ -319,7 +339,7 @@ func Check(ctx context.Context, clusters client.Reader, app *v1beta1.Application
 | A kind the cluster doesn't serve is "nothing there" | the CRD is gone, so are its objects |
 | `Forbidden`, a timeout or an unreachable cluster goes in `Unchecked`, and blocks | "couldn't look" isn't "nothing there" |
 | `where` that errors on an object counts it as a match | fail closed. An author guards optional fields with `has()` |
-| `where` has `object` only, and Kubernetes' own cost limit for one call (`apiservercel.PerCallLimit`); over it is an error, so a match | one expression can't tie up a delete |
+| `where` has `object` only, and Kubernetes' own cost limit for one call (`PerCallLimit` in `k8s.io/apiserver/pkg/apis/cel`); over it is an error, so a match | one expression can't tie up a delete |
 | `checkAddonHasBeenUsed`'s fallback that reads the registry (`findLegacyAddonDefs`) runs in the CLI only | admission can't wait on a registry |
 
 vela-core has no uncached reader that follows the cluster in a context: the manager's `GetAPIReader` always reads the hub, and
@@ -345,7 +365,11 @@ The Application webhook can't take this on as it is: it isn't registered for DEL
 ```yaml
 # validatingWebhookConfiguration.yaml, and the same in hack/debug-webhook-setup.sh
 - name: validating.core.oam.dev.v1beta1.addonapplications
-  clientConfig: {service: {path: /validating-core-oam-dev-v1beta1-addonapplications}}
+  clientConfig:
+    {{- include "kubevela.webhookCABundle" ... }}      # both helpers as every other entry uses them
+    service: {name: ..., namespace: ..., path: /validating-core-oam-dev-v1beta1-addonapplications}
+  {{- include "kubevela.webhookFailurePolicy" ... }}
+  admissionReviewVersions: [v1beta1, v1]
   rules:
     - {apiGroups: [core.oam.dev], apiVersions: [v1beta1], resources: [applications], operations: [DELETE]}
   objectSelector: {matchExpressions: [{key: addons.oam.dev/name, operator: Exists}]}
@@ -354,7 +378,9 @@ The Application webhook can't take this on as it is: it isn't registered for DEL
   sideEffects: None
 ```
 
-`register_paths_test.go` compares the path in Go, the chart and the script. The selector keeps every other Application's
+The debug script's entry has the same rules with `clientConfig.url`, as its others do. `register_paths_test.go` compares the path
+in Go, the chart and the script. With `failurePolicy: Fail` and vela-core down, no addon can be deleted, `--force` included.
+That's a change from today, when a delete is a bare delete, but nothing would clean up after it either. The selector keeps every other Application's
 delete from depending on vela-core.
 
 ```
@@ -364,7 +390,7 @@ Handle(req):
   if annotations[addons.oam.dev/force-disable] == "true":      allow
   if app has the finalizer app.oam.dev/orphan-resource:        allow   # nothing is removed
   if app.deletionTimestamp is set:                             allow   # already going; the finalizer has it
-  r = inuse.Check(app)
+  r = CheckInUse(app)
   if r.InUse(): deny with r.Message(), 403
   allow
 ```
@@ -378,9 +404,10 @@ Handle(req):
 
 `addons.oam.dev/in-use-guard`, on an addon's own Application whose plan has `inUse` entries.
 
-- **Added** by `RenderApp`, so the CLI, VelaUX and the `addon` component all write it, and by the controller in
-  `handleFinalizers` whenever a live Application's plan has entries and the finalizer is missing. **Removed** by the
-  same code once the plan has none.
+- **The controller alone adds and removes it**, in `handleFinalizers`, from the recorded plan: added while a live Application's
+  plan has entries, removed once it has none. `RenderApp` must not write it. Through the `addon` component an
+  Application is applied as a merge patch, where a rendered `finalizers` list replaces the live one and would drop KubeVela's
+  own. An addon deleted before its first reconcile has nothing to guard yet.
 - **Addons enabled before 1.14** have no `inUse` in their plan, and could not: the `metadata.cue` reader of those
   versions refuses the block. They get the guard on their next upgrade to a version that declares it. The other parts of
   the check (dependents, definitions in use) cover them at admission from the first day.
@@ -390,23 +417,30 @@ In `handleFinalizers`, in the deleting branch, **before** the resource-tracker f
 ```
 if app has in-use-guard:
   if force-disable == "true" or app has orphan-resource: r = clear
-  else r = inuse.Check(app)
+  else r = CheckInUse(app)
   if r.InUse():
-     if condition InUse is not True with r.Message(): set it, patch status, one Warning Event AddonInUse
-     requeue after backoff(condition.lastTransitionTime)
+     want = condition InUse: True, reason, r.Message()
+     if the stored condition's reason or message differs: set it, one Warning Event AddonInUse
+     patch status with phase deleting
+     requeue after backoff(now - app.deletionTimestamp)
      return, having deleted nothing
   if there was a condition InUse: remove it, one Normal Event AddonReleased
-  remove the finalizer, Update, and return            # the next reconcile garbage collects as today
+  remove the finalizer and Update
+go on to the resource-tracker branch, in the same reconcile
 ```
 
 ```go
-// The wait grows with how long it has been held, from the stored condition, so
-// a restart neither resets it nor needs a counter.
+// The wait grows with how long the delete has been waiting. It comes from the
+// object, so a restart or a changed message doesn't reset it.
 func backoff(held time.Duration) time.Duration { return min(max(held/2, 10*time.Second), 5*time.Minute) }
 ```
 
-- `lastTransitionTime` is when it was first held; a changed message keeps it.
-- `Message()` is sorted, so "changed" is a string comparison and nothing else has to be stored between restarts.
+- It goes on to garbage collection **in the same reconcile**. Stopping after the update can stall: removing a finalizer doesn't
+  change the generation, and `applicationUpdateNeedsReconcile` drops such an update while the phase is `rendering`.
+- `Message()` is sorted, so "changed" is a comparison with the stored condition, and no other state is kept between restarts.
+- The phase is `deleting`, which `GetAddonStatus` shows as `disabling`.
+- `ConditionedStatus` can only set a condition; removing one needs a new `RemoveCondition(type)` in
+  `apis/core.oam.dev/condition`.
 - KEP-2.15's removal hook comes after it: an addon that's staying never runs the hook that clears its data.
 - A **paused** Application, or one another controller version owns, returns before `handleFinalizers` and stays held
   until it's resumed. `--force` doesn't change that; the CLI says so.
@@ -419,19 +453,41 @@ func backoff(held time.Duration) time.Duration { return min(max(held/2, 10*time.
 | --- | --- |
 | never held | absent |
 | held, something uses it | `True`, reason `InUse`, the message |
-| held, a cluster couldn't be checked and nothing else was found | `Unknown`, reason `CheckFailed`, the message |
+| held, a cluster couldn't be checked and nothing else was found | `True`, reason `CheckFailed`, the message |
 | released | removed |
 
 ### `--force`
 
-1. Update: `addons.oam.dev/force-disable: "true"`. Any other value is ignored.
+1. A metadata patch: `addons.oam.dev/force-disable: "true"`. Any other value is ignored. If it's refused, nothing is deleted and
+   the error is shown. An Application that no longer validates isn't in the way: an update that leaves the spec as it was is
+   let through with its stored problems.
 2. Delete. If that fails, the CLI removes the annotation again and reports both errors if it can't.
 
 It skips all four parts, as `--force` does today. Enabling the addon again replaces its annotations, so an old one can't
 linger. Anyone who may update the Application may set it: they could remove the finalizer as well.
 
-On a terminating Application the webhook refuses every change but finalizers and a few routing keys. `withoutRouting`
-gains one line, for an addon's own Application only: adding `force-disable: "true"` isn't a change to what it runs.
+On a terminating Application the webhook refuses every change but finalizers and a few routing keys. `changesTerminatingApp`
+gains one exception, before it calls `withoutRouting`: for an addon's own Application, when the old object lacks
+`force-disable` and the new one has it as `"true"`, the key is dropped from the new object before the two are compared. It isn't
+added to `withoutRouting`, which strips a key from both sides and would allow removing it or any other value too.
+
+## `+secretRef` at render
+
+Phase 1, without the resolver of phase 2. Admission checks the **shape** only, which the schema mostly does: a name must be a
+valid Secret name. Whether the Secret exists is asked at render, on the cluster the component runs on, in
+`prepareWorkloadAndManifests`:
+
+```
+for each +secretRef set in the component's and its traits' final properties:
+  metadata-and-keys GET of <namespace the component is placed in>/<name>, uncached
+  not found, or a needed key absent → NotReady{message}: the component waits, as for a component read
+```
+
+- The keys needed are the marker's list, or the value's own `key` where it has one.
+- Values are never kept: only the key names leave the function.
+- Policies and steps get the shape check alone.
+- **An addon parameter** is checked by the enabling code, on the hub and each cluster in `clusters`, in the namespace the addon
+  installs into (`context.addon.namespace`). A missing Secret only warns there: an addon may make the namespace itself.
 
 ## References
 
@@ -453,7 +509,7 @@ namespaces are accepted and what a picker lists, and never searches.
 // pkg/refs/refs.go
 type State string // Bound, Pending, Missing, WrongType, Refused
 type Reference struct {
-	Marker              schema.Marker
+	Marker              markers.Marker
 	Name, Namespace     string
 	Component           string
 }
@@ -483,8 +539,8 @@ func (r *Resolver) Resolve(ctx context.Context, appNamespace, cluster string, re
   WrongType: an object is looked up by its kind, so one of another kind is just Missing.
 - **`where` false** is Missing, saying `<kind> <name> does not match <expression>`.
 - **Refused**: a namespace that is neither the Application's nor the system namespace, or one `scope` leaves out. For a
-  Config the existing rule stands (`AllowConfigAccess`): own namespace, a shared system Config, or, with
-  `AuthenticateApplication` on, what the named user may read.
+  Config, `AllowConfigAccess` is asked as well, and may refuse further (a namespace-scoped template's Config in `vela-system`). Its
+  wider case, a user who may read the other namespace, isn't taken up: KEP-2.37's `read` is what opens that.
 
 ### `context.refs`
 
@@ -507,13 +563,17 @@ It extends the wait that `$(component.<name>)` reads already have. In `prepareWo
 (`generator.go`), beside `componentReads().deliver`:
 
 ```
-refs = markers "ref" of the definition, over the component's final properties
+for the component, then each of its traits: refs = markers "ref" of its definition, over its final properties
 results = resolver.Resolve(...)
 record each in status.references
 any WrongType or Refused → return an error: the component fails
 any Missing or Pending   → return refs.NotReady{message}, which matches celengine.ErrNotReady
 else push context.refs, and set app.oam.dev/refs-hash on the workload
 ```
+
+The component and each trait get a `context.refs` of their own, with their own parameters' paths. Any one not ready holds the whole
+component. `+ref` is for components, traits and addon parameters: lint and definition admission refuse it in a policy, a
+workflow step or a source, where nothing would resolve it.
 
 `sources.IsComponentReadNotReady` then already makes the component wait: not applied, `healthy: false`, the message in
 `status.services[].message`. The workflow step's own backoff retries it.
@@ -538,7 +598,7 @@ keeps running and picks the target up when it appears.
 
 | Event | What happens |
 | --- | --- |
-| a referenced Config changes or appears | the controller watches Configs, and maps each to the Applications whose `status.references` name it, through a field index on `Target` |
+| a referenced Config changes or appears | the controller watches Configs, and maps each to the Applications whose `status.references` name it, through a field index over `status.references` keyed `<namespace>/<name>`, for Config and capability targets |
 | a `kind:` target changes | nothing wakes it: seen on the workflow's retry, or the periodic resync (`--application-re-sync-period`) |
 | the resolved value changes after the workflow finished | `app.oam.dev/refs-hash` differs, so the component is re-applied outside the workflow by `reapplyComponents`, unless `app.oam.dev/publishVersion` pins the Application |
 | a Bound target goes away | nothing is re-applied: what runs keeps running. The state goes Missing and the component reports unhealthy |
@@ -546,7 +606,10 @@ keeps running and picks the target up when it appears.
 
 **Ordering.** A sibling reference adds an edge as a component read does: in memory, in `StepsWithReadDependencies` and
 `ComponentsWithReadDependencies`, never in the stored spec, and left out where it would close a cycle. It's recorded in
-the Appfile's dependencies with the new source `DependencySourceReference` (`"reference"`).
+the Appfile's dependencies with the new source `DependencySourceReference` (`"reference"`). `readEdges` returns early unless the
+Application opted into expressions, and `readDependencies` takes expression sources only: a reference passes both. In a
+workflow run in order there's no edge, as for a read, and a sibling applied later is waited for at render until the
+workflow's own timeout.
 
 **Admission** resolves for real, through the uncached reader. WrongType and Refused refuse the Application. Bound and
 Pending render with the value. With any Missing, that component's render check is skipped, since there's no value to give
@@ -561,7 +624,7 @@ controller, and with plain CUE. `RenderApp` resolves the references of the addon
 | State | CLI and VelaUX | `addon` component |
 | --- | --- | --- |
 | Bound | renders | renders |
-| Pending | renders: a Config's properties are known before its Secret is written. `check-dependencies` does the waiting | the same |
+| Pending | renders: a Config's properties are known before its Secret is written. `check-addon-dependencies` does the waiting | the same |
 | Missing | refuses, with the message | the component waits, as any |
 | WrongType, Refused | refuses | fails |
 
@@ -658,22 +721,37 @@ and what a trait patched. That is what `attributes.clusterOutputs` set out to do
 
 An `addon` component still doesn't install dependencies: it refuses with what's missing, as today.
 
-**The wait.** `enableAddon` moves to the next addon without waiting for health. A new generator, last in the chain in
-`pkg/appfile/parser.go`, puts one step in front of whatever the others produced, so the default workflow is unchanged:
+**The wait.** `enableAddon` moves to the next addon without waiting for health. `RenderApp` adds a step when the plan has a
+dependency that isn't optional. It's written into the Application when the addon is enabled, not generated by the controller, so
+upgrading KubeVela changes no addon that's already running.
 
-```go
-// AddonDependencyStepGenerator prepends check-addon-dependencies to an addon's own
-// Application whose recorded plan has dependencies.
+- An addon with no workflow gets the default one written out, as `writeExplicitWorkflow` (`crate_workflow.go`) does for crates.
+- The step goes first. In a DAG, the default mode, being first holds nothing back, so every other top-level step gains
+  `dependsOn: [check-addon-dependencies]`.
+- An addon whose workflow is a `ref` can't take the step: enabling refuses, as it does for crates.
+
+```cue
+import ("vela/addon", "vela/builtin")
+
+"check-addon-dependencies": {type: "workflow-step", labels: "custom.definition.oam.dev/ui-hidden": "true"}
+template: {
+	parameter: addon: string
+	check: addon.#CheckDependencies & {$params: addon: parameter.addon}
+	message: builtin.#Message & {$params: message: check.$returns.message}
+	wait: builtin.#ConditionalWait & {$params: continue: check.$returns.ready}
+}
 ```
 
-The step `check-addon-dependencies` (type `check-addon-dependencies`, internal) waits until every non-optional addon in
-the plan is enabled, in range and healthy as `GetAddonStatus` reads it, and each capability target is Bound. It has no
-timeout of its own; its message names what it waits for.
+`#CheckDependencies` returns `{ready: bool, message: string}` from the addon's recorded plan: every such addon is enabled, in
+range and healthy as `GetAddonStatus` reads it, and each capability target is Bound. It joins the `vela/addon` package,
+which both compilers already have. There's no timeout of its own. The message is `waiting for addon <name>: <not enabled | version <v> is outside
+<range> | <phase>>`, one per line. The definition ships hidden from pickers, as other internal steps do.
 
 **Dependents.** `vela addon disable` already refuses while another enabled addon's recorded plan depends on this one
-(`addonDependents`). That function moves into `inuse.Check`, so `kubectl delete` and GitOps get it too, and gains:
+(`addonDependents`). `CheckInUse` calls it, so `kubectl delete` and GitOps get it too, and gains:
 
-- an upgrade check, in `CheckUpgrade`: refused when the new version is outside a dependent's range, or its plan no longer
+- an upgrade check, `CheckDependentsOf(pkg)`, called in `enableAddon` beside `CheckUpgrade` and not inside it, since that returns at
+  once for an addon with no upgrade rules: refused when the new version is outside a dependent's range, or its plan no longer
   `provides` a capability a dependent takes from it;
 - capability entries, matched through `Target`.
 
@@ -691,6 +769,8 @@ adds a policy named `addon-retention` when it has none:
   strategy: never
 ```
 
+- The first matching rule wins, so this one beats a rule the author wrote for the same object. That's intended: what the disable
+  dialog promised is what happens. Lint warns of the overlap.
 - A rule's selector has no namespace or group, so lint refuses an entry that also matches another object the addon renders.
 - What a Helm chart or an operator made isn't KubeVela's to keep: `objects` naming one is a lint warning. Such an entry
   is only text, for the chart's own `keep`.
@@ -708,7 +788,8 @@ make. `refuse` stops. `adopt` goes on, and leaves the taking over to the shared 
 
 Phase 4. Firm enough to build from, except where the README's open questions say otherwise.
 
-- **Types.** `intf.#ObjectStore` and the rest are the [contracts](contracts.md) as CUE definitions in `pkg/addon/intf`,
+- **Types.** `intf.#ObjectStore` and the rest are the [contracts](contracts.md), each with an optional `request?: {...}` that a
+  contract itself doesn't have, as CUE definitions in `pkg/addon/intf`,
   loaded into the addon's build in `newValueWithMainAndFiles`, which today resolves no imports; `vela/intf` is also
   registered with both cuex compilers, for definitions.
 - **Handles.** Before rendering, `pkg/addon` fills each field of a `+require` or `+inject` with
@@ -761,7 +842,7 @@ which is a valid string.
 | Condition, Application | `InUse`: `InUse`, `CheckFailed` | | 1 |
 | | `ReferencesResolved`: `Resolved`, `Waiting`, `Missing`, `WrongType`, `Refused` | | 2 |
 | | `CapabilityProvided`: `Provided`, `SeveralPlacements`, `DoesNotFit` | | 3 |
-| Event | Warning `AddonInUse`, Normal `AddonReleased`, Warning `ReferenceMissing` | | 1, 2 |
+| Event | Warning `AddonInUse`, Normal `AddonReleased`, Warning `ParameterWarning`, Warning `ReferenceMissing` | | 1, 2 |
 
 With a gate off the piece does nothing: markers are comments, the webhook allows, the controller removes the finalizer
 without checking. An addon that relies on one lists it in `metadata.yaml`'s `system.featureGates`.
@@ -781,7 +862,7 @@ As written, `%` parts filled in.
 | --- | --- |
 | `+sensitive`, refused | `<path> takes no value: it would be stored in plain text. Put it in a Secret and name it in <ref field>` (without a reference field, the last part is `Put it in a Secret`) |
 | `+sensitive`, `enforce=warn` or a stored value | `<path> holds a value that is stored in plain text; it will be refused in a later version. Name a Secret in <ref field> instead` |
-| `+immutable` | as today: `immutable field cannot be changed (current: <old>, new: <new>)`, `immutable field cannot be removed (current: <old>)`; for an addon, prefixed `<path>: ` and followed by `; use --force-mutate <path> to change it anyway` |
+| `+immutable` | as today: `immutable field cannot be changed (current: <old>, new: <new>)`, `immutable field cannot be removed (current: <old>)`; for an addon, prefixed `<path>: ` and followed by `; use --force-mutate <path>=<value> to change it anyway`. For a parameter an ancestor marked, the wording it has today, naming the ancestor |
 | `+confirm`, Application | `<path> needs confirming: set the annotation app.oam.dev/confirm to {"<full path>": "<text>"} in the same update` |
 | `+confirm`, addon | `<path> needs confirming: --acknowledge <path>=<text>` |
 | `+platformOnly` | `<path> can only be set by the platform, in an Application in vela-system` |
@@ -792,7 +873,7 @@ As written, `%` parts filled in.
 | a reference, Refused | `<path>: an Application in <ns> can't refer to <other ns>; use its own namespace or vela-system` |
 | a contract label outside the system namespace | `config template <ns>/<name>: capability.oam.dev labels are for contracts, which live in vela-system` |
 
-`+secretRef` is checked at render on the cluster the component runs on, never at admission, which can't see a spoke.
+A `+secretRef` that isn't a Secret's name is refused at admission: `<path>: "<value>" is not a Secret name`.
 
 The in-use message has a line per part, and only the parts that found something:
 
@@ -809,7 +890,7 @@ Remove what uses it, or disable it with --force to leave all of that unmanaged.
 
 | Command | Phase | Does |
 | --- | --- | --- |
-| `vela addon enable\|upgrade ... --force-mutate <path>` | 1 | [bypasses](#bypasses) |
+| `vela addon enable\|upgrade ... --force-mutate <path>=<value>` | 1 | [bypasses](#bypasses) |
 | `vela addon enable\|upgrade\|disable ... --acknowledge <name>[=<text>]` | 1, 2 | `disable` gains the flag |
 | `vela addon disable <addon>` | 1 | runs the check itself, then deletes, then reads the `InUse` condition for 5 seconds in case the finalizer holds it |
 | `vela addon status <addon>` | 1, 2 | adds `In use`, `Provides`, `Needs` (each target and its state) |
@@ -829,6 +910,22 @@ admission judges.
 | a `+ref` field | 2 | candidates by scope with their health; New Config; the addons that would provide it | new `GET /api/v1/references?target=&namespace=&project=` |
 | Addon page | 2 | Provides and Needs | the addon detail |
 | Application, Components | 2 | each reference and its state | `status.references` |
+
+```ts
+// x-vela-markers, on a property of the OpenAPI schema
+{ sensitive?: { use?: string, enforce: 'refuse' | 'warn' }, immutable?: true, platformOnly?: true, perCluster?: true,
+  confirm?: string, secretRef?: { keys?: string[] }, ref?: { target: string, scope?: string[], ready: 'healthy' | 'exists', where?: string } }
+
+// GET /api/v1/enabled_addon/:name/in_use
+{ inUse: boolean, message: string, dependents: string[], applications: string[], consumers: string[],
+  objects: { cluster: string, kind: string, namespace?: string, name: string }[], more: string[],
+  unchecked: { cluster: string, reason: string }[], retention: { name: string, what: string, keep: boolean }[] }
+
+// GET /api/v1/references?target=&namespace=&project=
+{ candidates: { group: 'application' | 'namespace' | 'project' | 'shared', kind: string, name: string, namespace?: string,
+    component?: string, healthy: boolean, message?: string, from?: string }[],
+  addons: { name: string, registry: string, version: string }[] }
+```
 
 The candidates are listed **as the signed-in user**, through VelaUX's impersonated client, so a picker never shows a name
 the person couldn't read. The in-use result is computed as vela-core would and shown only to someone who may disable the
@@ -860,14 +957,14 @@ addon, since it names objects in every namespace.
 
 | File | Proves |
 | --- | --- |
-| `pkg/schema/markers_test.go` | the grammar, each error, `where` holding `;` and quotes, every place the walk reaches, an unreached marker refused, a broken template an error |
-| `pkg/schema/markercheck_test.go` | each row of [Checking values](#checking-values), old and new; `***` for a sensitive one |
+| `pkg/schema/markers/parse_test.go` | the grammar, each error, `where` holding `;` and quotes, every place the walk reaches, an unreached marker refused, a broken template an error |
+| `pkg/schema/markers/check_test.go` | each row of [Checking values](#checking-values), old and new; `***` for a sensitive one |
 | `pkg/webhook/.../application/markers_test.go` | components, traits, policies, steps, an override policy, `extends`; a stale confirmation refused |
 | `pkg/addon/parameter_markers_test.go` | the CLI and component paths give the same answer; `Platform` from the requesting namespace |
 | `pkg/addon/lifecycle_test.go` | each field's error; what the plan records; lint |
-| `pkg/addon/inuse/inuse_test.go` | each rule of the table, and one message whatever the listing order |
+| `pkg/addon/inuse_test.go` | each rule of the table, and one message whatever the listing order |
 | `pkg/webhook/.../application/addon_delete_test.go` | the decision table; a crate Application of the addon let through; an empty `req.Object` |
-| `application_controller_test.go` (envtest) | held with nothing deleted, one Event over ten reconciles, a restart keeping `since`, release, `force-disable` on a terminating Application, a finalizer re-added |
+| `application_controller_test.go` (envtest) | held with nothing deleted, one Event over ten reconciles, release and garbage collection in one reconcile, phase `rendering` included, KubeVela's own finalizer kept, `force-disable` on a terminating Application, a finalizer re-added |
 | `pkg/refs/refs_test.go` | each target and state |
 | `pkg/controller/.../application/refs_test.go` (envtest) | Missing then Bound through the Config watch; a changed value re-applied, not when pinned; a target removed changing nothing that runs |
 | `pkg/controller/.../application/provides_test.go` (envtest) | the Config written, changed and collected; a foreign object of that name refused; two placements |
@@ -875,7 +972,8 @@ addon, since it names objects in every namespace.
 `vela def test` cases gain `refs`, given as `context.refs` would be. An addon case already has a field `inUse`, for crate
 definitions in use, so the new one is `lifecycle`, under `expect.plan`.
 
-**The live scenario**, phase 1, on k3d: one hub, one joined spoke named `eu-1`, and this addon in a local folder. It needs
+**The live scenario**, on k3d. Steps 1 to 8 are phase 1; `retention` and what 8 and 9 say of it are phase 3, so leave that block out
+until then. It takes one hub, one joined spoke named `eu-1`, and this addon in a local folder. It needs
 no other addon.
 
 ```yaml
@@ -884,7 +982,6 @@ name: guarded
 version: 1.0.0
 description: Shows the in-use guard
 system: {vela: ">=1.14.0"}
-deployTo: {runtimeCluster: true}
 ```
 
 ```cue
@@ -931,13 +1028,13 @@ output: {
 | --- | --- | --- |
 | 1 | `vela addon enable ./guarded domain=a.example password=hunter2` | refused: `password takes no value: ...`; no Application |
 | 2 | `vela addon enable ./guarded domain=a.example clusters={local,eu-1}` | enabled; the finalizer is on `addon-guarded` |
-| 3 | the same with `domain=b.example` | refused, naming `--force-mutate domain` |
+| 3 | the same with `domain=b.example` | refused, naming `--force-mutate domain=b.example` |
 | 4 | on `eu-1`: `kubectl create cm w1; kubectl label cm w1 guarded.example/widget=1`, then `vela addon disable guarded` | refused: `on eu-1: ConfigMap default/w1` |
 | 5 | `kubectl delete application addon-guarded -n vela-system` | the same words from admission |
 | 6 | delete the webhook entry, then step 5 again | admitted, and held: `InUse` is `True`, one Event, `guarded-settings` still there |
-| 7 | `k3d cluster stop` the spoke | the message gains `not checked: eu-1 (...)` |
-| 8 | `vela addon disable guarded --force` | gone within one requeue; `guarded-settings` is kept, with `addons.oam.dev/name` |
-| 9 | put the webhook back, step 2 with `local` only | enabled, adopting `guarded-settings` |
+| 7 | `k3d cluster stop` the spoke | still held: reason `CheckFailed`, and the message is `not checked: eu-1 (...)` in place of `w1` |
+| 8 | start the spoke again (garbage collection needs it, forced or not), then `vela addon disable guarded --force` | gone. Phase 1: `guarded-settings` goes too. Phase 3: it's kept, with `addons.oam.dev/name` |
+| 9 | put the webhook back, step 2 with `local` only | enabled. Phase 3: it adopts `guarded-settings` |
 
 ## Proposed choices
 
@@ -966,3 +1063,5 @@ README's design said.
 | P18 | `ReferencesResolved` and `status.references` carry the failure | a failed state on the component | a component's status is healthy or not |
 | P19 | a target that goes away changes nothing that runs | taking the consumer down | losing a Config shouldn't cause an outage |
 | P20 | dependencies resolve across registries as 1.12 does; `registry` is the only addition | searching every registry by range | the own-registry-first rule is a supply-chain rule |
+| P21 | `--force-mutate` takes the new value | a path alone | a path left in an `addon` component would switch the check off for good |
+| P22 | a reference reaches only the Application's namespace and `vela-system`, whoever it runs as | what `AuthenticateApplication`'s user may read | KEP-2.37 decides who reads across projects |

@@ -2,7 +2,7 @@
 
 # KEP-2.34: Addon and Definition Interfaces: References, Capabilities, Markers and Lifecycle
 
-**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, six open questions (see [Decisions](#decisions)), and 20 [proposed choices](spec.md#proposed-choices) not yet agreed
+**Status:** Drafting; decisions D1 to D23 taken 2026-12-19, D24 to D28 (requirements and injection, reopening D14) on 2026-12-22, six open questions (see [Decisions](#decisions)), and 22 [proposed choices](spec.md#proposed-choices) not yet agreed
 **Target:** KubeVela 1.14 (phases 1 to 3, markers and `inUse` first); `+require` and `+inject` for addons next (phase 4); ordinary Applications, `+perCluster` and abstract definitions later. Nothing in 1.13. Phase 0 is catalog only and works on 1.12
 **Parent:** [vNext Roadmap](../README.md)
 **In this folder:** this file is the design; [spec.md](spec.md) is how to build it (types, flows, settings, messages, files, tests); [contracts.md](contracts.md) holds the contract schemas. Where spec.md proposes something different from a decision here, this file says so beside it
@@ -254,7 +254,7 @@ namespace changes a value, not a parameter's type:
 VelaUX always writes both fields for a namespaced target, so what a person picked is what's stored. The CLI takes
 them as two parameters: `datastore.name=platform-db datastore.namespace=vela-system`. Any namespace other than the
 consumer's own or `vela-system` needs KEP-2.37's `read` grant ([Security](#security)); until 2.37 lands, those two
-are the only ones resolved, and another is refused at admission naming the grant it would need.
+are the only ones resolved, and another is refused at admission.
 
 A sibling has a field of its own so that it can't be taken for a Config of the same name (proposed, P3; D14 had `{name}`
 for both).
@@ -378,8 +378,8 @@ Every contract carries the same envelope, so tools, VelaUX and multi-cluster dis
 ```cue
 endpoint: string                      // where it is
 reach:    *"cluster" | "network"      // reachable only inside its cluster, or from others
-credentials?: {secret: string, keys: [string]: string} |   // which key of the Secret holds what
-	{identity: true}                                       // no keys: workload identity gets in
+credentials?: close({secret: string, keys: [string]: string}) |   // which key of the Secret holds what
+	close({identity: true})                                       // no keys: workload identity gets in
 ```
 
 Each contract's full schema, what its `keys` may hold, and what the catalog's providers have to map are in
@@ -725,7 +725,7 @@ choice. What `+require` creates is a component of a provider already installed.
 
 #### Health wait and the dependents check (from KEP-2.42)
 
-An addon's Application gets a generated first step, `check-dependencies`, that waits until each applying addon
+An addon's Application gets a generated first step, `check-addon-dependencies`, that waits until each applying addon
 dependency is enabled, in range and healthy, and each capability reference is Bound. It's KEP-2.42's
 `#CheckDependencies`, over the same graph, so a dependency that is enabled but still starting no longer races the
 dependent's chart.
@@ -754,7 +754,7 @@ password?: string
 | --- | --- | --- | --- |
 | `+secretRef[=<keys>]` | the shape is `{name, key?}` or a name | the Secret exists in the namespace the consumer runs in (or is distributed there) with the keys named; Missing waits as a reference does | a Secret picker in that namespace, offering Configs whose Secret fits, free text kept |
 | `+sensitive[=<ref field>]` | a literal is refused, naming the reference field to use | | masked; never returned by VelaUX's API |
-| `+sensitive` on a ConfigTemplate property | | `config.#ReadConfig` returns a reference for it, never the value | masked, never echoed (fluxcd's helm-repository) |
+| `+sensitive` on a ConfigTemplate property | | comes through the Config's `propertiesFrom`; `config.#ReadConfig` never returns the value | masked, never echoed (fluxcd's helm-repository) |
 
 What a `+secretRef` names is passed through to the tool as a name: the template never reads the value. KEP-2.40
 carries the same rule into compositions: a value read from a sensitive key is marked, and may reach only a Secret
@@ -775,7 +775,7 @@ Already enforced for definition parameters in Applications. This KEP extends it 
 
 | Surface | Compared against | Bypass |
 | --- | --- | --- |
-| addon parameters, on enable with changed parameters and on upgrade | the parameters it's installed with, from its Secret (`addon-secret-<addon>`), wherever it's enabled from; admission can't see them | `vela addon upgrade --force-mutate <path>`, recorded in the annotation `addons.oam.dev/forced-parameters` |
+| addon parameters, on enable with changed parameters and on upgrade | the parameters it's installed with, from its Secret (`addon-secret-<addon>`), wherever it's enabled from; admission can't see them | `vela addon upgrade --force-mutate <path>=<value>`, recorded in the annotation `addons.oam.dev/forced-parameters` |
 | Config properties of a ConfigTemplate | the Config's stored properties | none: write a new Config |
 | VelaUX forms | | locked on edit, with the reason from `+usage` |
 
@@ -897,7 +897,7 @@ lifecycle: {
 		{kind: "ceph.rook.io/v1/CephFilesystem"},
 		{kind: "ceph.rook.io/v1/CephObjectStore"},
 		{kind: "ceph.rook.io/v1/CephObjectStoreUser"},
-		{kind: "v1/PersistentVolume", where: "object.spec.csi.driver.endsWith('.csi.ceph.com')"},
+		{kind: "v1/PersistentVolume", where: "has(object.spec.csi) && object.spec.csi.driver.endsWith('.csi.ceph.com')"},
 	]
 	retention: [{
 		name:    "disks"
@@ -938,7 +938,7 @@ The check runs in two places, so a disable is held whether or not admission saw 
 | **Admission** | vela-core's webhook, on DELETE of an addon's own Application. It's a new webhook: the Application one isn't called on DELETE today | every delete through the API server while the webhook is serving | refuses the delete, naming what's in use. Nothing starts |
 | **Finalizer** `addons.oam.dev/in-use-guard` | the Application controller's deletion path, before any garbage collection | a delete that got past admission: the webhook not registered for DELETE, `failurePolicy: Ignore` while it was down, `--use-webhook=false`, or something created in the gap between the check and the delete | holds: deletes nothing, re-checks `inUse` on each reconcile with backoff, and releases once clear |
 
-`pkg/addon` adds the finalizer to every addon Application whose plan has `inUse` entries, on enable and upgrade,
+The controller adds the finalizer to every addon Application whose recorded plan has `inUse` entries,
 and drops it from one whose upgrade no longer has any. An addon enabled before 1.14 gets it when it's upgraded to a version
 that declares `inUse` (proposed, P10): D22 had the controller add it from the recorded plan, but no plan from before 1.14 can
 hold those entries. Until then admission still covers its dependents and the definitions in use. vela-core's own Application finalizer, which does the
@@ -973,7 +973,7 @@ sequenceDiagram
 | --- | --- | --- |
 | In use at the delete | admission | the refusal; the finalizer never runs, since deletion never started |
 | Clear at the delete, still clear | nobody | the finalizer's re-check passes and releases at once |
-| Admission bypassed, or something made in the gap | the finalizer | condition `InUse` on the Application (reason and the first few matches), and one Event per change in what's in use, keyed by a hash of the match set, never one per reconcile |
+| Admission bypassed, or something made in the gap | the finalizer | condition `InUse` on the Application (reason and the first few matches), and one Event each time that message changes, never one per reconcile |
 | Held, then cleared | the finalizer | the condition goes, one Event, deletion proceeds |
 
 `vela addon disable` and VelaUX read the `InUse` condition when a delete was admitted but the Application is still
@@ -1107,7 +1107,7 @@ PVs on its drivers) and stops. Moving loki to S3 later is `vela config create aw
 | `+perCluster` | override per cluster | | | a row per cluster | `--cluster-parameter <cluster>.<path>=` | |
 | `clusterOutputs` | | definition admission: only in `vela-system` | resource keeper admits the kinds | | | |
 | `attributes.provides` | the mapping checked against the contract | unify at definition admission | writes and deletes the Config | candidate | | case asserts the Config |
-| `provides`, `dependencies` | | addon Application admission: dependents check | `check-dependencies` step | Provides / Needs | enable, upgrade, disable | lint both ways |
+| `provides`, `dependencies` | | addon Application admission: dependents check | `check-addon-dependencies` step | Provides / Needs | enable, upgrade, disable | lint both ways |
 | `lifecycle.inUse` | | DELETE of the addon Application refused | finalizer holds a delete admission never saw | disable dialog, `InUse` condition | disable refused; `--force` | |
 | `lifecycle.retention` | generates GC rules | | adopts by `addons.oam.dev/name` | disable dialog | listed; `--acknowledge` for wipe | |
 
@@ -1254,7 +1254,7 @@ Nothing ships in 1.13 (D17). The order inside 1.14 keeps the small, standalone p
 | 0 | 1.12, catalog only | the first draft's phase 1: the `capabilities` addon with `object-store` (then `postgres`, `certificate-issuer`), seaweedfs and rook-ceph writing Configs, loki and velero consuming through `+ui:optionsFrom` | none |
 | 1 | 1.14 | `+sensitive`, `+secretRef` (admission shape, render existence check), `+immutable` on addon parameters and Config properties; `lifecycle.inUse` with both guards; `dependencies[].registry` (range and registry are already resolved together since 1.12) | `pkg/schema` markers, the Application webhook and controller, `pkg/addon`, addon Application admission, VelaUX masks and locks |
 | 2 | 1.14 | `+ref` with `{name, namespace}` and `context.refs`, its states and the picker; `provides` and capability `dependencies`; `+confirm`; field `+platformOnly` | the render path, VelaUX's picker, `pkg/addon` |
-| 3 | 1.14 if it fits, else the release after | `attributes.provides` with vela-core writing the Config; `clusterOutputs`; `check-dependencies` and the dependents check; `lifecycle.retention` and `existing`; cross-project references through KEP-2.37 | the definition CRDs, the resource keeper, the addon graph |
+| 3 | 1.14 if it fits, else the release after | `attributes.provides` with vela-core writing the Config; `clusterOutputs`; `check-addon-dependencies` the dependents check on upgrade and for capabilities (phase 1 has the disable half); `lifecycle.retention` and `existing`; cross-project references through KEP-2.37 | the definition CRDs, the resource keeper, the addon graph |
 | 4 | the release after phase 3 | [Requirements and injection](#requirements-and-injection) for addons: `+require` with offerings and the generated parameter, `+inject=platform:`, `secret.ref`; first contracts `object-store`, `postgres` and `secret` | `vela/intf` in both compilers, `pkg/addon`, the render path, VelaUX's enable form |
 | 5 | later | `secret.value`; `+require` and `+inject` in ordinary Applications; `tenant:` and `project:` (KEP-2.36); `+perCluster` (`clusters: [{name, parameters}]`); abstract definitions per contract (the first draft's phase 3) | |
 
