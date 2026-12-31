@@ -226,5 +226,15 @@ var _ = Describe("Component dispatch identity", func() {
 		ring, err := r.ComponentKeys.Ring(ctx)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(ring.Trusted().Verify(comp)).To(Succeed(), "the requester is signed with the rest of the spec")
+
+		By("the tombstone carries the requester, so vela-agent collects as it too")
+		Expect(k8sClient.Delete(ctx, app)).To(Succeed())
+		Eventually(func() bool {
+			testutil.ReconcileOnce(r, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(app)})
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(comp), comp)).To(Succeed())
+			return comp.Spec.Delete
+		}, "15s", "100ms").Should(BeTrue())
+		Expect(comp.Spec.Requester).To(Equal(&v1alpha1.ComponentRequester{User: "bob", Groups: []string{"kubevela:shop-devs"}}))
+		Expect(ring.Trusted().Verify(comp)).To(Succeed())
 	})
 })

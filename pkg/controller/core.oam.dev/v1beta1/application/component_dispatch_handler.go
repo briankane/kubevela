@@ -765,10 +765,11 @@ func (h *AppHandler) tombstoneFirst(ctx context.Context, obj *unstructured.Unstr
 	}
 	if !live.Spec.Delete {
 		live.Spec = v1alpha1.ComponentSpec{
-			Target:   live.Spec.Target,
-			Revision: live.Spec.Revision + 1,
-			Delete:   true,
-			Apply:    live.Spec.Apply,
+			Target:    live.Spec.Target,
+			Revision:  live.Spec.Revision + 1,
+			Delete:    true,
+			Apply:     live.Spec.Apply,
+			Requester: live.Spec.Requester,
 		}
 		ring, err := h.keyRing(ctx)
 		if err != nil {
