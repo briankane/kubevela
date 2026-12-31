@@ -1437,9 +1437,14 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 	updateObservedGeneration(app)
 	syncReadyCondition(&app.Status, phase)
 	oldApp, _ := originalAppFrom(ctx)
+	baseline, _ := ctx.Value(statusBaselineKey{}).(*statusBaseline)
+	ended := baseline != nil && placementsEnd(&baseline.status, &app.Status)
+	if ended {
+		method = update // a merge patch leaves a list that is empty now as it was
+	}
 	if oldApp != nil {
 		keepConditionTransitionTimes(&app.Status.ConditionedStatus, oldApp.Status.ConditionedStatus)
-		if equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
+		if !ended && equality.Semantic.DeepEqual(oldApp.Status, app.Status) {
 			return nil
 		}
 		if oldApp.Status.Template != nil && !equality.Semantic.DeepEqual(oldApp.Status.Template, app.Status.Template) {
@@ -1463,7 +1468,6 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 	// Only onto the same Application, and only while the live status is the one this reconcile last
 	// wrote or read: a status another writer set (a workflow resume, suspend or terminate) is kept,
 	// and the conflict requeues. What Operations record is theirs alone, so it is taken as it is.
-	baseline, _ := ctx.Value(statusBaselineKey{}).(*statusBaseline)
 	for attempt := 1; ; attempt++ {
 		err := f()
 		if err == nil {
@@ -1493,6 +1497,13 @@ func (r *Reconciler) writeStoredStatus(ctx context.Context, method method, app *
 		r.updateMetricsAndLog(ctx, app)
 	}
 	return nil
+}
+
+// placementsEnd is whether one of the lists of where components go has something in was and nothing in now.
+func placementsEnd(was, now *common.AppStatus) bool {
+	return len(was.Placements) > 0 && len(now.Placements) == 0 ||
+		len(was.Topologies) > 0 && len(now.Topologies) == 0 ||
+		len(was.ReadPlaces) > 0 && len(now.ReadPlaces) == 0
 }
 
 // resetStepGuard sets the workflow step guard back to the steps the stored status records, after a
