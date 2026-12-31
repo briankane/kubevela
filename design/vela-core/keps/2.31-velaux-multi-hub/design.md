@@ -1262,6 +1262,24 @@ func viewable(resource string) bool {
     hub pins skip the ceiling too.
 24. **Known gap:** portal-signed people carry no email verification; the hub takes the email on
     the portal's word.
+25. Which groups a hub takes for a person, wherever they are used (VelaUX roles, permission set
+    grants, and Kubernetes impersonation where VelaUX impersonates groups):
+    - names under `system:`, `kubevela:` and `vela:` never, whoever says the person is in them;
+    - groups from the hub's own sign-in, from the person's own provider ID token (the hub checks
+      it itself), and from the hub's own SCIM directory (told apart by the hub's ScimGroup
+      records): as they are;
+    - groups the portal signs (`X-VelaUX-Groups`): only where `portalProjectRoles` is `all`;
+      `view` and unset pass none, because VelaUX can't tell whether what a group is granted only
+      reads.
+    A taken-over portal can put anyone in any group, so a group it signs must never grant more
+    than the hub's ceiling lets the portal's word reach.
+26. **Known gap:** at `764a4728` a portal-signed group is stored in `User.Groups` at every
+    ceiling level (`TakeGroups`), and permission set grants to a group match on it
+    (`grantedTo` in `permission_set.go`), so such a grant reaches past `portalProjectRoles`; a
+    grant in every project also applies on the platform, so it reaches past `portalRoles` too.
+    `TestAHubTakesTheSCIMGroupsThePortalSigns` asserts the grant applies. Proposed, not agreed:
+    keep the portal-signed groups apart from the user's own, and let `grantedTo` match them
+    only where `portalProjectRoles` is `all`; change that test to assert it.
 
 ---
 
