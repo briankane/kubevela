@@ -722,7 +722,7 @@ firings, result, error, observed and cooldown carry over. A cooldown runs from t
 restart. The engine notifies the owner when a firing is handed to its action, not only when it ends, so a restart
 between the two still finds `lastFired` recorded. A poll compares its first result with `observed` and fires on what
 was published while nothing ran. A watched object changed while no engine ran fires nothing, and missed cron runs are
-not made up (KEP open question 1).
+not made up (KEP open question 2).
 
 ### The kubetrigger binary
 

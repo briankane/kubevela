@@ -307,6 +307,12 @@ Five refuse an empty list by constraint, not by a guard sentence, so the message
 wrote them, under `spec.triggers[i].source`, not rewritten by `propertiesError`. A name outside an `events` list is
 likewise CUE's disjunction error. `TestAppEvents` checks both are refused, not their text.
 
+On the CLI branch (`feat/trigger-cli` 33df1d51e, local) the five take a plain list and refuse an empty one with a
+sentence of their own, so the CLI's forms, which write `[]` for an empty list, get a message a person can act on:
+`_atLeastOne: true & [if len(parameter.events) == 0 {"app-event needs at least one event"}, true][0]` (and
+`definitions` for `definition-update`). The five as they are there are in
+[examples/definitions/cli-branch/](examples/definitions/cli-branch/); a rebuild takes those.
+
 ### What a rebuild gets wrong, source by source
 
 Each note is read from the template in [examples/definitions/triggers/](examples/definitions/triggers/).

@@ -114,7 +114,7 @@ A Failed trigger with a message gets a line under the table: `  <name>: <message
 When the Application carries `controller.core.oam.dev/pause=true`, `vela status` says so before the workflow:
 
 ```
-Reconciliation is paused (controller.core.oam.dev/pause=true): status is as it was when paused, and changes wait. Resume with: vela app resume checkout -n shop
+Reconciliation is paused (controller.core.oam.dev/pause=true): nothing is applied and spec changes wait, but triggers keep firing and their status is kept. Resume with: vela app resume checkout -n shop
 ```
 
 **What pausing stops, as the controller has it** (kubevela `9aeec8d37`). The Application reconcile returns at once for
@@ -124,8 +124,7 @@ handed to the engine until it resumes. The triggers already running keep running
 written: the engine's `OnChange` marks the Application pending, and a separate status writer
 (`triggers.go`, `appTriggers.Start`, once a second) patches `status.triggers` alone with a merge patch, with no check of
 the pause label. So `status.triggers` (last fired, last result, history, observed) stays current while everything
-else in status is as it was. The paused lines above say "status is as it was when paused" without that exception;
-see [open questions](#open).
+else in status is as it was. The CLI's lines say so (33df1d51e).
 
 **State** is one word, worked out the same way in every view:
 
@@ -182,9 +181,8 @@ on-db-rotate:
     2026-12-20 15:21:02Z  ✅  Succeeded
 ```
 
-Paused, it adds: `Reconciliation is paused: triggers keep firing, but their status is as it was when paused; Events show
-the firings since.` The middle of that line is wrong against the controller: trigger status is still written while
-paused (see above). With no triggers: `Application <ns>/<app> has no triggers.`
+Paused, it adds: `Reconciliation is paused: triggers keep firing and their status is kept, but a change to
+spec.triggers waits for the resume.` With no triggers: `Application <ns>/<app> has no triggers.`
 
 `-o json|yaml|jsonpath` prints an object, not a bare list, since jsonpath cannot address a bare list's items:
 
@@ -241,9 +239,8 @@ has a value. `-o json|yaml` gives the `triggerView` with `app` and `namespace` a
 
 Firings newest first: the last five that `status.triggers[].history` keeps for each trigger, plus the older firings
 that only an Event still records (status keeps five; Events keep more, until the API server's Event TTL). The
-command's help says it shows "those only an Event records, as while the Application is paused" (the code comment on
-`firings` adds "when no status is written"); the status writer writes trigger status while paused, so that is wrong, and the Events matter for firings beyond the five
-status keeps, and for a firing whose status write failed.
+command's help says it shows "the last five firings status keeps for each, and older ones only an Event still
+records". The Events matter for firings beyond the five status keeps, and for a firing whose status write failed.
 
 The controller's Events on the Application are read back by reason and message:
 
@@ -514,8 +511,7 @@ changed (`resumed` likewise). An unknown trigger: `application shop/checkout has
 
 Sets or clears the `controller.core.oam.dev/pause=true` label (`apptrigger.SetPaused`), the label the
 `pause-reconciliation` action and VelaUX's Pause also use. The help says: "Nothing is applied or garbage collected, and
-its status is not written, until it is resumed; its triggers keep firing." True of everything but `status.triggers`,
-which the trigger status writer keeps writing. Messages: `Reconciliation of shop/checkout
+spec changes wait, until it is resumed; its triggers keep firing and their status is kept." Messages: `Reconciliation of shop/checkout
 paused.`, `... resumed.`, `... is already paused.`
 
 Every write's long help says a GitOps tool applying the Application will set the change back: these commands patch the
@@ -1230,10 +1226,8 @@ graph against a running controller. A `freeze`/`thaw` pair of ConfigMap triggers
 2. **VelaUX writes reach the cluster at the next Deploy.** Add, edit, delete and suspend in VelaUX change VelaUX's row
    only, and the toast ("Trigger suspended") does not say a deploy is needed. Either say so, or apply `spec.triggers`
    to the deployed Applications directly.
-3. **The CLI's paused messages overstate the pause.** `vela status`, `vela status --triggers`, `vela app pause --help`
-   and `vela trigger history --help` say status is not written while paused, or that firings since show only as
-   Events; the controller keeps writing `status.triggers` while paused. The messages should say "status, but for its
-   triggers', is as it was when paused" and drop the Events claim.
+3. **Fixed in 33df1d51e:** the CLI's paused messages said status is not written while paused; they now say triggers
+   keep firing and their status is kept.
 4. **Editing a trigger makes the editor the Application's identity** where AuthenticateApplication stamps whoever last
    wrote it, so an assumed role becomes the identity actions run as. The CLI should say so when the editor is not the
    stamped user; the access work to confirm this is wanted.
