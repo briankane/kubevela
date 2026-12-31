@@ -60,7 +60,10 @@ func newHub(t *testing.T, ops ...v1beta1.ClusterPoolOperation) *hub {
 			if h.refuses != nil {
 				return h.refuses
 			}
-			op := o.(*v2alpha1.Operation)
+			op, is := o.(*v2alpha1.Operation)
+			if !is {
+				return c.Create(ctx, o, opts...)
+			}
 			who, _ := request.UserFrom(ctx)
 			require.NotNil(t, who, "it is created as its ServiceAccount")
 			op.Spec.Invoker = &v2alpha1.OperationInvoker{User: who.GetName()}
@@ -123,6 +126,7 @@ func TestAnOperationIsStartedOnceAndWaitedFor(t *testing.T) {
 	op := h.started[0]
 	require.Equal(t, "system:serviceaccount:infra:ops", op.Spec.Invoker.User)
 	require.Equal(t, []string{"web-0"}, op.Spec.Clusters)
+	require.Nil(t, op.Spec.Target)
 	require.Equal(t, &v2alpha1.OperationPool{Name: "web", Cluster: "web-0", When: "beforeRemove", Timeout: o.Timeout}, op.Spec.Pool)
 	require.JSONEq(t, `{"to":"logs/web-0","pool":"web","region":"eu"}`, string(op.Spec.Parameters.Raw))
 
@@ -275,4 +279,14 @@ func TestOneOfThatNameThatSomebodyElseMadeDoesNotCount(t *testing.T) {
 			require.Contains(t, is.Says, "another Operation has its name", what)
 		}
 	}
+}
+
+func TestOneThatIsAgainstAClusterHasTheMember(t *testing.T) {
+	h := newHub(t, entry(v1beta1.PoolJoin, "smoke"))
+	require.NoError(t, h.Client.Create(context.Background(), &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "smoke"},
+		Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster}}}))
+	over, _ := h.look(t, v1beta1.PoolJoin, "a")
+	require.False(t, over)
+	require.Equal(t, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "web-0"}, h.started[0].Spec.Target)
+	require.Equal(t, []string{"web-0"}, h.started[0].Spec.Clusters)
 }
