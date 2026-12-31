@@ -252,6 +252,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedParse, err))
 		return r.endWithNegativeCondition(logCtx, app, condition.ErrorCondition(templateCondition, err), common.ApplicationRendering)
 	}
+	if app.Spec.Template != nil {
+		ctx = oamutil.WithRevisionPins(ctx, true)
+		logCtx.SetContext(ctx)
+	}
 
 	// A retired definition stops the whole Application before anything
 	// renders, so nothing is dispatched or collected and what it deployed

@@ -90,6 +90,29 @@ func resolve(t *testing.T, cli client.Client, typ string, annotations map[string
 	return def.Annotations["revision"], nil
 }
 
+// What a template publishes is pinned by revision, and a definition may take a version afterwards.
+func TestRevisionPinsOutliveAVersion(t *testing.T) {
+	cli, ctx := pinsClient(t), util.WithRevisionPins(context.Background(), true)
+	load := func(ctx context.Context, typ string) (string, error) {
+		def := new(v1beta1.ComponentDefinition)
+		err := util.GetCapabilityDefinition(ctx, cli, def, typ, nil)
+		return def.Annotations["revision"], err
+	}
+	for typ, want := range map[string]string{
+		"cm-comp@v1":     "cm-comp-v1",
+		"cm-comp@v2":     "cm-comp-v2",
+		"cm-comp@v1.0.0": "cm-comp-v1.0.0",
+		"webservice@v1":  "webservice-v1",
+	} {
+		got, err := load(ctx, typ)
+		require.NoError(t, err, typ)
+		assert.Equal(t, want, got, typ)
+	}
+	got, err := load(util.WithRevisionPins(ctx, false), "cm-comp@v1")
+	require.NoError(t, err)
+	assert.Equal(t, "cm-comp-v1.2.0", got, "a version again once it is turned off")
+}
+
 func TestVersionPins(t *testing.T) {
 	cli := pinsClient(t)
 	autoUpdate := map[string]string{oam.AnnotationAutoUpdate: "true"}

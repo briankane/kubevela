@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"hash"
 	"hash/fnv"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -192,6 +193,21 @@ func SetXDefinitionNamespaceInCtx(ctx context.Context, namespace string) context
 	return ctx
 }
 
+type revisionPins struct{}
+
+// WithRevisionPins reads "<name>@v<n>" as revision n of a definition, whether or not the definition has set spec.version
+// since. What a template uses is pinned so when it is published.
+func WithRevisionPins(ctx context.Context, on bool) context.Context {
+	return context.WithValue(ctx, revisionPins{}, on)
+}
+
+var revisionNumber = regexp.MustCompile(`@v[0-9]+$`)
+
+func pinsRevision(ctx context.Context, definitionName string) bool {
+	on, _ := ctx.Value(revisionPins{}).(bool)
+	return on && revisionNumber.MatchString(definitionName)
+}
+
 // GetDefinition get definition from two level namespace
 func GetDefinition(ctx context.Context, cli client.Reader, definition client.Object, definitionName string) error {
 	appNs := GetDefinitionNamespaceWithCtx(ctx)
@@ -304,8 +320,8 @@ func fetchDefinitionRevision(ctx context.Context, cli client.Reader, definition 
 	}
 
 	defName := strings.Split(definitionName, "@")[0]
-	// On a definition that sets spec.version, @v names a version, never a revision number.
-	if !oam.LegacyDefinitionRevisionPins {
+	// On a definition that sets spec.version, @v names a version, never a revision number, unless the reader pins revisions.
+	if !oam.LegacyDefinitionRevisionPins && !pinsRevision(ctx, definitionName) {
 		defRevName, versioned, err := versionRevisionName(ctx, cli, definition, defName, definitionName, definitionType)
 		if err != nil {
 			return false, nil, err

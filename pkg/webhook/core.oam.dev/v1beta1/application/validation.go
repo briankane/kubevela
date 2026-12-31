@@ -1027,6 +1027,7 @@ func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.App
 	if len(errs) > 0 {
 		return errs, nil
 	}
+	ctx = oamutil.WithRevisionPins(ctx, app.Spec.Template != nil)
 	// First, before anything reads or compiles the Application's CUE.
 	if errs := validateTraitCounts(app, nil); len(errs) > 0 {
 		return errs, nil
@@ -1171,6 +1172,7 @@ func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *
 	if done || len(errs) > 0 {
 		return errs, nil
 	}
+	ctx = oamutil.WithRevisionPins(ctx, newApp.Spec.Template != nil)
 	// First, with the allowance validateTraitCounts makes for a stored component.
 	if errs := validateTraitCounts(newApp, oldApp); len(errs) > 0 {
 		return errs, nil
