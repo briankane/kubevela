@@ -54,6 +54,7 @@ func NewClusterMetricsMgr(ctx context.Context, kubeClient client.Client, refresh
 func (cmm *ClusterMetricsMgr) Refresh() ([]VirtualCluster, error) {
 	clusters, _ := ListVirtualClusters(context.Background(), cmm.kubeClient)
 	m := make(map[string]*ClusterMetrics)
+	connected := make(map[string]bool, len(clusters))
 
 	// retrieves metrics by cluster-gateway
 	for _, cluster := range clusters {
@@ -73,8 +74,10 @@ func (cmm *ClusterMetricsMgr) Refresh() ([]VirtualCluster, error) {
 			ClusterUsageMetrics: clusterUsageMetrics,
 		}
 		m[cluster.Name] = cm
+		connected[cluster.Name] = isConnected
 		cluster.Metrics = cm
 	}
+	health.observe(clusters, connected, time.Now())
 	metricsMap = m
 	return clusters, nil
 }

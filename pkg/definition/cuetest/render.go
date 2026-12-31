@@ -64,6 +64,8 @@ const (
 	// KindApplicationPolicy is an Application-scoped policy, transforming the
 	// Application before it is parsed.
 	KindApplicationPolicy Kind = "application-policy"
+	// KindTrigger is one of an Application's triggers, fired over one event.
+	KindTrigger Kind = "trigger"
 )
 
 // Subject is the definition under test.

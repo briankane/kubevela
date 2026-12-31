@@ -88,7 +88,7 @@ var PlatformPolicyCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex
 // with dyn (nil is the process's client).
 func newPlatformPolicyCompiler(dyn dynamic.Interface) *cuex.Compiler {
 	compiler := checked(cuex.NewCompilerWithInternalPackages(PlatformPolicyPackages()...))
-	loadExternalPackages(compiler, "platform policy compiler", dyn)
+	LoadExternalPackages(compiler, "platform policy compiler", dyn)
 	return compiler
 }
 

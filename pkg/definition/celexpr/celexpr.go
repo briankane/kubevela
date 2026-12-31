@@ -56,6 +56,7 @@ var Roots = []celengine.Root{
 	}},
 	{Name: propexpr.ContextIdent},
 	{Name: propexpr.SourceIdent},
+	{Name: propexpr.TriggersIdent},
 	{Name: propexpr.StepsIdent},
 	{Name: propexpr.EachIdent},
 }

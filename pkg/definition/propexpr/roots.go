@@ -41,6 +41,12 @@ const SourceIdent = "source"
 // reader whose producer is not ready is simply not healthy yet.
 const ComponentIdent = "component"
 
+// TriggersIdent reads what one of the Application's registry triggers last
+// found, as triggers.<name>.version, .tag, .digest or .commit. Component and
+// trait properties offer it, so a component follows a chart, image or branch
+// without its spec changing.
+const TriggersIdent = "triggers"
+
 // StepsIdent reads an earlier workflow step's output, as
 // steps.<name>.outputs.<output>, and EachIdent the current forEach iteration, as
 // each.item, each.index and each.key. Only workflow steps offer them, and the workflow

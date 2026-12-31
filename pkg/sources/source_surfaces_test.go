@@ -77,16 +77,17 @@ func TestUnknownSurfaceDoesNotResolve(t *testing.T) {
 // Every surface gets its roots from one place, so the webhook, the parser and
 // the render cannot disagree about what an expression there may read.
 func TestRootsFor(t *testing.T) {
-	both := []string{propexpr.ContextIdent, propexpr.SourceIdent}
-	all := []string{propexpr.ContextIdent, propexpr.SourceIdent, propexpr.ComponentIdent}
+	tr := propexpr.TriggersIdent
+	both := []string{propexpr.ContextIdent, propexpr.SourceIdent, tr}
+	all := []string{propexpr.ContextIdent, propexpr.SourceIdent, propexpr.ComponentIdent, tr}
 	for surface, want := range map[string][]string{
 		SurfaceComponent:      all,
 		SurfaceTrait:          all,
 		SurfaceSource:         both,
-		SurfaceWorkflowStep:   {propexpr.ContextIdent, propexpr.SourceIdent, propexpr.StepsIdent, propexpr.EachIdent},
+		SurfaceWorkflowStep:   {propexpr.ContextIdent, propexpr.SourceIdent, propexpr.StepsIdent, propexpr.EachIdent, tr},
 		SurfacePolicyRendered: both,
-		SurfacePolicy:         {propexpr.ContextIdent},
-		SurfacePolicyApp:      {propexpr.ContextIdent},
+		SurfacePolicy:         {propexpr.ContextIdent, tr},
+		SurfacePolicyApp:      {propexpr.ContextIdent, tr},
 	} {
 		require.Equal(t, want, RootsFor(surface), surface)
 	}

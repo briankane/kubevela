@@ -1,0 +1,50 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires when a URL's response changes, or one field of its JSON. Records a digest of what it compared, not the response.
+  name: http
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import (
+        "crypto/sha256"
+        "encoding/hex"
+        "encoding/json"
+        "vela/http"
+      )
+
+      parameter: close({
+        // +usage=The URL to GET
+        url: string
+        // +usage=A top-level field of a JSON response to compare, rather than the whole body
+        field?: string
+        // +usage=How often to look, at least 1m; 5m by default
+        interval?: string
+      })
+
+      poll: {
+        if parameter.interval != _|_ {
+          interval: parameter.interval
+        }
+      }
+
+      schema: {
+        url:        string
+        statusCode: string
+        digest:     string
+      }
+
+      _res: http.#Get & {$params: url: parameter.url}
+      _body: *_res.$returns.body | ""
+      _compared: [
+        if parameter.field != _|_ {json.Marshal(json.Unmarshal(_body)[parameter.field])},
+        _body,
+      ][0]
+
+      output: {
+        url:        parameter.url
+        statusCode: "\(_res.$returns.statusCode)"
+        digest:     hex.Encode(sha256.Sum256(_compared))
+      }

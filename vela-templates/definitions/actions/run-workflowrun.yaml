@@ -1,0 +1,37 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: ActionDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Starts a WorkflowRun of a Workflow in the Application's namespace. Needs the vela-workflow addon, which runs WorkflowRuns.
+  name: run-workflowrun
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import (
+        "regexp"
+        "vela/kube"
+      )
+
+      parameter: close({
+        // +usage=A Workflow in the Application's namespace
+        workflow: string
+        // +usage=The run's context, which its steps read as context; $(context...) reads the event
+        context?: {...}
+      })
+
+      // Named for the event's time, so a retried firing applies the same run.
+      run: kube.#Apply & {$params: resource: {
+        apiVersion: "core.oam.dev/v1alpha1"
+        kind:       "WorkflowRun"
+        metadata: {
+          name: "\(parameter.workflow)-\(regexp.ReplaceAll("[^0-9]", context.timestamp, ""))"
+          labels: "trigger.oam.dev/application": context.appName
+        }
+        spec: {
+          workflowRef: parameter.workflow
+          if parameter.context != _|_ {
+            context: parameter.context
+          }
+        }
+      }}

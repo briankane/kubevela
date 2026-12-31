@@ -137,6 +137,11 @@ func planApplication(app *v1beta1.Application, appScoped func(string) bool) []bl
 			}
 		}
 	}
+	for i, at := range app.Spec.Triggers {
+		add(at.Source.Properties, blobPlan{base: field.NewPath("spec", "triggers").Index(i).Child("source", "properties"),
+			surface: sources.SurfaceTrigger, ctxSchema: propexpr.TriggerContext, sourceIndex: -1,
+			targetKind: triggerTarget, targetType: at.Source.Type})
+	}
 	for i, src := range app.Spec.Sources {
 		add(src.Properties, blobPlan{base: field.NewPath("spec", "sources").Index(i).Child("properties"),
 			surface: sources.SurfaceSource, ctxSchema: propexpr.ComponentContext, sourceIndex: i, binding: src.Name,
@@ -144,6 +149,10 @@ func planApplication(app *v1beta1.Application, appScoped func(string) bool) []bl
 	}
 	return out
 }
+
+// triggerTarget marks the blob planned for a trigger's source properties,
+// which feed the trigger's own parsing rather than a definition.
+const triggerTarget = "trigger"
 
 // forEachItemsTarget marks the blob planned for a step's forEach.items.
 const forEachItemsTarget = "forEach.items"

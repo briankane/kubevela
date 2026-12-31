@@ -198,12 +198,41 @@ type Registry struct {
 	Gitee  *GiteeAddonSource  `json:"gitee,omitempty"`
 	Gitlab *GitlabAddonSource `json:"gitlab,omitempty"`
 
+	// Namespaces are the namespaces whose Applications may read the registry
+	// themselves, such as from a trigger; "*" is every namespace. Unset, only
+	// the KubeVela system namespace may.
+	Namespaces []string `json:"namespaces,omitempty"`
+
 	// readRevision pins every read from this registry to one exact revision.
 	// Unexported and unserialised: it is a property of one read, set by
 	// AtRevision on a copy, never of the stored registry record.
 	readRevision string
 	// addedAs is the list the registry was read from; see AddedAs.
 	addedAs RegistryList
+}
+
+// AllNamespaces in Namespaces grants a registry to every namespace.
+const AllNamespaces = "*"
+
+// UsableFrom reports whether an Application in namespace may read the registry.
+func (r Registry) UsableFrom(namespace string) bool {
+	if namespace == velatypes.DefaultKubeVelaNS {
+		return true
+	}
+	for _, ns := range r.Namespaces {
+		if ns == AllNamespaces || ns == namespace {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckUsableFrom is UsableFrom as an error naming the registry and namespace.
+func (r Registry) CheckUsableFrom(namespace string) error {
+	if r.UsableFrom(namespace) {
+		return nil
+	}
+	return fmt.Errorf("registry %q does not grant namespace %q: add it to the registry's namespaces", r.Name, namespace)
 }
 
 // AtRevision returns a copy of the registry whose reads are pinned to revision,
