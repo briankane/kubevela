@@ -239,7 +239,7 @@ func (d *stepData) value(name string, called ...string) json.RawMessage {
 
 func (d *stepData) step(s workflowv1alpha1.StepStatus) workflowStep {
 	out := workflowStep{Name: cmp.Or(s.Name, s.ID), Type: s.Type, Phase: string(s.Phase), Message: s.Message, Reason: s.Reason, StartTime: at(s.FirstExecuteTime)}
-	if stepOver(s.Phase) {
+	if phaseOver(s.Phase) {
 		out.EndTime = at(s.LastExecuteTime)
 	}
 	for _, in := range d.in[s.Name] {
@@ -258,7 +258,7 @@ func at(t metav1.Time) *metav1.Time {
 	return &t
 }
 
-func stepOver(p workflowv1alpha1.WorkflowStepPhase) bool {
+func phaseOver(p workflowv1alpha1.WorkflowStepPhase) bool {
 	return slices.Contains([]workflowv1alpha1.WorkflowStepPhase{workflowv1alpha1.WorkflowStepPhaseSucceeded, workflowv1alpha1.WorkflowStepPhaseFailed, workflowv1alpha1.WorkflowStepPhaseSkipped}, p)
 }
 
