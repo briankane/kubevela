@@ -50,19 +50,50 @@ func (e NotPublished) Error() string {
 // Expand sets app's spec, in memory, to what its template makes, with the topology policies app brings. It changes nothing
 // of an Application that names no template, and may be called again on one already expanded.
 func Expand(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
-	ref := app.Spec.Template
-	if ref == nil {
+	if app.Spec.Template == nil {
 		return nil
 	}
 	if !utilfeature.DefaultFeatureGate.Enabled(features.EnableApplicationTemplates) {
 		return ErrOff
 	}
-	rev, err := published(ctx, cli, ref)
+	return expand(ctx, cli, app, utilfeature.DefaultFeatureGate.Enabled(features.EnableTenants))
+}
+
+// Preview is Expand for a client, which has none of the hub's feature gates to go by.
+func Preview(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if app.Spec.Template == nil {
+		return nil
+	}
+	return expand(ctx, cli, app, true)
+}
+
+// Running sets app's spec, in memory, to what it runs: what its latest revision records, or what its template makes where
+// there is none yet. It changes nothing of an Application that names no template, and what it changes is not for writing back.
+func Running(ctx context.Context, cli client.Client, app *v1beta1.Application) error {
+	if app.Spec.Template == nil || len(app.Spec.Components) > 0 {
+		return nil
+	}
+	if app.Status.LatestRevision == nil {
+		return Preview(ctx, cli, app)
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
+		return err
+	}
+	if err := rev.Spec.DecodeError(); err != nil {
+		return err
+	}
+	app.Spec = rev.Spec.Application.Spec
+	return nil
+}
+
+func expand(ctx context.Context, cli client.Client, app *v1beta1.Application, tenants bool) error {
+	rev, err := published(ctx, cli, app.Spec.Template)
 	if err != nil {
 		return err
 	}
 	info := tenancyctx.From(ctx)
-	if !tenancyctx.Recorded(ctx) && utilfeature.DefaultFeatureGate.Enabled(features.EnableTenants) {
+	if !tenancyctx.Recorded(ctx) && tenants {
 		m, err := tenancy.Lookup(ctx, cli, app.Namespace)
 		if err != nil {
 			return err

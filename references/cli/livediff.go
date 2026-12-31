@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/legacy/legacyflags"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
@@ -167,6 +168,9 @@ func LiveDiffApplication(cmdOption *LiveDiffCmdOptions, c common.Args) (bytes.Bu
 	if newClient.withoutCode {
 		return cmdOption.applicationDiff(liveDiffOption, dryrun.LiveDiffObject{Application: app}, dryrun.LiveDiffObject{ApplicationRevision: appRevision})
 	}
+	if err := apptemplate.Preview(context.Background(), rawClient, app); err != nil {
+		return buff, err
+	}
 	diffResult, err := liveDiffOption.Diff(context.Background(), app, appRevision)
 	if err != nil {
 		return buff, errors.WithMessage(err, "cannot calculate diff")
@@ -209,6 +213,12 @@ func (o *LiveDiffCmdOptions) loadAndValidate(args []string) error {
 func (o *LiveDiffCmdOptions) applicationDiff(option *dryrun.LiveDiffOption, base, comparor dryrun.LiveDiffObject) (bytes.Buffer, error) {
 	var buf bytes.Buffer
 	option.ApplicationOnly = true
+	if base.Application != nil {
+		// What a template makes is in a revision alone, so both are compared as they are written.
+		live, rev := base.Application.DeepCopy(), comparor.ApplicationRevision.DeepCopy()
+		live.Spec, rev.Spec.Application.Spec = live.Spec.AsWritten(), rev.Spec.Application.Spec.AsWritten()
+		base.Application, comparor.ApplicationRevision = live, rev
+	}
 	diffResult, err := option.RenderlessDiff(context.Background(), base, comparor)
 	if err != nil {
 		return buf, errors.WithMessage(err, "cannot calculate diff")
@@ -259,6 +269,11 @@ func (o *LiveDiffCmdOptions) renderlessDiff(cli *revisionReader, option *dryrun.
 	}
 	if cli.withoutCode {
 		return o.applicationDiff(option, base, comparor)
+	}
+	if base.Application != nil {
+		if err := apptemplate.Preview(ctx, cli.Client, base.Application); err != nil {
+			return buf, err
+		}
 	}
 	diffResult, err := option.RenderlessDiff(ctx, base, comparor)
 	if err != nil {

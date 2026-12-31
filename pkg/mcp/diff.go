@@ -203,6 +203,9 @@ func (d *deps) diffApplication(ctx context.Context, _ *sdk.CallToolRequest, in D
 		return nil, out, errNoConfig
 	}
 
+	if app, err = d.asMade(ctx, app); err != nil {
+		return nil, out, err
+	}
 	baseApp, baseName, baseDefs, live, err := d.loadBase(ctx, cli, app, in.Revision)
 	if err != nil {
 		return nil, out, err
@@ -273,7 +276,8 @@ func (d *deps) loadBase(ctx context.Context, cli client.Client, app *v1beta1.App
 		case live.Status.LatestRevision == nil:
 			// Exists but was never rendered: compare with its current spec so
 			// the reader sees what changes relative to what was submitted.
-			return live, liveBaseName(live), nil, live, nil
+			made, err := d.asMade(ctx, live)
+			return made, liveBaseName(live), nil, live, err
 		}
 		revision = live.Status.LatestRevision.Name
 	}

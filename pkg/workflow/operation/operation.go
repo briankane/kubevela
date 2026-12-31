@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/controller/utils"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
@@ -452,7 +453,11 @@ func (wo appWorkflowStepOperator) Restart(ctx context.Context, step string) erro
 		}
 	}
 	appParser := appfile.NewApplicationParser(wo.cli)
-	appFile, err := appParser.GenerateAppFile(ctx, app)
+	running := app.DeepCopy()
+	if err := apptemplate.Running(ctx, wo.cli, running); err != nil {
+		return err
+	}
+	appFile, err := appParser.GenerateAppFile(ctx, running)
 	if err != nil {
 		return fmt.Errorf("failed to parse appfile: %w", err)
 	}

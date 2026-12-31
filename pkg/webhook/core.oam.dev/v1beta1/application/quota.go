@@ -93,7 +93,7 @@ func countUsageWith(ctx context.Context, apps, refs client.Reader, made *install
 		}
 		app, err := made.of(ctx, &list.Items[i])
 		if err != nil {
-			return 0, fmt.Errorf("Application %s: %w", list.Items[i].Name, err)
+			return 0, fmt.Errorf("application %s: %w", list.Items[i].Name, err)
 		}
 		total += usageInApp(app, kind, name)
 		if throughPolicies {

@@ -33,6 +33,7 @@ import (
 
 	corev1beta1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils"
@@ -74,6 +75,9 @@ func PrepareToForceDeleteTerraformComponents(ctx context.Context, k8sClient clie
 			return fmt.Errorf("app %s already deleted or not exist", name)
 		}
 		return fmt.Errorf("delete application err: %w", err)
+	}
+	if err := apptemplate.Running(ctx, k8sClient, app); err != nil {
+		return err
 	}
 	for _, c := range app.Spec.Components {
 		var def corev1beta1.ComponentDefinition

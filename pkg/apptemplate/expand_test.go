@@ -103,6 +103,27 @@ func TestExpandRefuses(t *testing.T) {
 	require.Empty(t, app.Spec.Components)
 }
 
+func TestRunning(t *testing.T) {
+	ctx := context.Background()
+	ran := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "cache-v1", Namespace: "payments-api"}}
+	ran.Spec.Application.Spec.Components = []common.ApplicationComponent{{Name: "was", Type: "web"}}
+	hub := on(t, definition("vela-system"), revision("1.0.0", redis()), ran)
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTemplates, false)
+
+	app := install("1.0.0", `{"memory":"2Gi"}`)
+	require.NoError(t, Running(ctx, hub, app), "a client goes by no feature gate")
+	require.Equal(t, "redis-cluster@v7", app.Spec.Components[0].Type, "not deployed yet, so what it will be")
+
+	app = install("1.0.0", `{"memory":"2Gi"}`)
+	app.Status.LatestRevision = &common.Revision{Name: "cache-v1"}
+	require.NoError(t, Running(ctx, hub, app))
+	require.Equal(t, "was", app.Spec.Components[0].Name)
+	app = install("1.0.0", `{}`)
+	app.Status.LatestRevision = &common.Revision{Name: "gone"}
+	require.Error(t, Running(ctx, hub, app))
+	require.Empty(t, app.Spec.Components)
+}
+
 func TestStatus(t *testing.T) {
 	ctx := context.Background()
 	hub := on(t, &v1alpha1.ApplicationTemplate{ObjectMeta: metav1.ObjectMeta{Name: "redis", Namespace: "vela-system"},
