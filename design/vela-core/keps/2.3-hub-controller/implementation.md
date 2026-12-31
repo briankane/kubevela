@@ -132,8 +132,33 @@ What the hub writes where:
 | `spec.requester` | `auth.GetUserInfoInAnnotation(app)`; nil when the name is empty |
 
 The payload Secret is `<Component name>-payload`, Opaque, same namespace and labels as the Component, one data key
-`payload` holding `gzip+json/v1`. A compressed payload over 900 KiB fails the dispatch:
-`payload too large: <n>KiB compressed, over the 900KiB limit` (from `componentdispatch.EncodePayload`).
+`payload` holding `gzip+json/v1`. A compressed payload over 900 KiB (`MaxPayloadBytes = 900 * 1024`) fails the dispatch.
+`componentdispatch.EncodePayload` returns `ErrPayloadTooLarge` wrapped with the sizes, and
+`componentPackage.build` wraps that with the Component's name:
+
+```go
+// pkg/componentdispatch/payload.go
+ErrPayloadTooLarge = errors.New("component payload is too large")
+...
+return nil, "", fmt.Errorf("%w: %dKiB compressed, over the %dKiB limit", ErrPayloadTooLarge, buf.Len()/1024, MaxPayloadBytes/1024)
+
+// pkg/controller/core.oam.dev/v1beta1/application/component_dispatch.go, build
+return nil, nil, fmt.Errorf("packaging component %s: %w", p.target.name(), err)
+```
+
+`<n>` is the compressed size in KiB, rounded down. What the user sees depends on the path:
+
+| Path | Message |
+| --- | --- |
+| `apply-component` step (`dispatchedDelivery.apply`) | `DispatchComponent: packaging component <Component name>: component payload is too large: <n>KiB compressed, over the 900KiB limit` |
+| `deploy` step, one placement | `Found 2 errors. [(error health check from <cluster>/<namespace>/<replicaKey>/<component>: packaging component <Component name>: component payload is too large: <n>KiB compressed, over the 900KiB limit), (error encountered in cluster <cluster>: DispatchComponent: packaging component <Component name>: component payload is too large: <n>KiB compressed, over the 900KiB limit)]` |
+
+The deploy step runs the health check first (`componentDispatched` builds the package too, at revision 0), then the
+apply, and joins both errors with `velaerrors.AggregateErrors` (`pkg/workflow/providers/multicluster/deploy.go`). The
+workflow engine (kubevela/workflow `pkg/tasks/custom`, `executor.err`) sets the step to phase `Failed`, reason
+`Execute`, with the CUE evaluation's error text as its `message`, and retries the step with its backoff. The provider's
+error reaches it through the step's CUE evaluation; whether CUE adds a path prefix to that text is not established
+from the code here.
 
 No new type is added to the Application. Its status gets one new condition type, `Handover` (5.10).
 
@@ -156,18 +181,64 @@ No new type is added to the Application. Its status gets one new condition type,
 exactly `component`, else `inProcessDelivery`. `dispatchesComponents()` has one caller. Every difference between the
 paths is one method of `componentDelivery`:
 
-| Method | In-process | Dispatched |
+```go
+// pkg/controller/core.oam.dev/v1beta1/application/component_delivery.go
+type componentDelivery interface {
+	selectTraits(ctx context.Context, comp common.ApplicationComponent, wl *appfile.Component, af *appfile.Appfile) ([]*appfile.Trait, error)
+	readsLiveWorkload() bool
+	apply(ctx context.Context, p renderedPlacement) (*unstructured.Unstructured, []*unstructured.Unstructured, bool, string, error)
+	health(ctx context.Context, p renderedPlacement) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error)
+	applyPostDispatch(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error
+	prunesOnRefresh() bool
+	policyContextCoversMetadata() bool
+	placementObjects(ctx context.Context, component, cluster, ns string, counts placementCounts) ([]*unstructured.Unstructured, []*unstructured.Unstructured, error)
+	resign(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) error
+	handOver(ctx monitorContext.Context, component string, inProcess, dispatched []v1beta1.ManagedResource) handoverStep
+}
+
+// renderedPlacement is one component rendered for one placement.
+type renderedPlacement struct {
+	af         *appfile.Appfile
+	wl         *appfile.Component
+	manifest   *types.ComponentManifest
+	workload   *unstructured.Unstructured
+	traits     []*unstructured.Unstructured
+	cluster    string
+	namespace  string
+	replicaKey string
+}
+
+// handoverStep is where one component's handover stands: what it waits on, whether it is
+// still in progress, whether it is to be dispatched again without adoptFrom, and any error.
+type handoverStep struct {
+	wait       string
+	inProgress bool
+	again      bool
+	err        error
+}
+
+type inProcessDelivery struct{ h *AppHandler }
+type dispatchedDelivery struct{ h *AppHandler }
+```
+
+`apply` returns the workload, the traits, healthy, a waiting reason (non-empty means "not yet", not an error) and an
+error. `health` returns healthy, the service status, and the live workload and trait outputs for the step's outputs.
+`selectTraits` returns the traits whose component reads are delivered for this render, and leaves on `wl.Traits` the
+traits rendered now. `apply`, `health`, `selectTraits` and `readsLiveWorkload` live in `generator.go`; the rest in
+`component_delivery.go`.
+
+| Method | `inProcessDelivery` | `dispatchedDelivery` |
 | --- | --- | --- |
-| `selectTraits` | holds PostDispatch traits back until the workload is healthy, unless another component reads their outputs | splits PostDispatch traits into `wl.PostDispatchTraits`; refuses one whose outputs another component reads |
-| `readsLiveWorkload` | true | false (no live `context.output` read) |
-| `apply` | adopts from the component's Components, dispatches, collects health, double-checks live objects | `dispatchComponent` |
-| `health` | tracker contains the rendered resources, then `collectHealthStatus` | `componentDispatched`, then `componentHealthCheck` |
-| `applyPostDispatch` | `applyPostDispatchTraits` | nothing: vela-agent renders them |
-| `prunesOnRefresh` | true | false: vela-agent collects what a new revision no longer carries |
-| `policyContextCoversMetadata` | false | true |
-| `placementObjects` | `componentObjects` (live reads) | `observedObjects` (from `Component.status`) |
-| `resign` | nothing | `resignComponents` |
-| `handOver` | retire the component's Components once it is healthy everywhere | move the component's resources to its Components |
+| `selectTraits` | Gate `MultiStageComponentApply` off: all traits. On: drops PostDispatch traits from `wl.Traits` unless `postDispatchReady(wl)` (the service's `WorkloadHealthy` or `Healthy`) or another component reads its outputs (`componentOutputsConsumed`); returns `wl.Traits` | Gate off: all traits, `wl.Traits` untouched. On: refuses when another component reads an output (`componentOutputsConsumed`); else `wl.Traits, wl.PostDispatchTraits = splitPostDispatch(wl.Traits)` and returns every trait, since the parameters it ships are resolved now |
+| `readsLiveWorkload` | `true` | `false`: no live `context.output` read |
+| `apply` | `contextWithAdoptFrom(ctx, h.dispatchedFrom(wl.Name))`; gate on: `generateDispatcher` and run each stage; gate off: `h.Dispatch` workload and traits, then `collectHealthStatus`; then, unless `DisableResourceApplyDoubleCheck`, `getComponentResources` reads the live objects back as the requester | `h.dispatchComponent(...)`; an error is wrapped `DispatchComponent`; returns the rendered workload and traits, healthy, and the late message as the waiting reason |
+| `health` | `ContainsResources(workload + traits)`, false if not; then `collectHealthStatus` as the requester | `componentDispatched(...)`, false if not; then `componentHealthCheck(...)`; no live outputs |
+| `applyPostDispatch` | `h.applyPostDispatchTraits(ctx, appParser, af)` | `nil`: vela-agent renders them |
+| `prunesOnRefresh` | `true` | `false`: vela-agent collects what a new revision no longer carries |
+| `policyContextCoversMetadata` | `false` | `true`: what vela-agent applied changes only through the next signed revision |
+| `placementObjects` | `h.componentObjects(ctx, component, cluster, ns, counts, controlPlaneOnlyTraits(h.currentAppRev))` (live reads) | `h.observedObjects(ctx, component, cluster, ns, counts)` (from `Component.status`) |
+| `resign` | `nil` | `h.resignComponents(ctx, appParser, af)` |
+| `handOver` | Nothing when no Component is recorded. Else, if not `healthyEverywhere(component)`, waits; else deletes the payload records, then the Component records, through `resourceKeeper.Delete`, ignoring `ErrDeletePending`; always `inProgress` | `h.handOver(ctx, component, inProcess, dispatched)` (4.9), its error wrapped `handing component %s to its Components`; `inProgress` while in-process records remain or `again` |
 
 ### 4.3 Dispatching one placement
 
@@ -256,6 +327,40 @@ flowchart LR
   Q -->|anything changed| R
 ```
 
+The wait is kept per Application in `Reconciler.agentWaits` (a `sync.Map` keyed by the Application's
+`client.ObjectKey`). `Setup` creates the map, with `ClusterReader`, only when `Args.ComponentKeysNamespace` is set (gate
+on); with no map, both functions do nothing. `Reconcile` calls `waitOnlyOnAgent` right after the controller-requirement
+check and, when it returns true, returns `RequeueAfter: agentHealthInterval()` with no render.
+
+```go
+// pkg/controller/core.oam.dev/v1beta1/application/component_agent_wait.go
+type agentWait struct {
+	uid         types.UID
+	generation  int64
+	annotations map[string]string
+	until       time.Time
+	components  []waitedComponent
+}
+
+type waitedComponent struct {
+	cluster  string
+	key      client.ObjectKey
+	revision int64
+	status   v1alpha1.ComponentStatus
+}
+
+func (r *Reconciler) requeueOnAgent(app *v1beta1.Application, h *AppHandler, backoff time.Duration) time.Duration
+func (r *Reconciler) waitOnlyOnAgent(ctx context.Context, app *v1beta1.Application) bool
+```
+
+`requeueOnAgent` stores the Application's UID, generation, a copy of its annotations, `until = now + next` (`next` is
+`h.workflowRequeue(backoff)`), and `h.waitedOn`. The wait has lapsed once `time.Now()` is no longer before `until`.
+So a stored wait lives at most one render interval. `waitOnlyOnAgent` forgets the wait and renders when the UID,
+generation or annotations differ, the Application is being deleted, the wait has lapsed, or `ClusterReader` is nil.
+Otherwise it reads each waited-on Component through `ClusterReader` on its cluster; a read error, another
+`spec.revision`, or a status that is not `equality.Semantic.DeepEqual` forgets the wait and renders. A label-only edit
+to the Application moves none of these, so it renders when the wait lapses.
+
 So a waiting Application renders at most every `--component-agent-render-interval` (5s), reads only its Components
 every `--component-agent-health-interval` (1s) in between, and renders as soon as one changes. Once the workflow backoff
 passes the render interval, the backoff alone paces it, so a cluster whose vela-agent is down is not read every second.
@@ -281,15 +386,29 @@ sequenceDiagram
     alt spec.delete and observedRevision >= revision
       H-->>G: ready, delete
     else no tombstone yet
-      H->>C: Update X: {target, revision+1, delete: true, apply}, signed
+      H->>C: Update X: {target, revision+1, delete: true, apply, requester}, signed
       H-->>G: pending (ErrDeletePending), record wait
     end
   end
   A->>C: collect, then set observedRevision
 ```
 
-The tombstone keeps only `target`, `revision + 1`, `delete: true`, `apply` (the GC policy still matters) and
-`requester` (vela-agent collects as the identity it applied as); payload, resources, health and observe are dropped. A held delete leaves the tracker's finalizer, so GC reports
+```go
+// tombstoneFirst, component_dispatch_handler.go
+live.Spec = v1alpha1.ComponentSpec{
+	Target:    live.Spec.Target,
+	Revision:  live.Spec.Revision + 1,
+	Delete:    true,
+	Apply:     live.Spec.Apply,
+	Requester: live.Spec.Requester,
+}
+```
+
+The tombstone's spec is exactly those five fields: `target`, `revision + 1`, `delete: true`, `apply` (the GC policy
+still matters) and `requester` (vela-agent collects as the identity it applied as). `resources`, `health`, `postRender`,
+`observe` and `payload` are dropped. It is then signed with the active key (a new `signature`) and written with
+`h.Client.Update` as the hub. Only the spec is replaced: the live labels and `dispatched-at` annotation stay. A
+Component that already has `spec.delete` is not written again; the hook only records the wait. A held delete leaves the tracker's finalizer, so GC reports
 unfinished and runs again. The waits go to the Application's `Deleting` condition (`Ready=False`, reason `Deleting`)
 with the first wait as its message, and a `WaitingForTombstone` Normal event. It waits for as long as it takes. An
 operator who gives up on a cluster deletes the Component by hand, which vela-agent treats as leaving the resources in
@@ -337,7 +456,37 @@ For a dispatched producer, `placementObjects` is `observedObjects`: list the pro
 cluster and namespace (labels app, app namespace, component, `component.oam.dev/cluster`), plus its `-cp` on the hub
 when the producer has exactly one placement in that cluster. Each must have `observedRevision == revision`, or the read
 waits with `ComponentReadNotReady` and the reason
-`waiting for vela-agent on cluster <c> to observe revision <n> of Component <ns>/<name>`. Each resource is rebuilt from
+`waiting for vela-agent on cluster <c> to observe revision <n> of Component <ns>/<name>`. A Component at revision 0
+waits the same way.
+
+`ComponentReadNotReady` is upstream's type, unchanged; this branch adds `observedObjects` as one more place that
+returns it:
+
+```go
+// pkg/sources/source_component_reads.go
+type ComponentReadNotReady struct{ Reason string }
+
+func (e ComponentReadNotReady) Error() string { return e.Reason }
+
+// Is makes a ComponentReadNotReady match celengine.ErrNotReady.
+func (e ComponentReadNotReady) Is(target error) bool { return target == celengine.ErrNotReady }
+
+func IsComponentReadNotReady(err error) bool {
+	return errors.Is(err, celengine.ErrNotReady)
+}
+```
+
+It is a wait, not a failure. `prepareWorkloadAndManifests` returns it unwrapped from `componentReads().deliver`, and
+each caller turns it into a wait:
+
+| Caller (`application/`) | Where the reason surfaces |
+| --- | --- |
+| `applyComponentFunc` (`generator.go`) | `h.recordWaiting`: the component's service at that cluster and namespace goes `Healthy: false` with `Message` = the reason. The reason is returned as the apply's waiting string, so the deploy step reads `<cluster>/<namespace>/<replicaKey>/<component> is <reason>` and waits, with no error |
+| `checkComponentHealth` (`generator.go`) | An unhealthy service status with `Message` = the reason; no error |
+| `renderComponentFunc` (`generator.go`) | An error: `component "<name>" cannot be rendered until what it reads is ready: <reason>` |
+| `applyPostDispatchTraits` (`apply.go`, in-process only) | `h.recordWaiting`; that component's PostDispatch traits are held back this reconcile |
+
+Each resource is rebuilt from
 its `spec.resources` identity, with every observed value set at the fields its name lists (parents first, so a field
 read on its own wins over the copy inside a parent read whole). Sealed values are opened with the hub key named in
 `status.sealedWith`. Outputs get `trait.oam.dev/resource: <name>`; workloads get the Component's replica key.
@@ -371,9 +520,70 @@ stateDiagram-v2
 | To Components (`dispatchedDelivery.handOver`) | `ForgetTakenOver` the in-process records whose live object another owner now controls. If records remain: wait until every Component has applied a revision carrying `adoptFrom` (`adoptionApplied`), then delete through the keeper each remaining record no Component carries (`carrier`), and report each carried one not yet adopted. Once none remain and any Component still carries `adoptFrom`, dispatch again at each placement read from the live Components (replica keys included), now without `adoptFrom` |
 | Back (`inProcessDelivery.handOver`) | The in-process apply and PostDispatch apply adopt from `Component/<ns>/<name>` of every Component the trackers record (`dispatchedFrom`). Once the component is placed and healthy everywhere, delete its payload records first, then its Component records through `keeper.Delete`, which runs the tombstone |
 
-`carrier` matches a record to a Component on the same cluster by `spec.resources`; for a trait's record, a Component with
-`spec.postRender` carries every resource of that trait type until vela-agent has rendered it on the current revision
-(`PostRendered=True`), then only those in `status.resources`.
+The pieces, with their signatures:
+
+```go
+// pkg/resourcekeeper/resourcekeeper.go (ResourceKeeper interface)
+TrackedComponentResources(component string) []v1beta1.ManagedResource
+ForgetTakenOver(context.Context, []v1beta1.ManagedResource) ([]v1beta1.ManagedResource, error)
+
+// pkg/resourcekeeper/containsresources.go
+func (h *resourceKeeper) TrackedComponentResources(component string) []v1beta1.ManagedResource
+func (h *resourceKeeper) ForgetTakenOver(ctx context.Context, mrs []v1beta1.ManagedResource) ([]v1beta1.ManagedResource, error)
+
+// pkg/controller/core.oam.dev/v1beta1/application/component_dispatch_handler.go
+func (h *AppHandler) completeHandover(ctx monitorContext.Context, appParser *appfile.Parser, af *appfile.Appfile) (bool, []string, error)
+func (h *AppHandler) handOver(ctx context.Context, component string, inProcess, dispatched []v1beta1.ManagedResource) (string, bool, error)
+func splitTracked(tracked []v1beta1.ManagedResource) (inProcess, dispatched []v1beta1.ManagedResource)
+func (h *AppHandler) liveComponents(ctx context.Context, dispatched []v1beta1.ManagedResource) ([]*v1alpha1.Component, error)
+func adoptionApplied(comps []*v1alpha1.Component) bool
+func carrier(mr v1beta1.ManagedResource, comps []*v1alpha1.Component) *v1alpha1.Component
+func (h *AppHandler) healthyEverywhere(component string) bool
+func (h *AppHandler) dispatchedFrom(component string) []string
+func contextWithAdoptFrom(ctx context.Context, keys []string) context.Context
+func adoptFromContext(ctx context.Context) []apply.ApplyOption
+```
+
+| Function | What it does |
+| --- | --- |
+| `TrackedComponentResources` | Under the keeper's lock, every record not marked `Deleted` whose `Component` is `component`, from the current, root and every history tracker; `Data` is cleared on the copies |
+| `splitTracked` | `dispatched` = `core.oam.dev/v1alpha1` `Component` records, plus a Secret record named `<recorded Component name>-payload` on the same cluster and namespace; `inProcess` = the rest |
+| `ForgetTakenOver` | For each record, `Get` the live object as the keeper itself (`asSelf`, no requester) on the record's cluster. NotFound is kept (skipped). Any other read error fails. A record is taken over when `!IsResourceManaged(obj, h.owner)`. Each taken record is removed from every tracker that holds it (`resourcetracker.DeletedManifestInResourceTracker(..., true)`), the resource untouched. Returns the removed records |
+| `liveComponents` | Reads each recorded Component as the hub on its cluster, skips NotFound, runs `trustStatus` |
+| `adoptionApplied` | True when there is at least one live Component and every one has `spec.apply.adoptFrom` set, `spec.revision != 0`, and `status.observedRevision == spec.revision` |
+| `carrier` | The first live Component on the same cluster (`normaliseCluster`) whose `spec.resources` has an entry with the record's apiVersion, kind, namespace and name. For a trait's record (`mr.Trait != ""`) and a Component with `spec.postRender`: once `observedRevision == revision` and `PostRendered` is True, only a match in `status.resources` carries it; before that, any `spec.postRender.traits[].type` equal to `mr.Trait` does |
+| `healthyEverywhere` | At least one service for the component, and every one `Healthy` |
+| `dispatchedFrom` | `Component/<ns>/<name>` for every Component record the trackers hold for the component |
+| `contextWithAdoptFrom` / `adoptFromContext` | Carry those keys on the context; `h.Dispatch` turns them into `apply.AdoptFrom(keys...)` |
+
+The exact test for "another owner now controls" the live object, from `pkg/resourcekeeper/cache.go`:
+
+```go
+func IsResourceManaged(manifest *unstructured.Unstructured, owner resourcetracker.Tracked) bool {
+	if owner.ControlledBy(manifest) == owner.Key() || (manifest.GetResourceVersion() == "" && !owner.Orphaning()) {
+		return true
+	}
+	annotations := manifest.GetAnnotations()
+	if annotations == nil || annotations[oam.AnnotationAppSharedBy] == "" {
+		return false
+	}
+	return apply.ContainsSharer(annotations[oam.AnnotationAppSharedBy], owner.Key())
+}
+```
+
+So a record is forgotten when the live object's controller key (from its `owner.oam.dev/*` labels, or for an
+Application its `app.oam.dev/name` and `app.oam.dev/namespace` labels, `appkeeper` `applicationTracked.ControlledBy`)
+is not the Application's key, and the Application is not listed in `app.oam.dev/shared-by`. An object read from the
+API server always has a resource version, so the second clause does not apply. An object that names no controller at
+all also reads as not managed, and its record is forgotten too.
+
+`handOver` (dispatched side), in order:
+
+1. `liveComponents(dispatched)`.
+2. If `inProcess` is non-empty: `ForgetTakenOver(inProcess)`; the records it did not remove are `remaining`.
+3. If `remaining` is non-empty and not `adoptionApplied(comps)`: wait `component %s: waiting for vela-agent to adopt its resources`.
+4. Else for each remaining record: if `carrier` finds a Component, list it as not yet adopted; if none, `resourceKeeper.Delete` it (a resource the component no longer renders). Any carried: wait `component %s: waiting for vela-agent to adopt %s`.
+5. If any live Component still has `spec.apply.adoptFrom`: return `again`, and `completeHandover` dispatches the component again at each placement from `dispatchedPlacements` (live Components, replica keys included).
 
 `handoverAndStateKeep` then re-signs (4.10), runs the state keep, and sets the `Handover` condition (5.10).
 
@@ -526,30 +736,56 @@ both keeps the payload, and so the tracker check, the same.
 ### 5.6 PostDispatch traits
 
 `selectTraits` moves PostDispatch traits (`TraitDefinition.spec.stage: PostDispatch`) into `wl.PostDispatchTraits`
-when `MultiStageComponentApply` is on. `postRenderSpec` builds:
+when `MultiStageComponentApply` is on.
+
+With `MultiStageComponentApply` off, `dispatchedDelivery.selectTraits` returns every trait and leaves `wl.Traits`
+whole, so `wl.PostDispatchTraits` is empty. The hub then renders PostDispatch traits with the workload, as ordinary
+traits, and they ride in the payload. `postRenderSpec` returns nil (no `spec.postRender`), none of the refusals below
+run (including the outputs-read one), and the render has no live `context.output` (`readsLiveWorkload` is false, and the
+live read in `prepareWorkloadAndManifests` is gated on `MultiStageComponentApply` anyway). This matches upstream with
+the gate off, where in-process traits are not staged either.
+
+`postRenderSpec` builds:
 
 | `spec.postRender` field | From |
 | --- | --- |
-| `context` | the component's base context file, decoded, minus `output`, `outputs` and the trait type (vela-agent fills those) |
+| `context` | the component's base context file, decoded; the keys `output`, `outputs` and `traitType` (`velaprocess.ContextTraitType`, `pkg/cue/process/keyword.go`) are deleted, since vela-agent fills those |
 | `namespace` | the placement's override namespace |
 | `traits[].type` | the trait type label |
 | `traits[].templates` | the trait's template, then each ancestor in the `extends` chain, by name |
 | `traits[].parameter` | parameters with `$(source.x)` and `$(component.x)` resolved (`sources.ResolveSourceExpressions`) |
-| `traits[].labels`, `annotations` | `traitContract`: a stand-in ConfigMap output run through `SetOAMContract` and `assemble.PrepareBeforeApply`, less the trait-type and cluster labels |
-| `traits[].filterAnnotationKeys` | `appfile.FilteredAnnotationKeys(app annotations)`, so the hub's list decides |
+| `traits[].labels`, `annotations` | `traitContract` (below) |
+| `traits[].filterAnnotationKeys` | `appfile.FilteredAnnotationKeys(af.AppAnnotations)`, so the hub's list decides |
 
-Refusals, each `component <c>, trait <t>: <message>` (or `component <c>: ...`):
+`traitContract` stamps a stand-in output (`v1` `ConfigMap` named `stand-in`, labelled `trait.oam.dev/type: <type>`)
+beside a copy of the workload, runs `af.SetOAMContract` and `assemble.PrepareBeforeApply` on it, then deletes
+`trait.oam.dev/type` (left to vela-agent) and `app.oam.dev/cluster` (`dropClusterLabel`, as for payload objects). What
+survives:
 
-| Message |
-| --- |
-| `its PostDispatch traits render against its workload, which it does not apply` |
-| `a PostDispatch trait that is controlPlaneOnly cannot be dispatched: vela-agent on the hub has no live workload to render it against` |
-| `a PostDispatch trait that is podDisruptive cannot be dispatched: it changes the workload, which vela-agent renders it after` |
-| `a PostDispatch trait with a workloadRefPath cannot be dispatched yet` |
-| `a policy patches this component's trait outputs, which vela-agent renders its PostDispatch traits without` |
-| `<template> imports "<path>": vela-agent renders PostDispatch traits with the CUE standard library only` |
-| `<template> uses processing: vela-agent does not make calls for a PostDispatch trait` |
-| `another component reads an output of its PostDispatch traits, which a dispatched component cannot offer yet` |
+| Kind | Keys |
+| --- | --- |
+| Labels | `app.oam.dev/name`, `app.oam.dev/namespace`, `app.oam.dev/appRevision`, `app.oam.dev/component` (`generateAndFilterCommonLabels`); every Application label, less `app.oam.dev/cluster` and the keys in `filter.oam.dev/label-keys`; `app.oam.dev/resourceType: TRAIT`; `app.oam.dev/app-revision-hash`; `app.oam.dev/revision` (the component revision) unless `DisableAllComponentRevision`; `trait.oam.dev/manage-workload: "true"` when the TraitDefinition sets `manageWorkload` |
+| Annotations | the Application's annotations (`af.AppAnnotations`, through `util.InheritAnnotations`), less the keys in `filter.oam.dev/annotation-keys`; an inherited `app.oam.dev/last-applied-configuration` opt-out is dropped |
+
+The refusals, in the order the code checks them. The first two rows carry their own `component <c>: ` prefix
+(`selectTraits` during the render, `postRenderSpec` at dispatch); the rest come from `postRenderTrait`, wrapped
+`component <c>, trait <t>: ` (`<t>` is the trait's name). Those from `postRenderSpec` and `postRenderTrait` reach the
+step as `DispatchComponent: ...`:
+
+| Check | Message |
+| --- | --- |
+| `selectTraits`: `componentOutputsConsumed` | `component %s: another component reads an output of its PostDispatch traits, which a dispatched component cannot offer yet` |
+| workload is nil (`SkipApplyWorkload`) | `component %s: its PostDispatch traits render against its workload, which it does not apply` |
+| `ControlPlaneOnly` | `a PostDispatch trait that is controlPlaneOnly cannot be dispatched: vela-agent on the hub has no live workload to render it against` |
+| `PodDisruptive` | `a PostDispatch trait that is podDisruptive cannot be dispatched: it changes the workload, which vela-agent renders it after` |
+| `WorkloadRefPath != ""` | `a PostDispatch trait with a workloadRefPath cannot be dispatched yet` |
+| `wl.Patch` has a `traits` path | `a policy patches this component's trait outputs, which vela-agent renders its PostDispatch traits without` |
+| `CheckPostRenderable`: a non-standard import | `<template name> imports "<path>": vela-agent renders PostDispatch traits with the CUE standard library only` |
+| `CheckPostRenderable`: `processing` | `<template name> uses processing: vela-agent does not make calls for a PostDispatch trait` |
+
+`CheckPostRenderable` (`pkg/componentdispatch/postrender.go`) can also fail with `parsing <name>: <err>` or
+`<name>: import <path>: <err>`, and the context decode with `component <c>: reading the render context: <err>`. All run
+only with `MultiStageComponentApply` on.
 
 The PostDispatch traits ship in the first revision, beside the workload; vela-agent renders them once the workload is
 healthy. Their trait health is in `spec.health.traits` too. The hub's `applyPostDispatch` is a no-op for a dispatched
@@ -883,23 +1119,12 @@ Open:
 
 ## 10. Differences from the design (README vs code)
 
+Only differences that still stand between [README.md](README.md) and the code are listed.
+
 | README says | Code does |
 | --- | --- |
-| "Hub / Spoke Architecture Summary": the hub reads `Component.status` and drives "PostDispatch traits" from it | vela-agent renders PostDispatch traits from `spec.postRender`; the hub ships them in the first revision and renders nothing after reading status |
-| Trait-phase table: `post` "dispatch additional resources after health confirmed", input "full context including `context.status`" | The stages are `PreDispatch`, `DefaultDispatch` and `PostDispatch` (`TraitDefinition.spec.stage`). Pre and default traits go in the payload with the workload; PostDispatch traits are rendered by vela-agent once the workload is healthy |
-| Trait-phase table: `pre` reads `context.parameters`, can "override dispatcher" | Templates read `parameter`, as today; there is no `context.parameters` and no dispatcher override |
-| fromDependency: "injects the imported values into the downstream Component's `spec.properties`", imports in `context.parameters` | A Component has no `spec.properties`; it carries rendered resources in a payload. `fromDependency` is not built; `$(component.x)` reads are, answered from `status.observed` |
-| Cross-KEP refs: "`Component`, `ComponentDefinition`, `Dispatcher` CRDs: KEP-2.1" | Only the `Component` CRD (`core.oam.dev/v1alpha1`) is built. No `Dispatcher` CRD; `ComponentDefinition` is upstream's, unchanged |
-| "Hub Dispatcher Interface" (`Dispatch`, `Status`, `Delete`) | Not built. The seam is `componentDelivery` (in-process or dispatched); delivery is the resource keeper's `Dispatch` through cluster-gateway |
-| Watching: "through the Dispatcher ... for OCM, `ManifestWork` feedback" | Direct reads with `multicluster.NewClusterReader`; no OCM |
-| "Health that today is special-cased in Go (Terraform) is rendered as health CUE" | Terraform components are refused: `component "<c>" is a Terraform component, which cannot be dispatched as a Component yet` |
-| Pipeline step 3: "Record the Component in the Application's ResourceTracker" | The tracker records the Component and its payload Secret |
-| `Application.status.placements` | Not built. Per-cluster health is in `status.services`, as today |
-| fromDependency hub-mediated resolution and ordering, admission-time `from*` schema validation | Not built on this branch |
-| `spec.parameters`, `fromParameter`, templated Applications | Not built on this branch |
-| ApplicationDefinition integration | Not built on this branch (KEP-2.9) |
-| ApplicationRevision snapshot of Component, Trait, WorkflowStep, Policy and SourceDefinitions | Upstream master already snapshots these; this branch adds nothing to it. A dispatched render uses the same snapshot |
-| "Before OCM delivery, the payload moves from a Secret into the Component, encrypted" | Not built: the payload is a plain Opaque Secret |
-| Tooling: prism's `ApplicationResourceTracker` and VelaUX "must follow each into its resources" | Built for `vela status --tree` and the VelaQL collectors (so VelaUX); prism unchanged |
-| "Policies never reach the spoke" | Apply-time policies do, resolved into `spec.apply` (the README's own Rendering table says so) |
-| Effective authority: "the hub's RBAC on each spoke narrows to `Component` CRs and their payload Secrets" | Only for a cluster joined `--dispatch-only`, and that credential still reads every Secret on the spoke |
+| Hub Reconcile Pipeline, step 2d: write the Component "signed, at the next revision" | The revision moves to `live + 1` only when `SameSpec` finds the spec changed; an unchanged spec is signed again at the live revision, keeping `dispatched-at` (5.3) |
+| Rendering table and trait stages: PostDispatch traits go to `spec.postRender`, rendered by vela-agent | Only with `MultiStageComponentApply` on. With it off, the hub renders PostDispatch traits with the workload into the payload, and none of the PostDispatch refusals run (5.6) |
+| "A change that cuts no revision, such as an annotation, dispatches nothing" | True of the workflow path. Out of the workflow, the source and policy-context refreshes (`reapplyComponents`) re-dispatch with no new ApplicationRevision, and for a dispatched Application a policy's labels and annotations count as context (4.11). Re-signing (4.10) and the end of a forward handover (4.9) also dispatch again |
+| Watching: "Any change to the Application itself renders at once" | `waitOnlyOnAgent` renders at once on a change of UID, generation or annotations, or a deletion. A label-only edit renders when the wait lapses, within one render interval (4.4) |
+| Trait Injection from Policies: policies "attach traits to matching Components before dispatch" | No such mechanism is added on this branch. Policies act as upstream: `override` patches components and their traits before the render |

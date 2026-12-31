@@ -41,8 +41,4 @@ The interface's methods are the points where the two differ: which traits render
 
 ## Differences from the design
 
-| Design says | Code does |
-| --- | --- |
-| "Current baseline uses a `Dispatcher` CR" | No Dispatcher CR exists on upstream master or this branch. The baseline sections describe a proposal |
-| The `local` dispatcher is planned | Delivery to the hub's own cluster is built, through the same Go path, with vela-agent in vela-core |
-| Dispatcher selection precedence (step override, then `--default-dispatcher`) | Selection is the Application's annotation alone |
+None: the README matches the code as built.

@@ -158,12 +158,13 @@ What vela-agent cannot render as the hub would is refused at dispatch, naming th
 | `workloadRefPath` | The hub writes the reference during its own render |
 | An override policy patching trait outputs | The patch is applied during the hub's render |
 | Another component reading one of its outputs | The hub observes only the resources it rendered |
+| A component whose workload it does not apply | The traits render against that workload |
 
 A component is dispatched again only when the Application's current revision has not yet recorded its Components and payloads, as an in-process component is applied again only when its revision's tracker lacks its resources. A change that cuts no revision, such as an annotation, dispatches nothing.
 
 ### Component reads
 
-The hub no longer reads live objects, so `$(component.<name>)` reads in later components and workflow steps go through what the producer's Component reports: each read's path becomes an observation on the producer's Component, and a read of a Secret (or a `+sensitive` path) is sealed, so only the hub reads it. A read waits while vela-agent has not reported on the producer's current revision.
+The hub no longer reads live objects, so `$(component.<name>)` reads in later components and workflow steps go through what the producer's Component reports: each read's path becomes an observation on the producer's Component, and a read of a resource whose kind is `Secret` is marked sensitive and sealed, so only the hub reads it. A `+sensitive` marker for other paths is proposed, not built. A read waits while vela-agent has not reported on the producer's current revision.
 
 ---
 

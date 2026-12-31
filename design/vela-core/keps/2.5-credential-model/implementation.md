@@ -95,7 +95,11 @@ empty one (`Unsigned`).
 
 ## Secrets and ConfigMaps
 
-All live in the controller's namespace (`vela-system` with the chart; the leader-election namespace in code).
+All live in the controller's namespace. vela-core and vela-agent both pick it with `resolveControllerNamespace`
+(`cmd/core/app/server.go`): `POD_NAMESPACE` if set and not blank, else `--leader-election-namespace` if set, else
+`vela-system`. The chart sets `POD_NAMESPACE`, so with the chart it is the release namespace, `vela-system` by default.
+The `--dispatch-only` join and its admission policy do not use it: they name `vela-system` (`types.DefaultKubeVelaNS`) in
+code.
 
 | Object | Where | Data keys | Written by |
 | --- | --- | --- | --- |
@@ -107,7 +111,21 @@ All live in the controller's namespace (`vela-system` with the chart; the leader
 | Secret `vela-agent-status-key` | each cluster running vela-agent | `key.seed`, `key.id` (`agent-<6 hex>`) | vela-agent at start |
 | ConfigMap `vela-agent-status-key` | same | `key.id`, `key.pub` (base64 standard) | vela-agent at start |
 
-Signing key IDs are `hub-<yyyymmdd UTC>-<6 hex>`, so none can collide with `active`. Data keys starting `trust.` are never
+Signing key IDs are `hub-<yyyymmdd UTC>-<6 hex>`, so none can collide with `active`. In every ID the 6 hex are 3 bytes
+from `crypto/rand`, hex-encoded; they are not derived from the key. The date is UTC at generation:
+
+```go
+// pkg/componentdispatch/keys.go, newKey
+suffix := make([]byte, 3)
+if _, err := rand.Read(suffix); err != nil {
+	return "", nil, err
+}
+return fmt.Sprintf("hub-%s-%s", time.Now().UTC().Format("20060102"), hex.EncodeToString(suffix)), priv, nil
+```
+
+`EnsureTrustRoot` (`pkg/componentdispatch/trustroot.go`) makes `root-<6 hex>` and `EnsureAgentKey`
+(`pkg/componentdispatch/status_sign.go`) makes `agent-<6 hex>` the same way. Each ID is made once, when its Secret is
+first created. Data keys starting `trust.` are never
 read as keys.
 
 ## Settings
@@ -488,9 +506,23 @@ rules := []rbacv1.PolicyRule{
 }
 ```
 
-The ValidatingAdmissionPolicy, with constants filled in as the code renders them:
+The ClusterRoleBinding `vela-dispatch` binds ClusterRole `vela-dispatch` to one subject:
 
 ```yaml
+subjects:
+- kind: ServiceAccount
+  name: vela-dispatch
+  namespace: vela-system
+```
+
+The ValidatingAdmissionPolicy and its binding are `admissionregistration.k8s.io/v1` (`k8s.io/api/admissionregistration/v1`),
+so the spoke must serve that API version. With constants filled in as the code renders them:
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: vela-dispatch
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -523,11 +555,23 @@ spec:
   - expression: "request.resource.resource != 'secrets' || request.namespace == 'vela-system' || (variables.isPayload && (request.operation != 'UPDATE' || variables.wasPayload))"
     message: "the dispatch credential writes only payload Secrets: Opaque, named <Component>-payload and labelled with their cluster"
 ---
-# ValidatingAdmissionPolicyBinding vela-dispatch
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: vela-dispatch
 spec:
   policyName: vela-dispatch
   validationActions: [Deny]
 ```
+
+A later `vela cluster join` of the same cluster without `--dispatch-only` rewrites the hub's cluster Secret with the new
+kubeconfig's credential and removes the `cluster.core.oam.dev/dispatch-only` label and the
+`cluster.core.oam.dev/agent-status-key` annotation from it (`createOrUpdateClusterSecret`,
+`pkg/multicluster/cluster_management.go`). So the hub stops checking that cluster's status signatures. Nothing on the
+spoke is touched: the ServiceAccount, ClusterRole, ClusterRoleBinding, policy, policy binding, token Secret and pinned
+trust root stay. The token stays valid until someone deletes `vela-system/vela-dispatch-token`. The pinned root also
+stays, so vela-agent there still takes only root-signed trust lists. No code removes these objects; `vela cluster detach`
+does not either.
 
 The `--dispatch-only` help text, as written: "Reach the cluster only to dispatch Components to its vela-agent: set up a
 ServiceAccount there, over this kubeconfig, that may write Components and their payload Secrets and nothing else, and hold
@@ -736,16 +780,8 @@ Still open:
 
 ## Differences from the design
 
+Compared with the README's sections from "Dispatch Integrity: Hub Signing" to "Revocation":
+
 | README says | Code does |
 | --- | --- |
-| "What is signed": namespace, name and spec, listing target, revision, tombstone, resources, apply, health, **status paths**, payload reference and sha256 | Namespace, name and every spec field but `signature`, with the prefix `core.oam.dev/v1alpha1 Component\n`. The list misses `postRender`, `observe` and `requester` (the attack table does say `spec.requester` is signed). "Status paths" no longer exists: the field is `spec.observe`. KEP-2.1 lists "status paths" too |
-| Canonical JSON for spec and status alike | Spec: nulls dropped. Status: nulls kept, numbers int64 or float64 |
-| The signing key is generated "on first start" | On first use: the first trust push pass, or the first delivery, whichever comes first |
-| On a foreign key the hub raises "an event and a condition on the cluster" | A `ForeignTrustedKey` Warning event on the hub's signing keys Secret only; no condition anywhere |
-| "Under pull delivery, the list travels the same way Components do" | Pull delivery is not built |
-| Still open: the dispatch token is "outside the rotation below" | The rotation below is signing-key rotation, which never covered tokens. The token rotation the sentence means is the earlier Token Rotation Protocol, which is not part of this build |
-| R2: the root signs "the sorted keys and the version" | Also a domain line `vela-component-trust/v1`, each value base64-encoded; the version is kept in the root's Secret with a digest so it goes up only when the keys change |
-| R3: RBAC "covers Components and Secrets" | A ClusterRole with all verbs on both, cluster-wide. The join also labels the spoke's `vela-system` Namespace `app.kubernetes.io/managed-by: vela-cluster-join` |
-| "A cluster the hub cannot list holds every key in use" | True, and a cluster without the Component API counts as holding none |
-| Trust root: "The join copies that ConfigMap to the spoke" | Also true of the hub itself: it reads its own published ConfigMap as pinned, so the hub's own vela-agent trusts only root-signed lists |
-| Producers: "vela-core's by default" | Only through the chart, which prepends vela-core's ServiceAccount. The flag alone has no default and then refuses every write |
+| The signing keys, trust root and trust Secret are in `vela-system` | They are in the controller's namespace (`POD_NAMESPACE`, else `--leader-election-namespace`, else `vela-system`). The README holds for the chart's default install. The dispatch-only join and its policy always name `vela-system` |

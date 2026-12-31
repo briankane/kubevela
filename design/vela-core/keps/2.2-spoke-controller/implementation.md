@@ -1,7 +1,7 @@
 # KEP-2.2 vela-agent: implementation
 
 The build reference beside [README.md](README.md). The README is the design; this file is what the prototype does,
-taken from the code on `feat/component-dispatch` (`c7dd4055d`, on upstream master `d3e52d8f1`) and its tests. Where the
+taken from the code on `feat/component-dispatch` (`969a09a61`, on upstream master `d3e52d8f1`) and its tests. Where the
 two differ, see [Differences from the design](#12-differences-from-the-design).
 
 Component dispatch is a concept with a working prototype. Nothing here is a release plan.
@@ -29,7 +29,7 @@ Component dispatch is a concept with a working prototype. Nothing here is a rele
 | vela-agent as its own binary, image and chart | Proposed | README phase 2 |
 | Pull delivery (OCM, agent pull) | Proposed | README phase 3 |
 | Component-level lifecycle workflows | Proposed | no engine in vela-agent |
-| KEP-2.15 Operation steps on a dispatched cluster | Proposed | nothing runs them (see section 12) |
+| KEP-2.15 Operation steps on a dispatched cluster | Proposed | nothing runs them (see section 8) |
 | Configurable resync and health-recheck intervals | Partly built | fields on `Reconciler`, no flag sets them |
 
 ---
@@ -49,7 +49,7 @@ in build order. Hub dispatch (KEP-2.3) and the key push (KEP-2.5) are named only
 | 6 | `pkg/componentdispatch/payload.go` | `DecodePayload`, `IndexEntry`, `CheckIndex`, format and key constants |
 | 7 | `pkg/componentdispatch/keys.go`, `seal.go`, `trustroot.go` | Trust Secret parsing, sealing keys, pinned root, trust-list verification |
 | 8 | `pkg/componentdispatch/status_sign.go` | vela-agent's status key and `SignStatus` |
-| 9 | `pkg/oam/util/trait_output.go`, `pkg/cue/definition/template.go` | Trait-output finishing shared by the hub and vela-agent (`NameTraitOutput`, `InheritAnnotations`, `SetDefaultNamespace`, `TraitOutputs`, `NewTraitAbstractEngineWithTypeLabel`) |
+| 9 | `pkg/oam/util/trait_output.go`, `pkg/cue/definition/template.go`, `pkg/appfile/appfile.go` | Trait-output finishing moved out of `pkg/appfile` so the hub and vela-agent share it (`NameTraitOutput`, `InheritAnnotations`, `SetDefaultNamespace`, `TraitOutput`, `TraitOutputs`); see 4.7. `NewTraitAbstractEngineWithTypeLabel` is used as it is on master |
 | 10 | `pkg/componentdispatch/postrender.go` | `PostRender`, `CheckPostRenderable`, roles, the shared condition and reason names |
 | 11 | `pkg/controller/core.oam.dev/v1alpha1/component/component_controller.go` | The reconciler: constants, verify, apply, tombstone, finalize, requeue, watches |
 | 12 | `.../component/status.go` | Stage summary, `Ready`/`Reconciling`/`Stalled`, status signing, apply failure reasons |
@@ -152,6 +152,178 @@ Who writes what:
 | `metadata.finalizers` | vela-agent | adds `component.oam.dev/resource-tracker` after verification, removes it on release |
 | `spec.*` | the hub (a producer) | read only; every field is covered by `spec.signature` |
 | `status.*` | vela-agent | written by `Status().Update` on every reconcile that gets past loading the trackers |
+
+### Shared-library changes not on master
+
+These are the changes to the apply, ResourceTracker and ResourceKeeper libraries that vela-agent and the hub need.
+`Options.Requester` and `asRequester` are already on master; everything below is new.
+
+#### `resourcetracker.OtherOwnerError`
+
+`pkg/resourcetracker/tracked.go`:
+
+```go
+// OtherOwnerError is a tracker under an owner's name that belongs to an earlier owner of that
+// name, one with another UID.
+type OtherOwnerError struct {
+	Tracker, Kind, Key, UID string
+}
+
+func (e *OtherOwnerError) Error() string {
+	return fmt.Sprintf("resourcetracker %s exists but is controlled by another %s %s (uid: %s)", e.Tracker, e.Kind, e.Key, e.UID)
+}
+```
+
+`(*Base).LoadTrackers` returns it, in place of master's plain `errors.Errorf` with the same text, when a tracker found by
+the owner's `owner.oam.dev/kind|name|namespace` labels carries a non-empty `owner.oam.dev/uid` other than the owner's.
+`Tracker` is the tracker's name, `Kind` the owner kind, `Key` the owner key `<kind>/<namespace>/<name>`, `UID` the
+tracker's uid label. The message is unchanged, so callers matching text still match. vela-agent tests for it with
+`errors.As` and reports `StaleTracker` (4.6).
+
+#### `apply.AdoptFrom`
+
+`pkg/utils/apply/apply.go`:
+
+```go
+// AdoptFrom lets the applying owner take over objects controlled by an owner with one of keys,
+// and only those. It must run before MustBeControlledBy.
+func AdoptFrom(keys ...string) ApplyOption {
+	return func(act *applyAction, _, _ client.Object) error {
+		act.adoptFrom = append(act.adoptFrom, keys...)
+		return nil
+	}
+}
+```
+
+`applyAction` gains `adoptFrom []string`. The one other change is the controlling-owner test in `MustBeControlledBy`:
+
+```go
+// pkg/utils/apply/apply.go, MustBeControlledBy
+by := controllerOf(existing, owner.ControlledBy)
+...
+if by != "" && !sameOwner(by, key) && !slices.ContainsFunc(act.adoptFrom, func(k string) bool { return sameOwner(by, k) }) {
+	return fmt.Errorf("existing object %s %s/%s is managed by other %s %s", ...)
+}
+```
+
+How the controlling owner is read, all as on master:
+
+1. `owner.ControlledBy(existing)`. For a Component this is `(*resourcetracker.Base).ControlledBy`, which reads
+   `owner.oam.dev/kind`, `owner.oam.dev/namespace` and `owner.oam.dev/name` and returns `<kind>/<namespace>/<name>`, or
+   `""` unless all three are set (`OwnerKeyFromLabels`).
+2. If that is `""`, `apply.Config.LegacyControlledBy`. vela-core configures it (`pkg/utils/common/library.go`) to read
+   `app.oam.dev/name` and `app.oam.dev/namespace` as `Application/<namespace>/<name>`.
+3. `sameOwner` compares two keys as written, or after `CanonicalOwnerKey`, which prefixes a key with no kind with
+   `DefaultOwnerKind` (`Application` in vela-core), so `default/shop` and `Application/default/shop` match.
+
+So `adoptFrom: Application/default/shop` accepts an object labelled `owner.oam.dev/*` for that Application, or carrying
+only its `app.oam.dev/name|namespace` labels. It does not widen anything else: an object with no owner at all is still
+refused unless take-over applies, and one controlled by any other owner is still refused.
+
+`AdoptFrom` moves no labels itself. The keeper stamps the adopting owner's labels on every manifest before applying it
+(`h.owner.Stamp(manifest)` in `dispatch` and `StateKeep`): for a Component that is `owner.oam.dev/kind: Component`,
+`owner.oam.dev/name` and `owner.oam.dev/namespace`, which overwrite the Application's values in the same keys. The
+`app.oam.dev/*` labels are left as the manifest carries them, which for a payload object is what the hub rendered.
+
+`resourcekeeper.Policies` gains the field that turns it on, and `policyApplyOptions` adds the option after take-over
+(`pkg/resourcekeeper/owner.go`):
+
+```go
+	// AdoptFrom is the key of an owner whose resources this owner takes over in place, as a
+	// Component does from the Application it replaces.
+	AdoptFrom string
+```
+
+```go
+	if h.policies.AdoptFrom != "" {
+		opts = append(opts, apply.AdoptFrom(h.policies.AdoptFrom))
+	}
+```
+
+vela-agent fills it from `spec.apply.adoptFrom` (`policies` in `component_controller.go`).
+
+#### `resourcekeeper.Options`: `OwnObject`, `OwnRecord`, `BeforeDelete`, `ErrDeletePending`
+
+`pkg/resourcekeeper/keeper_options.go`:
+
+```go
+	// OwnObject names the objects the owner makes for itself rather than on the requester's
+	// behalf, which the keeper applies and deletes as itself whatever Requester says. It is
+	// asked with the manifest being applied, or the live object being deleted. Default: none
+	// (KubeVela: a dispatched Application's own Components and their payload Secrets).
+	OwnObject func(context.Context, *unstructured.Unstructured) bool
+	// OwnRecord is OwnObject asked of a tracked record, before its object is read: the keeper
+	// reads the objects it names as itself. Default: none.
+	OwnRecord func(context.Context, v1beta1.ManagedResource) bool
+	...
+	// BeforeDelete runs before the keeper deletes a resource, and holds the delete until it
+	// reports ready: garbage collection leaves the resource for a later pass, and Delete
+	// returns ErrDeletePending. It is not run when a resource is handed to another sharer or
+	// released rather than deleted. Default: delete at once (KubeVela: Components get a
+	// signed tombstone first).
+	BeforeDelete func(ctx context.Context, obj *unstructured.Unstructured) (ready bool, err error)
+}
+
+// ErrDeletePending is returned by Delete when Options.BeforeDelete holds a delete.
+var ErrDeletePending = errors.New("delete is waiting on BeforeDelete")
+```
+
+The identity helpers that replace master's blanket `asRequester` on each object (same file):
+
+```go
+// asOwnerOf acts as the keeper for an object the owner names as its own, else as the requester.
+func (h *resourceKeeper) asOwnerOf(ctx context.Context, obj *unstructured.Unstructured) context.Context {
+	if obj != nil && h.opts.OwnObject != nil && h.opts.OwnObject(asSelf(ctx), obj) {
+		return asSelf(ctx)
+	}
+	return h.asRequester(ctx)
+}
+
+// asReaderOf acts as the keeper for a record the owner names as its own, else as the requester.
+func (h *resourceKeeper) asReaderOf(ctx context.Context, mr v1beta1.ManagedResource) context.Context {
+	if h.opts.OwnRecord != nil && h.opts.OwnRecord(asSelf(ctx), mr) {
+		return asSelf(ctx)
+	}
+	return h.asRequester(ctx)
+}
+```
+
+Both hooks are called with an `asSelf` context, so any read they make is the keeper's own. Where each is used:
+
+| Place | Master | Now |
+| --- | --- | --- |
+| `dispatch`, each manifest | `asRequester` | `asOwnerOf(ctx, manifest)` |
+| `StateKeep`, reading each record | whole pass `asRequester` | `asReaderOf(ctx, mr)` |
+| `StateKeep`, re-applying a record | whole pass `asRequester` | `asOwnerOf(ctx, manifest)` |
+| `StateKeep`, deleting an outdated (`Deleted`) record | whole pass `asRequester` | `asOwnerOf(ctx, live)`, after `BeforeDelete` |
+| `StateKeep`, `cleanupStaleEntries` | whole pass `asRequester` | `asRequester` |
+| GC `scan`, `Mark`, `deleteIndependentComponent`, `deleteManagedResource`, reading a record | `asRequester`, directly or through `Sweep`'s ctx | `asReaderOf(ctx, mr)` |
+| GC `Sweep` | whole pass `asRequester` | no blanket identity; each delete picks its own |
+| GC delete, explicit `Delete` | `asRequester` | `asOwnerOf(ctx, live)` |
+| Writing ResourceTrackers, the conflict re-read in a delete | `asSelf` | `asSelf` (unchanged) |
+
+`BeforeDelete` runs in `deleteManagedResource` (`pkg/resourcekeeper/gc.go`) after the two branches that delete nothing:
+removing this owner from a shared resource's `app.oam.dev/shared-by` while another sharer remains, and releasing the
+object (`mr.SkipGC`, `owner.Orphaning()`, or a `garbage-collect` orphan rule). Its outcomes:
+
+| Caller | Hook error | Hook not ready | Hook ready |
+| --- | --- | --- | --- |
+| Garbage collection | returned, wrapped `before deleting resource <key>` | resource left; the tracker keeps its finalizer; `GarbageCollect` reports unfinished, so a later pass tries again | deleted |
+| `ResourceKeeper.Delete` | returned | `errors.Wrapf(ErrDeletePending, "resource %s", key)` | deleted |
+| `StateKeep`, outdated record | returned | skipped silently this pass | deleted |
+| `DeleteManagedResource` (exported; `appkeeper.DeleteManagedResourceInApplication` wraps it) | never runs the hook (passes `nil`) | | |
+
+`deleteManagedResourceWithRetry` now returns `(pending bool, err error)` and takes the hook as its last argument;
+`deleteManagedResource` likewise. A conflict retry resets `pending`.
+
+vela-agent sets none of the three: its `keeperOptions` sets only `Requester`, from `spec.requester`. The hub sets all three
+for an Application that dispatches, when it has signing keys (`keeperOptions` in `component_dispatch_handler.go`): its
+Components and payload Secrets are written as vela-core, and a Component's delete waits for its signed tombstone to be
+observed.
+
+`ResourceKeeper` also gains `TrackedComponentResources(component string) []v1beta1.ManagedResource` and
+`ForgetTakenOver(context.Context, []v1beta1.ManagedResource) ([]v1beta1.ManagedResource, error)`, both used only by the
+hub's handover (KEP-2.3).
 
 ---
 
@@ -334,6 +506,62 @@ On every failure path after step 2 the function returns `previous`, so what was 
 | Contract labels, inherited annotations less filtered keys | `util.AddLabels(trait.labels)`, `util.InheritAnnotations(obj, trait.annotations, trait.filterAnnotationKeys)` |
 | Namespace | `spec.postRender.namespace` if set, else `util.SetDefaultNamespace(obj, context.namespace)` (never on a `Namespace`) |
 
+How `spec.postRender.context` becomes the render context (`pkg/componentdispatch/postrender.go`):
+
+```go
+func PostRender(ctx context.Context, spec *v1alpha1.ComponentPostRender, workload *unstructured.Unstructured,
+	outputs map[string]*unstructured.Unstructured) ([]PostRendered, error) {
+	data, err := decodeObject(spec.Context)
+	if err != nil {
+		return nil, fmt.Errorf("context: %w", err)
+	}
+	str := func(k string) string { s, _ := data[k].(string); return s }
+	pctx := process.NewContext(process.ContextData{Ctx: ctx, Data: data, Name: str(velaprocess.ContextName),
+		Namespace: str(velaprocess.ContextNamespace), WorkflowName: str(velaprocess.ContextWorkflowName),
+		PublishVersion: str(velaprocess.ContextPublishVersion)})
+	...
+```
+
+1. `decodeObject` reads the raw JSON into a `map[string]interface{}` with `json.Decoder.UseNumber`, so numbers are
+   `json.Number`. An absent or empty context is an empty map. A context that is not a JSON object fails the render with
+   `context: <err>` (`RenderFailed`). Each trait's `parameter` is decoded the same way.
+2. `process` here is `github.com/kubevela/workflow/pkg/cue/process` (v0.8.0), not kubevela's `pkg/cue/process`
+   wrapper, so nothing is added to the map: no `appName` push, no policy `custom` data, no render scope. The map is
+   passed whole as `ContextData.Data`, and every key in it is `context.<key>` in the templates. What is in it is the
+   hub's choice: `postRenderContext` (`component_postrender.go`) ships the component's whole render context
+   (`BaseContextFile`'s `context`) less `output`, `outputs` and `traitType`.
+3. `NewContext` then pushes `name`, `namespace`, `workflowName` and `publishVersion` into that same map, from the string
+   values `str` read out of it. A key whose value is not a string is therefore overwritten with `""`.
+4. The workload (with its live `.status`) is set as the base, so it is `context.output`; the component's own outputs are
+   appended as auxiliaries, so they are `context.outputs.<name>`.
+5. Per trait, `renderTrait` pushes `context.traitType` = `templates[0].name` before completing the template.
+
+Where the finishing functions came from. Each was code inside the Application render on upstream master, moved out
+unchanged in behaviour; master's callers now call the shared function:
+
+| Shared function (branch) | Extracted from (upstream master) |
+| --- | --- |
+| `util.NameTraitOutput(trait, component)`, `pkg/oam/util/trait_output.go` | the unnamed-trait branch of `(*Appfile).assembleTrait`, `pkg/appfile/appfile.go` |
+| `util.InheritAnnotations(obj, inherited, drop)`, same file | the merge, filter and last-applied rules of `(*Appfile).filterAndSetAnnotations`, `pkg/appfile/appfile.go` (the `publishVersion` keep for a rendered Application stays there) |
+| `util.SetDefaultNamespace(obj, namespace)`, same file | `(*Appfile).setNamespace`, `pkg/appfile/appfile.go` |
+| `definition.TraitOutput(common, assist)`, `pkg/cue/definition/template.go` | the per-assist labelling loop in `evalWorkloadWithContext`, `pkg/appfile/appfile.go` |
+| `definition.TraitOutputs(ctx, assists)`, same file | new: `TraitOutput` over each assist, with `GetCommonLabels(GetBaseContextLabels(ctx))`; only vela-agent calls it |
+| `definition.NewTraitAbstractEngineWithTypeLabel` | not extracted: already on master in `pkg/cue/definition/template.go`, unchanged |
+
+Signatures:
+
+```go
+// pkg/oam/util/trait_output.go
+func NameTraitOutput(trait *unstructured.Unstructured, component string)
+func InheritAnnotations(obj *unstructured.Unstructured, inherited map[string]string, drop []string)
+func SetDefaultNamespace(obj *unstructured.Unstructured, namespace string)
+
+// pkg/cue/definition/template.go
+func TraitOutputs(ctx process.Context, assists []process.Auxiliary) ([]*unstructured.Unstructured, error)
+func TraitOutput(common map[string]string, assist process.Auxiliary) (*unstructured.Unstructured, error)
+func NewTraitAbstractEngineWithTypeLabel(name, typeLabel string, ancestors ...inherit.Level) AbstractEngine
+```
+
 Rendering runs on every reconcile that reaches step 5: every recheck and resync. An unchanged render applies nothing,
 since `Dispatch` carries `apply.NotUpdateRenderHashEqual()`, which skips an object whose `oam.dev/render-hash` label is
 unchanged.
@@ -380,13 +608,48 @@ entry, sorted by key.
 
 `reportHealth(ctx, comp, index)`:
 
-- maps `spec.health` onto resources by role: the workload subject gets the `output` resource whose definition is not a
-  trait, and `outputs.<n>` resources; a trait subject gets the resources whose `definition.type` is that trait;
+- maps `spec.health` onto master's `componenthealth.Spec` (`healthSpec`, `healthSubject`; table below);
 - `componenthealth.Evaluate(ctx, r.Client, spec)`, plain CUE, no providers;
 - error (including a parameter that is not JSON): `status.health = nil`, `WorkloadHealthy=Unknown EvaluationFailed`;
 - else `WorkloadHealthy` from `workloadHealthy || healthy`, and `TraitsHealthy` from each trait's `healthy`
   (`NoneDeclared` when `spec.health.traits` is empty);
 - then `observe`.
+
+`pkg/componenthealth` and `pkg/cue/definition/health` are unchanged from master. The mapping
+(`component/health.go`):
+
+| `spec.health` (KEP-2.1 type) | `componenthealth.Spec` / `health.StatusRequest` |
+| --- | --- |
+| `context` (`map[string]string`) | `Spec.Context`, as is |
+| `workload` (nil allowed) | `Spec.Workload` (nil when absent) |
+| `traits[i]` | `Spec.Traits[i]` = `componenthealth.Trait{Type: traits[i].type, Subject: ...}`, in order |
+| subject `healthPolicy`, `customStatus`, `details` | `StatusRequest.Health`, `.Custom`, `.Details` |
+| subject `ancestors[j]` | `StatusRequest.Ancestors[j]` = `health.Snippets{Health, Custom, Details}`, same order (nearest parent first) |
+| subject `parameter` (`RawExtension`) | `StatusRequest.Parameter`, by `json.Unmarshal` into `map[string]interface{}`; absent or empty leaves it nil. Not JSON (or not an object): `workload: parameter: <err>` or `trait <type>: parameter: <err>`, `EvaluationFailed` |
+| resources, workload subject | `Subject.Output` = the index entry with role `output` and a `Component` definition; `Subject.Outputs[<n>]` = each entry with a `Component` definition and role `outputs.<n>` |
+| resources, trait subject `<type>` | entries whose definition is a `Trait` with `type == <type>`: role `outputs.<n>` into `Subject.Outputs[<n>]`; a trait has no `Output` |
+
+Each resource becomes `componenthealth.ResourceRef{APIVersion, Kind, Namespace, Name}`. The index is `spec.resources`
+on the first evaluation and `spec.resources` plus the post-rendered entries on the second (4.7), so a PostDispatch
+trait's outputs are found by the same rule.
+
+```go
+// pkg/controller/core.oam.dev/v1alpha1/component/health.go
+func healthSubject(s v1alpha1.ComponentHealthSubject, resources []v1alpha1.ComponentResource, trait string) (componenthealth.Subject, error) {
+	request := health.StatusRequest{Health: s.HealthPolicy, Custom: s.CustomStatus, Details: s.Details}
+	for _, a := range s.Ancestors {
+		request.Ancestors = append(request.Ancestors, health.Snippets{Health: a.HealthPolicy, Custom: a.CustomStatus, Details: a.Details})
+	}
+	if s.Parameter != nil && len(s.Parameter.Raw) > 0 {
+		if err := json.Unmarshal(s.Parameter.Raw, &request.Parameter); err != nil {
+			return componenthealth.Subject{}, fmt.Errorf("parameter: %w", err)
+		}
+	}
+	...
+}
+```
+
+Unlike PostDispatch, the health parameter is decoded without `UseNumber`, so its numbers reach CUE as `float64`.
 
 `observe` rebuilds `observed`, `sealedObserved` and `sealedWith` from nothing on each call:
 
@@ -401,6 +664,10 @@ entry, sorted by key.
 | Sensitive, no sealing key for that ID | left out, warning event `CannotSeal` |
 
 Paths are client-go JSONPath with missing keys allowed; a path that does not parse is left out.
+
+Which observations are sensitive is the hub's decision, not vela-agent's: vela-agent seals exactly the entries with
+`sensitive: true`. The hub sets it when the resource carrying the role is a `Secret` (`observeAll` in
+`component_dispatch.go`, `Sensitive: kinds[role] == "Secret"`). No `+sensitive` marker exists in the code.
 
 ### 4.10 Status write
 
@@ -453,10 +720,30 @@ write: "loading vela-agent's status key: <err>".
 
 `setupAgent`: with webhooks on, parse `--component-producers` and register the handler (log "Registering the Component
 admission webhook" with the producers); build the `LazyAgentKey` in the controller namespace; register the reconciler
-with `Client = mgr.GetClient()`, `Reader = mgr.GetAPIReader()`, `Keys = SecretKeySource{Reader: APIReader, Writer:
-Client, Namespace}`, `TrustNamespace = namespace`, `Cluster = --agent-cluster-name`, recorder name `vela-agent`.
+with `StatusKey`, `Client = mgr.GetClient()`, `Keys = SecretKeySource{Reader: APIReader, Writer: Client, Namespace}`,
+`TrustNamespace = namespace`, `Cluster = --agent-cluster-name`. `SetupWithManager` fills what is left unset: `Reader =
+mgr.GetAPIReader()` and a recorder named `vela-agent`.
 
-The controller namespace is `POD_NAMESPACE`, else `--leader-election-namespace`, else `vela-system`.
+The controller namespace is `resolveControllerNamespace(coreOptions.Server.LeaderElectionNamespace)`, master's function
+in `cmd/core/app/server.go`, unchanged:
+
+```go
+// cmd/core/app/server.go
+func resolveControllerNamespace(leaderElectionNamespace string) string {
+	if ns := strings.TrimSpace(os.Getenv("POD_NAMESPACE")); ns != "" {
+		return ns
+	}
+	if ns := strings.TrimSpace(leaderElectionNamespace); ns != "" {
+		return ns
+	}
+	return "vela-system"
+}
+```
+
+So: the `POD_NAMESPACE` environment variable, whitespace trimmed, if not empty; else `--leader-election-namespace`
+(default `""`), trimmed, if not empty; else `vela-system`. The chart sets `POD_NAMESPACE` from the pod's
+`metadata.namespace`, so an installed vela-agent always uses its release namespace. `setupAgent` and the hub's
+`TrustPusher` both call it, so the trust objects, the status key and the trust Secret cache all live there.
 
 How the cluster name is known: only from `--agent-cluster-name` (chart `agent.clusterName`, default `local`, which is
 also `multicluster.ClusterLocalName`, so the hub's own vela-agent needs nothing set). Nothing checks it against the
@@ -476,7 +763,9 @@ context user into impersonation headers. The keeper then:
 | A conflict refresh during delete | vela-agent itself |
 
 No requester: vela-agent acts as its own ServiceAccount. A refused write is reported on `Applied` (or `PostRendered` for
-a PostDispatch output) as `ApplyRejected`, the API server's Forbidden message naming what was refused.
+a PostDispatch output) as `ApplyRejected`, the API server's Forbidden message naming what was refused. A refused delete
+during a tombstone is on `Applied` as `Deleting "tombstone: <err>"`. A refused delete while collecting an earlier
+revision is returned as the reconcile error with no status write (4.2 step 14).
 
 ---
 
@@ -497,14 +786,25 @@ a PostDispatch output) as `ApplyRejected`, the API server's Forbidden message na
 | Value | Default | Renders |
 | --- | --- | --- |
 | `featureGates.enableComponentDispatch` | `false` | `--feature-gates=EnableComponentDispatch=<v>`; the Component webhook entry |
-| `agent.only` | `false` | `--agent-only=<v>`; with it the chart renders only the ServiceAccount, Role, RoleBinding, ClusterRoleBinding, Deployment, webhook Service and a ValidatingWebhookConfiguration holding the Component entry alone. `kubevela.multicluster` is false under it, so no `--enable-cluster-gateway` |
+| `agent.only` | `false` | `--agent-only=<v>`; with it the chart renders only the objects listed under RBAC below, the Deployment, the webhook Service and a ValidatingWebhookConfiguration holding the Component entry alone. `kubevela.multicluster` is false under it, so no `--enable-cluster-gateway` |
 | `agent.clusterName` | `local` | `--agent-cluster-name=<v>` |
 | `agent.producers` | `[]` | appended to `--component-producers=system:serviceaccount:<release ns>:<vela-core SA>` |
 | `componentDispatch.signingKeyMaxAge` | `""` | `--component-signing-key-max-age=<v>` when set |
 
 `agent.only` without the gate fails the render: "agent.only needs featureGates.enableComponentDispatch: vela-agent
 applies the Components a hub dispatches, and the gate turns it on". Every CRD still installs (Helm installs `crds/`
-whole); NOTES.txt says so and gives `--skip-crds` plus applying the two CRD files as the alternative.
+whole). With `agent.only`, `templates/NOTES.txt` prints, exactly:
+
+```text
+This cluster runs vela-agent only, as cluster "{{ .Values.agent.clusterName }}". It applies the Components a
+hub dispatches here and reconciles nothing else: an Application created on this cluster is accepted
+but never deployed. Every KubeVela CRD is installed, since Helm installs a chart's CRDs whole; only
+Component and ResourceTracker are used. For just those two, install with --skip-crds and apply
+crds/core.oam.dev_components.yaml and crds/core.oam.dev_resourcetrackers.yaml yourself.
+```
+
+It also leaves out NOTES.txt's identity-key notes and its security recommendation (both guarded by `not
+.Values.agent.only`).
 
 ### Webhook
 
@@ -516,8 +816,34 @@ whole); NOTES.txt says so and gives `--skip-crds` plus applying the two CRD file
 
 ### RBAC
 
-vela-agent uses vela-core's ServiceAccount and binding as the chart renders them (`cluster-admin` unless authentication
-is on). Impersonating a requester needs `impersonate` on users and groups, which both cover.
+`agent.only` adds no RBAC of its own and removes none: vela-agent runs as vela-core's ServiceAccount with the objects
+`templates/kubevela-controller.yaml` renders for any install. With the default values (`authentication.enabled: false`,
+`sharding.enabled: false`), `helm template` with `agent.only=true` renders these, all in the release namespace (which is
+also `systemDefinitionNamespace` by default):
+
+| Kind | Name | Grants |
+| --- | --- | --- |
+| ServiceAccount | `<fullname>` | |
+| ClusterRoleBinding | `<fullname>:manager-rolebinding` | ClusterRole `cluster-admin` to the ServiceAccount |
+| Role | `<fullname>:source-cache` (in `systemDefinitionNamespace`) | `secrets`: get, list, watch, create, update, delete |
+| RoleBinding | `<fullname>:source-cache` | that Role to the ServiceAccount |
+| Role | `<fullname>:leader-election-role` | `configmaps`: get, list, watch, create, update, patch, delete; `configmaps/status`: get, update, patch; `events`: create |
+| RoleBinding | `<fullname>:leader-election-rolebinding` | that Role to the ServiceAccount |
+| Role | `<fullname>:template-reader-role` | `configmaps`: get, list, watch; `configmaps/status`: get |
+| RoleBinding | `<fullname>:template-reader-binding` | that Role to Group `template-reader` |
+
+With `authentication.enabled: true` the ClusterRoleBinding is `<fullname>:manager-authentication-rolebinding`, binding
+ClusterRole `<fullname>:manager` (also rendered) in place of `cluster-admin`. That role grants `*` on the
+`core.oam.dev`, `terraform.core.oam.dev`, `prism.oam.dev`, `standard.oam.dev` and `config.oam.dev` groups,
+`impersonate` on users, groups and serviceaccounts, write on Secrets, ConfigMaps, events, leases and
+controllerrevisions, read only on namespaces, services, deployments and replicasets, plus the control-plane rules
+listed in the template (apiservices, webhook configurations, token and access reviews). It grants no write on workload
+kinds, so under it vela-agent can apply a Deployment, say, only by impersonating a `spec.requester` allowed to. With
+`sharding.enabled` and authentication both on, the `shard-scheduler` Role and RoleBinding render too. The chart test
+(`agent_chart_test.go`) checks the set of template and kind pairs, not this list.
+
+Impersonating a requester needs `impersonate` on users and groups, which both `cluster-admin` and `<fullname>:manager`
+cover.
 
 ### Finalizer, labels, annotations, names
 
@@ -929,23 +1255,8 @@ stateDiagram-v2
 
 ## 12. Differences from the design
 
+Checked against the README as it stands beside this file.
+
 | README says | Code does |
 | --- | --- |
-| vela-agent ships as its own binary, image and chart from phase 2; the Deployment table and the delivery-phase table describe it | Only phase 1 exists: vela-core run with `--agent-only` (chart `agent.only`) behind `EnableComponentDispatch`, plus the hub's own vela-agent in the full controller |
-| "Deletion is two steps", then lists three | There are four hand-offs: the hub writes the tombstone; vela-agent collects and observes it; the hub deletes the Component; vela-agent runs `collectAll` again (nothing left) and releases its finalizer |
-| Between hub updates the resync "re-runs steps 7 to 12" | A resync is a full reconcile: trackers reloaded, signature verified against keys read live, target and revision checked, payload read and checked, then `StateKeep`. A revoked key refuses a verified Component at its next reconcile; the trust watch itself only wakes Components not yet `Verified=True` |
-| Step 3 checks `spec.revision >= status.observedRevision` | The floor is the highest of `status.observedRevision` and every current and history tracker's generation |
-| "Any verification failure ... sets `Verified=False` and `Stalled=True`" | `PayloadMissing` and `PayloadMismatch` are `Reconciling`, not `Stalled`, and recheck after 10s; signature, cluster and revision refusals are `Stalled` and wait for the resync or the trust watch |
-| Step 12 writes "observedRevision, conditions, health, outputs" | There is no `outputs`: status carries `observedGeneration`, `observedRevision`, `conditions`, `health`, `observed`, `sealedObserved`, `sealedWith`, `resources` and `signature` |
-| The pipeline does not sign status | Every status write is signed with vela-agent's own Ed25519 key (`status.signature`, over canonical status JSON and the UID); the key lives in Secret `vela-agent-status-key`, its public half in ConfigMap `vela-agent-status-key` |
-| The pipeline has no tracker or finalizer steps | Before verifying, trackers are loaded and a tracker of an earlier same-named Component is reported as `StaleTracker`; the finalizer is added only after verification passes |
-| Trust is "a trusted hub key (see KEP-2.5)" | With `vela-component-trust-root` pinned, vela-agent trusts only the last root-signed list, recorded in `vela-component-trust-accepted`, refusing unsigned and older lists |
-| Status table: `Reconciling` while "health, a render, collection" can pass | `RenderFailed` and `NoWorkload` are `Stalled`; `WaitingForWorkload`, `ApplyFailed` and the payload reasons are `Reconciling` |
-| `HealthRecheck` applies to a Component "not ready" | It applies to every non-`Ready` outcome except refusals (resync), payload problems (flat 10s) and unfinished collection (1s) |
-| Health special-cased in Go (Terraform) is expressed as health CUE by the hub | The hub refuses to dispatch a Terraform component: `component "<name>" is a Terraform component, which cannot be dispatched as a Component yet` |
-| KEP-2.15 Operations, "which runs steps spoke-side, is unresolved against this" (KEP-2.15 assumes an embedded workflow engine wherever a component-controller runs) | Nothing runs Operation or workflow steps on a dispatched cluster: `--agent-only` registers no workflow, WorkflowRun or Operation controller, and a Component carries no steps |
-| `sealedWith: hub-2026-11` in the example | Key IDs are `hub-<yyyymmdd>-<6 hex>` |
-| Resync interval | Fixed at 5m and 10s in vela-core: the `Reconciler` fields exist but no flag sets them |
-
-Also in the code, not the README: the `reportHealth` comment in `component/health.go` still says `spec.statusPaths`;
-the field is `spec.observe`.
+| Apply Behaviour: "A refused apply or collection is reported on the Component's `Applied` condition, naming what was refused." | A refused payload apply is on `Applied` (`ApplyRejected`). A refused PostDispatch output is on `PostRendered` (`ApplyRejected`), with a `PostRenderApplyRejected` event. A refused delete while collecting an earlier revision is not reported on the Component at all: `GarbageCollect` returns the error, the reconcile returns it before `writeStatus`, so the stored status keeps its last write, and the rate limiter retries. A refused delete while collecting a tombstone is `Applied=False Deleting "tombstone: <err>"` |

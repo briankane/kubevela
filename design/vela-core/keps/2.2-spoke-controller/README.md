@@ -255,7 +255,7 @@ The hub names each observation by the JSON list of the fields it reads.
 
 The observations are signed with the rest of the spec. They are small, explicit, and map directly onto OCM feedback rules when OCM delivery arrives. An empty `path` is the whole resource, without its managed fields.
 
-A sensitive observation (anything read from a Secret, or a path a definition marks `+sensitive`) never appears in plain text. vela-agent seals it to the sealing key of the hub key that signed the spec ([KEP-2.5](../2.5-credential-model/README.md#sealing-keys)), and only the hub can open it. Without that sealing key, the value is left out and a `CannotSeal` event says so.
+A sensitive observation (any read of a resource whose kind is `Secret`) never appears in plain text. A `+sensitive` marker for other paths is proposed, not built. vela-agent seals it to the sealing key of the hub key that signed the spec ([KEP-2.5](../2.5-credential-model/README.md#sealing-keys)), and only the hub can open it. Without that sealing key, the value is left out and a `CannotSeal` event says so.
 
 The names are deliberately not `outputs`: these are the hub's view of live fields, not a component's declared outputs.
 

@@ -321,6 +321,38 @@ type ComponentAppliedResource struct {
 | `resources` | What the current revision's ResourceTracker holds, payload and post-rendered alike, with role and definition from the index; sorted by kind, namespace, name; cleared on a tombstone |
 | `signature` | vela-agent's Ed25519 signature over the rest of the status and the Component's UID; set on every status write: vela-core always wires vela-agent with a status key, created and published at start in its system namespace |
 
+#### Who fills `health`
+
+`status.health` is a `common.ApplicationComponentStatus`. vela-agent fills only the health fields, from
+`componenthealth.Evaluate` (`pkg/componenthealth/componenthealth.go`) over `spec.health`:
+
+| Field | vela-agent sets |
+| --- | --- |
+| `healthy` | `componenthealth.Rollup`: the workload's `isHealth` and no unhealthy trait. A `-cp` Component has no workload, so traits alone |
+| `workloadHealthy` | The workload's `isHealth`; false on a `-cp` Component |
+| `message` | The workload's `customStatus` message, else the first trait's that has one, else `traits are not healthy` on a `-cp` Component with an unhealthy trait |
+| `details` | The workload's `details` |
+| `traits[]` | `type`, `healthy`, `message`, `details` per `spec.health.traits[]` entry |
+| `name`, `namespace`, `cluster`, `env`, `workloadDefinition`, others | Not set |
+
+The hub never copies `status.health` into the Application whole. `reportComponentHealth`
+(`pkg/controller/core.oam.dev/v1beta1/application/component_dispatch_handler.go`) builds the Application's
+`status.services[]` entry itself:
+
+| Field | Where it comes from |
+| --- | --- |
+| `name`, `workloadDefinition` | The hub's component |
+| `namespace` | The component's namespace on the target cluster |
+| `cluster` | The placement's cluster as the hub names it (empty for the hub) |
+| `healthy` | Every Component of the component (main and `-cp`) healthy, and none with a vela-agent refusal on its `Ready` condition |
+| `workloadHealthy`, `details` | The main Component's report only, never the `-cp` one's |
+| `message` | A vela-agent refusal (`vela-agent on cluster <c>: <Reason>: <Message>`) when there is one, else the waiting or overdue message, else the first report's `message` |
+| `traits` | Every Component's `traits[]`, joined |
+
+The hub reads a report only when `status.observedRevision` equals `spec.revision` and the revision is not 0.
+Until then it reports the component unhealthy with a waiting message; `workloadHealthy` keeps the main Component's
+last report so PostDispatch traits a healthy workload was given stay rendered.
+
 A field absent from `observed` means "not there yet": the resource could not be read, the path matched nothing, or a
 sensitive value had no sealing key (`CannotSeal` event).
 
@@ -451,11 +483,30 @@ while the spec is unchanged. Not signed (metadata).
 The hub removes `app.oam.dev/cluster` from each object before indexing and packing it: vela-agent applies a Component's
 resources only where it is delivered, and the keeper would route by that label.
 
-Refusal at dispatch, as the Application reports it:
+Refusal at dispatch, as the packaging error:
 
 ```
 packaging component <Component name>: component payload is too large: <n>KiB compressed, over the 900KiB limit
 ```
+
+`EncodePayload` (`pkg/componentdispatch/payload.go`) returns `ErrPayloadTooLarge` wrapped as
+`component payload is too large: <n>KiB compressed, over the 900KiB limit`, with `<n>` the compressed size divided by
+1024. `componentPackage.build` (`component_dispatch.go`) wraps it with `packaging component <name>: `.
+The dispatch path (`generator.go`) wraps that with `DispatchComponent: `. So the step message reads, from an
+`apply-component` step:
+
+```
+DispatchComponent: packaging component <Component name>: component payload is too large: <n>KiB compressed, over the 900KiB limit
+```
+
+From a `deploy` step, the health check and the dispatch both fail, and `pkg/workflow/providers/multicluster/deploy.go`
+joins them:
+
+```
+Found 2 errors. [(error health check from <cluster>/<ns>/<replica>/<component>: packaging component <Component name>: component payload is too large: ...), (error encountered in cluster <cluster>: DispatchComponent: packaging component <Component name>: component payload is too large: ...)]
+```
+
+[KEP-2.3's implementation](../2.3-hub-controller/implementation.md) traces each path.
 
 vela-agent's checks on read, each a `Verified=False` refusal:
 
@@ -682,7 +733,43 @@ KEP-2.2, 2.3 and 2.5.
 | 2.5 keys | Hub signs, vela-agent verifies and seals | `spec.signature.keyID`, trust Secret `vela-component-trust`, `<keyID>.seal` entries | `sealedWith` is the key that signed the spec observed |
 | 2.4 dispatchers | Dispatcher delivers | The Component and payload pair | May wrap, never alter: any change breaks the signature or digest |
 | Tools (`vela status --tree`, VelaQL, VelaUX) | Read | `componentdispatch.ExpandComponents` | Replace each tracked Component with its `status.resources`; hide its payload Secret; a Component that cannot be read is listed as itself; one gone lists nothing |
-| `--dispatch-only` admission | Spoke admission policy | ValidatingAdmissionPolicy `vela-dispatch` | The hub's credential writes no Component in `vela-system`, and only Opaque Secrets named `*-payload` carrying `component.oam.dev/cluster`, before and after an update |
+| `--dispatch-only` admission | Spoke admission policy | ValidatingAdmissionPolicy `vela-dispatch` (`admissionregistration.k8s.io/v1`) | The hub's credential writes no Component in `vela-system`. In `vela-system` the only Secret it writes is the trust Secret `vela-component-trust`. Elsewhere it writes only Opaque Secrets named `*-payload` with a `component.oam.dev/cluster` label, checked on the object before and after an update. See [KEP-2.5](../2.5-credential-model/implementation.md) |
+
+### Go clients
+
+No typed clientset, listers or informers are generated for `v1alpha1` (no `client-gen`, `lister-gen` or `informer-gen`
+target exists in the repo). Every reader uses the controller-runtime client with the scheme `register.go` adds
+`Component`/`ComponentList` to, and vela-agent watches through a controller-runtime controller.
+
+### Listing through Components
+
+```go
+// pkg/componentdispatch/resources.go
+func ExpandComponents(ctx context.Context, cli client.Reader, mrs []v1beta1.ManagedResource) []v1beta1.ManagedResource
+```
+
+It returns a new slice, in the order of `mrs`. Each record is handled as follows:
+
+| Record | Result |
+| --- | --- |
+| A Component (`core.oam.dev/v1alpha1`, kind `Component`) read in its cluster (`multicluster.WithCluster`, empty cluster read as `local`) | One `ManagedResource` per `status.resources` entry, in status order |
+| A Component that is not found | Nothing |
+| A Component that cannot be read for another reason | The record itself, unchanged |
+| A `v1` Secret named by a read Component's `spec.payload.secretRef`, in that cluster and namespace | Dropped |
+| Anything else | Unchanged |
+
+A record made from `status.resources` fills only these fields:
+
+| `ManagedResource` field | Value |
+| --- | --- |
+| `Cluster` | The Component record's cluster |
+| `APIVersion`, `Kind`, `Namespace`, `Name` | The `status.resources` entry |
+| `Component` | The Component record's `component` |
+| `Trait` | `definition.Trait()`: the trait type for `kind: Trait`, else empty |
+
+`Data` (`raw`), `Deleted`, `SkipGC` and the other `ObjectReference` fields (`uid`, `resourceVersion`, `fieldPath`) are left zero. Callers: `vela status --tree` (`references/cli/status.go`)
+and the VelaQL collectors (`pkg/workflow/providers/query/collector.go`, `pkg/workflow/providers/legacy/query/collector.go`),
+which VelaUX reads through.
 
 ## Tests
 
@@ -741,19 +828,4 @@ Open:
 
 ## Differences from the design
 
-| README says | Code does |
-| --- | --- |
-| Example names `shop-backend-prod-use1` and payload `shop-backend-prod-use1-payload` | Every name ends with 8 hex: `shop-backend-prod-use1-eb8daf62`, payload `...-eb8daf62-payload` |
-| Named "in the Application's namespace" | The main Component and its payload live in the component's namespace on the target cluster (topology override, else the Application's). Only the `-cp` control-plane Component is in the Application's namespace, on the hub |
-| "8 hex characters of a hash over every part" | Over app namespace, app, component, replica key, cluster, and for `-cp` the placement cluster and namespace; the main Component's own namespace is not hashed. The `-cp` form (`<...>-<cluster>-<namespace>-<hash>-cp`) is not described |
-| Example label `component.oam.dev/type: webservice` | Not set. Labels are `app.oam.dev/name`, `app.oam.dev/namespace`, `app.oam.dev/component`, `component.oam.dev/cluster`, plus `app.oam.dev/replicaKey` and `component.oam.dev/control-plane-for` when they apply |
-| Payload Secret "owned by it" (the Component) | No owner reference; the Application's ResourceTracker on the hub records it |
-| Signing lists "status paths" | The field is `spec.observe`; the signature also covers the Component's namespace and name |
-| `apply` example `takeOver: false`, `readOnly: false` | Those fields are policy specs (`{rules: [...]}`), not booleans |
-| `observe` example `name: readyReplicas` | The hub names an observation by the JSON list of its fields, `name: '["status","readyReplicas"]'` |
-| Schema field `parameter` singular, read as `context.parameter` | Nothing of v2alpha1 is built. Today's definitions read `parameter`; health and PostDispatch templates get `parameter` at the top level, not `context.parameter` |
-| Health as `isHealthy` over `context.status.<output>` (health.cue, Status & Health section) | `spec.health` carries today's `healthPolicy` (setting `isHealth`), `customStatus` and `details`, read against `context.output` and `context.outputs.<name>` of the live resources. The README's own Component example already uses this |
-| Behaviour annotations `component.oam.dev/apply-strategy`, `ownership`, `gc-strategy` | Not read anywhere. Apply options are `spec.apply` fields carrying the Application's policies |
-| v2alpha1 `ComponentDefinition` (`spec.source`, `spec.inline`), directory authoring, `outputs: []` with `type: component` and `statusPaths`, `exports`, the v2 `TraitDefinition` `phase` and `WorkflowStepDefinition` | Not built on this branch |
-| "Version skew: an older vela-agent prunes an unknown field, `BadSignature`" | True of the mechanism (canonical JSON of the pruned spec differs), but no test exercises it |
-| Status table shows `conditions: [...]` "a stage each, then Ready, Reconciling, Stalled" | Also a `Healthy` condition (WorkloadHealthy and TraitsHealthy together), and `status.signature` is not in the README's example |
+None: the README matches the code as built.

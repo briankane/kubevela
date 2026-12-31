@@ -314,7 +314,7 @@ A PostDispatch trait renders against the live workload once it is healthy (an `e
 
 vela-agent finishes each output with the same functions the hub uses: the labels, the name of an output its template left unnamed, the annotations and the namespace, which a `Namespace` never gets.
 
-vela-agent renders only the CUE standard library. A PostDispatch trait that imports a provider package, declares `processing`, is `controlPlaneOnly` or `podDisruptive`, sets `workloadRefPath`, or is patched by an override policy is refused at dispatch, naming the trait.
+vela-agent renders only the CUE standard library. A PostDispatch trait that imports a provider package, declares `processing`, is `controlPlaneOnly` or `podDisruptive`, sets `workloadRefPath`, or is patched by an override policy is refused at dispatch, naming the trait. So is a component with PostDispatch traits whose workload it does not apply, and one where another component reads an output of its PostDispatch traits. [KEP-2.3](../2.3-hub-controller/README.md#postdispatch-traits) lists each, with why.
 
 ### Signing
 
