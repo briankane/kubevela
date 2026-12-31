@@ -17,6 +17,7 @@
 package utils
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,15 +26,30 @@ import (
 	"cuelang.org/go/cue/build"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/parser"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 )
 
 // mostListed is how many of a package's definitions a refusal lists.
 const mostListed = 12
 
+type storedTemplateKey struct{}
+
+// WithStoredTemplate has the validators warn, through warnings, of a template naming what its package does not have,
+// rather than refuse it, when stored holds the same template: it runs as it did, and the rest of its definition can be
+// changed. Every other check applies as before.
+func WithStoredTemplate(ctx context.Context, stored, updated *common.Schematic, warnings *[]string) context.Context {
+	if stored == nil || stored.CUE == nil || updated == nil || updated.CUE == nil || stored.CUE.Template != updated.CUE.Template {
+		return ctx
+	}
+	return context.WithValue(ctx, storedTemplateKey{}, warnings)
+}
+
 // checkPackageNames refuses a template naming a definition its package does not have. CUE leaves such a name
 // unresolved rather than failing, so a call written with one is never made and the render still succeeds. imports are
 // the packages of the compiler that renders the template: a path can be a different package to each kind of definition.
-func checkPackageNames(cueTemplate string, imports []*build.Instance) error {
+// It only warns of the template already stored (see WithStoredTemplate).
+func checkPackageNames(ctx context.Context, cueTemplate string, imports []*build.Instance) error {
 	f, err := parser.ParseFile("-", cueTemplate)
 	if err != nil {
 		return err
@@ -69,10 +85,14 @@ func checkPackageNames(cueTemplate string, imports []*build.Instance) error {
 		}
 		return true
 	}, nil)
-	if len(missing) > 0 {
-		return fmt.Errorf("%s", strings.Join(missing, ", "))
+	if len(missing) == 0 {
+		return nil
 	}
-	return nil
+	if warnings, ok := ctx.Value(storedTemplateKey{}).(*[]string); ok {
+		*warnings = append(*warnings, strings.Join(missing, ", ")+" (the stored definition already has this problem; fix it before changing the template)")
+		return nil
+	}
+	return fmt.Errorf("%s", strings.Join(missing, ", "))
 }
 
 // importedPath is the import path of the package x names, when x names one.
