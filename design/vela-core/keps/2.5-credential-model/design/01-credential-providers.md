@@ -4,7 +4,7 @@
 
 A credential provider gives cluster-gateway a short-lived credential for a managed cluster at the moment one is needed. The hub then stores where a cluster is and which provider to ask, and never a kubeconfig or a token.
 
-This page is the contract and how it behaves. [Which provider to use, and how each one works](02-providers.md) is the next page.
+This page is the contract and how it behaves. [Which provider to use, and how each one works](02-providers.md) is the next page. Every field and message is in [The Contract in Full](04-contract-reference.md), and the code in [How the Gateway and the SDK Work](05-how-it-works.md).
 
 > **Where this stands.** The provider interface is [cluster-gateway #224](https://github.com/oam-dev/cluster-gateway/pull/224), open and in review, behind the feature gate `ClusterCredentialProviders` (alpha, off by default). Replacing a credential after a `401` is a follow-on to it, marked **follow-on** below.
 
@@ -244,7 +244,7 @@ flowchart TD
 
 - An old CA is kept for 7 days beside its replacement, so a cluster part way through changing its CA stays reachable.
 - A new endpoint is used only once there is a credential for it.
-- There is no way to skip verification for a provider cluster. `insecure-skip-tls-verify` belongs to stored credentials only.
+- There is no way to skip verification for a provider cluster. A stored credential with no CA is used without checking the cluster's certificate; a provider cluster with no CA is refused.
 
 ## What a provider can and cannot do to the gateway
 
@@ -267,7 +267,7 @@ A provider is trusted with the credentials it makes, and the gateway still check
 | `ProviderNotRegistered` | 503 | No registration, or more than one | Platform |
 | `ProviderIncompatible` | 503 | No shared protocol version, or a malformed credential | Provider's author |
 | `ProviderUnavailable` | 503, `Retry-After` | Down, timed out, or its cloud is | Usually passes |
-| `ConfigInvalid` | 503 | Settings fail the schema, or the endpoint was refused | Whoever joined the cluster |
+| `ConfigInvalid` | 503 | Settings fail the schema, or the provider's endpoint or CA cannot be used | Whoever joined the cluster |
 | `CAMismatch` | 503 | The cluster's certificate is not signed by the CA the provider gives | Look into it: wrong endpoint, or something in the middle |
 | `AccessDenied` | 403 | The provider or its cloud said no | Cloud permissions, or the allowlist |
 

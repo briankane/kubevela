@@ -3,6 +3,7 @@
 # KEP-2.5: Credential Model & Token Rotation
 
 **Status:** Drafting (Not ready for consumption)
+**What is built:** credential providers and the gateway's hardening, in open pull requests and on branches. [Where each part is](design/07-building-it.md#where-each-part-is). The registration and rotation protocol on this page is design only, and the warning above is for that
 **Parent:** [vNext Roadmap](../README.md)
 
 Communication between hub and spoke is entirely hub-initiated. The hub reads and writes to spoke clusters via cluster-gateway; the spoke never opens a connection to the hub. The spoke "responds" to hub requests by writing to its own local API, which the hub reads back through cluster-gateway. No persistent outbound connection from spoke to hub is required.
@@ -38,6 +39,12 @@ flowchart LR
 | [01: Credential providers](design/01-credential-providers.md) | The contract, a request end to end, the life of a credential, errors, writing a provider |
 | [02: Which provider, and how each works](design/02-providers.md) | SPIRE, EKS, GKE, AKS, ACK and vCluster, and what has been proved |
 | [03: Protecting the gateway](design/03-protecting-the-gateway.md) | Who may call it, its image, ServiceAccount and nodes, and what a compromise yields |
+| [04: The contract in full](design/04-contract-reference.md) | Every field, setting, permission, default and message |
+| [05: How the gateway and the SDK work](design/05-how-it-works.md) | The algorithms, with their code, and the rules that are easy to get wrong |
+| [06: Each provider in full](design/06-provider-reference.md) | Config, settings, code, cloud setup and manifests for each provider |
+| [07: Building it, and proving it](design/07-building-it.md) | Where each part is, build order, versions, tests, the live check, decisions and what is open |
+
+01 to 03 explain the design. 04 to 07 are what it takes to build it again.
 
 ## Three Ways to Hold a Credential
 

@@ -1,6 +1,6 @@
 # Which Provider, and How Each Works
 
-**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md). The contract they share is [Credential Providers](01-credential-providers.md).
+**Parent:** [KEP-2.5: Credential Model & Token Rotation](../README.md). The contract they share is [Credential Providers](01-credential-providers.md). Their settings, code and cloud setup are in [Each Provider in Full](06-provider-reference.md).
 
 ## Choosing one
 
@@ -227,4 +227,4 @@ flowchart LR
 | `alibaba` | Our own stand-in for STS, with Alibaba's unmodified `ack-ram-authenticator` checking tokens | Alibaba Cloud |
 | `vcluster` | Real vClusters on k3d, 760 requests across renewals with none failed | External etcd |
 
-**None of this work has run against a real cloud.** That comes before any of it is released. For AKS there is one finding already: a cluster without the managed Entra ID integration accepts no Entra ID token, so it has to be on.
+**None of this work has run against a real cloud.** That comes before any of it is released. The `aws` provider it adds to has: with EKS Pod Identity, on two EKS 1.36 clusters, on 7 December 2026. For AKS there is one finding already: a cluster without the managed Entra ID integration accepts no Entra ID token, so it has to be on.

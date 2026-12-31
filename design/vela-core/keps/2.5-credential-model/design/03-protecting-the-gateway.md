@@ -197,6 +197,248 @@ flowchart LR
 
 The RBAC, the admission policy and vela-agent's list of producers name one ServiceAccount today. Each would take the user the provider signs in as (`kubevela:hub:hub1:bridge` with `spire`). The gateway then holds a credential that is short-lived **and** can do nothing but deliver what vela-core signed.
 
+## The settings in full
+
+What to build for each control, exactly.
+
+### ServiceAccount
+
+The Role and ClusterRole are [in the contract's reference](04-contract-reference.md#rbac). In KubeVela's chart the ServiceAccount is a new one, `<release>-cluster-gateway`, used by the gateway's Deployment in place of `kubevela.serviceAccountName`. That chart needs all of those rules added, the binding in `kube-system` among them: vela-core's `cluster-admin` has covered them so far. A provider's `--allowed-caller`, or its chart's `gateway.serviceAccount`, has to name it.
+
+### Image
+
+<details>
+<summary>The image (cmd/apiserver/Dockerfile)</summary>
+
+```dockerfile
+# Build the manager binary
+FROM golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18 AS builder
+ARG OS
+ARG ARCH
+
+WORKDIR /workspace
+# Copy the Go Modules manifests
+COPY go.mod go.mod
+COPY go.sum go.sum
+# cache deps before building and copying source so that we don't need to re-download as much
+# and so that source changes don't invalidate our downloaded layer
+RUN go mod download
+
+# Copy the go source
+COPY cmd/ cmd/
+COPY pkg/ pkg/
+COPY hack/ hack/
+
+ARG API_GROUP_NAME=cluster.core.oam.dev
+
+# Build
+RUN CGO_ENABLED=0 \
+    GOOS=${OS} \
+    GOARCH=${ARCH} \
+    go build \
+        -ldflags="-X 'github.com/oam-dev/cluster-gateway/pkg/config.MetaApiGroupName=${API_GROUP_NAME}'" \
+        -o apiserver \
+        cmd/apiserver/main.go
+
+RUN CGO_ENABLED=0 \
+    GOOS=${OS} \
+    GOARCH=${ARCH} \
+    go build \
+        -o patch \
+        hack/patch/main.go
+
+# Only its CA bundle is used, and that is what the gateway trusts when it connects to managed
+# clusters. Pinned by digest, so a rebuild mustn't pick up whatever alpine:3 is that day: 3.24.4,
+# ca-certificates-bundle 20261020-r0 (the eMudhra CA fix).
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS certs
+
+# No shell or package manager. SSL_CERT_FILE in this base names the bundle copied below.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+
+COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /workspace/apiserver /
+COPY --from=builder /workspace/patch /
+
+# Without --tls-cert-file the gateway writes a self-signed certificate under its working
+# directory, so that must be one any user can write to: OpenShift picks its own.
+WORKDIR /tmp
+USER 65532:65532
+
+ENTRYPOINT ["/apiserver"]
+```
+
+</details>
+
+| | |
+| --- | --- |
+| Signed by | cosign v2.5.0, keyless, in the job that pushed it, for `docker.io/oamdev/cluster-gateway` and `ghcr.io/oam-dev/cluster-gateway`, **by digest** |
+| Needs | `id-token: write` on that job |
+| Provenance | `slsa-framework/slsa-github-generator` `generator_container_slsa3.yml@v2.1.0`, on `v*` tags. Named by its tag, not a commit: it checks its own version |
+| Certificate identity to check for | `https://github.com/oam-dev/cluster-gateway/.github/workflows/build-image.yml@refs/tags/<tag>`, issuer `https://token.actions.githubusercontent.com` |
+
+- **`WORKDIR /tmp`.** Without a certificate given, the API server writes a self-signed one under its working directory, and OpenShift runs the container as a user of its own choosing.
+- **The CA bundle is copied in by digest**, so that a rebuild does not change whom the gateway trusts. It is used where nothing else names a CA, such as an OIDC or webhook endpoint. A managed cluster's CA is always its own.
+- **With #224**, whose module is replaced by a local path, it also needs `COPY credential-providers/go.mod credential-providers/go.sum credential-providers/` before `go mod download`, and `COPY credential-providers/ credential-providers/` before the build.
+
+### Security context, in KubeVela's chart
+
+```yaml
+multicluster:
+  clusterGateway:
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+```
+
+In `charts/vela-core/templates/cluster-gateway/cluster-gateway.yaml` these are laid over the chart-wide ones, which fill in what they leave out:
+
+```yaml
+securityContext:
+{{- toYaml (merge (dict) (.Values.multicluster.clusterGateway.podSecurityContext | default dict) (.Values.podSecurityContext | default dict)) | nindent 8 }}
+```
+
+- With `secureTLS.enabled` off, the gateway writes a certificate at start. It gets `--cert-dir=/var/run/cluster-gateway` and an `emptyDir` there, since the root filesystem is read-only.
+- **`helm upgrade --reuse-values` keeps the old, empty context.** The new defaults come in with `--reset-then-reuse-values`.
+- **OpenShift's `restricted` SCC refuses a fixed user.** Set `runAsUser` and `runAsGroup` to null there.
+
+### `ExecCredentials`
+
+```go
+// errExecCredentialsDisabled refuses a Dynamic credential while the ExecCredentials feature gate is off.
+var errExecCredentialsDisabled = errors.New("the credential type Dynamic runs a command in cluster-gateway and is disabled; " +
+	"enable it with --feature-gates=ExecCredentials=true")
+```
+
+It is returned from `buildCredential`, only where a credential was asked for, so `get` and `list` go on working. `Connect` passes it on as it is, where any other error there becomes `no such cluster <name>`. The gateway's chart has `featureGate.execCredentials` (default `false`).
+
+KubeVela's chart needs `multicluster.clusterGateway.featureGates.execCredentials`, default `false`, in the change that takes the new gateway. **It passes the gate only when the value is true:** v1.10.0, which KubeVela pins now, does not know the gate and does not start with one it does not know.
+
+### Nodes
+
+Kubernetes 1.30 or later, for `ValidatingAdmissionPolicy`, with `legacy.crossNamespaceWrites` off in KubeVela 1.12, as it is by default.
+
+```shell
+kubectl label node <node> node-restriction.kubernetes.io/kubevela=true
+kubectl taint node <node> platform.example.com/kubevela=true:NoExecute
+```
+
+```yaml
+# values of vela-core's chart: for vela-core, cluster-gateway and the definitions' Job
+nodeSelector:
+  node-restriction.kubernetes.io/kubevela: "true"
+tolerations:
+  - key: platform.example.com/kubevela
+    operator: Exists
+    effect: NoExecute
+```
+
+- **The label's prefix.** A node may not put a label under `node-restriction.kubernetes.io/` on itself, so one that is taken over cannot attract KubeVela's pods.
+- **`NoExecute`.** A pod with `spec.nodeName` never meets the scheduler, and so not `NoSchedule` either.
+
+<details>
+<summary>Policy 1: no pod outside vela-system and kube-system may tolerate the taint or name a node (docs/platform-engineers/system-operation/dedicated-nodes.md)</summary>
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubevela-nodes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: tolerations
+      expression: "object.spec.?tolerations.orValue([])"
+    - name: tolerationsChanged
+      expression: "request.operation == 'CREATE' || variables.tolerations != oldObject.spec.?tolerations.orValue([])"
+  validations:
+    - expression: >-
+        !variables.tolerationsChanged || variables.tolerations.all(t,
+        t.?key.orValue('') != '' && t.key != 'platform.example.com/kubevela')
+      message: >-
+        This pod tolerates the taint on the KubeVela nodes. Remove the platform.example.com/kubevela
+        toleration, and give any toleration with no key the key it is meant for.
+    - expression: "request.operation != 'CREATE' || object.spec.?nodeName.orValue('') == ''"
+      message: "Pods in this namespace may not set spec.nodeName. Use nodeSelector or affinity."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubevela-nodes
+spec:
+  policyName: kubevela-nodes
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [vela-system, kube-system]
+```
+
+</details>
+
+<details>
+<summary>Policy 2: only Applications in vela-system may write to kube-system (docs/platform-engineers/system-operation/dedicated-nodes.md)</summary>
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubevela-node-agent-namespaces
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["*"]
+        scope: Namespaced
+  matchConditions:
+    - name: from-vela-core
+      expression: "request.userInfo.username == 'system:serviceaccount:vela-system:kubevela-vela-core'"
+  variables:
+    - name: owner
+      expression: "object.metadata.?labels[?'app.oam.dev/namespace'].orValue('')"
+    - name: released
+      expression: >-
+        request.operation == 'UPDATE' && variables.owner == '' &&
+        oldObject.metadata.?labels[?'app.oam.dev/namespace'].orValue('') == 'vela-system'
+  validations:
+    - expression: "variables.owner == 'vela-system' || variables.released"
+      message: "Only Applications in vela-system may write to this namespace."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubevela-node-agent-namespaces
+spec:
+  policyName: kubevela-node-agent-namespaces
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [kube-system]
+```
+
+</details>
+
 ## What none of this covers
 
 - **vela-core.** It signs, and applies, whatever it is told to. Authentication, the Application's own permissions and admission on the managed cluster are what bound it.
