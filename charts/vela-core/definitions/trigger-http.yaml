@@ -41,7 +41,8 @@ spec:
       _res: http.#Get & {$params: url: parameter.url}
       _body: *_res.$returns.body | ""
       _compared: [
-        if parameter.field != _|_ {json.Marshal(json.Unmarshal(_body)[parameter.field])},
+        // Before the first call, in admission, there is no body to read.
+        if parameter.field != _|_ && _body != "" {json.Marshal(json.Unmarshal(_body)[parameter.field])},
         _body,
       ][0]
 

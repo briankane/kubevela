@@ -932,3 +932,36 @@ func TestObservedKeepsItsShape(t *testing.T) {
 	require.Equal(t, out, Scope(a)["new-release"])
 	require.Equal(t, out, recordedStatus(a, "new-release").Observed, "and a restart starts from it")
 }
+
+// The http source compares the whole body, or one top-level field of a JSON body, so a change elsewhere in the
+// response does not fire. A trigger setting field is admitted: before the first call there is no body to read.
+func TestPollAURL(t *testing.T) {
+	body := `{"version":"1.0.0","served":1}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
+	defer srv.Close()
+
+	for _, props := range []string{`{"url":"` + srv.URL + `"}`, `{"url":"` + srv.URL + `","field":"version"}`} {
+		b := Build(context.Background(), app(registrySource("http", props)), withSources(t), noop, nil)
+		require.Empty(t, b.Errors(), props)
+	}
+
+	props := `{"url":"` + srv.URL + `","field":"version"}`
+	first, err := pollIn(t, "shop", "http", props)
+	require.NoError(t, err)
+	require.Equal(t, "200", first.Data["statusCode"])
+	body = `{"version":"1.0.0","served":2}`
+	same, err := pollIn(t, "shop", "http", props)
+	require.NoError(t, err)
+	require.Equal(t, first.Data["digest"], same.Data["digest"], "another field changed")
+	body = `{"version":"1.1.0","served":2}`
+	moved, err := pollIn(t, "shop", "http", props)
+	require.NoError(t, err)
+	require.NotEqual(t, first.Data["digest"], moved.Data["digest"], "the field changed")
+
+	whole, err := pollIn(t, "shop", "http", `{"url":"`+srv.URL+`"}`)
+	require.NoError(t, err)
+	body = `{"version":"1.1.0","served":3}`
+	again, err := pollIn(t, "shop", "http", `{"url":"`+srv.URL+`"}`)
+	require.NoError(t, err)
+	require.NotEqual(t, whole.Data["digest"], again.Data["digest"], "without field, any change counts")
+}
