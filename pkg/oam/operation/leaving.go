@@ -434,7 +434,7 @@ func Placed(app *v1beta1.Application, trackers resourcetracker.Trackers, compone
 	}
 	if trackers.Root != nil && trackers.Root.DeletionTimestamp == nil && now != "" {
 		for _, e := range trackers.Root.Spec.Compositions {
-			if e.Path == component && clusterName(e.Cluster) == clusterName(cluster) && e.AppRevision == now {
+			if e.Path == component && clusterName(e.Cluster) == clusterName(cluster) && e.AppRevision == now && e.Retired == "" {
 				out = append(out, resourcetracker.CompositionResource(e))
 			}
 		}
@@ -454,9 +454,10 @@ func rolledOut(app *v1beta1.Application, trackers resourcetracker.Trackers) stri
 }
 
 // KeepsComposition reports whether app still asks for e, a component that is a composition. now is the revision that is rolled
-// out: once it is, an entry of an earlier one is for a cluster that the component is no longer placed in.
+// out: once it is, an entry of an earlier one is for a cluster that the component is no longer placed in. What a component was
+// before it was migrated is never asked for.
 func KeepsComposition(app *v1beta1.Application, e v1beta1.CompositionEntry, now string) bool {
-	return app.DeletionTimestamp == nil && (e.AppRevision == "" || now == "" || e.AppRevision == now) &&
+	return app.DeletionTimestamp == nil && e.Retired == "" && (e.AppRevision == "" || now == "" || e.AppRevision == now) &&
 		slices.ContainsFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == e.Path })
 }
 

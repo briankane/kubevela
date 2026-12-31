@@ -338,6 +338,12 @@ spec:
                         - kind
                         type: object
                       type: array
+                    retired:
+                      description: |-
+                        Retired is the type the component had, without a version, once it was
+                        migrated from that to another composition. The entry and its parts are
+                        kept beside those of the new type until their #delete has run.
+                      type: string
                     secrets:
                       description: |-
                         Secrets are the Secrets #WriteSecret wrote for the run, in its

@@ -395,7 +395,7 @@ func (h *AppHandler) placedOtherwise(ctx context.Context, af *appfile.Appfile, s
 func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool, error) {
 	if _, err := multicluster.GetVirtualCluster(ctx, h.Client, cluster); err != nil {
 		if multicluster.IsClusterNotExists(err) {
-			return true, nil
+			return true, h.abandonComposition(ctx, component, cluster)
 		}
 		return false, err
 	}

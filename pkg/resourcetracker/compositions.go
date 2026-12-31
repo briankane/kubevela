@@ -38,3 +38,31 @@ func CompositionResource(e v1beta1.CompositionEntry) v1beta1.ManagedResource {
 
 // IsPart reports whether e is a part of another composition, rather than a component of the Application.
 func IsPart(e v1beta1.CompositionEntry) bool { return strings.Contains(e.Path, "/") }
+
+// SameEntry reports whether a and b are one entry: the same run in the same cluster, of the type the component has or of the same
+// one that it had.
+func SameEntry(a, b *v1beta1.CompositionEntry) bool {
+	return a.Path == b.Path && a.Retired == b.Retired && entryCluster(a) == entryCluster(b)
+}
+
+func entryCluster(e *v1beta1.CompositionEntry) string {
+	return CompositionResource(*e).Cluster
+}
+
+// RetireCompositions is entries with those of component in cluster that are retired as from, and of its parts, retired as to
+// instead. "" is for those that are not retired. What comes back is run again: some of it may be gone.
+func RetireCompositions(entries []v1beta1.CompositionEntry, component, cluster, from, to string) []v1beta1.CompositionEntry {
+	at := &v1beta1.CompositionEntry{Path: component, Cluster: cluster}
+	out := make([]v1beta1.CompositionEntry, 0, len(entries))
+	for i := range entries {
+		e := *entries[i].DeepCopy()
+		if (e.Path == component || strings.HasPrefix(e.Path, component+"/")) && entryCluster(&e) == entryCluster(at) && e.Retired == from {
+			e.Retired = to
+			if to == "" {
+				e.Settled, e.DeleteFailingSince = false, nil
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}

@@ -21,37 +21,45 @@ import (
 	"sync"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // MemoryStore keeps entries in memory, for runs with no tracker to keep them
-// in (tests, dry-run), keyed by path and Cluster.
+// in (tests, dry-run), keyed by path, Cluster and the type retired as.
 type MemoryStore struct {
 	mu      sync.Mutex
-	entries map[[2]string]*v1beta1.CompositionEntry
+	entries map[[3]string]*v1beta1.CompositionEntry
 }
 
 // NewMemoryStore returns an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{entries: map[[2]string]*v1beta1.CompositionEntry{}}
+	return &MemoryStore{entries: map[[3]string]*v1beta1.CompositionEntry{}}
 }
 
 // Get returns a copy of the entry, or nil.
 func (s *MemoryStore) Get(path, cluster string) *v1beta1.CompositionEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if e := s.entries[[2]string{path, Cluster(cluster)}]; e != nil {
+	if e := s.entries[[3]string{path, Cluster(cluster)}]; e != nil {
 		return e.DeepCopy()
 	}
 	return nil
 }
 
-// List returns a copy of every entry.
-func (s *MemoryStore) List() []v1beta1.CompositionEntry {
+// List returns a copy of every entry that is not retired.
+func (s *MemoryStore) List() []v1beta1.CompositionEntry { return s.list(false) }
+
+// Retired returns a copy of every entry that is.
+func (s *MemoryStore) Retired() []v1beta1.CompositionEntry { return s.list(true) }
+
+func (s *MemoryStore) list(retired bool) []v1beta1.CompositionEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]v1beta1.CompositionEntry, 0, len(s.entries))
 	for _, e := range s.entries {
-		out = append(out, *e.DeepCopy())
+		if (e.Retired != "") == retired {
+			out = append(out, *e.DeepCopy())
+		}
 	}
 	return out
 }
@@ -62,7 +70,7 @@ func (s *MemoryStore) Save(_ context.Context, e *v1beta1.CompositionEntry) error
 	defer s.mu.Unlock()
 	kept := e.DeepCopy()
 	kept.Cluster = Cluster(e.Cluster)
-	s.entries[[2]string{e.Path, kept.Cluster}] = kept
+	s.entries[[3]string{e.Path, kept.Cluster, e.Retired}] = kept
 	return nil
 }
 
@@ -70,6 +78,29 @@ func (s *MemoryStore) Save(_ context.Context, e *v1beta1.CompositionEntry) error
 func (s *MemoryStore) Remove(_ context.Context, path, cluster string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.entries, [2]string{path, Cluster(cluster)})
+	delete(s.entries, [3]string{path, Cluster(cluster)})
+	return nil
+}
+
+// Drop removes entry, retired or not.
+func (s *MemoryStore) Drop(_ context.Context, e *v1beta1.CompositionEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.entries, [3]string{e.Path, Cluster(e.Cluster), e.Retired})
+	return nil
+}
+
+// Retire implements Store.
+func (s *MemoryStore) Retire(_ context.Context, component, cluster, from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all := make([]v1beta1.CompositionEntry, 0, len(s.entries))
+	for _, e := range s.entries {
+		all = append(all, *e)
+	}
+	s.entries = map[[3]string]*v1beta1.CompositionEntry{}
+	for _, e := range resourcetracker.RetireCompositions(all, component, cluster, from, to) {
+		s.entries[[3]string{e.Path, Cluster(e.Cluster), e.Retired}] = &e
+	}
 	return nil
 }

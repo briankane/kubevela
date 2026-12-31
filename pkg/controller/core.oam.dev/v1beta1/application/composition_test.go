@@ -406,6 +406,69 @@ var _ = Describe("Compositions", Ordered, func() {
 		})
 
 		for _, leftovers := range []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep} {
+			It("migrates one to another composition, leftovers "+string(leftovers), func() {
+				move := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: "move-on"}}
+				move.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Hook: &v2alpha1.OperationHook{
+					Migrate: &v2alpha1.OperationMigration{From: "comp-pair", To: "comp-thing", Leftovers: leftovers}}}
+				move.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "migrate", Type: operation.MigrateStepType}}}
+				Expect(k8sClient.Create(ctx, move)).To(Succeed())
+				DeferCleanup(func() { Expect(k8sClient.Delete(ctx, move)).To(Succeed()) })
+				name := "on-" + strings.ToLower(string(leftovers))
+				app := running(name, compositionComponent(name, "comp-pair", srv.URL))
+				key := client.ObjectKeyFromObject(app)
+				app.Spec.Components[0] = compositionComponent(name, "comp-thing", srv.URL)
+				Expect(k8sClient.Update(ctx, app)).To(Succeed())
+				reconcileUntil(key, func(*v1beta1.Application) bool { return len(operations(name)) > 0 })
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+				Expect(api.take()).NotTo(ContainElement(HavePrefix("PUT")))
+
+				ops := operations(name)
+				Expect(ops).To(HaveLen(1))
+				ops[0].Status.Template = &v2alpha1.OperationTemplateSnapshot{Spec: move.Spec}
+				succeeds(&ops[0])
+				var calls []string
+				Eventually(func() []string {
+					testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+					calls = append(calls, api.take()...)
+					return rootCompositions(app)
+				}, 20*time.Second, 300*time.Millisecond).Should(Equal([]string{name}))
+				Expect(calls).To(ContainElement("PUT " + name))
+				Expect(operations(name)).To(HaveLen(1), "its migration stands for its removal")
+				cm := &corev1.ConfigMap{}
+				err := k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name + "-cm"}, cm)
+				if leftovers == v2alpha1.OperationLeftoversDelete {
+					Expect(calls[len(calls)-1]).To(Equal("DELETE a"), "what it was goes once what it is is up")
+					Expect(err).To(Satisfy(apierrors.IsNotFound))
+					return
+				}
+				Expect(calls).NotTo(ContainElement(HavePrefix("DELETE")))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(cm.Labels).NotTo(HaveKey(oam.LabelAppName), "it is let go of")
+			})
+		}
+
+		It("applies nothing of another type that no migration covers", func() {
+			app := running("uncovered", compositionComponent("uncovered", "comp-pair", srv.URL))
+			key := client.ObjectKeyFromObject(app)
+			app.Spec.Components[0] = compositionComponent("uncovered", "comp-thing", srv.URL)
+			Expect(k8sClient.Update(ctx, app)).To(Succeed())
+			for range 4 {
+				testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+			}
+			Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+			Expect(service(app, "uncovered")).NotTo(BeNil(), "%+v", app.Status)
+			Expect(service(app, "uncovered").Message).To(ContainSubstring("can't change from comp-pair to comp-thing, as no migration covers it"))
+			Expect(api.take()).NotTo(ContainElement(Or(HavePrefix("PUT"), HavePrefix("DELETE"))))
+			Expect(rootCompositions(app)).To(ConsistOf("uncovered", "uncovered/a", "uncovered/cm"))
+
+			app.Spec.Components[0] = compositionComponent("uncovered", "comp-pair", srv.URL)
+			Expect(k8sClient.Update(ctx, app)).To(Succeed())
+			app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+			Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+			Expect(api.take()).NotTo(ContainElement(HavePrefix("DELETE")))
+		})
+
+		for _, leftovers := range []v2alpha1.OperationLeftovers{v2alpha1.OperationLeftoversDelete, v2alpha1.OperationLeftoversKeep} {
 			It("migrates one to another type before it goes, leftovers "+string(leftovers), func() {
 				move := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: oam.SystemDefinitionNamespace, Name: "move-pair"}}
 				move.Spec.Attach = v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeComponent, Hook: &v2alpha1.OperationHook{

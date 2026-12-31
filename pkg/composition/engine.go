@@ -141,6 +141,15 @@ type Store interface {
 	List() []v1beta1.CompositionEntry
 	Save(ctx context.Context, entry *v1beta1.CompositionEntry) error
 	Remove(ctx context.Context, path, cluster string) error
+
+	// Retired are the entries of types that components had, which Get and
+	// List leave out. Save keeps one under the type it is retired as.
+	Retired() []v1beta1.CompositionEntry
+	// Retire has the entries of component in cluster that are retired as
+	// from, and its parts', be retired as to; "" is for the current ones.
+	Retire(ctx context.Context, component, cluster, from, to string) error
+	// Drop removes entry, retired or not.
+	Drop(ctx context.Context, entry *v1beta1.CompositionEntry) error
 }
 
 // Engine runs one Application's compositions.
@@ -165,6 +174,11 @@ type Engine struct {
 	// Unsaved keeps records Store refused until the next reconcile; nil
 	// keeps none.
 	Unsaved *UnsavedRecords
+	// Retires reports whether a component that was of type was and is typ now
+	// is another composition: what it was is then kept beside what it is until
+	// PruneRetired deletes it. Neither type has a version. Where it is nil,
+	// the new type takes over what the old one had.
+	Retires func(ctx context.Context, was, typ string) (bool, error)
 	// RunScope, when set, is given the context of every #apply, #read and
 	// #delete with the definition it runs, so the calls it makes are
 	// checked against what that definition may use.
@@ -351,6 +365,9 @@ func (e *Engine) recheck() time.Duration {
 func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
 	p.Cluster = Cluster(p.Cluster)
 	e.sensitiveValues()
+	if err := e.retire(ctx, name, typ, p.Cluster); err != nil {
+		return nil, err
+	}
 	n, err := e.reconcile(ctx, name, typ, properties, nil, p)
 	if err != nil {
 		return nil, err

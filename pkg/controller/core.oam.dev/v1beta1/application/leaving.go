@@ -127,14 +127,15 @@ func (l *leavings) hasComposition(e v1beta1.CompositionEntry) bool {
 }
 
 // composedGoing are the components that are compositions, and that the Application no longer asks for where they are. As with any other, they
-// go once the new revision is rolled out, and those that waited already still do while a later one is.
+// go once the new revision is rolled out, and those that waited already still do while a later one is. What a component was is its
+// migration's to look after.
 func (l *leavings) composedGoing() []v1beta1.CompositionEntry {
 	if l.trackers.Root == nil {
 		return nil
 	}
 	var out []v1beta1.CompositionEntry
 	for _, e := range l.trackers.Root.Spec.Compositions {
-		if resourcetracker.IsPart(e) || e.Orphan || operation.KeepsComposition(l.app, e, l.now) && !l.movedOff(resourcetracker.CompositionResource(e)) {
+		if resourcetracker.IsPart(e) || e.Retired != "" || e.Orphan || operation.KeepsComposition(l.app, e, l.now) && !l.movedOff(resourcetracker.CompositionResource(e)) {
 			continue
 		}
 		waited := slices.ContainsFunc(l.app.Status.Leaving, func(c common.LeavingComponent) bool {

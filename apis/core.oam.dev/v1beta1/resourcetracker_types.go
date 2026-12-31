@@ -166,6 +166,10 @@ type CompositionEntry struct {
 	Namespace string `json:"namespace,omitempty"`
 	// Type is the ComponentDefinition the run used.
 	Type string `json:"type"`
+	// Retired is the type the component had, without a version, once it was
+	// migrated from that to another composition. The entry and its parts are
+	// kept beside those of the new type until their #delete has run.
+	Retired string `json:"retired,omitempty"`
 	// Definition is where Type was read from, namespace/name, so #delete
 	// runs the definition that made the entry.
 	Definition string `json:"definition,omitempty"`

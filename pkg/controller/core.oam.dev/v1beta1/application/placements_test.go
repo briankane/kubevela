@@ -418,6 +418,31 @@ func TestDriftIsNotCorrectedInThePartsOfACompositionThatGoes(t *testing.T) {
 	require.Equal(t, []string{"db@a"}, held())
 	h.app.Status.Workflow = &common.WorkflowStatus{Finished: true}
 	require.Equal(t, []string{"db@a", "web@b"}, held())
+
+	// What a component was is held as long as it is there, but for what it still has as what it is.
+	h.app.Status.Placements = nil
+	for _, e := range []v1beta1.CompositionEntry{{Path: "db", Cluster: "b", AppRevision: "shop-v2", Retired: "old"},
+		{Path: "db/cm", Cluster: "b", Retired: "old", Objects: []common.ClusterObjectReference{part("db", "b"), part("db-old", "b")}}} {
+		require.NoError(t, keeper.composed.Save(ctx, &e))
+	}
+	require.True(t, h.partHeld()(v1beta1.ManagedResource{ClusterObjectReference: part("db-old", "b")}))
+	require.False(t, h.partHeld()(v1beta1.ManagedResource{ClusterObjectReference: part("db", "b")}))
+}
+
+func TestACompositionThatLeavesAClusterThatIsGoneIsReported(t *testing.T) {
+	ctx := context.Background()
+	h, keeper, _ := leftOnA(t)
+	keeper.managed = nil
+	keeper.Compositions()
+	require.NoError(t, keeper.composed.Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "gone", Namespace: "shop",
+		Records: []v1beta1.CompositionRecord{{Kind: "bucket", ID: &runtime.RawExtension{Raw: []byte(`{"name":"shop-files"}`)}}}}))
+	left, err := h.leave(ctx, "db", "gone")
+	require.NoError(t, err)
+	require.True(t, left)
+	require.Nil(t, keeper.composed.Get("db", "gone"))
+	cond := h.app.Status.GetCondition(ConditionCompositionOrphaned)
+	require.Equal(t, "ClusterGone", string(cond.Reason))
+	require.Contains(t, cond.Message, "bucket")
 }
 
 func TestSinceWhenAComponentLeavesACluster(t *testing.T) {

@@ -109,6 +109,12 @@ func (h *AppHandler) compositions() *compositionRuns {
 				RunScope:     h.compositionScope,
 			},
 		}
+		if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision {
+			h.compRuns.engine.Retires = func(ctx context.Context, was, typ string) (bool, error) {
+				same, err := operation.SameComponentType(ctx, h.Client, h.app.Namespace, was, typ)
+				return !same, err
+			}
+		}
 	}
 	return h.compRuns
 }
@@ -380,7 +386,8 @@ func compositionApplyResult(r *composition.Result) (bool, string, error) {
 
 // recordOrphaned sets CompositionOrphaned when parts leave what they made
 // behind, because a delete timed out with onTimeout: orphan (reason
-// DeleteTimedOut) or their drift policy keeps it (OrphanedByPolicy); the
+// DeleteTimedOut), their drift policy keeps it (OrphanedByPolicy) or their
+// cluster is no longer there (ClusterGone); the
 // condition stays until another orphaning replaces it.
 func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
 	if res == nil || len(res.Orphaned) == 0 {
@@ -388,7 +395,10 @@ func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
 	}
 	reason := condition.ConditionReason("OrphanedByPolicy")
 	for _, o := range res.Orphaned {
-		if !o.ByPolicy {
+		switch {
+		case o.ClusterGone:
+			reason = "ClusterGone"
+		case !o.ByPolicy && reason != "ClusterGone":
 			reason = "DeleteTimedOut"
 		}
 	}
@@ -399,8 +409,8 @@ func recordOrphaned(app *v1beta1.Application, res *composition.DeleteResult) {
 }
 
 // ConditionCompositionOrphaned is set when what a composition made was left
-// behind: its delete timed out and its definition asked to, or its drift
-// policy keeps what it made.
+// behind: its delete timed out and its definition asked to, its drift policy
+// keeps what it made, or the cluster it was for is no longer there.
 const ConditionCompositionOrphaned condition.ConditionType = "CompositionOrphaned"
 
 // ConditionCompositionConflict is True while placements of a composition
@@ -510,11 +520,12 @@ func (r *Reconciler) askForCompositions(ctx context.Context, h *AppHandler) erro
 // asks for, all of them once it is being deleted, but for those that wait for
 // an Operation, which askForCompositions has found. It runs once the current
 // revision's workflow has finished, so a placement that revision's deploy did
-// not run is one the topology no longer names, and is deleted too. A delete
+// not run is one the topology no longer names, and is deleted too, as is what
+// a component was before it was migrated to another composition. A delete
 // that holds is named on its service; an orphaned part is reported.
 func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composition.DeleteResult, error) {
 	store := h.resourceKeeper.Compositions()
-	if len(store.List()) == 0 {
+	if len(store.List()) == 0 && len(store.Retired()) == 0 {
 		return &composition.DeleteResult{}, nil
 	}
 	wanted := map[string]bool{}
@@ -535,10 +546,16 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	if err := h.letGoOfComposed(ctx, &engine, keep); err != nil {
 		return nil, err
 	}
-	res, err := engine.Prune(velaconfig.WithConsumerNamespace(ctx, h.app.Namespace), keep)
+	ctx = velaconfig.WithConsumerNamespace(ctx, h.app.Namespace)
+	res, err := engine.Prune(ctx, keep)
 	if err != nil {
 		return nil, err
 	}
+	was, err := engine.PruneRetired(ctx, h.leavings.hasComposition)
+	if err != nil {
+		return nil, err
+	}
+	res.Held, res.Orphaned = append(res.Held, was.Held...), append(res.Orphaned, was.Orphaned...)
 	for _, held := range res.Held {
 		root := held.Path
 		if i := strings.Index(root, "/"); i >= 0 {
@@ -572,8 +589,9 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 // that a migration leaves as they are.
 func (h *AppHandler) letGoOfComposed(ctx context.Context, engine *composition.Engine, keep func(v1beta1.CompositionEntry) bool) error {
 	var leftOver func(v1beta1.CompositionEntry) bool
-	for _, e := range h.resourceKeeper.Compositions().List() {
-		if resourcetracker.IsPart(e) || keep(e) {
+	store := h.resourceKeeper.Compositions()
+	for _, e := range append(store.List(), store.Retired()...) {
+		if resourcetracker.IsPart(e) || (e.Retired == "" && keep(e)) || (e.Retired != "" && h.leavings.hasComposition(e)) {
 			continue
 		}
 		if leftOver == nil {
@@ -583,7 +601,11 @@ func (h *AppHandler) letGoOfComposed(ctx context.Context, engine *composition.En
 			}
 		}
 		if leftOver(e) {
-			if err := engine.LetGo(ctx, e.Path, e.Cluster, (&plainParts{h: h}).letGo); err != nil {
+			of := engine
+			if e.Retired != "" {
+				of = engine.OfRetired(e.Retired)
+			}
+			if err := of.LetGo(ctx, e.Path, e.Cluster, (&plainParts{h: h}).letGo); err != nil {
 				return err
 			}
 		}
@@ -616,9 +638,11 @@ func (h *AppHandler) leaveComposition(ctx context.Context, component, cluster st
 }
 
 // partHeld reports which resources are of a part of a composition that is not
-// to be kept from drifting: it was moved, is being migrated, or waits to go.
+// to be kept from drifting: it was moved, is being migrated, waits to go, or
+// is of a type the component had.
 func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
-	entries := h.resourceKeeper.Compositions().List()
+	store := h.resourceKeeper.Compositions()
+	entries := store.List()
 	done := h.app.Status.Workflow != nil && h.app.Status.Workflow.Finished
 	held := map[string]bool{}
 	for _, of := range entries {
@@ -637,7 +661,34 @@ func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 			}
 		}
 	}
+	current := map[string]bool{}
+	for _, e := range entries {
+		for _, o := range e.Objects {
+			current[(&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey()] = true
+		}
+	}
+	for _, e := range store.Retired() {
+		for _, o := range e.Objects {
+			if key := (&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey(); !current[key] {
+				held[key] = true
+			}
+		}
+	}
 	return func(mr v1beta1.ManagedResource) bool { return held[mr.ResourceKey()] }
+}
+
+// abandonComposition drops what component has as a composition in cluster,
+// which is no longer there, and reports what it made elsewhere.
+func (h *AppHandler) abandonComposition(ctx context.Context, component, cluster string) error {
+	if h.resourceKeeper.Compositions().Get(component, cluster) == nil {
+		return nil
+	}
+	res, err := h.compositions().engine.Abandon(ctx, component, cluster)
+	if err != nil {
+		return err
+	}
+	recordOrphaned(h.app, res)
+	return nil
 }
 
 func heldRoot(held []composition.Held, root string) bool {

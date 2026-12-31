@@ -76,6 +76,14 @@ type CompositionStore interface {
 	List() []v1beta1.CompositionEntry
 	Save(ctx context.Context, entry *v1beta1.CompositionEntry) error
 	Remove(ctx context.Context, path, cluster string) error
+	// Retired are the entries of types that components had, which Get and
+	// List leave out.
+	Retired() []v1beta1.CompositionEntry
+	// Retire has the entries of component in cluster that are retired as
+	// from, and its parts', be retired as to; "" is for the current ones.
+	Retire(ctx context.Context, component, cluster, from, to string) error
+	// Drop removes entry, retired or not.
+	Drop(ctx context.Context, entry *v1beta1.CompositionEntry) error
 }
 
 type resourceKeeper struct {

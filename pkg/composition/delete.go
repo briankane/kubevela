@@ -28,6 +28,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // OnTimeoutOrphan gives up on a failing #delete once its timeout has passed:
@@ -44,23 +45,27 @@ type DeleteResult struct {
 // Held is a delete that keeps failing; it is run again next reconcile.
 type Held struct {
 	Path, Cluster string
-	Errs          []string
-	Since         time.Time
+	// As is the type it was, for one that is retired.
+	As    string
+	Errs  []string
+	Since time.Time
 }
 
 // Message names the part and the failing call.
 func (h Held) Message() string {
-	return fmt.Sprintf("deleting %s: %s", h.Path, strings.Join(h.Errs, "; "))
+	return fmt.Sprintf("deleting %s: %s", lead(h.Path, h.As), strings.Join(h.Errs, "; "))
 }
 
 // Orphaned is a part whose records were dropped and what they named left
 // behind: its delete timed out with onTimeout: orphan, or ByPolicy, the
-// drift policy it last ran under keeps what it made.
+// drift policy it last ran under keeps what it made, or ClusterGone, the
+// cluster it was for is no longer there.
 type Orphaned struct {
 	Path, Cluster string
 	Records       []v1beta1.CompositionRecord
 	Errs          []string
 	ByPolicy      bool
+	ClusterGone   bool
 }
 
 // Message names what was left behind.
@@ -69,6 +74,9 @@ func (o Orphaned) Message() string {
 	for _, r := range o.Records {
 		id, _ := json.Marshal(mapOf(r.ID))
 		kinds = append(kinds, fmt.Sprintf("%s %s", r.Kind, id))
+	}
+	if o.ClusterGone {
+		return fmt.Sprintf("%s left %s: its cluster %s is no longer there", o.Path, strings.Join(kinds, ", "), o.Cluster)
 	}
 	if o.ByPolicy {
 		return fmt.Sprintf("%s left %s: the drift policy keeps what it made", o.Path, strings.Join(kinds, ", "))
@@ -165,8 +173,8 @@ func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(c
 			return err
 		}
 	}
-	if len(entry.Objects) > 0 {
-		if err := release(ctx, entry.Objects); err != nil {
+	if objects := e.objectsOf(entry); len(objects) > 0 {
+		if err := release(ctx, objects); err != nil {
 			return err
 		}
 	}
@@ -194,13 +202,14 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 		return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 	}
 	if !def.Composition {
-		if len(entry.Objects) == 0 {
+		objects := e.objectsOf(entry)
+		if len(objects) == 0 {
 			return nil, deletePolicy{}, nil
 		}
 		if e.Plain == nil {
 			return []string{"plain components cannot be deleted here"}, deletePolicy{}, nil
 		}
-		if err := e.Plain.Delete(ctx, entry.Objects); err != nil {
+		if err := e.Plain.Delete(ctx, objects); err != nil {
 			return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 		}
 		return nil, deletePolicy{}, nil
@@ -229,13 +238,14 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 	return decodeErrs(v), policy, nil
 }
 
-// unshared is entry with only the records no other placement of the same
-// part also holds, which are the objects this placement alone made.
+// unshared is entry with only the records that no other placement of the same
+// part holds, nor any part of the component as another type: the objects that
+// are this placement's alone.
 func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionEntry {
 	if len(entry.Records) == 0 {
 		return entry
 	}
-	others := e.Store.List()
+	others := append(e.Store.List(), e.Store.Retired()...)
 	own := *entry
 	own.Records = nil
 	for _, mine := range entry.Records {
@@ -246,11 +256,13 @@ func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionE
 	return &own
 }
 
-// heldElsewhere reports whether another placement of entry's part records
-// the same object as rec.
+// heldElsewhere reports whether another placement of entry's part, or any part
+// of its component as another type, records the same object as rec.
 func heldElsewhere(others []v1beta1.CompositionEntry, entry *v1beta1.CompositionEntry, rec v1beta1.CompositionRecord) bool {
-	for _, other := range others {
-		if other.Path != entry.Path || other.Cluster == entry.Cluster {
+	for i := range others {
+		other := &others[i]
+		anotherType := other.Retired != entry.Retired && componentOf(other.Path) == componentOf(entry.Path)
+		if !anotherType && (other.Path != entry.Path || resourcetracker.SameEntry(other, entry)) {
 			continue
 		}
 		for _, theirs := range other.Records {
