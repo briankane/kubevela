@@ -152,8 +152,9 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 }
 
 // LetGo drops a component's entry at one placement, and its parts', and leaves
-// all they made, their Secrets too, where it is. No #delete runs. release is
-// given what plain parts dispatched.
+// all they made where it is. No #delete runs. The Secrets their runs wrote stay
+// as well, and from then on are nobody's, as the rest is. release is given what
+// plain parts dispatched.
 func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(context.Context, []common.ClusterObjectReference) error) error {
 	entry := e.Store.Get(path, cluster)
 	if entry == nil {

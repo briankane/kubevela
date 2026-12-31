@@ -417,7 +417,7 @@ func (h *AppHandler) leave(ctx context.Context, component, cluster string) (bool
 			return false, err
 		}
 		gone = false
-		if live.GetDeletionTimestamp() == nil && (h.frees == nil || h.frees(mr)) {
+		if live.GetDeletionTimestamp() == nil && h.frees != nil && h.frees(mr) {
 			remove = append(remove, mr.ToUnstructured())
 		}
 	}

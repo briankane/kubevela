@@ -218,6 +218,7 @@ func TestAComponentLeavesItsClusters(t *testing.T) {
 	require.Equal(t, []string{"a", "gone"}, h.app.Status.Placements[0].Leaving)
 
 	h.services = []common.ApplicationComponentStatus{{Name: "db", Cluster: "a"}}
+	h.frees = func(v1beta1.ManagedResource) bool { return true }
 	still, err := h.leaveClusters(ctx, af, &h.app.Status)
 	require.NoError(t, err)
 	require.False(t, still)
@@ -363,11 +364,16 @@ func TestACompositionLeavesItsClusters(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"a", "b"}, applicationPlacements{h}.Runs("db"))
 
+	still, err := h.leaveClusters(ctx, af, &h.app.Status)
+	require.NoError(t, err)
+	require.True(t, still)
+	require.NotNil(t, keeper.composed.Get("db", "a"), "nobody has said yet what waits")
+
 	waits := true
 	h.frees = func(mr v1beta1.ManagedResource) bool {
 		return !waits && mr.Kind == "Composition" && mr.Name == "db" && mr.Cluster == "a"
 	}
-	still, err := h.leaveClusters(ctx, af, &h.app.Status)
+	still, err = h.leaveClusters(ctx, af, &h.app.Status)
 	require.NoError(t, err)
 	require.True(t, still)
 	require.NotNil(t, keeper.composed.Get("db", "a"), "it waits for its Operation")

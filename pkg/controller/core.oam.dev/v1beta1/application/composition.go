@@ -599,7 +599,7 @@ func (h *AppHandler) leaveComposition(ctx context.Context, component, cluster st
 	if entry == nil {
 		return true, nil
 	}
-	if h.frees != nil && !h.frees(resourcetracker.CompositionResource(*entry)) {
+	if h.frees == nil || !h.frees(resourcetracker.CompositionResource(*entry)) {
 		return false, nil
 	}
 	engine := *h.compositions().engine
@@ -630,7 +630,7 @@ func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 			continue
 		}
 		for _, e := range entries {
-			if e.Cluster == of.Cluster && strings.HasPrefix(e.Path, of.Path+"/") {
+			if normaliseCluster(e.Cluster) == normaliseCluster(of.Cluster) && strings.HasPrefix(e.Path, of.Path+"/") {
 				for _, o := range e.Objects {
 					held[(&v1beta1.ManagedResource{ClusterObjectReference: o}).ResourceKey()] = true
 				}

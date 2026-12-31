@@ -638,8 +638,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	lookAgain := handler.lookForData(logCtx, appFile, &app.Status)
 	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
-	// A composition the Application no longer asks for runs its #delete
-	// before anything else is collected.
+	// A composition the Application no longer asks for runs its #delete,
+	// unless it waits for an Operation, before anything else is collected.
 	if err := r.askForCompositions(logCtx, handler); err != nil {
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
 	}
