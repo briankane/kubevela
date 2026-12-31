@@ -44,13 +44,17 @@ func templateHub(t *testing.T) client.Client {
 	t.Helper()
 	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTemplates, true)
 	hub := accessHub(t)
-	require.NoError(t, hub.Create(context.Background(), &v1alpha1.ApplicationTemplateRevision{
+	require.NoError(t, hub.Create(context.Background(), storeRevision()))
+	return hub
+}
+
+func storeRevision() *v1alpha1.ApplicationTemplateRevision {
+	return &v1alpha1.ApplicationTemplateRevision{
 		ObjectMeta: metav1.ObjectMeta{Name: "store-v1.0.0", Namespace: "vela-system", Labels: map[string]string{oam.LabelTemplateName: "store"}},
 		Spec: v1alpha1.ApplicationTemplateRevisionSpec{Version: "1.0.0", Template: v1alpha1.ApplicationTemplateSpec{
 			Requires: v1alpha1.TemplateRequires{Definitions: []v1alpha1.RequiredDefinition{{Kind: v1alpha1.DefinitionKindComponent, Name: "k8s-objects"}}},
 			Files: map[string]string{"template.cue": `parameter: size: int
-output: components: [{name: "a", type: "k8s-objects", properties: size: parameter.size}]`}}}}))
-	return hub
+output: components: [{name: "a", type: "k8s-objects", properties: size: parameter.size}]`}}}}
 }
 
 func grantTemplate(t *testing.T, hub client.Client) {

@@ -435,6 +435,8 @@ type restrictionCheck struct {
 	policySet    map[string]bool
 	policySetErr error
 	policyRead   bool
+	// made is what the namespace's Applications made from templates run.
+	made *installs
 
 	errs     field.ErrorList
 	warnings []string
@@ -590,6 +592,9 @@ func (c *restrictionCheck) checkQuota(def client.Object, kind, name string, path
 	}
 
 	reader, indexed := c.h.quotaReader()
+	if c.made == nil {
+		c.made = &installs{cli: c.h.Client, revisions: reader}
+	}
 	if !c.policyRead {
 		// From the cache, which holds every Policy object: they are not sharded.
 		c.policySet, c.policySetErr = setByPolicies(c.ctx, c.h.Client, c.app.Namespace)
@@ -598,7 +603,7 @@ func (c *restrictionCheck) checkQuota(def client.Object, kind, name string, path
 	countErr := c.policySetErr
 	var existing int
 	if countErr == nil {
-		existing, countErr = countUsageWith(c.ctx, reader, c.h.Client, indexed, c.policySet[velacache.UsageKey(kind, name)],
+		existing, countErr = countUsageWith(c.ctx, reader, c.h.Client, c.made, indexed, c.policySet[velacache.UsageKey(kind, name)],
 			c.app.Namespace, kind, name, c.app.Name) // excluding itself, or an edit fails its own quota
 	}
 	if countErr != nil {

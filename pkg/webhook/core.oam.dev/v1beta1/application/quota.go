@@ -18,6 +18,8 @@ package application
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -60,7 +62,9 @@ func (h *ValidatingHandler) quotaReader() (client.Reader, bool) {
 // The Applications are listed from apps and the Policy and Workflow objects they load are read
 // from refs. Under sharding apps is a live reader, while refs can stay the cache: neither kind
 // of object is sharded.
-func countUsageWith(ctx context.Context, apps, refs client.Reader, indexed, throughPolicies bool, namespace, kind, name, excluding string) (int, error) {
+//
+// An Application made from a template is counted by what made gives for it.
+func countUsageWith(ctx context.Context, apps, refs client.Reader, made *installs, indexed, throughPolicies bool, namespace, kind, name, excluding string) (int, error) {
 	list := &v1beta1.ApplicationList{}
 
 	// Read-only, so the cache need not deep copy what it returns.
@@ -72,12 +76,24 @@ func countUsageWith(ctx context.Context, apps, refs client.Reader, indexed, thro
 	if err := apps.List(ctx, list, opts...); err != nil {
 		return 0, err
 	}
+	if indexed && !throughPolicies && countsInstalls() {
+		// What a template makes is not in the Application, so the index has every install under one key.
+		from := &v1beta1.ApplicationList{}
+		if err := apps.List(ctx, from, client.InNamespace(namespace), client.UnsafeDisableDeepCopy,
+			client.MatchingFields{velacache.DefinitionUsageIndex: velacache.UsageFromTemplate}); err != nil {
+			return 0, err
+		}
+		list.Items = append(slices.Clip(list.Items), from.Items...)
+	}
 
 	total := 0
 	for i := range list.Items {
-		app := &list.Items[i]
-		if app.Name == excluding {
+		if list.Items[i].Name == excluding {
 			continue
+		}
+		app, err := made.of(ctx, &list.Items[i])
+		if err != nil {
+			return 0, fmt.Errorf("Application %s: %w", list.Items[i].Name, err)
 		}
 		total += usageInApp(app, kind, name)
 		if throughPolicies {
