@@ -117,9 +117,9 @@ func (h *AppHandler) compositions() *compositionRuns {
 }
 
 // retires is composition.Engine's Retires: whether was and typ are different
-// definitions.
+// definitions, which are the hub's wherever the composition runs.
 func (h *AppHandler) retires(ctx context.Context, was, typ string) (bool, error) {
-	same, err := operation.SameComponentType(ctx, h.Client, h.app.Namespace, was, typ)
+	same, err := operation.SameComponentType(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), h.Client, h.app.Namespace, was, typ)
 	return !same, err
 }
 
