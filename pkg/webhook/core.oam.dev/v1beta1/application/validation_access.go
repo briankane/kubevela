@@ -93,7 +93,7 @@ type Access struct {
 func (a Access) Client() client.Client { return a.As.Client }
 
 // ValidateAccess checks an Application as its project (KEP-2.36, KEP-2.37): the namespace is a project where the
-// hub requires one and is not retired; under --access-mode, every definition it names is one the project may use;
+// hub requires one, is not retired, and is held by its project if it is one's; under --access-mode, every definition it names is one the project may use;
 // under --project-mode, every destination its topology resolves to is one of the project's destinations. Under
 // --access-mode=audit the definition refusals are warnings.
 //
@@ -115,6 +115,16 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 			"namespace %s is retired: its project was removed, and nothing is placed from it until a hub admin adopts or releases it", app.Namespace)))
 	}
 	if !m.IsProject() {
+		if tenancy.Mode != tenancy.ProjectModeOff || access.AccessMode != access.ModeOff {
+			switch {
+			case m.Unheld:
+				return refuse(field.Forbidden(nsPath, fmt.Sprintf(
+					"namespace %s is a project's that does not hold it: write Applications in the project's own namespace, once its Project is Ready", app.Namespace)))
+			case m.Adopting != "":
+				return refuse(field.Forbidden(nsPath, fmt.Sprintf(
+					"project %s is adopting namespace %s: write Applications here once its Project is Ready", m.Adopting, app.Namespace)))
+			}
+		}
 		if tenancy.Mode == tenancy.ProjectModeRequired {
 			return refuse(field.Forbidden(nsPath, fmt.Sprintf(
 				"namespace %s belongs to no tenant, and this hub admits Applications only in project namespaces", app.Namespace)))
