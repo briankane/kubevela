@@ -18,15 +18,18 @@ package application
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -37,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
+	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 // templateHub is accessHub with a template that uses k8s-objects, which payments-api may not use itself.
@@ -161,4 +165,49 @@ func TestAnUnchangedInstallIsNotHeldToALostTemplate(t *testing.T) {
 	_, _, done, errs = h.expandTemplate(ctx, gone, fixed, admission.Request{})
 	require.False(t, done)
 	require.NotEmpty(t, errs, "a change to a version that is not there")
+}
+
+// Where a refusal points is counted as the author wrote the Application: what the template makes is under spec.template.
+func TestRefusalsPointAtWhatIsWritten(t *testing.T) {
+	app := fromTemplate("1.0.0", `{}`)
+	app.Spec.Components = []common.ApplicationComponent{{Name: "web", Type: "webservice"}}
+	app.Spec.Policies = []v1beta1.AppPolicy{{Name: "keep", Type: "garbage-collect"}, {Name: "where", Type: v1alpha1.TopologyPolicyType}}
+	errs, warnings := atWritten(app, field.ErrorList{
+		field.Invalid(field.NewPath("spec", "policies").Index(1).Child("properties"), "", "wrong"),
+		field.Invalid(field.NewPath("spec", "policies").Index(0).Child("type"), "", "wrong"),
+		field.Invalid(field.NewPath("spec", "components").Index(0), "", "wrong"),
+		field.Invalid(field.NewPath("spec", "parameters"), "", "wrong"),
+		field.Invalid(templatePath, "", "wrong"),
+	}, []string{"spec.policies[1].type: old", "quota is near"})
+	var at []string
+	for _, e := range errs {
+		at = append(at, e.Field)
+	}
+	require.Equal(t, []string{"spec.policies[0].properties", "spec.template.policies[0].type", "spec.template.components[0]",
+		"spec.parameters", "spec.template"}, at)
+	require.Equal(t, []string{"spec.policies[0].type: old", "quota is near"}, warnings)
+
+	app.Spec.Template = nil
+	errs, _ = atWritten(app, field.ErrorList{field.Invalid(field.NewPath("spec", "policies").Index(1), "", "wrong")}, nil)
+	require.Equal(t, "spec.policies[1]", errs[0].Field)
+}
+
+func TestACreateIsRefusedWhereItIsWritten(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTemplates, true)
+	rev := storeRevision()
+	rev.Spec.Template.Requires.Definitions = append(rev.Spec.Template.Requires.Definitions, v1alpha1.RequiredDefinition{Kind: v1alpha1.DefinitionKindWorkflowStep, Name: "deploy"})
+	rev.Spec.Template.Files["template.cue"] += `
+output: workflow: steps: [{name: "go", type: "deploy", if: "` + strings.Repeat("[", 2000) + `"}]`
+	h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(utilcommon.Scheme).WithObjects(rev).Build()}
+	app := fromTemplate("1.0.0", `{"size":1}`)
+	for _, old := range []*v1beta1.Application{nil, fromTemplate("0.9.0", `{}`)} {
+		var errs field.ErrorList
+		if old == nil {
+			errs, _ = h.ValidateCreate(context.Background(), app, admission.Request{})
+		} else {
+			errs, _ = h.ValidateUpdate(context.Background(), app, old, admission.Request{})
+		}
+		require.Len(t, errs, 1)
+		require.Equal(t, "spec.template.workflow.steps[0].if", errs[0].Field, errs[0].Detail)
+	}
 }

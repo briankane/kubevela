@@ -109,6 +109,24 @@ func (h *ValidatingHandler) expandTemplate(ctx context.Context, app, oldApp *v1b
 	return newer, older, false, nil
 }
 
+// atWritten is errs and warnings on an expanded app, pointing at what its author wrote.
+func atWritten(app *v1beta1.Application, errs field.ErrorList, warnings []string) (field.ErrorList, []string) {
+	if app.Spec.Template == nil {
+		return errs, warnings
+	}
+	outErrs := make(field.ErrorList, 0, len(errs))
+	for _, e := range errs {
+		moved := *e
+		moved.Field = app.Spec.WrittenPath(e.Field)
+		outErrs = append(outErrs, &moved)
+	}
+	outWarnings := make([]string, 0, len(warnings))
+	for _, w := range warnings {
+		outWarnings = append(outWarnings, app.Spec.WrittenPath(w))
+	}
+	return outErrs, outWarnings
+}
+
 // ExpandTemplate is app as its template makes it, checked as on a write, for a render that no write comes with.
 func (h *ValidatingHandler) ExpandTemplate(ctx context.Context, app *v1beta1.Application) (*v1beta1.Application, field.ErrorList) {
 	expanded, _, _, errs := h.expandTemplate(ctx, app, nil, admission.Request{})
