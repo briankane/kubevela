@@ -33,7 +33,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/utils/ptr"
 	clusterv1 "open-cluster-management.io/api/cluster/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -46,9 +48,12 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	poolmember "github.com/oam-dev/kubevela/pkg/oam/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 const poolYAML = `
@@ -109,6 +114,7 @@ func newWorld(t *testing.T, change func(p *v1beta1.ClusterPool)) *world {
 	require.NoError(t, clientgoscheme.AddToScheme(s))
 	require.NoError(t, clusterv1.Install(s))
 	require.NoError(t, v1beta1.AddToScheme(s))
+	require.NoError(t, v2alpha1.AddToScheme(s))
 	pool := &v1beta1.ClusterPool{}
 	require.NoError(t, yaml.UnmarshalStrict([]byte(poolYAML), pool))
 	if change != nil {
@@ -499,6 +505,37 @@ func TestDrainTimeout(t *testing.T) {
 		}
 	}
 	w.turn(3)
+	require.Len(t, w.spokes(), 1)
+}
+
+// A backup, say, that has yet to be made of what an Application has on a member.
+func TestDrainTimeoutWaitsForAnOperation(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, true)
+	w := newWorld(t, func(p *v1beta1.ClusterPool) { p.Spec.DrainTimeout = &metav1.Duration{Duration: time.Minute} })
+	w.component = "db"
+	w.turn(8)
+	w.stay = true
+	w.edit(func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(int32(1)) })
+	w.turn(4)
+	var ops []*v2alpha1.Operation
+	for _, sc := range w.spokes() {
+		if sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] == "" {
+			continue
+		}
+		op := operation.NewLeaving("backup", w.app("team", "shop"), operation.Left{Component: "db", Cluster: sc.Name, Is: v2alpha1.OperationLeavingComponent{Type: "worker", Revision: "shop-v1"}}, 0)
+		require.NoError(t, w.Create(context.Background(), op))
+		ops = append(ops, op)
+		sc.Annotations[v1beta1.AnnotationPoolMemberLeaving] = time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
+		require.NoError(t, w.Update(context.Background(), &sc))
+	}
+	require.Len(t, ops, 1)
+	w.turn(4)
+	require.Len(t, w.spokes(), 2)
+	require.Contains(t, fmt.Sprint(w.pool().Status.Members), "moving Applications off: team/shop (waits for Operation team/"+ops[0].Name+")")
+
+	ops[0].Status.Skipped = &v2alpha1.OperationSkipped{}
+	require.NoError(t, w.Update(context.Background(), ops[0]))
+	w.turn(4)
 	require.Len(t, w.spokes(), 1)
 }
 

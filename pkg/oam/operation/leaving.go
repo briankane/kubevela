@@ -19,9 +19,11 @@ package operation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -29,6 +31,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -206,6 +209,46 @@ func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application)
 		}
 	}
 	return out, nil
+}
+
+// aboutToAsk is how long after placement took a component off a cluster its Operation is there, if there is one for it.
+const aboutToAsk = time.Minute
+
+// LeavingWaits is what keeps cluster as it is while components of app leave it, or "": their Operations that have yet to let them
+// go, or that could not be created.
+func LeavingWaits(ctx context.Context, cli client.Reader, app *v1beta1.Application, cluster string) (string, error) {
+	ops, err := LeavingOf(ctx, cli, app)
+	if err != nil {
+		return "", err
+	}
+	listed := map[string]bool{}
+	for _, l := range app.Status.Leaving {
+		if clusterName(l.Cluster) != clusterName(cluster) {
+			continue
+		}
+		if l.State == common.LeavingRefused {
+			return l.Message, nil
+		}
+		listed[l.Operation] = true
+	}
+	for _, name := range slices.Sorted(maps.Keys(ops)) {
+		op := ops[name]
+		left := LeftOf(op)
+		if clusterName(left.Cluster) != clusterName(cluster) || RemovalLetGo(op) || endedBy(op, app) {
+			continue
+		}
+		since, moved := Moved(app, left.Component, cluster)
+		// One that is over may have been for an earlier time.
+		if !op.IsTerminal() || listed[name] || moved && !op.CreationTimestamp.Before(&since) {
+			return standing(op).Message, nil
+		}
+	}
+	for _, p := range app.Status.Placements {
+		if since, moved := Moved(app, p.Component, cluster); moved && time.Since(since.Time) < aboutToAsk {
+			return "component " + p.Component + " is about to leave", nil
+		}
+	}
+	return "", nil
 }
 
 // HoldLeaving is how the removal of left stands with its Operation, which it starts if one of templates is for it. ops are what
