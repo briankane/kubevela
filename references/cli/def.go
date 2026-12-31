@@ -1397,7 +1397,7 @@ func NewDefinitionEditCommand(c common.Args) *cobra.Command {
 	return cmd
 }
 
-// editBuffer is the file `vela def edit` hands to the editor. It lives in a
+// editBuffer is the file `vela def edit` and the like hand to the editor. It lives in a
 // private directory created with os.MkdirTemp (mode 0700), so other local
 // users cannot pre-create, replace or read it in the shared temp directory.
 type editBuffer struct {
@@ -1406,7 +1406,12 @@ type editBuffer struct {
 }
 
 func newEditBuffer(name, content string) (*editBuffer, error) {
-	dir, err := os.MkdirTemp("", "vela-def-edit-")
+	return newEditFile(name, CUEExtension, content)
+}
+
+// newEditFile is an edit buffer whose file ends in extension.
+func newEditFile(name, extension, content string) (*editBuffer, error) {
+	dir, err := os.MkdirTemp("", "vela-edit-")
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to create temporary directory")
 	}
@@ -1414,7 +1419,7 @@ func newEditBuffer(name, content string) (*editBuffer, error) {
 	if base == "/" || base == "." || base == "" {
 		base = "definition"
 	}
-	p := filepath.Join(dir, base+CUEExtension)
+	p := filepath.Join(dir, base+extension)
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) //nolint:gosec // path is inside our private dir
 	if err == nil {
 		_, err = f.WriteString(content)

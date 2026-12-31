@@ -1,0 +1,107 @@
+{
+  "description": "A nested form's condition reaches its parent's values with ../, the parent's unset fields read as their defaults. A nested form has no tabs.",
+  "schema": [
+    {
+      "jsonKey": "expertOnly",
+      "label": "ExpertOnly",
+      "sort": 100,
+      "uiType": "Input",
+      "conditions": [
+        {
+          "jsonKey": "../mode",
+          "value": "expert"
+        }
+      ]
+    },
+    {
+      "jsonKey": "basic",
+      "label": "Basic",
+      "sort": 100,
+      "uiType": "Input",
+      "style": {
+        "colSpan": 0,
+        "section": "Other"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "parent at its default",
+      "parent": {
+        "schema": [
+          {
+            "jsonKey": "mode",
+            "label": "Mode",
+            "sort": 100,
+            "uiType": "Select",
+            "validate": {
+              "defaultValue": "simple"
+            }
+          }
+        ],
+        "values": {}
+      },
+      "input": {
+        "values": {
+          "expertOnly": "x"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "expertOnly",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "basic",
+            "shown": true,
+            "tab": "Other"
+          }
+        ],
+        "values": {}
+      }
+    },
+    {
+      "name": "parent set",
+      "parent": {
+        "schema": [
+          {
+            "jsonKey": "mode",
+            "label": "Mode",
+            "sort": 100,
+            "uiType": "Select",
+            "validate": {
+              "defaultValue": "simple"
+            }
+          }
+        ],
+        "values": {
+          "mode": "expert"
+        }
+      },
+      "input": {
+        "values": {
+          "expertOnly": "x"
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "expertOnly",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "basic",
+            "shown": true,
+            "tab": "Other"
+          }
+        ],
+        "values": {
+          "expertOnly": "x"
+        }
+      }
+    }
+  ]
+}

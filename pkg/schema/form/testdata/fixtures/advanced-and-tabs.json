@@ -1,0 +1,196 @@
+{
+  "description": "+ui:advanced folds a field until Advanced is on; tabs are General first then the rest in schema order, a tab starred when it holds a required field; a list of objects gets its own tab, a section names one.",
+  "schema": [
+    {
+      "jsonKey": "queue",
+      "label": "Queue",
+      "sort": 100,
+      "uiType": "Input"
+    },
+    {
+      "jsonKey": "tasks",
+      "label": "Tasks",
+      "sort": 100,
+      "uiType": "Structs",
+      "subParameters": [
+        {
+          "jsonKey": "name",
+          "label": "Name",
+          "sort": 100,
+          "uiType": "Input"
+        }
+      ],
+      "validate": {
+        "required": true
+      }
+    },
+    {
+      "jsonKey": "policies",
+      "label": "Policies",
+      "sort": 100,
+      "uiType": "Structs",
+      "subParameters": [
+        {
+          "jsonKey": "event",
+          "label": "Event",
+          "sort": 100,
+          "uiType": "Select"
+        }
+      ]
+    },
+    {
+      "jsonKey": "retries",
+      "label": "Retries",
+      "sort": 100,
+      "uiType": "Number",
+      "style": {
+        "colSpan": 0,
+        "advanced": true
+      }
+    },
+    {
+      "jsonKey": "nodeSelector",
+      "label": "NodeSelector",
+      "sort": 100,
+      "uiType": "KV",
+      "style": {
+        "colSpan": 0,
+        "section": "Pods"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "advanced off",
+      "input": {
+        "values": {
+          "tasks": [
+            {
+              "name": "build"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "queue",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "tasks",
+            "shown": true,
+            "tab": "Tasks",
+            "required": true
+          },
+          {
+            "jsonKey": "policies",
+            "shown": true,
+            "tab": "Policies"
+          },
+          {
+            "jsonKey": "retries",
+            "shown": false,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "nodeSelector",
+            "shown": true,
+            "tab": "Pods"
+          }
+        ],
+        "tabs": [
+          {
+            "name": "General",
+            "required": false
+          },
+          {
+            "name": "Tasks",
+            "required": true
+          },
+          {
+            "name": "Policies",
+            "required": false
+          },
+          {
+            "name": "Pods",
+            "required": false
+          }
+        ],
+        "hasAdvanced": true,
+        "values": {
+          "tasks": [
+            {
+              "name": "build"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "advanced on, required list empty",
+      "input": {
+        "advanced": true,
+        "values": {
+          "tasks": []
+        }
+      },
+      "expect": {
+        "fields": [
+          {
+            "jsonKey": "queue",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "tasks",
+            "shown": true,
+            "tab": "Tasks",
+            "required": true,
+            "errors": [
+              "This field is required."
+            ]
+          },
+          {
+            "jsonKey": "policies",
+            "shown": true,
+            "tab": "Policies"
+          },
+          {
+            "jsonKey": "retries",
+            "shown": true,
+            "tab": "General"
+          },
+          {
+            "jsonKey": "nodeSelector",
+            "shown": true,
+            "tab": "Pods"
+          }
+        ],
+        "tabs": [
+          {
+            "name": "General",
+            "required": false
+          },
+          {
+            "name": "Tasks",
+            "required": true
+          },
+          {
+            "name": "Policies",
+            "required": false
+          },
+          {
+            "name": "Pods",
+            "required": false
+          }
+        ],
+        "hasAdvanced": true,
+        "values": {
+          "tasks": []
+        }
+      }
+    }
+  ]
+}

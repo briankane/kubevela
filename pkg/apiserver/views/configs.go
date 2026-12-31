@@ -39,7 +39,7 @@ import (
 )
 
 // AnnotationRequestedBy is who asked the hub for a Config, on it and on its properties Secret.
-const AnnotationRequestedBy = "config.oam.dev/requested-by"
+const AnnotationRequestedBy = config.AnnotationRequestedBy
 
 var configResource = schema.GroupResource{Group: views.GroupName, Resource: "configs"}
 

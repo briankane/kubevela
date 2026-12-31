@@ -494,7 +494,7 @@ func (r *sourceResolver) resolve(sourceName string) (values map[string]interface
 	// the stored value where the definition allows it, and the failure that put
 	// the hold there where it does not.
 	if hold, held := heldRefresh(cachePolicy.Key, time.Now()); held {
-		if v, ok := r.serveStale(fallback, "refresh failed recently; serving stale cached value"); ok {
+		if v, ok := r.serveStale(fallback, "refresh failed recently; serving stale cached value", hold.cause); ok {
 			return v, nil
 		}
 		if hold.cause != nil {

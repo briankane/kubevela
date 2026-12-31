@@ -255,6 +255,16 @@ func TestResumeOrSuspendOneStep(t *testing.T) {
 	}
 }
 
+func TestRollbackToOneRevision(t *testing.T) {
+	h, _ := controlling(t, "workflow-rollback", nil)
+	op := h.start(t, "first")
+	op.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"revision":"v9"}`)}
+	require.NoError(t, h.Client.Update(context.Background(), op))
+	h.look(t, op, 4)
+	require.Equal(t, v2alpha1.OperationPhaseFailed, op.Status.Phase, "the revision reaches the control, which finds none of that name")
+	require.Contains(t, op.Status.Message, "Application shop has no revision shop-v9")
+}
+
 func TestRestartFromOneStep(t *testing.T) {
 	h, _ := controlling(t, "workflow-restart", nil)
 	op := h.start(t, "first")

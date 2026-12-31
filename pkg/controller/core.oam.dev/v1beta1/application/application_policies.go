@@ -1992,7 +1992,7 @@ func policyConfigMapName(namespace, appName string) string {
 func createOrUpdateDiffsConfigMap(ctx context.Context, cli client.Client, app *v1beta1.Application, orderedData map[string]string, existing *corev1.ConfigMap) error {
 	cmName := policyConfigMapName(app.Namespace, app.Name)
 	ownerRefs := []metav1.OwnerReference{
-		{
+		oam.RecordOwner(ctx, metav1.OwnerReference{
 			// Use hardcoded values since TypeMeta is cleared by k8s client after Create/Get
 			APIVersion:         v1beta1.SchemeGroupVersion.String(),
 			Kind:               v1beta1.ApplicationKind,
@@ -2000,7 +2000,7 @@ func createOrUpdateDiffsConfigMap(ctx context.Context, cli client.Client, app *v
 			UID:                app.UID,
 			Controller:         ptrBool(true),
 			BlockOwnerDeletion: ptrBool(true),
-		},
+		}),
 	}
 	update := func(cm *corev1.ConfigMap) error {
 		cm = cm.DeepCopy()

@@ -22,7 +22,6 @@ import (
 	"slices"
 
 	"github.com/pkg/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -84,13 +83,6 @@ func stepDefinitions(op *v2alpha1.Operation, kept opoperation.KeptDefinitions) (
 		defs[pin.Type] = def
 	}
 	return defs, nil
-}
-
-// pinnedDefinitions holds defs as an ApplicationRevision does, which is where the step loader looks.
-func pinnedDefinitions(op *v2alpha1.Operation, defs map[string]*v1beta1.WorkflowStepDefinition) *v1beta1.ApplicationRevision {
-	rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: op.Namespace, Name: op.Name}}
-	rev.Spec.WorkflowStepDefinitions = defs
-	return rev
 }
 
 // stepContext is ctx as op's steps run with it: acting as the identity of the template, and confined, as an

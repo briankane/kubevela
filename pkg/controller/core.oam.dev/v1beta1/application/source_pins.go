@@ -140,7 +140,7 @@ func (s secretPins) Save(ctx context.Context, run string, fields map[string]inte
 				Name:            s.key().Name,
 				Namespace:       s.key().Namespace,
 				Labels:          s.labels,
-				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(s.owner, s.kind)},
+				OwnerReferences: []metav1.OwnerReference{oam.RecordOwner(ctx, *metav1.NewControllerRef(s.owner, s.kind))},
 			},
 			Type: corev1.SecretTypeOpaque,
 			Data: map[string][]byte{sensitivePinsKey: raw},

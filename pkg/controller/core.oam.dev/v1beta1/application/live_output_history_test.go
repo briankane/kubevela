@@ -41,6 +41,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -212,7 +213,7 @@ var _ = Describe("Live workload handed to traits as context.output", func() {
 			authenticateApplications(GinkgoT())
 			featuregatetesting.SetFeatureGateDuringTest(GinkgoT(), utilfeature.DefaultFeatureGate, features.MultiStageComponentApply, true)
 			_, file, _, _ := sysruntime.Caller(0)
-			for _, def := range []string{"live-output-deployment", "live-output-copy", "live-output-copy-post", "live-output-broken-post"} {
+			for _, def := range []string{"live-output-deployment", "live-output-copy", "live-output-copy-post", "live-output-broken-post", "live-output-placed-post"} {
 				Expect(testdef.InstallDefinitionFromYAML(ctx, k8sClient, filepath.Join(file, "../testdata/definitions/", def+".yaml"), nil)).
 					Should(SatisfyAny(Succeed(), &util.AlreadyExistMatcher{}))
 			}
@@ -334,6 +335,60 @@ var _ = Describe("Live workload handed to traits as context.output", func() {
 			By("the failing component is still reported")
 			Expect(reconcileErr).Should(HaveOccurred())
 			Expect(reconcileErr.Error()).Should(ContainSubstring("PostDispatch traits of component broken"))
+		})
+
+		// placed is an Application whose workload and one trait output name the namespace own, applied by a step
+		// that places what names none in placement.
+		placed := func(namespace, own, placement string, annotations map[string]string) *v1beta1.Application {
+			app := newApp(namespace, "busybox:1", "live-output-placed-post")
+			for _, extra := range []string{own, placement} {
+				Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: extra}})).Should(Succeed())
+			}
+			for k, v := range annotations {
+				app.Annotations[k] = v
+			}
+			comp := &app.Spec.Components[0]
+			comp.Properties = &runtime.RawExtension{Raw: []byte(`{"image":"busybox:1","namespace":"` + own + `"}`)}
+			comp.Traits[0].Properties = &runtime.RawExtension{Raw: []byte(`{"namespace":"` + own + `"}`)}
+			app.Spec.Workflow = &v1beta1.Workflow{Steps: []wfTypesv1alpha1.WorkflowStep{{WorkflowStepBase: wfTypesv1alpha1.WorkflowStepBase{
+				Name: "apply", Type: "apply-component",
+				Properties: &runtime.RawExtension{Raw: []byte(`{"component":"` + name + `","namespace":"` + placement + `"}`)},
+			}}}}
+			return app
+		}
+
+		expectPostDispatched := func(app *v1beta1.Application, in map[string]string) {
+			Eventually(func(g Gomega) {
+				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(app)})
+				g.Expect(err).ShouldNot(HaveOccurred())
+				for suffix, namespace := range in {
+					cm := &corev1.ConfigMap{}
+					g.Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name + suffix}, cm)).Should(Succeed())
+					g.Expect(cm.Data["replicas"]).Should(Equal("3"), "%s saw no live workload", suffix)
+				}
+			}, 20*time.Second, 300*time.Millisecond).Should(Succeed())
+		}
+
+		It("keeps the namespaces a component names when the placement's is only a default", func() {
+			const own, placement = "live-output-default-own", "live-output-default-placement"
+			app := placed("live-output-default", own, placement, map[string]string{oam.AnnotationPlacementNamespaceDefault: "true"})
+			Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+			reconcileUntilRunning(reconciler, app)
+			setLiveStatus(own, 3)
+
+			expectPostDispatched(app, map[string]string{"-placed": own, "-unplaced": placement})
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: placement, Name: name + "-placed"}, &corev1.ConfigMap{})).
+				Should(&util.NotFoundMatcher{})
+		})
+
+		It("puts everything in the placement's namespace otherwise", func() {
+			const own, placement = "live-output-forced-own", "live-output-forced-placement"
+			app := placed("live-output-forced", own, placement, nil)
+			Expect(k8sClient.Create(ctx, app)).Should(Succeed())
+			reconcileUntilRunning(reconciler, app)
+			setLiveStatus(placement, 3)
+
+			expectPostDispatched(app, map[string]string{"-placed": placement, "-unplaced": placement})
 		})
 	})
 })

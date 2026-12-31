@@ -19,6 +19,9 @@ package types
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
 
 	"cuelang.org/go/cue"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -35,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/config"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 )
 
 // ComponentApply apply oam component. A non-empty waiting is why the component
@@ -58,9 +62,10 @@ type Dispatched struct {
 	Children        []v2alpha1.OperationChild
 }
 
-// ControlWorkflow does action to the workflow of the Application that an Operation runs against, from step if one is given.
+// ControlWorkflow does action to the workflow of the Application that an Operation runs against: a restart from step, or a
+// rollback to revision, if one is given.
 // ctx is the call's, so made as whoever the Operation's steps act as. An error may pass; Outcome says what will not.
-type ControlWorkflow func(ctx context.Context, action, step string) (Outcome, error)
+type ControlWorkflow func(ctx context.Context, action, step, revision string) (Outcome, error)
 
 // WriteStatus merges patch, a JSON merge patch, into what Operations have recorded about the target of the running one, in
 // the cluster it runs in. An error may pass; Outcome says what will not.
@@ -90,6 +95,61 @@ type AccessTo struct{ Kind, Namespace, Name string }
 // Access says why whoever runs the Operation may not have a step use something, or "". An error is about the asking.
 type Access func(what AccessTo) (refusal string, err error)
 
+// ClusterRollout is the running ClusterRollout, for one of its steps to move clusters with. An error may pass; Outcome says what
+// will not. A nil names is every cluster it moved.
+type ClusterRollout interface {
+	// Current is the rollout as it stands.
+	Current() *v1beta1.ClusterRollout
+	// Select has step take clusters that no step before it has. Asked again, it is those step has already.
+	Select(step string, pick RolloutPick) (RolloutClusters, error)
+	// Move assigns the rollout's revision to the clusters named, and does not wait for them to be healthy. One that requires
+	// what is not there yet has timeout to be moved.
+	Move(step string, names []string, timeout time.Duration) (RolloutClusters, error)
+	// Wait waits until each cluster named is healthy on the revision.
+	Wait(names []string, good RolloutGood) (RolloutClusters, error)
+	// Roll is Select, Move and Wait, batchSize clusters at a time, where 0 is all of them.
+	Roll(step string, pick RolloutPick, batchSize int, good RolloutGood) (RolloutClusters, error)
+	// Undo puts back the clusters named that were moved, giving each timeout to be healthy again. In a rollout of others it
+	// undoes those, the last started first.
+	Undo(step string, names []string, timeout time.Duration) (RolloutClusters, error)
+	// Start starts a rollout for step, or finds the one that step started for the same before. It is nil where there is none,
+	// which is no failure where the rollout is not for that blueprint.
+	Start(step string, what RolloutStart) (*v1beta1.ClusterRollout, Outcome, error)
+	// Started is the rollout called name that a step started, or nil where none did.
+	Started(name string) (*v1beta1.ClusterRollout, error)
+}
+
+// RolloutStart is what a step says of the rollout to start.
+type RolloutStart struct {
+	// Name is of the rollout. Left empty, it is made of the step's and of the rest.
+	Name                          string
+	Blueprint, Revision, Strategy string
+	MatchLabels                   map[string]string
+	BreakRequirements             bool
+}
+
+// RolloutPick is which clusters of a rollout a step takes, from those no step before it has.
+type RolloutPick struct {
+	// MatchLabels picks every cluster where it is empty.
+	MatchLabels map[string]string
+	// MaxClusters is how many at most. Zero is no limit.
+	MaxClusters int
+}
+
+// RolloutGood is when a moved cluster is good.
+type RolloutGood struct {
+	// Timeout is how long each has to be healthy.
+	Timeout time.Duration
+	// HealthyFor is how long each has to stay so.
+	HealthyFor time.Duration
+}
+
+// RolloutClusters is how the clusters stand that a step asked about, and what that makes of the step.
+type RolloutClusters struct {
+	Outcome
+	Clusters []v1beta1.ClusterRolloutCluster
+}
+
 // Outcome is what KubeVela did for a step, or why it could not, or what the step waits for.
 type Outcome struct {
 	Failed  bool
@@ -97,8 +157,40 @@ type Outcome struct {
 	Message string
 }
 
+// Conclude ends the step of params as got says, or has it wait. An error has the step run again.
+func Conclude[T any](params *Params[T], got Outcome, err error) (*struct{}, error) {
+	switch {
+	case err != nil:
+		return nil, err
+	case got.Failed:
+		params.Action.Fail(got.Message)
+	case got.Waiting:
+		params.Action.Wait(got.Message)
+	default:
+		params.Action.Message(got.Message)
+	}
+	return &struct{}{}, nil
+}
+
 // WorkloadRender render application component into workload
 type WorkloadRender func(ctx context.Context, comp common.ApplicationComponent) (*appfile.Component, error)
+
+// PlaneNeeds are the planes a cluster has to have for all of components.
+func (render WorkloadRender) PlaneNeeds(ctx context.Context, components []common.ApplicationComponent) ([]planeneeds.Need, error) {
+	var all []planeneeds.Need
+	for _, c := range components {
+		wl, err := render(ctx, c)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read which planes component %s needs: %w", c.Name, err)
+		}
+		for _, n := range wl.PlaneNeeds() {
+			if !slices.Contains(all, n) {
+				all = append(all, n)
+			}
+		}
+	}
+	return all, nil
+}
 
 const (
 	componentApplyKey       providertypes.ContextKey = "componentApply"
@@ -116,6 +208,7 @@ const (
 	removeTargetKey         providertypes.ContextKey = "removeTarget"
 	upgradeTargetKey        providertypes.ContextKey = "upgradeTarget"
 	accessKey               providertypes.ContextKey = "access"
+	clusterRolloutKey       providertypes.ContextKey = "clusterRollout"
 )
 
 // RuntimeParams is the params for runtime
@@ -133,7 +226,8 @@ type RuntimeParams struct {
 	KubeClient           client.Client
 	KubeConfig           *rest.Config
 	FieldLabel           string
-	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeTarget and Access are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeTarget and Access are there in
+	// a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
@@ -141,6 +235,8 @@ type RuntimeParams struct {
 	RemoveTarget       RemoveTarget
 	UpgradeTarget      UpgradeTarget
 	Access             Access
+	// ClusterRollout is there in a step of a ClusterRollout only.
+	ClusterRollout ClusterRollout
 }
 
 // OAMParams is the legacy oam input parameters of a provider.
@@ -252,7 +348,8 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
 	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
 	ctx = context.WithValue(ctx, accessKey, params.Access)
-	return WithUpgradeTarget(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeTarget)
+	ctx = WithUpgradeTarget(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeTarget)
+	return WithClusterRollout(ctx, params.ClusterRollout)
 }
 
 // WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.
@@ -268,6 +365,11 @@ func WithRemoveTarget(parent context.Context, remove RemoveTarget) context.Conte
 // WithUpgradeTarget returns a copy of parent whose steps have the Operation's target upgraded with upgrade.
 func WithUpgradeTarget(parent context.Context, upgrade UpgradeTarget) context.Context {
 	return context.WithValue(parent, upgradeTargetKey, upgrade)
+}
+
+// WithClusterRollout returns a copy of parent whose steps move clusters with rollout.
+func WithClusterRollout(parent context.Context, rollout ClusterRollout) context.Context {
+	return context.WithValue(parent, clusterRolloutKey, rollout)
 }
 
 // WithWriteStatus returns a copy of parent whose steps record on the Operation's target with write.
@@ -343,6 +445,9 @@ func RuntimeParamsFrom(ctx context.Context) RuntimeParams {
 	}
 	if access, ok := ctx.Value(accessKey).(Access); ok {
 		params.Access = access
+	}
+	if rollout, ok := ctx.Value(clusterRolloutKey).(ClusterRollout); ok {
+		params.ClusterRollout = rollout
 	}
 	if kubeConfig, ok := ctx.Value(kubeconfigKey).(*rest.Config); ok {
 		params.KubeConfig = kubeConfig

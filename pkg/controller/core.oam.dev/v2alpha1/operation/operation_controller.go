@@ -22,8 +22,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -33,7 +31,7 @@ import (
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	utilerrors "k8s.io/apimachinery/pkg/util/errors"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -54,7 +52,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access"
 	velacache "github.com/oam-dev/kubevela/pkg/cache"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
+	"github.com/oam-dev/kubevela/pkg/features"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	workflowoperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
@@ -241,6 +241,7 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 	}
 
 	failFast := op.Status.Template.Spec.OnClusterFailure == v2alpha1.OperationClusterFailureFailFast
+	down := r.disconnected(logCtx, op)
 	for i := range op.Status.Workflows {
 		if opoperation.WorkflowOver(&op.Status.Workflows[i]) {
 			continue
@@ -259,12 +260,14 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 		}
 		ws := &op.Status.Workflows[i]
 		gate.enter(ws.Cluster, func(step string) error { return r.starting(logCtx, read, ws.Cluster, step) })
-		if err := r.runIn(logCtx, op, ws, target, defs, gate); err != nil {
+		if ws.StartTime.IsZero() && down[ws.Cluster] {
+			workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateFailed, workflowoperation.StatusReasonDisconnected, "not run, since the cluster is disconnected")
+		} else if err := r.runIn(logCtx, op, ws, target, defs, gate); err != nil {
 			logCtx.Error(err, "run operation", "cluster", ws.Cluster)
 			if ws.Message = err.Error(); ws.Phase == "" {
 				ws.Phase = workflowv1alpha1.WorkflowStateInitializing
 			}
-			if !passing(err) {
+			if !opoperation.Passing(err) {
 				workflowoperation.End(op, ws, workflowv1alpha1.WorkflowStateFailed, wfTypes.StatusReasonTerminate, err.Error())
 			}
 		}
@@ -292,6 +295,24 @@ func (r *Reconciler) run(logCtx monitorContext.Context, read, op *v2alpha1.Opera
 		return ctrl.Result{RequeueAfter: untilLapse(op, suspendedRequeueInterval)}, nil
 	}
 	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+}
+
+// disconnected are the clusters of op known to be down, each of which would hold up the others for as long as a request to
+// it takes to time out. An Operation on one cluster alone holds nothing up, and may be what repairs it, so it has none.
+func (r *Reconciler) disconnected(logCtx monitorContext.Context, op *v2alpha1.Operation) map[string]bool {
+	if len(op.Spec.Clusters) < 2 || !utilfeature.DefaultFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		return nil
+	}
+	clusters, err := planeneeds.Load(logCtx.GetContext(), r.Client)
+	if err != nil {
+		logCtx.Error(err, "look for disconnected clusters")
+		return nil
+	}
+	down := map[string]bool{}
+	for name, sc := range clusters {
+		down[name] = sc.Status.Connection == v1beta1.ConnectionStateDisconnected
+	}
+	return down
 }
 
 // runIn does what it can of op's steps in ws's cluster. An error is about the cluster or what is in it, and leaves the
@@ -333,7 +354,7 @@ func (r *Reconciler) runIn(logCtx monitorContext.Context, op *v2alpha1.Operation
 	runners, err := wfgenerator.GenerateRunners(logCtx, instance, wfTypes.StepGeneratorOptions{
 		Compiler:       providers.DefaultCompiler.Get(),
 		ProcessCtx:     pCtx,
-		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(pinnedDefinitions(op, defs), r.Client.RESTMapper()),
+		TemplateLoader: template.NewWorkflowStepTemplateRevisionLoader(opoperation.HoldStepDefinitions(op, defs), r.Client.RESTMapper()),
 		Expressions:    expressions,
 	})
 	if err != nil {
@@ -597,26 +618,10 @@ func (r *Reconciler) fail(ctx context.Context, read, op *v2alpha1.Operation, cau
 
 // failOrRetry fails op for a cause that trying again will not mend, and hands the rest back to be retried.
 func (r *Reconciler) failOrRetry(ctx context.Context, read, op *v2alpha1.Operation, cause error) (ctrl.Result, error) {
-	if passing(cause) {
+	if opoperation.Passing(cause) {
 		return ctrl.Result{}, cause
 	}
 	return r.fail(ctx, read, op, cause)
-}
-
-// passing reports whether err is about reaching what KubeVela reads rather than about what was asked of it.
-func passing(err error) bool {
-	var several utilerrors.Aggregate
-	if errors.As(err, &several) {
-		return slices.ContainsFunc(several.Errors(), passing)
-	}
-	var network net.Error
-	var answered kerrors.APIStatus
-	if errors.As(err, &answered) && answered.Status().Code >= http.StatusInternalServerError {
-		return true
-	}
-	return errors.As(err, &network) || errors.Is(err, opoperation.ErrProjectNotRead) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		kerrors.IsServerTimeout(err) || kerrors.IsTimeout(err) || kerrors.IsTooManyRequests(err) ||
-		kerrors.IsServiceUnavailable(err) || kerrors.IsInternalError(err)
 }
 
 // wait leaves op Pending on why, to be looked at again shortly.

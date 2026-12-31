@@ -40,11 +40,14 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/access/assume"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	cmdutil "github.com/oam-dev/kubevela/pkg/cmd/util"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/policy"
+	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
+	"github.com/oam-dev/kubevela/pkg/utils/util"
 	com "github.com/oam-dev/kubevela/references/common"
 )
 
@@ -325,6 +328,29 @@ func (opt *DeleteOptions) wait(ctx context.Context, f velacmd.Factory, app *v1be
 	})
 }
 
+// needs is what deleting names in namespace takes. Forcing it, or choosing its resources one by one, collects them here
+// rather than on the hub, which writes the trackers too.
+func (opt *DeleteOptions) needs(namespace string, names []string) []assume.Need {
+	on := func(verb, name string) assume.Need {
+		return assume.Need{Verb: verb, Group: v1beta1.Group, Resource: "applications", Name: name, Namespace: namespace}
+	}
+	var out []assume.Need
+	if opt.Force || opt.Interactive {
+		out = append(out, assume.Need{Verb: "update", Group: v1beta1.Group, Resource: "resourcetrackers"})
+	}
+	if opt.All {
+		return append(out, on("list", ""), on("delete", ""))
+	}
+	for _, n := range names {
+		out = append(out, on("get", n))
+		if opt.Orphan {
+			out = append(out, on("update", n))
+		}
+		out = append(out, on("delete", n))
+	}
+	return out
+}
+
 // Run vela delete
 func (opt *DeleteOptions) Run(f velacmd.Factory, cmd *cobra.Command) error {
 	for _, appName := range opt.AppNames {
@@ -394,6 +420,7 @@ func NewDeleteCommand(f velacmd.Factory, order string) *cobra.Command {
 	o := &DeleteOptions{
 		Wait: true,
 	}
+	who := &acting{}
 	cmd := &cobra.Command{
 		Use:                   "delete",
 		DisableFlagsInUseLine: true,
@@ -404,13 +431,19 @@ func NewDeleteCommand(f velacmd.Factory, order string) *cobra.Command {
 			types.TagCommandOrder: order,
 			types.TagCommandType:  types.TypeStart,
 		},
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			f, _, err := who.as(cmd, args, NewUI(util.IOStreams{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr()}), f, utilcommon.Args{Schema: utilcommon.Scheme}, o.needs(velacmd.GetNamespace(f, cmd), args)...)
+			if err != nil {
+				return err
+			}
 			cmdutil.CheckErr(o.Complete(f, cmd, args))
 			cmdutil.CheckErr(o.Validate())
 			cmdutil.CheckErr(o.Run(f, cmd))
+			return nil
 		},
 	}
 
+	who.addFlags(cmd)
 	cmd.PersistentFlags().BoolVarP(&o.Wait, "wait", "w", o.Wait, "wait util the application is deleted completely")
 	cmd.PersistentFlags().BoolVarP(&o.All, "all", "", o.All, "delete all the application under the given namespace")
 	cmd.PersistentFlags().BoolVarP(&o.Orphan, "orphan", "o", o.Orphan, "delete the application and orphan managed resources")

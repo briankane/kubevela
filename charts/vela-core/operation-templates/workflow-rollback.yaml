@@ -4,17 +4,23 @@ metadata:
   name: workflow-rollback
   namespace: '{{ include "systemDefinitionNamespace" . }}'
   annotations:
-    definition.oam.dev/description: Put the Application back to its last revision that succeeded.
+    definition.oam.dev/description: Put the Application back to its last revision that succeeded, or to one you choose.
   labels:
     definition.oam.dev/crate: workflow
 spec:
-  description: Put the Application back to its last revision that succeeded.
+  description: Put the Application back to its last revision that succeeded, or to one you choose.
   attach:
     scope: Application
     runOnce: true
   runAs:
     serviceAccountName: vela-workflow-controls
   concurrency: Allow
+  parameters:
+    cue: |
+      parameter: {
+      	// +usage=The revision to go back to, by its name or number, such as v3. The last that succeeded, if left out
+      	revision: *"" | string
+      }
   workflow:
     steps:
       - name: rollback
@@ -23,3 +29,4 @@ spec:
           impact: Disruptive
         properties:
           action: rollback
+          revision: $(context.operationParams.revision)

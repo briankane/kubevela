@@ -86,6 +86,28 @@ func (s *Store) Get(namespace, role string) (*Saved, error) {
 	return out, json.Unmarshal(b, out)
 }
 
+// List is every session kept, in the order of their files' names. One that cannot be read is left out.
+func (s *Store) List() ([]*Saved, error) {
+	files, err := os.ReadDir(s.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []*Saved
+	for _, f := range files {
+		ns, role, ok := strings.Cut(strings.TrimSuffix(f.Name(), ".json"), "_")
+		if !ok || strings.HasPrefix(f.Name(), ".") {
+			continue
+		}
+		if v, err := s.Get(ns, role); err == nil && v != nil {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
 // Put keeps a session in place of any other for its role. Another vela reads the old file or the new, never part of one.
 func (s *Store) Put(v *Saved) error {
 	b, err := json.Marshal(v)

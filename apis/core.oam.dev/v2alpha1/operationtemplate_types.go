@@ -431,7 +431,8 @@ type OperationTemplateSpec struct {
 	SuspendTargetReconciliation bool `json:"suspendTargetReconciliation,omitempty"`
 
 	// OnClusterFailure is what a failure in one cluster does to the others: continue runs in every cluster whatever
-	// happens in the rest; failFast runs in one at a time, and in no more once one fails.
+	// happens in the rest; failFast runs in one at a time, and in no more once one fails. Of several clusters, one known to be
+	// disconnected fails without being tried.
 	// +optional
 	// +kubebuilder:default=continue
 	OnClusterFailure OperationClusterFailure `json:"onClusterFailure,omitempty"`

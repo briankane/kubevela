@@ -155,6 +155,9 @@ func (h *resourceKeeper) policyApplyOptions(manifest *unstructured.Unstructured)
 	}
 	if h.isShared(manifest) {
 		opts = append(opts, apply.SharedBy(h.owner))
+		if h.policies.SharedResource.RequiresSame(manifest) {
+			opts = append(opts, apply.SharedIfSame(h.owner))
+		}
 	}
 	return opts
 }

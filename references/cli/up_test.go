@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -46,6 +47,7 @@ func TestUp(t *testing.T) {
 }
 
 func TestUpOverrideNamespace(t *testing.T) {
+	t.Setenv("VELA_HOME", t.TempDir()) // not whatever env this machine is in
 	cases := map[string]struct {
 		application       string
 		applicationName   string
@@ -97,6 +99,7 @@ spec:
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			args := initArgs()
+			require.NoError(t, args.SetConfig(&rest.Config{})) // a client of its own, and no hub
 			kc, err := args.GetClient()
 			require.NoError(t, err)
 
@@ -158,6 +161,7 @@ spec:
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			args := initArgs()
+			require.NoError(t, args.SetConfig(&rest.Config{})) // a client of its own, and no hub
 			kc, err := args.GetClient()
 			require.NoError(t, err)
 
