@@ -72,6 +72,27 @@ func TemplateOf(ctx context.Context, c client.Reader, namespace string, op *v2al
 	return FindTemplate(ctx, c, namespace, op.Spec.Template)
 }
 
+// AsTemplate is taken, the copy that an Operation keeps of the template it runs, as that template.
+func AsTemplate(taken *v2alpha1.OperationTemplateSnapshot) *v2alpha1.OperationTemplate {
+	tmpl := &v2alpha1.OperationTemplate{Spec: taken.Spec}
+	tmpl.Namespace, tmpl.Name = taken.Namespace, taken.Name
+	return tmpl
+}
+
+// holderOf is the template that decides who may skip op, which holds something: the copy op took when it started, which stands
+// when the template itself is deleted, or until then the template. It is nil where op never started and its template is gone:
+// nobody can skip that one.
+func holderOf(ctx context.Context, c client.Reader, op *v2alpha1.Operation) (*v2alpha1.OperationTemplate, error) {
+	if op.Status.Template != nil {
+		return AsTemplate(op.Status.Template), nil
+	}
+	tmpl, err := TemplateOf(ctx, c, op.Namespace, op)
+	if err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	return tmpl, nil
+}
+
 // Scope is attach's scope, with the CRD's default for an object no API server has defaulted.
 func Scope(attach *v2alpha1.OperationAttach) v2alpha1.OperationAttachScope {
 	if attach.Scope == "" {

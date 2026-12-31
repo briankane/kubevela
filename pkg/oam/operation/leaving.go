@@ -118,11 +118,11 @@ func LeavingHoldersOf(ctx context.Context, cli client.Reader, app *v1beta1.Appli
 				if RemovalLetGo(op) {
 					continue
 				}
-				tmpl, err := TemplateOf(ctx, cli, op.Namespace, op)
-				if client.IgnoreNotFound(err) != nil {
+				tmpl, err := holderOf(ctx, cli, op)
+				if err != nil {
 					return nil, err
 				}
-				if err == nil {
+				if tmpl != nil {
 					add(tmpl)
 				}
 				continue
