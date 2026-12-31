@@ -340,6 +340,25 @@ func compositionHealth(comp common.ApplicationComponent, cluster, namespace stri
 	return r.Healthy && r.Settled, status, output
 }
 
+// recordedComposition is compositionHealth from what the tracker says of
+// comp in cluster, without running it: only its Application's reconcile
+// does that. All nil when it is not there yet.
+func (h *AppHandler) recordedComposition(comp common.ApplicationComponent, cluster, namespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+	entry := h.resourceKeeper.Compositions().Get(comp.Name, cluster)
+	if entry == nil {
+		return false, nil, nil, nil, nil
+	}
+	r := &composition.Result{Settled: entry.Settled, Healthy: entry.Healthy, Failed: entry.Failed, Message: entry.Message}
+	if entry.Outputs != nil && len(entry.Outputs.Raw) > 0 {
+		if err := json.Unmarshal(entry.Outputs.Raw, &r.Outputs); err != nil {
+			return false, nil, nil, nil, errors.Wrapf(err, "component %s recorded outputs", comp.Name)
+		}
+	}
+	h.statusDetails.Store(comp.Name, r.Outputs)
+	healthy, status, output := compositionHealth(comp, cluster, namespace, r)
+	return healthy, status, output, nil, nil
+}
+
 // compositionApplyResult is the deploy step's answer for a composition: a
 // part still settling is a wait, an error from #apply fails the step.
 func compositionApplyResult(r *composition.Result) (bool, string, error) {

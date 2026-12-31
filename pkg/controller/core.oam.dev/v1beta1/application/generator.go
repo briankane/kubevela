@@ -488,6 +488,11 @@ func (h *AppHandler) checkHealthOf(appParser *appfile.Parser, af *appfile.Appfil
 func (h *AppHandler) CheckComponentHealth(appParser *appfile.Parser, af *appfile.Appfile) oamprovidertypes.ComponentHealthCheck {
 	check := h.checkHealthOf(appParser, af, resourcekeeper.ResourceKeeper.RecordsResources, false, nil)
 	return func(ctx context.Context, comp common.ApplicationComponent, patcher *cue.Value, clusterName, overrideNamespace string) (bool, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+		if isComp, err := h.isComposition(ctx, comp); err != nil {
+			return false, nil, nil, nil, err
+		} else if isComp {
+			return h.recordedComposition(comp, clusterName, overrideNamespace)
+		}
 		var gone definition.Gone
 		healthy, status, output, outputs, err := check(definition.ContextWithGone(ctx, &gone), comp, patcher, clusterName, overrideNamespace)
 		if err == nil && status != nil && len(gone) > 0 {
