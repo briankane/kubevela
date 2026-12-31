@@ -522,11 +522,17 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		children = map[string]*nodeResult{}
 		moved := false
 		for _, c := range entry.Children {
-			child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+			child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
 			if child == nil {
 				continue
 			}
-			res, err := e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
+			var res *nodeResult
+			var err error
+			if c.HubOnly {
+				res, err = e.rereadHub(ctx, child, c)
+			} else {
+				res, err = e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -843,7 +849,7 @@ func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEn
 			continue
 		}
 		res := &DeleteResult{}
-		if err := e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res); err != nil {
+		if err := e.deleteChild(ctx, entry, c, res); err != nil {
 			return nil, "", err
 		}
 		if len(res.Held) > 0 {
@@ -867,7 +873,7 @@ func (e *Engine) RecordedParts(path, cluster string) []Part {
 func (e *Engine) parts(entry *v1beta1.CompositionEntry) []Part {
 	var parts []Part
 	for _, c := range entry.Children {
-		child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+		child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
 		if child == nil {
 			continue
 		}

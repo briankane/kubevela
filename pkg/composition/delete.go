@@ -111,7 +111,7 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	}
 	for i := len(entry.Children) - 1; i >= 0; i-- {
 		held := len(res.Held)
-		if err := e.delete(ctx, path+"/"+entry.Children[i].Name, cluster, res); err != nil {
+		if err := e.deleteChild(ctx, entry, entry.Children[i], res); err != nil {
 			return err
 		}
 		if len(res.Held) > held {
@@ -148,6 +148,15 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	entry.Message = Held{Path: path, Errs: errs}.Message()
 	res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: errs, Since: entry.DeleteFailingSince.Time})
 	return e.Store.Save(ctx, entry)
+}
+
+// deleteChild deletes entry's child c, or, for a hub-only part, stops
+// entry's placement asking for it.
+func (e *Engine) deleteChild(ctx context.Context, entry *v1beta1.CompositionEntry, c v1beta1.CompositionChild, res *DeleteResult) error {
+	if c.HubOnly {
+		return e.leaveHub(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
+	}
+	return e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
 }
 
 // remove drops a deleted part's entry, and the Secrets its runs wrote.
