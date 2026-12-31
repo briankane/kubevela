@@ -90,9 +90,9 @@ flowchart TD
 
 - **A standby is a cluster with its blueprint and nothing else on it**, but for copies. It has no `placementLabels`, so nothing lands there by accident.
 - **It can be somewhere else altogether**: with a `blueprintRef` and a `credential` of its own it is on another cloud.
-- **It is updated with the pool.** A `ClusterRollout` includes it, and a strategy can take standbys first by the label `clusterpool.core.oam.dev/standby`, as nobody is using them. One that keeps a copy has data on it, and is passed over like any cluster that has. A change to the pool's template reaches each place, within `updateStrategy` for each.
+- **It is updated with the pool.** A `ClusterRollout` includes it, and a strategy can take standbys first by the label `clusterpool.core.oam.dev/standby`, as nobody is using them. One that keeps a copy is changed in place like any other. If the change needs a new cluster, it is passed over for its data. A strategy that takes standbys first therefore takes the copies first. A change to the pool's template reaches each place, within `updateStrategy` for each.
 - **Autoscaling measures the active place only.** A failover starts from the size the pool had before.
-- **The place that is left becomes the standby**, with as many clusters as the other had: 3 and 1 become 1 and 3. Clusters with data are kept on top of that.
+- **The place that is left becomes the standby**, with as many clusters as the other had: 3 and 1 become 1 and 3. Clusters with data are kept: they count as part of that number, and any more of them stay on top of it.
 
 ### One command, two speeds
 
@@ -163,7 +163,7 @@ A component is already rendered once for each cluster it goes to, and is told wh
 | `context.failover` | Only with `copies`: |
 | `context.failover.primary` | Who is in charge: its `cluster`, `namespace`, `term`, and what it [shares](#what-the-two-sides-know-of-each-other) |
 | `context.failover.copies` | The copies, with the same |
-| `context.failover.term` | A number that goes up at each switch, and each time a copy is made |
+| `context.failover.term` | A number that goes up at each switch, and each time a copy is made or deleted |
 | `context.failover.made` | The term during which this side was made. It stays as it is when a copy takes over |
 | `context.failover.planned` | Whether the old side answered, and handed over |
 | `context.failover.handover` | On a planned switch: what the old primary gave, so that nothing is lost |
@@ -375,7 +375,7 @@ The template of a failover needs a type of its own: `SpokeClusterSpec` has defau
 
 ## Changes to Placement
 
-Five things in how pools and placement work today would stop a failover:
+Six things in how pools and placement work today would stop a failover:
 
 | # | Now | Needed |
 | --- | --- | --- |
@@ -383,13 +383,14 @@ Five things in how pools and placement work today would stop a failover:
 | 2 | Applications leave a pool's cluster only when it is removed | A state in which it is closed, and kept |
 | 3 | "Was never opened to Applications" is how a cluster is known to have no data | A closed one stays marked as opened before, and a standby counts as in use, since a copy may be on it |
 | 4 | A component is placed on clusters that have the labels its topology asks for | One with a copy stays where the record says, and its standby has no such labels |
-| 5 | A component that placement moves is deleted where it was, once it is up elsewhere | The old side of a switch becomes the copy, and is never deleted by itself |
+| 5 | Any volume in the namespace counts as every component's data, so a website beside a database is held too | [Whose it is](design/01-building-it.md#placing) is looked up. One that nobody can be matched to still counts for all |
+| 6 | A component that placement moves is deleted where it was, once it is up elsewhere | The old side of a switch becomes the copy, and is never deleted by itself |
 
 | On a cluster that a failover closes, a component that | |
 | --- | --- |
 | Has a copy where the pool goes | Has it take over, before the cluster is closed |
 | Has a copy somewhere else | Stays, and is named |
-| Had no data there when last looked at | Moves |
+| Had no data of its own there when last looked at | Moves |
 | Has data there and no copy, or was never looked at | Stays, and is named. The others still move |
 | Reads one that stays | Stays with it |
 | Runs on every cluster | Runs on the new ones. What it has on the old one goes when that answers, or stays if it has data |
