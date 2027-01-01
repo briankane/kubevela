@@ -267,7 +267,7 @@ type CompositionMigration struct {
 	To   string `json:"to"`
 	// Operation is the name of the one that migrates it.
 	Operation string `json:"operation"`
-	// Revision is the ApplicationRevision that first had it as To.
+	// Revision is the ApplicationRevision that had it as From.
 	Revision string `json:"revision,omitempty"`
 	// Since is when the change was first seen.
 	Since metav1.Time `json:"since"`

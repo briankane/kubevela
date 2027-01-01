@@ -411,6 +411,8 @@ type nodeResult struct {
 	Next                     time.Duration
 	Conflicts                []Conflict
 	DriftHolds               []DriftHold
+	// Migrating is whether a migration holds the part, or one in it.
+	Migrating bool
 }
 
 func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
@@ -517,9 +519,14 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		}
 		waiting := r.waiting
 		waited = waiting
+		var migrating []string
 		out.Conflicts = r.conflicts
 		for _, c := range r.children {
 			waiting = waiting || !r.results[c.Name].Settled
+			if res := r.results[c.Name]; res.Migrating {
+				out.Migrating = true
+				migrating = append(migrating, c.Name+": "+res.Message)
+			}
 			out.Conflicts = append(out.Conflicts, r.results[c.Name].Conflicts...)
 			out.DriftHolds = append(out.DriftHolds, r.results[c.Name].DriftHolds...)
 		}
@@ -546,6 +553,9 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		case waiting:
 			entry.Settled = false
 			base = r.waitMessage
+			if base == "" {
+				base = strings.Join(migrating, "; ")
+			}
 			if base == "" {
 				base = "waiting for " + strings.Join(unsettled(r), ", ")
 			}

@@ -168,8 +168,11 @@ func (e *Engine) migrate(ctx context.Context, entry *v1beta1.CompositionEntry, p
 		return nil, nil, err
 	}
 	healthy, message := out.Settled && out.Healthy, out.Message
-	if len(out.Errs) > 0 {
+	switch {
+	case len(out.Errs) > 0:
 		healthy, message = false, strings.Join(out.Errs, "; ")
+	case healthy:
+		message = ""
 	}
 	if err := e.Migrations.Tell(ctx, move, healthy, message); err != nil {
 		return nil, nil, err
@@ -223,7 +226,7 @@ func (e *Engine) stay(ctx context.Context, entry *v1beta1.CompositionEntry, reas
 		e.unanswered(entry.Path, entry.Cluster, reason)
 	}
 	entry.Healthy, entry.Message = false, reason
-	return &nodeResult{Message: reason, Next: e.recheck()}, e.Store.Save(ctx, entry)
+	return &nodeResult{Migrating: true, Message: reason, Next: e.recheck()}, e.Store.Save(ctx, entry)
 }
 
 // replace sets what entry, which is migrating, is aside, and returns the entry

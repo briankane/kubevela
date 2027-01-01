@@ -115,6 +115,9 @@ func (h *AppHandler) compositions() *compositionRuns {
 		if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision {
 			h.compRuns.engine.Retires = h.retires
 		}
+		if h.partMigrations != nil {
+			h.compRuns.engine.Migrations = h.partMigrations
+		}
 	}
 	return h.compRuns
 }
@@ -311,7 +314,7 @@ func (h *AppHandler) recordCompositionStatus(name, cluster, namespace string, r 
 	for _, p := range r.Parts {
 		svcs = append(svcs, common.ApplicationComponentStatus{
 			Name: p.Path, Namespace: namespace, Cluster: cluster,
-			Healthy: p.Healthy, Message: p.Message, Details: outputDetails(p.Outputs),
+			Healthy: p.Healthy, Message: p.Message, Details: outputDetails(p.Outputs), Migration: h.partMigrations.status(p.Migrating),
 		})
 	}
 	h.mu.Lock()
@@ -606,7 +609,7 @@ func (h *AppHandler) letGoOfComposed(ctx context.Context, engine *composition.En
 	var leftOver func(v1beta1.CompositionEntry) bool
 	store := h.resourceKeeper.Compositions()
 	for _, e := range append(store.List(), store.Retired()...) {
-		if resourcetracker.IsPart(e) || (e.Retired == "" && keep(e)) || (e.Retired != "" && h.leavings.hasComposition(e)) {
+		if resourcetracker.IsPart(e) && !engine.Replaced(e) || (e.Retired == "" && keep(e)) || (e.Retired != "" && h.leavings.hasComposition(e)) {
 			continue
 		}
 		if leftOver == nil {
@@ -653,8 +656,8 @@ func (h *AppHandler) leaveComposition(ctx context.Context, component, cluster st
 }
 
 // partHeld reports which resources are of a part of a composition that is not
-// to be kept from drifting: it was moved, is being migrated, waits to go, or
-// is of a type the component had. One at the hub is, once that is so of every
+// to be kept from drifting: it or its component is being migrated, it was
+// moved, waits to go, or is of a type the component or the part had. One at the hub is, once that is so of every
 // placement asking for it.
 func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 	store := h.resourceKeeper.Compositions()
@@ -685,7 +688,7 @@ func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 				return kept[placement{rootOf(e.Path), normaliseCluster(a.Cluster)}]
 			})
 		}
-		if stays {
+		if stays && !inMove(entries, e) {
 			continue
 		}
 		for _, o := range e.Objects {

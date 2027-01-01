@@ -137,6 +137,8 @@ type AppHandler struct {
 	frees func(v1beta1.ManagedResource) bool
 	// migrations are the components changing type through an Operation, or nil where there are none.
 	migrations *migrations
+	// partMigrations are the parts of its compositions that do, or nil where none can.
+	partMigrations *partMigrations
 	// leavings are the components that wait for an Operation before they leave a cluster, or nil where nothing does.
 	leavings *leavings
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).

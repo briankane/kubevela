@@ -306,6 +306,14 @@ func overBefore(op *v2alpha1.Operation, app *v1beta1.Application, made, placed m
 
 // PlacementsOf are the clusters that op's target is in. For a component that leaves one, that is where it leaves.
 func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) ([]Placement, error) {
+	if op.Spec.Migration != nil && op.Spec.Migration.Part != "" {
+		// A part that runs once at the hub is there whether or not its component is.
+		e, err := PartOf(ctx, cli, app, op, false)
+		if err != nil || e == nil {
+			return nil, err
+		}
+		return []Placement{{Cluster: clusterName(e.Cluster), Recorded: e.Cluster, Namespaces: []string{e.Namespace}}}, nil
+	}
 	placements, err := Placements(ctx, cli, app, op.Spec.Target)
 	if err != nil || !IsLeaving(op) {
 		return placements, err

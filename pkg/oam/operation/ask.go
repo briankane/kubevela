@@ -164,6 +164,9 @@ func ClustersOfChange(ctx context.Context, cli client.Client, op *v2alpha1.Opera
 			return nil, err
 		}
 		out = ClusterNames(placements)
+		if op.Spec.Migration.Part != "" {
+			out = append(out, op.Spec.Clusters...)
+		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil

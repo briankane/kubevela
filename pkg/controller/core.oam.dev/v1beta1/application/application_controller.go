@@ -443,7 +443,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	r.checkWorkflowRestart(logCtx, app, handler)
 	handler.keepStepSourceReads()
 
-	if handler.migrations, err = handler.findMigrations(logCtx); err != nil {
+	if handler.partMigrations, err = handler.findPartMigrations(logCtx); err == nil {
+		handler.migrations, err = handler.findMigrations(logCtx)
+	}
+	if err != nil {
 		logCtx.Error(err, "Failed to find the components changing type")
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
 	}

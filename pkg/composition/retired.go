@@ -135,7 +135,7 @@ func (e *Engine) PruneRetired(ctx context.Context, keep func(entry v1beta1.Compo
 		return slices.Compare([]string{a.Path, a.Cluster, a.Retired}, []string{b.Path, b.Cluster, b.Retired})
 	})
 	for _, entry := range entries {
-		if resourcetracker.IsPart(entry) && !e.isReplaced(&entry) || keep(entry) {
+		if resourcetracker.IsPart(entry) && !e.Replaced(entry) || keep(entry) {
 			continue
 		}
 		held := len(res.Held)
@@ -149,9 +149,9 @@ func (e *Engine) PruneRetired(ctx context.Context, keep func(entry v1beta1.Compo
 	return res, nil
 }
 
-// isReplaced reports whether entry is what a part was before it was migrated,
+// Replaced reports whether entry is what a part was before it was migrated,
 // which is over.
-func (e *Engine) isReplaced(entry *v1beta1.CompositionEntry) bool {
+func (e *Engine) Replaced(entry v1beta1.CompositionEntry) bool {
 	if entry.Retired == "" || !entry.Replaced {
 		return false
 	}

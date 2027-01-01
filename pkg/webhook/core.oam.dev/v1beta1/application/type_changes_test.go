@@ -51,7 +51,7 @@ func TestOnlyTheWebhookSaysWhoChangedAType(t *testing.T) {
 			Spec:       v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "db", Type: typ}}}}
 	}
 	by := func(who string) map[string]string {
-		return map[string]string{oam.AnnotationComponentTypeChangedBy: `{"db":"` + who + `"}`}
+		return map[string]string{oam.AnnotationComponentTypeChangedBy: `{"db":"` + who + `"}`, oam.AnnotationComponentChangedBy: `{"db":"` + who + `"}`}
 	}
 	for name, tc := range map[string]struct {
 		who     string
@@ -69,6 +69,7 @@ func TestOnlyTheWebhookSaysWhoChangedAType(t *testing.T) {
 			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, !tc.off)
 			_, got := mutated(t, h, tc.who, tc.was, tc.is)
 			require.Equal(t, tc.changed, operation.TypeChangedBy(got, "db"))
+			require.Equal(t, tc.changed, operation.ChangedBy(got, "db"))
 		})
 	}
 

@@ -304,8 +304,8 @@ spec:
                             it.
                           type: string
                         revision:
-                          description: Revision is the ApplicationRevision that first
-                            had it as To.
+                          description: Revision is the ApplicationRevision that had
+                            it as From.
                           type: string
                         since:
                           description: Since is when the change was first seen.

@@ -139,15 +139,24 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	return m, nil
 }
 
-// migrationsOf are the migrations app's rollouts started, by name.
+// migrationsOf are the migrations of components that app's rollouts started, by name.
 func migrationsOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	return migrationsWhere(ctx, cli, app, func(m *v2alpha1.OperationMove) bool { return m.Part == "" })
+}
+
+// partMigrationsOf are those of parts of its compositions.
+func partMigrationsOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
+	return migrationsWhere(ctx, cli, app, func(m *v2alpha1.OperationMove) bool { return m.Part != "" })
+}
+
+func migrationsWhere(ctx context.Context, cli client.Reader, app *v1beta1.Application, is func(*v2alpha1.OperationMove) bool) (map[string]*v2alpha1.Operation, error) {
 	list := &v2alpha1.OperationList{}
 	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
 		return nil, fmt.Errorf("list the Application's migrations: %w", err)
 	}
 	out := map[string]*v2alpha1.Operation{}
 	for i := range list.Items {
-		if op := &list.Items[i]; operation.MigrationOf(op, app) {
+		if op := &list.Items[i]; operation.MigrationOf(op, app) && is(op.Spec.Migration) {
 			out[op.Name] = op
 		}
 	}
@@ -215,7 +224,7 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		if err := m.terminate(op); err != nil {
 			return err.Error()
 		}
-		return fmt.Sprintf("waits for Operation %s, which was migrating it to %s, to end", op.Name, op.Spec.Migration.To)
+		return waitsToEnd(op)
 	}
 	if err != nil {
 		return unbacked.Error()
@@ -229,6 +238,7 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		return "is to be migrated " + what
 	}
 	if op == nil {
+		plan.move.ChangedBy = operation.TypeChangedBy(m.app, comp.Name)
 		if op, err = m.start(plan, comp.Name, cluster); err != nil {
 			return fmt.Sprintf("cannot be migrated %s: %s", what, err)
 		}
@@ -236,13 +246,27 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	if op.LetsGo() {
 		return ""
 	}
+	return waitsFor(op, &plan.move)
+}
+
+func waitsToEnd(op *v2alpha1.Operation) string {
+	return fmt.Sprintf("waits for Operation %s, which was migrating it to %s, to end", op.Name, op.Spec.Migration.To)
+}
+
+func appliedAs(typ string, op *v2alpha1.Operation) string {
+	return fmt.Sprintf("is applied as %s, and waits for Operation %s to finish", typ, op.Name)
+}
+
+// waitsFor is why what op, which does not let go of it, takes through move is not applied.
+func waitsFor(op *v2alpha1.Operation, move *v2alpha1.OperationMove) string {
+	what := fmt.Sprintf("from %s to %s", move.From, move.To)
 	switch op.Status.Phase { //nolint:exhaustive // a Succeeded one lets go
 	case v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled:
 		why := ""
 		if op.Status.Message != "" {
 			why = ": " + op.Status.Message
 		}
-		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s", what, op.Name, op.Status.Phase, why, plan.move.From)
+		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s", what, op.Name, op.Status.Phase, why, move.From)
 	default:
 		if op.AwaitsApproval() {
 			return fmt.Sprintf("waits for Operation %s, which waits for approval, to migrate it %s", op.Name, what)
@@ -573,11 +597,15 @@ func (m *migrations) status(comp common.ApplicationComponent, cluster string) *c
 	if op == nil {
 		return nil
 	}
+	return migrationStatus(op, plan.move.From, plan.move.To)
+}
+
+func migrationStatus(op *v2alpha1.Operation, from, to string) *common.ComponentMigrationStatus {
 	state := common.ComponentMigrating
 	if op.IsTerminal() {
 		state = common.ComponentMigrationFailed
 	}
-	return &common.ComponentMigrationStatus{State: state, Operation: op.Name, From: plan.move.From, To: plan.move.To}
+	return &common.ComponentMigrationStatus{State: state, Operation: op.Name, From: from, To: to}
 }
 
 // applying is apply, but for a component that is to be migrated: that is applied only while its Operation has a
@@ -603,7 +631,7 @@ func (m *migrations) applying(h *AppHandler, apply oamprovidertypes.ComponentApp
 			if err != nil || !healthy {
 				return nil, nil, false, message, err
 			}
-			why = fmt.Sprintf("is applied as %s, and waits for Operation %s to finish", bare(comp.Type), op.Name)
+			why = appliedAs(bare(comp.Type), op)
 		}
 		h.recordWaiting(comp, cluster, namespace, errors.New(why))
 		return nil, nil, false, why, nil
@@ -651,7 +679,7 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
 	is := op.DeepCopy()
 	is.Status.Migration = now
 	if err := m.cli.Status().Patch(m.here(), is, client.MergeFrom(op)); client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, op.Spec.Target.Name, err)
+		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, operation.Migrant(op), err)
 	}
 	return nil
 }
@@ -716,7 +744,14 @@ func (h *AppHandler) keepsComposed(ctx context.Context) (func(v1beta1.Compositio
 	if err != nil {
 		return nil, err
 	}
+	parts, err := partMigrationsOf(ctx, cli, h.app)
+	if err != nil {
+		return nil, err
+	}
 	return func(e v1beta1.CompositionEntry) bool {
+		if resourcetracker.IsPart(e) {
+			return partLeftOver(parts, e)
+		}
 		// One that went back to that type is as any component again.
 		if slices.ContainsFunc(h.app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == e.Path && sameType(c.Type, e.Type) }) {
 			return false
