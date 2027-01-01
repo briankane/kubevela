@@ -856,6 +856,10 @@ func (h *ValidatingHandler) validateTypeChanges(ctx context.Context, app, was *v
   - The garbage collection runs the old type's `#delete` for them, once the rollout is over and the new type is up. Objects, records and Secrets the new type has too are left alone. With `leftovers: Keep` it lets go of them.
   - `PlanRetired` works out the same for a preview, once every placement of the new type is planned.
   - One whose `#delete` fails is kept and tried again. The Application's deletion waits for it as for any other.
+- **A part that changes type under the same name is held** by the composition engine, in `reconcile` and, for a part that runs once at the hub, in `askHub`:
+  - Names are compared without their version, and a definition that replaces another is the same one. A part with no records, objects, parts, Secrets or outputs, and that never settled, has made nothing and isn't held.
+  - It goes on being reconciled as the type its entry has, with the properties it last ran with. The entry is saved as unhealthy with the reason, and keeps its outputs. Where its definition has been removed, the message says that as well.
+  - A hub-only part that the component's new type has as another type is replaced instead. The clusters wait for each other, then its entry is given `retired` as the rest of the old type's are, and the new one is made.
 - **A composition in a cluster that no longer exists** has its entries dropped as placement moves it, and what they record outside the cluster is reported in `CompositionOrphaned`, with the reason `ClusterGone`.
 - **What the old type leaves**, with `leftovers: Keep`, is let go of by the garbage collection and not deleted:
 

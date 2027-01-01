@@ -3237,7 +3237,26 @@ flowchart LR
 
 **A composition that becomes another composition** (KEP-2.40) follows the same rule. What the old one made is recorded beside what the new one makes until the rollout finishes. With `Delete`, the old type's `#delete` runs then, for whatever the new type hasn't taken over. With `Keep`, it never runs. A `#delete` that fails is tried again, and the component's status says so. If the old type's definition has been removed by then, the status names it: putting it back lets the delete run. A preview of the change (`vela dry-run`) lists all of this beforehand, as deletes or as what is kept.
 
-A composition may have a part that runs once at the hub for every cluster it is in. **That part goes with the last cluster to finish changing**, deleted or kept as `leftovers` says. If the new type asks for a part of the same name at the hub, it takes the old one over and nothing is deleted.
+A composition may have a part that runs once at the hub for every cluster it is in. **That part goes with the last cluster to finish changing**, deleted or kept as `leftovers` says. If the new type asks for a part of the same name and type at the hub, it takes the old one over and nothing is deleted. If it asks for one of another type under that name, the old one stays until the last cluster has changed. The new one is made then, and the old one goes as `leftovers` says.
+
+**A part inside a composition that changes type is held.** Say a new version of `shop` has its `store` part as a `gcp-bucket`, where it was an `aws-bucket`. No migration covers a part, and applying the new type would leave the old bucket behind with nobody to delete it. So KubeVela keeps the part as the type it is:
+
+- It's still managed: its drift is corrected, and the parts that read its outputs still get them.
+- The component is unhealthy until its author settles it, and its status says why, as does a preview:
+
+```text
+store: can't change from aws-bucket to gcp-bucket, as what it made would be left behind: put the type back in the composition, or give the new part another name
+```
+
+| The part | |
+|---|---|
+| `aws-bucket` to `gcp-bucket` | held |
+| `aws-bucket@v1` to `aws-bucket@v2` | applied: another version of the same definition |
+| a type to the definition that replaces it, or back | applied: it is the same definition |
+| one that has made nothing yet | applied as the new type |
+| `store` removed, and `archive` added as a `gcp-bucket` | applied: `archive` is made, then the `aws-bucket`'s own `#delete` runs |
+
+**This is a hold and not a refusal**, since the webhook sees only the component. Its parts are known once its `#apply` has run. It holds with Operations switched off too: there, a component that becomes another composition is taken over in place, and its parts are held in the same way.
 
 What `Keep` lets go of is nobody's from then on. It loses KubeVela's labels, and deleting the Application doesn't delete it.
 
