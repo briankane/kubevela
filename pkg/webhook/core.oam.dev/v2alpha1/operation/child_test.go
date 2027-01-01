@@ -453,4 +453,11 @@ func TestWhoeverChangedTheTypeApprovesNothingTheMigrationDispatches(t *testing.T
 	require.Empty(t, asks(v2alpha1.OperationActionTerminate, child, "ann", migration))
 	migration.Spec.Migration = nil
 	require.Empty(t, asks(v2alpha1.OperationActionApprove, child, "ann", migration))
+
+	removal := migration.DeepCopy()
+	removal.Spec.Migration, removal.Spec.Removal = nil, &v2alpha1.OperationRemoved{UID: "u", Namespace: "payments-prod", RemovedBy: &v2alpha1.OperationRemovedBy{User: "ann"}}
+	for _, op := range []*v2alpha1.Operation{child, grandchild} {
+		require.Contains(t, asks(v2alpha1.OperationActionApprove, op, "ann", removal, child), "is part of run, which removes what was removed by ann, so somebody else must approve it")
+		require.Empty(t, asks(v2alpha1.OperationActionApprove, op, "bob", removal, child))
+	}
 }

@@ -299,17 +299,20 @@ func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 		op = NewLeaving("", app, left, again)
 	}
 	if is := ops[op.Name]; is != nil {
-		return standing(is), is.Name, nil
+		return standing(is), is.Name, noteRemoverOf(ctx, cli, app, is)
 	}
+	op.Spec.Removal.RemovedBy = TakenOutBy(app, left)
 	return startLeaving(ctx, cli, app, op, ops, templates)
 }
 
-// HoldPart is HoldLeaving for a part of a composition, whose Operation is called name.
-func HoldPart(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, name string, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, error) {
+// HoldPart is HoldLeaving for a part of a composition, which by took out, and whose Operation is called name.
+func HoldPart(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, by *v2alpha1.OperationRemovedBy, name string, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, error) {
 	if is := ops[name]; is != nil {
-		return standing(is), nil
+		return standing(is), noteRemoverOf(ctx, cli, app, is)
 	}
-	hold, _, err := startLeaving(ctx, cli, app, newLeaving("", name, app, left), ops, templates)
+	op := newLeaving("", name, app, left)
+	op.Spec.Removal.RemovedBy = by
+	hold, _, err := startLeaving(ctx, cli, app, op, ops, templates)
 	return hold, err
 }
 

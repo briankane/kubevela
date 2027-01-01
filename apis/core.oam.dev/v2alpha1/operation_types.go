@@ -223,6 +223,10 @@ type OperationPool struct {
 type OperationRemoved struct {
 	// UID of the target, or of the Application the component is in, since another of its name may come after it.
 	UID types.UID `json:"uid"`
+	// RemovedBy is who removed it, who may not approve the Operation. It is unset where nobody is on record for deleting
+	// it, and then nobody may approve: status.removedBy is whoever deletes it again.
+	// +optional
+	RemovedBy *OperationRemovedBy `json:"removedBy,omitempty"`
 	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
 	// also for a component of it, the SpokeCluster's, or that of the addon's.
 	// +kubebuilder:validation:MinLength=1
@@ -249,6 +253,19 @@ type OperationRemoved struct {
 	// Cluster is the cluster that goes, as it was when its SpokeCluster was deleted.
 	// +optional
 	Cluster *OperationRemovedCluster `json:"cluster,omitempty"`
+}
+
+// OperationRemovedBy is who removed something. It is empty where no one person did.
+type OperationRemovedBy struct {
+	// User is the username it was done under.
+	// +optional
+	User string `json:"user,omitempty"`
+	// Person is who was behind User, where that is a role they assumed.
+	// +optional
+	Person string `json:"person,omitempty"`
+	// Time is when.
+	// +optional
+	Time *metav1.Time `json:"time,omitempty"`
 }
 
 // OperationRemovedCluster is a cluster whose SpokeCluster is being removed.
@@ -828,6 +845,10 @@ type OperationStatus struct {
 	// Migration is what came of applying the Component as the type it moves to.
 	// +optional
 	Migration *OperationMigrationStatus `json:"migration,omitempty"`
+
+	// RemovedBy is who deleted what the Operation removes, once they can be named, where spec.removal.removedBy names nobody.
+	// +optional
+	RemovedBy *OperationRemovedBy `json:"removedBy,omitempty"`
 
 	// Skipped is set once the change that waited for the Operation is let go on without it.
 	// +optional

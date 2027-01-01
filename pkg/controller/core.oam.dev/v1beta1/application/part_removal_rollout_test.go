@@ -18,6 +18,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -35,6 +36,8 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/deletedby"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
@@ -137,7 +140,7 @@ parameter: size: *"1" | string
 output: {apiVersion: "v1", kind: "ConfigMap", metadata: name: context.name, data: size: parameter.size}
 parameter: size: *"1" | string
 `}}}}
-		app = &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "shop"},
+		app = &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "shop", Annotations: map[string]string{oam.AnnotationComponentChangedBy: `{"web":"ann"}`}},
 			Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "web", Type: "bucket-shelf", Properties: &runtime.RawExtension{Raw: []byte(`{}`)}}}}}
 		for _, obj := range []client.Object{bucket, shop("store", "logs"), tmpl, app} {
 			Expect(k8sClient.Create(ctx, obj)).Should(Succeed())
@@ -170,6 +173,7 @@ parameter: size: *"1" | string
 		Expect(op.Spec.Target).Should(Equal(&v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"}))
 		Expect(op.Spec.Clusters).Should(Equal([]string{"local"}))
 		Expect(op.Spec.Removal.Component).Should(Equal(&v2alpha1.OperationLeavingComponent{Part: "web/store", Type: "kept-bucket", Revision: "shop-v1", Namespace: ns}))
+		Expect(op.Spec.Removal.RemovedBy).Should(Equal(&v2alpha1.OperationRemovedBy{User: "ann"}))
 		Expect(has("web-store")).Should(BeTrue())
 		Expect(app.Status.Leaving).Should(HaveLen(1))
 		Expect(app.Status.Leaving[0]).Should(And(HaveField("Component", "web"), HaveField("Part", "web/store"), HaveField("Type", "kept-bucket"), HaveField("Cluster", "local"),
@@ -233,8 +237,10 @@ parameter: size: *"1" | string
 
 	It("runs them one after another when the component goes", func() {
 		app.Spec.Components = []common.ApplicationComponent{{Name: "other", Type: "kept-bucket", Properties: &runtime.RawExtension{Raw: []byte(`{}`)}}}
+		metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationComponentRemovedBy, `{"web":{"user":"bob"}}`)
 		Expect(k8sClient.Update(ctx, app)).Should(Succeed())
 		settle()
+		Expect(operations()[0].Spec.Removal.RemovedBy).Should(Equal(&v2alpha1.OperationRemovedBy{User: "bob"}))
 		Expect(leaving()).Should(Equal([]string{"web/logs Waiting"}))
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning), "%+v", app.Status.Services)
 		ends("web/logs", v2alpha1.OperationPhaseSucceeded)
@@ -251,6 +257,10 @@ parameter: size: *"1" | string
 	It("runs them when the Application is deleted", func() {
 		change("2", "logs")
 		settle()
+		value, err := json.Marshal(deletedby.Record{User: "cat", UID: app.UID, At: metav1.Now()})
+		Expect(err).Should(Succeed())
+		metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationDeletedBy, string(value))
+		Expect(k8sClient.Update(ctx, app)).Should(Succeed())
 		Expect(k8sClient.Delete(ctx, app)).Should(Succeed())
 		settle()
 		Expect(has("web-store") && has("web-logs")).Should(BeTrue())
@@ -260,6 +270,10 @@ parameter: size: *"1" | string
 		Expect(has("web-store")).Should(BeFalse())
 		Expect(leaving()).Should(Equal([]string{"web/logs Waiting"}))
 		Expect(operations()).Should(HaveLen(2))
+		for _, op := range operations() {
+			by := map[string]string{"web/store": "ann", "web/logs": "cat"}[op.Spec.Removal.Component.Part]
+			Expect(op.Spec.Removal.RemovedBy.User).Should(Equal(by), op.Spec.Removal.Component.Part)
+		}
 		ends("web/logs", v2alpha1.OperationPhaseSucceeded)
 		reconciled(5)
 		Expect(has("web-logs")).Should(BeFalse())

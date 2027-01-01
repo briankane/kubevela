@@ -340,6 +340,23 @@ spec:
                       - namespace
                       type: object
                     type: array
+                  removedBy:
+                    description: |-
+                      RemovedBy is who removed it, who may not approve the Operation. It is unset where nobody is on record for deleting
+                      it, and then nobody may approve: status.removedBy is whoever deletes it again.
+                    properties:
+                      person:
+                        description: Person is who was behind User, where that is
+                          a role they assumed.
+                        type: string
+                      time:
+                        description: Time is when.
+                        format: date-time
+                        type: string
+                      user:
+                        description: User is the username it was done under.
+                        type: string
+                    type: object
                   tenantAttributes:
                     additionalProperties:
                       type: string
@@ -1629,6 +1646,22 @@ spec:
               phase:
                 description: Phase is the terminal/non-terminal phase of this Operation.
                 type: string
+              removedBy:
+                description: RemovedBy is who deleted what the Operation removes,
+                  once they can be named, where spec.removal.removedBy names nobody.
+                properties:
+                  person:
+                    description: Person is who was behind User, where that is a role
+                      they assumed.
+                    type: string
+                  time:
+                    description: Time is when.
+                    format: date-time
+                    type: string
+                  user:
+                    description: User is the username it was done under.
+                    type: string
+                type: object
               request:
                 description: |-
                   Request is what somebody asks KubeVela to do to the run. It is the one part of the status a person may write;

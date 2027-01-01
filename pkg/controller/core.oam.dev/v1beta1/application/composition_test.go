@@ -369,7 +369,7 @@ var _ = Describe("Compositions", Ordered, func() {
 
 		BeforeEach(func() {
 			Expect(utilfeature.DefaultMutableFeatureGate.Set("EnableOperations=true")).To(Succeed())
-			tmpl := hookFor("last-backup", "comp-pair", "comp-thing")
+			tmpl := hookFor("last-backup", "comp-pair")
 			tmpl.Spec.Workflow.Steps = []wfv1alpha1.WorkflowStep{{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "remove", Type: operation.RemoveStepType}}}
 			Expect(k8sClient.Create(ctx, tmpl)).To(Succeed())
 			DeferCleanup(func() {
