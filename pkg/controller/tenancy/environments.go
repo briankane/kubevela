@@ -88,7 +88,7 @@ func (l *loaded) claimEnvironments(shared map[string]string) map[string][]v1alph
 	}
 	var projects []*v1alpha1.Project
 	for _, ns := range keys(l.projects) {
-		if p := l.projects[ns]; p.DeletionTimestamp == nil {
+		if p := l.projects[ns]; p.DeletionTimestamp == nil || l.ending[ns] {
 			projects = append(projects, p)
 		}
 	}

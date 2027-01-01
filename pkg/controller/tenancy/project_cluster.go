@@ -18,12 +18,11 @@ package tenancy
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/api/equality"
-	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -53,28 +52,72 @@ func clustersFirst(all []v1beta1.ManagedResource) []v1beta1.ManagedResource {
 	return out
 }
 
-// waitsForCluster reports whether a cluster made for p, which is being removed, is still there, and says so on p. One that
-// is let go of is no longer p's.
-func (r *Reconciler) waitsForCluster(ctx context.Context, p *v1alpha1.Project) (bool, error) {
+// The annotations of a SpokeCluster that let it be deleted though something is in the way. Nobody may write them on a
+// project's own, so what says to is not passed on.
+const (
+	annotationClusterDeleteData = "cluster.oam.dev/delete-data"
+	overriddenBy                = ": the annotation "
+)
+
+// waitsForCluster reports whether a cluster made for p, which is being removed from t, is still there, and says so on p.
+// One that is let go of is no longer p's. Whoever agreed on p or t to lose its data agreed for the cluster.
+func (r *Reconciler) waitsForCluster(ctx context.Context, p *v1alpha1.Project, t *v1alpha1.Tenant) (bool, error) {
 	spokes, err := tenancy.SpokeClusters(ctx, r.Client)
 	if err != nil {
 		return false, err
 	}
-	var names []string
+	agreed := p.Annotations[tenancy.AnnotationDeleteData] == "true" || t != nil && t.DeletionTimestamp != nil && t.Annotations[tenancy.AnnotationDeleteData] == "true"
+	var says []string
 	for i := range spokes {
-		if tenancy.ClusterProject(&spokes[i]) == tenancy.ProjectNamespace(p) {
-			names = append(names, spokes[i].GetName())
+		sc := &spokes[i]
+		if tenancy.ClusterProject(sc) != tenancy.ProjectNamespace(p) {
+			continue
 		}
+		if agreed && endPolicy(p, t) == v1alpha1.DeletionPolicyDelete && sc.GetAnnotations()[annotationClusterDeleteData] != "true" {
+			next := sc.DeepCopy()
+			notes := next.GetAnnotations()
+			if notes == nil {
+				notes = map[string]string{}
+			}
+			notes[annotationClusterDeleteData] = "true"
+			next.SetAnnotations(notes)
+			if err := r.Client.Patch(ctx, next, client.MergeFrom(sc)); client.IgnoreNotFound(err) != nil {
+				return true, fmt.Errorf("agreeing to lose the data on cluster %s: %w", sc.GetName(), err)
+			}
+		}
+		says = append(says, sc.GetName()+holding(sc, agreed))
 	}
-	if len(names) == 0 {
+	if len(says) == 0 {
 		return false, nil
 	}
-	slices.Sort(names)
-	was := p.Status.DeepCopy()
-	meta.SetStatusCondition(&p.Status.Conditions, metav1.Condition{Type: "Ready", Status: metav1.ConditionFalse, Reason: reasonWaitingForCluster, ObservedGeneration: p.Generation,
-		Message: "waiting for " + strings.Join(names, ", ") + " to be removed"})
-	if equality.Semantic.DeepEqual(was, &p.Status) {
-		return true, nil
+	slices.Sort(says)
+	return true, r.sayWaiting(ctx, p, reasonWaitingForCluster, "waiting for "+strings.Join(says, ", ")+" to be removed")
+}
+
+// holding is what a SpokeCluster being deleted says is in the way, as far as its project may be told: what is on it is the
+// project's, and anything else may be somebody else's.
+func holding(sc *unstructured.Unstructured, agreed bool) string {
+	message, _, _ := unstructured.NestedString(sc.Object, "status", "health", "message")
+	why, blocked := strings.CutPrefix(message, "deletion blocked: ")
+	switch {
+	case sc.GetDeletionTimestamp() == nil || !blocked:
+		return ""
+	case strings.Contains(message, annotationClusterDeleteData):
+		if agreed {
+			return ""
+		}
+		why, _, _ = strings.Cut(why, overriddenBy)
+		return fmt.Sprintf(" (%s; a Tenant's admin agrees to that with the annotation %s: \"true\" on the Project)", why, tenancy.AnnotationDeleteData)
+	case held(sc):
+		return " (an Operation that runs before it is removed has not let it go)"
 	}
-	return true, client.IgnoreNotFound(r.Client.Status().Update(ctx, p))
+	return " (something else holds it: a hub admin can see what on the SpokeCluster)"
+}
+
+func held(sc *unstructured.Unstructured) bool {
+	conditions, _, _ := unstructured.NestedSlice(sc.Object, "status", "conditions")
+	return slices.ContainsFunc(conditions, func(c interface{}) bool {
+		m, _ := c.(map[string]interface{})
+		return m["type"] == string(conditionRemovalHeld) && m["status"] == "True"
+	})
 }

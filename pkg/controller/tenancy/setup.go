@@ -769,11 +769,15 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 			wanted[objectKey(o)] = true
 		}
 	}
+	held, err := r.heldForApplications(ctx, st, t)
+	if err != nil {
+		return true, err
+	}
 	rt, left := owner.trackers.Current, false
 	// What is dealt with comes off the tracker, in one write: a record left there marked deleted would have what was let go
 	// deleted. One that is not written off is found let go, or gone, on the next pass.
 	var dealtWith []*unstructured.Unstructured
-	err := func() error {
+	err = func() error {
 		released := map[string][]v1alpha1.ObjectRef{}
 		// going are the projects a cluster of which is still being removed. What else was made for one waits for that.
 		going := map[string]bool{}
@@ -787,7 +791,7 @@ func (r *Setup) removeUnwanted(ctx context.Context, owner *tenantOwner, st *hubS
 			if wanted[objectKey(rec)] || unsure[madeFor(labels[tenancy.LabelPlane], labels[tenancy.LabelScope], labels[tenancy.LabelProject], mr.Cluster, mr.Namespace)] {
 				continue
 			}
-			if going[labels[tenancy.LabelProject]] && !isAccess(rec) {
+			if held[labels[tenancy.LabelProject]] || going[labels[tenancy.LabelProject]] && !isAccess(rec) {
 				left = true
 				continue
 			}

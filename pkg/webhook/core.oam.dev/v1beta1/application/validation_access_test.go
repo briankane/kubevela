@@ -347,3 +347,23 @@ func TestARefusalSaysWhyAClusterIsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+func TestAProjectBeingRemovedTakesNoNewApplication(t *testing.T) {
+	modes(t, access.ModeOff, tenancy.ProjectModeOff)
+	hub := accessHub(t)
+	h := &ValidatingHandler{Client: hub}
+	create := func() string {
+		errs, _ := h.ValidateCreate(context.Background(), accessApp("payments-api", []string{"webservice"}, nil), admission.Request{})
+		if len(errs) == 0 {
+			return ""
+		}
+		return errs.ToAggregate().Error()
+	}
+	require.NotContains(t, create(), "is being removed")
+	p := &v1alpha1.Project{}
+	require.NoError(t, hub.Get(context.Background(), client.ObjectKey{Namespace: "vela-tenant-payments", Name: "api"}, p))
+	p.Finalizers = []string{tenancy.Finalizer}
+	require.NoError(t, hub.Update(context.Background(), p))
+	require.NoError(t, hub.Delete(context.Background(), p))
+	require.Contains(t, create(), "project payments/api is being removed")
+}

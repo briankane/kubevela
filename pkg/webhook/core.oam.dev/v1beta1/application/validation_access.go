@@ -89,6 +89,22 @@ type Access struct {
 	As *ValidatingHandler
 }
 
+// validateProjectStays refuses a new Application in a project that is being removed, which removes those it has.
+func (h *ValidatingHandler) validateProjectStays(ctx context.Context, app *v1beta1.Application) field.ErrorList {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		return nil
+	}
+	path := field.NewPath("metadata", "namespace")
+	m, err := tenancy.Lookup(ctx, h.Client, app.Namespace)
+	if err != nil {
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("reading the namespace's project: %w", err))}
+	}
+	if !m.IsProject() || m.Project.DeletionTimestamp == nil || tenancy.ProjectTenant(m.Project) == tenancy.PlatformTenant() {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(path, fmt.Sprintf("project %s is being removed, and takes no new Applications", tenancy.ProjectRef(m.Project)))}
+}
+
 // Client reads as As does.
 func (a Access) Client() client.Client { return a.As.Client }
 

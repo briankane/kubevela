@@ -119,10 +119,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 	var moving []string
 	for _, name := range keys(st.projects) {
 		p := st.projects[name]
-		if p.DeletionTimestamp != nil {
+		if p.DeletionTimestamp != nil && !st.ending[name] {
 			continue
 		}
-		ph, msg, lbls, err := r.namespace(ctx, p, st)
+		ph, msg, lbls, err := r.namespaceOf(ctx, p, st)
 		if err != nil {
 			return reconcile.Result{}, err
 		}
@@ -263,8 +263,10 @@ type loaded struct {
 	// staying are the Projects of moves that do not fit their new Tenant, and why.
 	staying map[*v1alpha1.Project]string
 	leaving []*v1alpha1.Project
-	// waiting is set while a project being removed waits for its cluster.
+	// waiting is set while a project being removed waits for its Applications or its cluster, and ending are the namespaces
+	// of those: each is bound as it was until then.
 	waiting bool
+	ending  map[string]bool
 }
 
 func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
@@ -273,7 +275,7 @@ func (l *loaded) lookup(name string) (rbacv1.ClusterRole, bool) {
 }
 
 func (r *Reconciler) load(ctx context.Context) (*loaded, error) {
-	st := &loaded{tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
+	st := &loaded{ending: map[string]bool{}, tenants: map[string]*v1alpha1.Tenant{}, projects: map[string]*v1alpha1.Project{}, roles: map[string]rbacv1.ClusterRole{},
 		accessRoles: map[string][]accessv1alpha1.AccessRole{}, moves: map[string]*v1alpha1.Project{}, clashes: map[*v1alpha1.Project]string{}, arrived: map[*v1alpha1.Project]bool{}, staying: map[*v1alpha1.Project]string{}}
 	st.accounts = map[client.ObjectKey]bool{}
 	var accounts corev1.ServiceAccountList
@@ -424,23 +426,21 @@ func (r *Reconciler) finalize(ctx context.Context, st *loaded) error {
 			}
 			continue
 		}
-		policy := v1alpha1.DeletionPolicy(p.Annotations[tenancy.AnnotationEndWith])
-		if policy == "" {
-			policy = v1alpha1.DeletionPolicyRetain
-			if t, ok := st.tenants[tenancy.ProjectTenant(p)]; ok {
-				policy = t.DeletionPolicyOrDefault()
-			}
-		}
 		if p.Annotations[tenancy.AnnotationMovedTo] == "" {
-			waits, err := r.waitsForCluster(ctx, p)
+			t := st.tenants[tenancy.ProjectTenant(p)]
+			waits, err := r.waitsForApplications(ctx, p, t)
+			if err == nil && !waits {
+				waits, err = r.waitsForCluster(ctx, p, t)
+			}
 			if err != nil {
 				return err
 			}
 			if waits {
 				st.waiting = true
+				st.ending[tenancy.ProjectNamespace(p)] = true
 				continue
 			}
-			if err := r.end(ctx, st, p, policy); err != nil {
+			if err := r.end(ctx, st, p, endPolicy(p, t)); err != nil {
 				return err
 			}
 		}
@@ -770,6 +770,17 @@ func (r *Reconciler) labelNamespace(ctx context.Context, name string, p *v1alpha
 		return err
 	}
 	return r.label(ctx, &ns, p, false)
+}
+
+// namespaceOf is namespace, or for a project that is being removed, its namespace as it is.
+func (r *Reconciler) namespaceOf(ctx context.Context, p *v1alpha1.Project, st *loaded) (v1alpha1.NamespacePhase, string, map[string]string, error) {
+	if p.DeletionTimestamp == nil {
+		return r.namespace(ctx, p, st)
+	}
+	// One that is going is neither made again nor labelled.
+	var ns corev1.Namespace
+	err := r.Client.Get(ctx, client.ObjectKey{Name: tenancy.ProjectNamespace(p)}, &ns)
+	return p.Status.Phase, "", ns.Labels, client.IgnoreNotFound(err)
 }
 
 // namespace makes a project's namespace the controller's: created when absent, taken when it is already its

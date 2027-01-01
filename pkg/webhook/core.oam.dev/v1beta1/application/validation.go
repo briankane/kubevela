@@ -1033,6 +1033,9 @@ func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.App
 	if errs := h.ValidateEarlierTrackers(ctx, app); len(errs) > 0 {
 		return errs, nil
 	}
+	if errs := h.validateProjectStays(ctx, app); len(errs) > 0 {
+		return errs, nil
+	}
 	// Refused as its project: only the refusals, as for the requester's.
 	as := h.ValidateAccess(ctx, app)
 	if len(as.Errs) > 0 {

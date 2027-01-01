@@ -60,6 +60,8 @@ const (
 	LabelTenantNamespace = "tenant.oam.dev/tenant-namespace"
 	AnnotationEndWith    = "tenant.oam.dev/deletion-policy"
 	Finalizer            = "tenant.oam.dev/finalizer"
+	// AnnotationDeleteData, "true" on a Project or a Tenant that is being deleted, agrees to lose the data on its clusters.
+	AnnotationDeleteData = "tenant.oam.dev/delete-data"
 )
 
 // MaxDepth bounds a tenant chain.
