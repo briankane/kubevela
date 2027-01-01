@@ -179,7 +179,9 @@ on every apply. The engine selects one function per run and resolves only that.
 - **A delete during `#apply`** abandons it and runs `#delete`. A `#delete` that keeps failing is retried with
   backoff and holds: the component's removal, or the Application's finalizer, waits, and `status.services` names
   the failing call and what its server said (`DELETE <url> returned 500: <body>`, the body cut to 300 characters;
-  the Application's `Deleting` condition carries the same while its finalizer waits). Nothing is orphaned by default, since some objects are dangerous to leave behind. A resource
+  the Application's `Deleting` condition carries the same while its finalizer waits). A success whose body is not
+  JSON, as a web page answers a `baseURL` that misses the API's path, fails the same way
+  (`GET <url> returned 200, not JSON: <body>`): it is neither found nor made. Nothing is orphaned by default, since some objects are dangerous to leave behind. A resource
   opts in with `#delete: {timeout: "10m", onTimeout: "orphan"}` (the generator config can set it per resource);
   after its timeout the entry is dropped and the condition `CompositionOrphaned` names what was left.
 
@@ -1250,7 +1252,10 @@ package repos
 	$params: {method: string, url: string, request: {header: client.header, body?: string}}
 	status:   $returns.statusCode
 	response: [if $returns.body != _|_ if json.Valid($returns.body) {json.Unmarshal($returns.body)}, null][0]
-	// reason: what the server said when it refused, trimmed and cut to 300 characters; absent when it said nothing.
+	// notJSON: a success whose body is not JSON, which #Resource counts as a failed call.
+	notJSON: bool
+	// reason: what the server said when it refused or answered with something other than JSON,
+	// trimmed and cut to 300 characters; absent when it said nothing.
 	reason?: string
 	...
 }
@@ -1316,7 +1321,7 @@ The calls are definitions (`#get`, `#create`) so none runs until `#Resource` pla
 | `readOnly` properties | left out |
 | `enum`, `required`, `pattern`, `minimum`/`maximum`, `oneOf`/`anyOf`/`allOf`, integer path parameters | CUE constraints, the same in the function and the component |
 | descriptions, defaults | `+usage`, so VelaUX's form and the definition reference carry them |
-| the first server | `#Client.base`; the component's `baseURL` parameter overrides it (self-hosted installs) |
+| the first server | `#Client.base`; the component's `baseURL` parameter replaces it whole, the API's path included (self-hosted installs, such as `https://git.example.com/api/v1`) |
 | response properties | `outputs` and `id`, checked against the read response at generation |
 
 Defaults are documented, not set. A parameter the user leaves out is not sent, so the server applies its own
