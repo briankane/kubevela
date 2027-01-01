@@ -28,6 +28,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -82,6 +84,26 @@ func remainingApplications(ctx context.Context, c client.Client, p *v1alpha1.Pro
 		out = append(out, apps.Items...)
 	}
 	return out, nil
+}
+
+// goneFrom is the project being removed, by itself or with its Tenant, that app was in, or nil.
+func goneFrom(ctx context.Context, c client.Client, app client.Object) (*v1alpha1.Project, error) {
+	p, err := access.HolderOf(ctx, c, app.GetNamespace())
+	if err != nil || p == nil || p.DeletionTimestamp != nil {
+		return p, err
+	}
+	var t v1alpha1.Tenant
+	if err := c.Get(ctx, client.ObjectKey{Name: tenancy.ProjectTenant(p)}, &t); err != nil || t.DeletionTimestamp == nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	return p, nil
+}
+
+// goes passes on only that something has gone.
+var goes = predicate.Funcs{
+	CreateFunc:  func(event.CreateEvent) bool { return false },
+	UpdateFunc:  func(event.UpdateEvent) bool { return false },
+	GenericFunc: func(event.GenericEvent) bool { return false },
 }
 
 // waitsForApplications deletes the Applications of p, which is being removed, and reports whether any is still there,
