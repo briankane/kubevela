@@ -239,14 +239,20 @@ type sampler struct {
 	sensitive map[string]bool
 }
 
+// object samples a top-level object; nested ones stop at depth 3, so a
+// schema that holds itself still has a finite sample.
 func (s sampler) object(path string, schema *openapi3.Schema) map[string]any {
+	return s.fields(path, schema, 1)
+}
+
+func (s sampler) fields(path string, schema *openapi3.Schema, depth int) map[string]any {
 	out := map[string]any{}
 	if schema == nil {
 		return out
 	}
 	for _, k := range sortedKeys(schema.Properties) {
 		if p := schema.Properties[k]; p != nil && p.Value != nil {
-			out[k] = s.value(join(path, k), p.Value, 1)
+			out[k] = s.value(join(path, k), p.Value, depth)
 		}
 	}
 	return out
@@ -276,7 +282,7 @@ func (s sampler) value(path string, schema *openapi3.Schema, depth int) any {
 		if depth > 3 {
 			return map[string]any{}
 		}
-		return s.object(path, schema)
+		return s.fields(path, schema, depth+1)
 	case schema.Format == "date-time":
 		return "2026-01-01T00:00:00Z"
 	}

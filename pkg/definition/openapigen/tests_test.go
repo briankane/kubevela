@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 
@@ -93,4 +94,25 @@ func TestGeneratedTestGolden(t *testing.T) {
 	require.NoError(t, err)
 	golden(t, "dbaas/dbaas-database_test.cue", tests["dbaas-database"])
 	require.Contains(t, string(tests["dbaas-backup"]), "@pending(an asynchronous create is not generated yet)")
+}
+
+func TestASampleOfASelfReferringSchemaStops(t *testing.T) {
+	// Gitea's Repository holds its parent, a Repository.
+	repo := &openapi3.Schema{Type: &openapi3.Types{"object"}, Properties: openapi3.Schemas{
+		"name": {Value: &openapi3.Schema{Type: &openapi3.Types{"string"}}},
+	}}
+	repo.Properties["parent"] = &openapi3.SchemaRef{Value: repo}
+	repo.Properties["forks"] = &openapi3.SchemaRef{Value: &openapi3.Schema{Type: &openapi3.Types{"array"}, Items: &openapi3.SchemaRef{Value: repo}}}
+
+	got := sampler{}.object("", repo)
+
+	depth := 0
+	for level := any(got); level != nil; depth++ {
+		m, _ := level.(map[string]any)
+		level = nil
+		if p, ok := m["parent"].(map[string]any); ok && len(p) > 0 {
+			level = p
+		}
+	}
+	require.Equal(t, 4, depth, "the sample nests to the same depth however deep the schema goes")
 }
