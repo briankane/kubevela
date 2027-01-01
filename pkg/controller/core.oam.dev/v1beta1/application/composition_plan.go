@@ -127,7 +127,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
-			ReadInterval: composition.DefaultReadInterval, RunScope: h.compositionScope}
+			ReadInterval: composition.DefaultReadInterval, RunScope: h.compositionScope, SameType: h.sameType}
 		if migrates {
 			engine.Retires = h.retires
 		}
@@ -151,7 +151,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 	}
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
-		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope}
+		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope, SameType: h.sameType}
 	left := &plannedLeftovers{h: h, known: map[string]bool{}}
 	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
 		return kept[rootOf(e.Path)+"@"+e.Cluster]

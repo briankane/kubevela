@@ -107,6 +107,7 @@ func (h *AppHandler) compositions() *compositionRuns {
 				Secrets:      compositionSecrets{cli: h.Client},
 				Unsaved:      unsavedCompositionRecords,
 				RunScope:     h.compositionScope,
+				SameType:     h.sameType,
 			},
 		}
 		if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision {
@@ -119,8 +120,13 @@ func (h *AppHandler) compositions() *compositionRuns {
 // retires is composition.Engine's Retires: whether was and typ are different
 // definitions, which are the hub's wherever the composition runs.
 func (h *AppHandler) retires(ctx context.Context, was, typ string) (bool, error) {
-	same, err := operation.SameComponentType(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), h.Client, h.app.Namespace, was, typ)
+	same, err := h.sameType(ctx, was, typ)
 	return !same, err
+}
+
+// sameType is composition.Engine's SameType.
+func (h *AppHandler) sameType(ctx context.Context, a, b string) (bool, error) {
+	return operation.SameComponentType(pkgmulticluster.WithCluster(ctx, pkgmulticluster.Local), h.Client, h.app.Namespace, a, b)
 }
 
 // isComposition reports whether comp's type is a composition, false while

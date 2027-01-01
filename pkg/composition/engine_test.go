@@ -89,6 +89,12 @@ func (a *things) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *things) drop(down bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.down = down
+}
+
 func (a *things) take() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()

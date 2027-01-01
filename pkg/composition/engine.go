@@ -179,6 +179,11 @@ type Engine struct {
 	// PruneRetired deletes it. Neither type has a version. Where it is nil,
 	// the new type takes over what the old one had.
 	Retires func(ctx context.Context, was, typ string) (bool, error)
+	// SameType reports whether types a and b, which differ in more than their
+	// version, are one definition all the same. Where it is nil, they are not.
+	// A part keeps the type it was made as: what its composition then has under
+	// its name as another is not applied.
+	SameType func(ctx context.Context, a, b string) (bool, error)
 	// RunScope, when set, is given the context of every #apply, #read and
 	// #delete with the definition it runs, so the calls it makes are
 	// checked against what that definition may use.
@@ -397,11 +402,18 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 	if depth := strings.Count(path, "/") + 1; depth > MaxDepth {
 		return &nodeResult{Errs: []string{fmt.Sprintf("%s: compositions nest at most %d deep", path, MaxDepth)}, Next: e.recheck()}, nil
 	}
+	entry := e.Store.Get(path, p.Cluster)
+	if entry != nil {
+		if other, err := e.retypes(ctx, entry, typ); err != nil {
+			return nil, err
+		} else if other {
+			return e.holdType(ctx, entry, typ, outputs, p)
+		}
+	}
 	def, err := e.Definitions.Get(ctx, typ)
 	if err != nil {
 		return &nodeResult{Errs: []string{err.Error()}, Message: err.Error(), Next: e.recheck()}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 	}
-	entry := e.Store.Get(path, p.Cluster)
 	if entry == nil {
 		entry = &v1beta1.CompositionEntry{Path: path, Cluster: p.Cluster}
 	}
@@ -549,13 +561,13 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		moved := false
 		for _, c := range entry.Children {
 			child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
-			if child == nil {
+			if child == nil && !c.HubOnly {
 				continue
 			}
 			var res *nodeResult
 			var err error
 			if c.HubOnly {
-				res, err = e.rereadHub(ctx, child.Path, c)
+				res, err = e.rereadHub(ctx, entry.Path+"/"+c.Name, c)
 			} else {
 				res, err = e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
 			}
@@ -565,7 +577,7 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 			// A part whose outputs differ from what #apply last passed on, as
 			// one made again does, is read by the parts after it and by this
 			// part's outputs: #apply runs before a sibling runs on the old ones.
-			if res.Settled && c.OutputsHash != hashOf(res.Outputs) {
+			if res == nil || res.Settled && c.OutputsHash != hashOf(res.Outputs) {
 				moved = true
 				break
 			}

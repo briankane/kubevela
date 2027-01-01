@@ -72,28 +72,71 @@ func (e *Engine) askHub(ctx context.Context, path, typ string, properties map[st
 	}
 	defer e.lockHub(path)()
 	hub := e.Store.Get(path, hubCluster)
+	retyped := false
+	var asks []v1beta1.CompositionAsk
+	if hub != nil {
+		if retyped, err = e.retypes(ctx, hub, typ); err != nil {
+			return nil, err
+		}
+	}
+	if retyped {
+		was, waits, err := e.replaces(ctx, hub, asker)
+		if err != nil {
+			return nil, err
+		}
+		if len(waits) > 0 {
+			hub.Asks = setAsk(hub.Asks, asker, hash)
+			return e.awaitAgreement(ctx, hub, append(waits, asker))
+		}
+		if was != "" {
+			if hub, asks, err = e.replaceHub(ctx, hub, was, typ); err != nil {
+				return nil, err
+			}
+			retyped = false
+		}
+	}
 	if hub == nil {
 		hub = &v1beta1.CompositionEntry{Path: path, Cluster: hubCluster, Namespace: p.Namespace, Type: typ}
 	}
-	hub.Asks = setAsk(hub.Asks, asker, hash)
+	for _, a := range append(asks, v1beta1.CompositionAsk{Cluster: asker, InputHash: hash}) {
+		hub.Asks = setAsk(hub.Asks, a.Cluster, a.InputHash)
+	}
 	if err := e.Store.Save(ctx, hub); err != nil {
 		return nil, err
 	}
-	if differ := disagreeing(hub.Asks); differ != nil {
+	if differ := disagreeing(hub.Asks); differ != nil && !retyped {
 		return e.awaitAgreement(ctx, hub, differ)
 	}
 	return e.reconcile(ctx, path, typ, properties, outputs, p)
 }
 
 // rereadHub reconciles a hub-only part with what it last applied, as a
-// placement whose own inputs are unchanged does with its other parts.
+// placement whose own inputs are unchanged does with its other parts. It is nil
+// where the part is there to be made, or replaced, by asking for it again.
 func (e *Engine) rereadHub(ctx context.Context, path string, c v1beta1.CompositionChild) (*nodeResult, error) {
 	defer e.lockHub(path)()
 	hub := e.Store.Get(path, hubCluster)
 	if hub == nil {
-		return &nodeResult{}, nil
+		return nil, nil
 	}
-	if differ := disagreeing(hub.Asks); differ != nil {
+	retyped, err := e.retypes(ctx, hub, c.Type)
+	if err != nil {
+		return nil, err
+	}
+	differ := disagreeing(hub.Asks)
+	if retyped {
+		was, waits, err := e.replaces(ctx, hub, "")
+		switch {
+		case err != nil:
+			return nil, err
+		case len(waits) > 0:
+			return e.awaitAgreement(ctx, hub, waits)
+		case was != "":
+			return nil, nil
+		}
+		differ = nil
+	}
+	if differ != nil {
 		return e.awaitAgreement(ctx, hub, differ)
 	}
 	return e.reconcile(ctx, hub.Path, c.Type, mapOf(hub.Properties), c.Outputs, e.hubPlacement())
@@ -115,13 +158,31 @@ func (e *Engine) awaitAgreement(ctx context.Context, hub *v1beta1.CompositionEnt
 
 // leaveHub stops cluster's placement asking for the hub-only part at path,
 // unless it asks as another type of the component as well. Once nothing asks
-// for the part, last is given the engine it runs with, to delete it or let go
+// for the part as the type it is, last is given the engine it runs with, to delete it or let go
 // of it; it keeps its last ask until it is gone.
 func (e *Engine) leaveHub(ctx context.Context, path, cluster string, last func(*Engine) error) error {
 	defer e.lockHub(path)()
+	if _, was := e.Store.(retiredStore); was {
+		// The part was replaced with the component's type.
+		if hub := e.Store.Get(path, hubCluster); hub != nil {
+			hub.Asks = slices.DeleteFunc(hub.Asks, func(a v1beta1.CompositionAsk) bool { return a.Cluster == cluster })
+			if len(hub.Asks) == 0 {
+				return last(e)
+			}
+			return e.Store.Save(ctx, hub)
+		}
+	}
 	current, as := e.current()
 	hub := current.Store.Get(path, hubCluster)
-	if hub == nil || current.hasChild(path, cluster, true, func(parent v1beta1.CompositionEntry) bool { return parent.Retired != as }) {
+	if hub == nil {
+		return nil
+	}
+	if gone, err := current.lastOfType(ctx, hub, cluster, as); err != nil {
+		return err
+	} else if gone {
+		return last(current)
+	}
+	if current.hasChild(path, cluster, true, func(parent v1beta1.CompositionEntry) bool { return parent.Retired != as }) {
 		return nil
 	}
 	asks := slices.DeleteFunc(slices.Clone(hub.Asks), func(a v1beta1.CompositionAsk) bool { return a.Cluster == cluster })

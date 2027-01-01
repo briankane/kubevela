@@ -52,15 +52,16 @@ func entryCluster(e *v1beta1.CompositionEntry) string {
 	return CompositionResource(*e).Cluster
 }
 
-// HubPart is the path of the hub-only part that e is, or is a part of, or "". Of one in another, it is the outer.
+// HubPart is the path of the hub-only part that e is, or is a part of, or "", among entries retired as e is. Of one in another,
+// it is the outer.
 func HubPart(entries []v1beta1.CompositionEntry, e *v1beta1.CompositionEntry) string {
 	at := ""
-	if e.Retired != "" || entryCluster(e) != pkgmulticluster.Local {
+	if entryCluster(e) != pkgmulticluster.Local {
 		return at
 	}
 	for i := range entries {
 		hub := &entries[i]
-		if len(hub.Asks) > 0 && hub.Retired == "" && (e.Path == hub.Path || strings.HasPrefix(e.Path, hub.Path+"/")) && (at == "" || len(hub.Path) < len(at)) {
+		if len(hub.Asks) > 0 && hub.Retired == e.Retired && (e.Path == hub.Path || strings.HasPrefix(e.Path, hub.Path+"/")) && (at == "" || len(hub.Path) < len(at)) {
 			at = hub.Path
 		}
 	}
@@ -69,25 +70,27 @@ func HubPart(entries []v1beta1.CompositionEntry, e *v1beta1.CompositionEntry) st
 
 // RetireCompositions is entries with those of component in cluster that are retired as from, and of its parts, retired as to
 // instead. "" is for those that are not retired. What comes back is run again: some of it may be gone. A hub-only part is of
-// every placement asking for it, so it is never retired: what comes back in its place is added to it.
+// every placement asking for it, so it is retired and comes back by its own path only. What comes back in the place of another is
+// added to it.
 func RetireCompositions(entries []v1beta1.CompositionEntry, component, cluster, from, to string) []v1beta1.CompositionEntry {
 	at := &v1beta1.CompositionEntry{Path: component, Cluster: cluster}
 	out := make([]v1beta1.CompositionEntry, 0, len(entries))
 	for i := range entries {
 		e := *entries[i].DeepCopy()
+		hub := HubPart(entries, &entries[i])
 		if (e.Path == component || strings.HasPrefix(e.Path, component+"/")) && entryCluster(&e) == entryCluster(at) && e.Retired == from &&
-			(from != "" || HubPart(entries, &entries[i]) == "") {
+			(hub == "" || hub == component) {
 			e.Retired = to
 			if to == "" {
 				e.Settled, e.DeleteFailingSince = false, nil
 			}
 		}
 		if j := slices.IndexFunc(out, func(o v1beta1.CompositionEntry) bool { return SameEntry(&o, &e) }); j >= 0 {
-			hub, back := out[j], e
-			if len(hub.Asks) == 0 {
-				hub, back = back, hub
+			kept, back := out[j], e
+			if len(kept.Asks) == 0 {
+				kept, back = back, kept
 			}
-			out[j] = merged(hub, back)
+			out[j] = merged(kept, back)
 			continue
 		}
 		out = append(out, e)

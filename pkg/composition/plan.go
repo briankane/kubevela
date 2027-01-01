@@ -277,6 +277,27 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 	pe.Store = store
 	res := &PlanResult{Changes: []Change{}}
 	ctx = callmode.With(ctx, callmode.Mode{Plan: plan})
+	// A hub-only part that the planned type has as another is replaced by the
+	// last placement to change, which no placement's own plan gets to.
+	for _, hub := range store.List() {
+		if len(hub.Asks) == 0 || componentOf(hub.Path) != component {
+			continue
+		}
+		wanted := slices.ContainsFunc(store.List(), func(e v1beta1.CompositionEntry) bool {
+			return strings.HasPrefix(hub.Path, e.Path+"/") && slices.ContainsFunc(e.Children, func(c v1beta1.CompositionChild) bool {
+				return c.HubOnly && e.Path+"/"+c.Name == hub.Path
+			})
+		})
+		as, waits, err := pe.replaces(ctx, &hub, "")
+		if err != nil {
+			return nil, err
+		}
+		if wanted && as != "" && len(waits) == 0 {
+			if err := pe.setAside(ctx, &hub, as); err != nil {
+				return nil, err
+			}
+		}
+	}
 	current := store.List()
 	var was []v1beta1.CompositionEntry
 	for _, entry := range store.Retired() {
