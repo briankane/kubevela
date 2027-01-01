@@ -115,8 +115,10 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 			return err
 		}
 		if len(res.Held) > held {
-			// What this part was made before waits behind it.
-			return nil
+			// What this part was made before waits behind it. Parts are gone
+			// that #apply makes again if the component is put back.
+			entry.Settled = false
+			return e.Store.Save(ctx, entry)
 		}
 	}
 	// What another placement still records is held back from #delete: the
@@ -145,7 +147,7 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 		res.Orphaned = append(res.Orphaned, Orphaned{Path: path, Cluster: cluster, Records: own.Records, Errs: errs})
 		return e.remove(ctx, entry)
 	}
-	entry.Message = Held{Path: path, Errs: errs}.Message()
+	entry.Settled, entry.Message = false, Held{Path: path, Errs: errs}.Message()
 	res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: errs, Since: entry.DeleteFailingSince.Time})
 	return e.Store.Save(ctx, entry)
 }
