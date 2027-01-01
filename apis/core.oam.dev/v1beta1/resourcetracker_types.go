@@ -196,6 +196,9 @@ type CompositionEntry struct {
 	// Migrating is the migration of this part to another type, for as long as
 	// that holds it. Type says how far it is: To once the part is of that.
 	Migrating *CompositionMigration `json:"migrating,omitempty"`
+	// Leaving is set from when this part is to be deleted, where an Operation
+	// runs first, until it is gone or wanted again.
+	Leaving *CompositionLeaving `json:"leaving,omitempty"`
 	// Definition is where Type was read from, namespace/name, and
 	// DefinitionRevision which copy of it, so #delete runs the definition
 	// that made the entry.
@@ -271,6 +274,23 @@ type CompositionMigration struct {
 	Revision string `json:"revision,omitempty"`
 	// Since is when the change was first seen.
 	Since metav1.Time `json:"since"`
+}
+
+// CompositionLeaving is a part that is to be deleted.
+type CompositionLeaving struct {
+	// Operation is the name of the one that runs first. It is empty where there
+	// is none, and for a part whose turn has yet to come.
+	Operation string `json:"operation,omitempty"`
+	// Revision is the ApplicationRevision that last had the part.
+	Revision string `json:"revision,omitempty"`
+	// Since is when it was first to go.
+	Since metav1.Time `json:"since"`
+	// Dropped is whether its composition no longer has it, rather than goes
+	// itself. Order is where it was among the composition's parts then.
+	Dropped bool `json:"dropped,omitempty"`
+	Order   int  `json:"order,omitempty"`
+	// LetGo is whether nothing holds it any more.
+	LetGo bool `json:"letGo,omitempty"`
 }
 
 // CompositionAsk is one placement asking for a hub-only part.

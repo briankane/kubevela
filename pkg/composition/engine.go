@@ -195,6 +195,9 @@ type Engine struct {
 	// Migrations take a part to the type its composition now has it as. Where
 	// it is nil, or has no way there, the part stays as it is.
 	Migrations Migrations
+	// Removals hold a part that is to be deleted until what runs first has.
+	// Nothing does where it is nil.
+	Removals Removals
 	// RunScope, when set, is given the context of every #apply, #read and
 	// #delete with the definition it runs, so the calls it makes are
 	// checked against what that definition may use.
@@ -420,6 +423,11 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 		return &nodeResult{Errs: []string{fmt.Sprintf("%s: compositions nest at most %d deep", path, MaxDepth)}, Next: e.recheck()}, nil
 	}
 	entry := e.Store.Get(path, p.Cluster)
+	if waits, err := e.takeBack(ctx, entry); err != nil {
+		return nil, err
+	} else if waits != "" {
+		return e.stay(ctx, entry, waits)
+	}
 	if out, now, err := e.migrate(ctx, entry, path, typ, properties, outputs, p); err != nil || out != nil {
 		return out, err
 	} else {
@@ -916,16 +924,30 @@ func (e *Engine) reconcilePlain(ctx context.Context, entry *v1beta1.CompositionE
 // removeUnasked deletes the children #apply no longer asked for, in the
 // reverse of the order they were made. A delete that holds keeps the child,
 // and the rest of the removal waits behind it; the hold is returned as the
-// message.
+// message. From one that something runs before, they are left to PruneDropped
+// instead, and entry is done with them.
 func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEntry, asked []v1beta1.CompositionChild) ([]v1beta1.CompositionChild, string, error) {
 	wanted := map[string]bool{}
 	for _, c := range asked {
 		wanted[c.Name] = true
 	}
 	kept := append([]v1beta1.CompositionChild{}, asked...)
+	waits := false
 	for i := len(entry.Children) - 1; i >= 0; i-- {
 		c := entry.Children[i]
 		if wanted[c.Name] {
+			continue
+		}
+		if !waits {
+			var err error
+			if waits, err = e.holdsIn(ctx, entry.Path+"/"+c.Name, clusterOf(entry, c)); err != nil {
+				return nil, "", err
+			}
+		}
+		if waits {
+			if err := e.drop(ctx, entry, c, i); err != nil {
+				return nil, "", err
+			}
 			continue
 		}
 		res := &DeleteResult{}

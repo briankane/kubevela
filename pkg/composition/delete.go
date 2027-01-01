@@ -43,17 +43,23 @@ type DeleteResult struct {
 	Orphaned []Orphaned
 }
 
-// Held is a delete that keeps failing; it is run again next reconcile.
+// Held is a delete that keeps failing, or that waits for what runs first; it is
+// run again next reconcile.
 type Held struct {
 	Path, Cluster string
 	// As is the type it was, for one that is retired.
 	As    string
 	Errs  []string
 	Since time.Time
+	// Waits is whether nothing failed: Removals hold it.
+	Waits bool
 }
 
 // Message names the part and the failing call.
 func (h Held) Message() string {
+	if h.Waits {
+		return fmt.Sprintf("%s is still there: %s", h.Path, strings.Join(h.Errs, "; "))
+	}
 	return fmt.Sprintf("deleting %s: %s", lead(h.Path, h.As), strings.Join(h.Errs, "; "))
 }
 
@@ -125,9 +131,16 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 		res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: []string{waits}, Since: e.now()})
 		return nil
 	}
-	for i := len(entry.Children) - 1; i >= 0; i-- {
+	if waits, err := e.awaitRemoval(ctx, entry); err != nil {
+		return err
+	} else if waits != "" {
+		res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: []string{waits}, Since: entry.Leaving.Since.Time, Waits: true})
+		return nil
+	}
+	children := e.childrenOf(entry)
+	for i := len(children) - 1; i >= 0; i-- {
 		held := len(res.Held)
-		if err := e.deleteChild(ctx, entry, entry.Children[i], res); err != nil {
+		if err := e.deleteChild(ctx, entry, children[i], res); err != nil {
 			return err
 		}
 		if len(res.Held) > held {
@@ -178,8 +191,9 @@ func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(c
 	if entry == nil {
 		return nil
 	}
-	for i := len(entry.Children) - 1; i >= 0; i-- {
-		c := entry.Children[i]
+	children := e.childrenOf(entry)
+	for i := len(children) - 1; i >= 0; i-- {
+		c := children[i]
 		at := path + "/" + c.Name
 		var err error
 		if c.HubOnly {
