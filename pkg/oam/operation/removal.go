@@ -325,7 +325,7 @@ func Outlives(op *v2alpha1.Operation) bool {
 // ReachedRemoval reports whether op has got to its remove-target step, or past it, so that nothing waits for op any more.
 func ReachedRemoval(op *v2alpha1.Operation) bool {
 	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
-		return slices.ContainsFunc(stepsOfType(&ws, RemoveStepType), func(s workflowv1alpha1.StepStatus) bool {
+		return slices.ContainsFunc(stepsOfType(op, &ws, RemoveStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning || s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})
 	})

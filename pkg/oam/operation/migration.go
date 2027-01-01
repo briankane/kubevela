@@ -305,10 +305,14 @@ func NewMigration(app *v1beta1.Application, name, component, cluster string, mov
 	}
 }
 
-// stepsOfType are the steps of ws of type typ that have begun.
-func stepsOfType(ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1alpha1.StepStatus {
+// stepsOfType are the steps of op in ws of type typ that have begun. One that waits for approval has not, though the engine has
+// it as running.
+func stepsOfType(op *v2alpha1.Operation, ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1alpha1.StepStatus {
 	var out []workflowv1alpha1.StepStatus
 	for i := range ws.Steps {
+		if awaitsApproval(op, ws.Cluster, ws.Steps[i].Name) {
+			continue
+		}
 		for _, s := range append([]workflowv1alpha1.StepStatus{ws.Steps[i].StepStatus}, ws.Steps[i].SubStepsStatus...) {
 			if s.Type == typ {
 				out = append(out, s)
@@ -316,6 +320,11 @@ func stepsOfType(ws *v2alpha1.OperationWorkflowStatus, typ string) []workflowv1a
 		}
 	}
 	return out
+}
+
+// awaitsApproval reports whether step waits in cluster for somebody to approve it.
+func awaitsApproval(op *v2alpha1.Operation, cluster, step string) bool {
+	return op.Status.Approval != nil && slices.Contains(op.Status.Approval.WaitingFor, v2alpha1.OperationStepRef{Cluster: cluster, Step: step})
 }
 
 // Migrating is the ID of the run of op's migrate-component step that waits for the component to be applied, or "".
@@ -329,7 +338,7 @@ func waitingStep(op *v2alpha1.Operation, typ string) string {
 		return ""
 	}
 	for i := range op.Status.Workflows {
-		for _, s := range stepsOfType(&op.Status.Workflows[i], typ) {
+		for _, s := range stepsOfType(op, &op.Status.Workflows[i], typ) {
 			if s.Phase == workflowv1alpha1.WorkflowStepPhaseRunning {
 				return s.ID
 			}
@@ -342,7 +351,7 @@ func waitingStep(op *v2alpha1.Operation, typ string) string {
 // restart from before the step takes it back.
 func Migrated(op *v2alpha1.Operation) bool {
 	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
-		return slices.ContainsFunc(stepsOfType(&ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
+		return slices.ContainsFunc(stepsOfType(op, &ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})
 	})

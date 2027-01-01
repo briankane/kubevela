@@ -483,7 +483,7 @@ func sinceOf(at *metav1.Time) string {
 // somebody or its timeout went on without it. A restart from before the step takes it back.
 func UpgradeLetGo(op *v2alpha1.Operation) bool {
 	return op.LetsGo() || slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
-		return slices.ContainsFunc(stepsOfType(&ws, UpgradeStepType), func(s workflowv1alpha1.StepStatus) bool {
+		return slices.ContainsFunc(stepsOfType(op, &ws, UpgradeStepType), func(s workflowv1alpha1.StepStatus) bool {
 			// A step before it that failed has it skipped.
 			return s.Phase != "" && s.Phase != workflowv1alpha1.WorkflowStepPhasePending && s.Phase != workflowv1alpha1.WorkflowStepPhaseSkipped
 		})
