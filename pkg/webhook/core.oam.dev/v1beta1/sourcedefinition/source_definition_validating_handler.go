@@ -116,6 +116,8 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		return resp
 	}
 
+	var warnings []string
+	validateCtx := ctx
 	storedTemplate := ""
 	if req.Operation == admissionv1.Update && len(req.OldObject.Raw) > 0 {
 		old := &v1beta1.SourceDefinition{}
@@ -124,6 +126,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 				logger.WithStep("skip-validation").Debug("Skipping SourceDefinition validation - spec is unchanged", "reason", "metadata-only update")
 				return admission.ValidationResponse(true, "")
 			}
+			validateCtx = webhookutils.WithStoredTemplate(ctx, old.Spec.Schematic, obj.Spec.Schematic, &warnings)
 			storedTemplate = webhookutils.CUETemplateOf(old.Spec.Schematic)
 		}
 	}
@@ -144,7 +147,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 		logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template refused by the admission guard")
 		return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 	}
-	if err := webhookutils.ValidateSourceTemplate(ctx, cueTemplate); err != nil {
+	if err := webhookutils.ValidateSourceTemplate(validateCtx, cueTemplate); err != nil {
 		logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 		return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 	}
@@ -225,7 +228,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	}
 
 	logger.WithStep("complete").WithSuccess(true, startTime).Debug("SourceDefinition admission validation completed successfully - resource is valid and will be admitted", "definitionName", obj.Name, "operation", req.Operation)
-	return admission.ValidationResponse(true, "")
+	return admission.ValidationResponse(true, "").WithWarnings(warnings...)
 }
 
 // RegisterValidatingHandler registers SourceDefinition validation with the webhook server.

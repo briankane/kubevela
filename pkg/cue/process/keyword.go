@@ -117,7 +117,7 @@ const (
 	// ContextOperationScope is the attach.scope of the OperationTemplate the
 	// currently executing Operation invoked (e.g. "Component").
 	ContextOperationScope = "operationScope"
-	// ContextMigration is the from and to of an Operation that migrates its component.
+	// ContextMigration is the from and to of an Operation that migrates its component, and the part of it that it migrates.
 	ContextMigration = "migration"
 	// ContextRemoval is what goes with the Tenant, Project, addon or Application an Operation removes.
 	ContextRemoval = "removal"

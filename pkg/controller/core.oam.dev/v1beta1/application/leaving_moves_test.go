@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // moves has placement take component off from, to to, at a minute, once the Application's workflow has succeeded. What it was
@@ -78,6 +79,28 @@ func TestAComponentThatIsMovedWaitsForItsOperation(t *testing.T) {
 	require.Empty(t, e.pass())
 	require.Empty(t, e.leaving())
 	require.True(t, e.frees(at("db", "us")))
+}
+
+func TestACompositionThatIsMovedWaitsForItsOperation(t *testing.T) {
+	db := []common.ApplicationComponent{of("db", "postgres")}
+	e := newEstate(t).rev("shop-v1", db).with(hookFor("backup", "postgres")).composed([3]string{"db", "shop-v1", "us"}, [3]string{"db", "shop-v1", "eu"})
+	us := e.trackers.Root.Spec.Compositions[0]
+	e.pass()
+	require.Empty(t, e.leaving(), "nothing moves")
+
+	e.moves("db", "us", "eu", 1)
+	for range 2 {
+		e.pass()
+		require.Equal(t, []string{"db postgres us/prod shop-v1 Waiting"}, e.leaving())
+		require.Len(t, operationsIn(t, e.cli), 1)
+		require.False(t, e.frees(resourcetracker.CompositionResource(us)))
+	}
+
+	e.created(2)
+	e.goes(v2alpha1.OperationPhaseSucceeded, 3)
+	e.pass()
+	require.Empty(t, e.leaving())
+	require.True(t, e.frees(resourcetracker.CompositionResource(us)))
 }
 
 func TestAMoveIsAskedAboutOnceItIsStored(t *testing.T) {

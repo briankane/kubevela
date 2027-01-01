@@ -238,7 +238,8 @@ type RuntimeParams struct {
 	FieldLabel           string
 	// Placements is there in a step of an Application only.
 	Placements Placements
-	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeTarget and Access are there in a step of an Operation only.
+	// DispatchOperations, ControlWorkflow, WriteStatus, MigrateComponent, RemoveTarget, UpgradeTarget and Access are there in
+	// a step of an Operation only.
 	DispatchOperations DispatchOperations
 	ControlWorkflow    ControlWorkflow
 	WriteStatus        WriteStatus
@@ -360,8 +361,8 @@ func WithRuntimeParams(parent context.Context, params RuntimeParams) context.Con
 	ctx = WithControlWorkflow(WithDispatchOperations(ctx, params.DispatchOperations), params.ControlWorkflow)
 	ctx = WithMigrateComponent(WithWriteStatus(ctx, params.WriteStatus), params.MigrateComponent)
 	ctx = context.WithValue(ctx, accessKey, params.Access)
-	ctx = WithClusterRollout(ctx, params.ClusterRollout)
-	return WithUpgradeTarget(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeTarget)
+	ctx = WithUpgradeTarget(WithRemoveTarget(ctx, params.RemoveTarget), params.UpgradeTarget)
+	return WithClusterRollout(ctx, params.ClusterRollout)
 }
 
 // WithMigrateComponent returns a copy of parent whose steps migrate the Operation's component with migrate.

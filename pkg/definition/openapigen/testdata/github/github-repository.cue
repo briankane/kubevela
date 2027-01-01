@@ -245,7 +245,15 @@ template: {
 		changes: !context.observeOnly
 		#get: repos.#ReposGet & {client: _client, path: {owner: _id.owner, repo: _id.repo}}
 		#create: repos.#ReposCreateInOrg & {client: _client, path: org: parameter.org, body: _createBody}
-		#update: repos.#ReposUpdate & {client: _client, path: {owner: _id.owner, repo: _id.repo}, body: _desired}
+
+		// An update addresses the object by its record, or before it has
+		// one by what the server returned for it.
+		live: _
+		_target: [for i in _recorded {i}, {
+			owner: live.owner.login
+			repo:  live.name
+		}][0]
+		#update: repos.#ReposUpdate & {client: _client, path: {owner: _target.owner, repo: _target.repo}, body: _desired}
 
 		state: _
 		id: {

@@ -132,11 +132,13 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	specUnchanged := false
 	storedTemplate := ""
 	restrictAnnotationUnchanged := false
+	validateCtx := ctx
 	if req.Operation == admissionv1.Update {
 		stored := &v1beta1.WorkflowStepDefinition{}
 		if err := h.Decoder.DecodeRaw(req.OldObject, stored); err == nil {
 			storedTemplate = webhookutils.CUETemplateOf(stored.Spec.Schematic)
 			specUnchanged = apiequality.Semantic.DeepEqual(obj.Spec, stored.Spec)
+			validateCtx = webhookutils.WithStoredTemplate(ctx, stored.Spec.Schematic, obj.Spec.Schematic, &warnings)
 			restrictAnnotationUnchanged = obj.Annotations[oam.AnnotationRestrictNamespaces] == stored.Annotations[oam.AnnotationRestrictNamespaces]
 		}
 	}
@@ -177,7 +179,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			if resp, denied := refuse(err.Error()); denied {
 				return resp
 			}
-		} else if err := webhookutils.ValidateWorkflowStepCuexTemplate(ctx, cueTemplate); err != nil {
+		} else if err := webhookutils.ValidateWorkflowStepCuexTemplate(validateCtx, cueTemplate); err != nil {
 			logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 			if resp, denied := refuse(err.Error()); denied {
 				return resp

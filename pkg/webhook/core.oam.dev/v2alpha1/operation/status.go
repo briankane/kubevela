@@ -291,7 +291,11 @@ func (v *Validator) ledToBy(ctx context.Context, ns string, op *v2alpha1.Operati
 			return "", err
 		}
 		if m := parent.Spec.Migration; m != nil && links.Person(m.ChangedBy) == links.Person(who) {
-			return fmt.Sprintf("operation %s is part of %s, which migrates the component because %s changed its type, so somebody else must approve it", op.Name, parent.Name, who), nil
+			why := "the component because " + who + " changed its type"
+			if m.Part != "" {
+				why = m.Part + " because " + who + " changed the component it is in"
+			}
+			return fmt.Sprintf("operation %s is part of %s, which migrates %s, so somebody else must approve it", op.Name, parent.Name, why), nil
 		}
 		at = parent
 	}

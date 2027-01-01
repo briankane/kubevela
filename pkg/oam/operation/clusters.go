@@ -94,7 +94,7 @@ func Placements(ctx context.Context, cli client.Client, app *v1beta1.Application
 		}
 		// A composition has no resource of its own, only an entry whose path is the component's name.
 		for _, e := range rt.Spec.Compositions {
-			if e.Orphan || (component != "" && e.Path != component) {
+			if e.Orphan || e.Retired != "" || (component != "" && e.Path != component) {
 				continue
 			}
 			at(e.Cluster, e.Namespace)

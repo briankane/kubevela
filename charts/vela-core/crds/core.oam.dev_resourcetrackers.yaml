@@ -60,6 +60,44 @@ spec:
               applicationGeneration:
                 format: int64
                 type: integer
+              compositionDefinitions:
+                description: |-
+                  CompositionDefinitions are the definitions composition runs use, each
+                  kept once, so a run goes on with the one its Application revision took
+                  when the definition is republished.
+                items:
+                  description: CompositionDefinition is a copy of a definition composition
+                    runs used.
+                  properties:
+                    appRevision:
+                      description: |-
+                        Types are the types AppRevision took this copy for, so every placement
+                        of that revision runs the same one.
+                      type: string
+                    composition:
+                      type: boolean
+                    customStatus:
+                      type: string
+                    definition:
+                      description: Definition is where it was read from, namespace/name.
+                      type: string
+                    healthPolicy:
+                      type: string
+                    revision:
+                      description: Revision is a hash of what the engine runs of it.
+                      type: string
+                    template:
+                      type: string
+                    types:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - definition
+                  - revision
+                  - template
+                  type: object
+                type: array
               compositions:
                 description: |-
                   Compositions is what each composition run keeps between reconciles:
@@ -77,6 +115,24 @@ spec:
                         entry. Once that revision's workflow has finished, a root entry from
                         an earlier one is a placement the topology no longer names.
                       type: string
+                    asks:
+                      description: |-
+                        Asks are the placements asking for a hub-only part, each with the
+                        inputs it asks with; the part changes only once they all agree, and
+                        goes with the last of them.
+                      items:
+                        description: CompositionAsk is one placement asking for a
+                          hub-only part.
+                        properties:
+                          cluster:
+                            type: string
+                          inputHash:
+                            type: string
+                        required:
+                        - cluster
+                        - inputHash
+                        type: object
+                      type: array
                     children:
                       description: Children are the inner parts, in the order they
                         were made.
@@ -84,6 +140,11 @@ spec:
                         description: CompositionChild is an inner part a composition
                           asked for.
                         properties:
+                          hubOnly:
+                            description: |-
+                              HubOnly is whether the part runs once at the hub, shared by every
+                              placement of this composition, rather than in this one.
+                            type: boolean
                           name:
                             type: string
                           outputs:
@@ -134,8 +195,11 @@ spec:
                       type: string
                     definition:
                       description: |-
-                        Definition is where Type was read from, namespace/name, so #delete
-                        runs the definition that made the entry.
+                        Definition is where Type was read from, namespace/name, and
+                        DefinitionRevision which copy of it, so #delete runs the definition
+                        that made the entry.
+                      type: string
+                    definitionRevision:
                       type: string
                     deleteFailingSince:
                       description: |-
@@ -227,6 +291,34 @@ spec:
                       description: Message is the status rules' message, or why the
                         run is waiting.
                       type: string
+                    migrating:
+                      description: |-
+                        Migrating is the migration of this part to another type, for as long as
+                        that holds it. Type says how far it is: To once the part is of that.
+                      properties:
+                        from:
+                          description: From and To are the types, without a version.
+                          type: string
+                        operation:
+                          description: Operation is the name of the one that migrates
+                            it.
+                          type: string
+                        revision:
+                          description: Revision is the ApplicationRevision that had
+                            it as From.
+                          type: string
+                        since:
+                          description: Since is when the change was first seen.
+                          format: date-time
+                          type: string
+                        to:
+                          type: string
+                      required:
+                      - from
+                      - operation
+                      - since
+                      - to
+                      type: object
                     namespace:
                       description: Namespace is the placement's namespace.
                       type: string
@@ -299,6 +391,11 @@ spec:
                         Path names the run: the component's name, then each inner part's
                         name, joined by "/".
                       type: string
+                    placementsHash:
+                      description: |-
+                        PlacementsHash is the hash of context.placements as the part's last
+                        #apply read it, so a change in another placement runs #apply again.
+                      type: string
                     properties:
                       description: 'Properties are the inputs #apply last ran with,
                         for #delete.'
@@ -338,6 +435,17 @@ spec:
                         - kind
                         type: object
                       type: array
+                    replaced:
+                      description: |-
+                        Replaced is whether Retired is the type this part itself had, rather
+                        than the type of the component it is in.
+                      type: boolean
+                    retired:
+                      description: |-
+                        Retired is the type the component had, without a version, once it was
+                        migrated from that to another composition. The entry and its parts are
+                        kept beside those of the new type until their #delete has run.
+                      type: string
                     secrets:
                       description: |-
                         Secrets are the Secrets #WriteSecret wrote for the run, in its

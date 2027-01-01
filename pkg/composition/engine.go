@@ -90,6 +90,14 @@ type Definitions interface {
 	Get(ctx context.Context, typ string) (*Definition, error)
 }
 
+// KeptDefinitions are Definitions that keep each copy a run used, so #delete
+// runs the one that made the entry after the definition is republished.
+type KeptDefinitions interface {
+	// Kept returns the copy of definition (namespace/name) at revision, or
+	// nil when none is kept.
+	Kept(definition, revision string) *Definition
+}
+
 // App is the Application the compositions run for.
 type App struct {
 	Name, Namespace string
@@ -141,6 +149,15 @@ type Store interface {
 	List() []v1beta1.CompositionEntry
 	Save(ctx context.Context, entry *v1beta1.CompositionEntry) error
 	Remove(ctx context.Context, path, cluster string) error
+
+	// Retired are the entries of types that components had, which Get and
+	// List leave out. Save keeps one under the type it is retired as.
+	Retired() []v1beta1.CompositionEntry
+	// Retire has the entries of component in cluster that are retired as
+	// from, and its parts', be retired as to; "" is for the current ones.
+	Retire(ctx context.Context, component, cluster, from, to string) error
+	// Drop removes entry, retired or not.
+	Drop(ctx context.Context, entry *v1beta1.CompositionEntry) error
 }
 
 // Engine runs one Application's compositions.
@@ -165,6 +182,19 @@ type Engine struct {
 	// Unsaved keeps records Store refused until the next reconcile; nil
 	// keeps none.
 	Unsaved *UnsavedRecords
+	// Retires reports whether a component that was of type was and is typ now
+	// is another composition: what it was is then kept beside what it is until
+	// PruneRetired deletes it. Neither type has a version. Where it is nil,
+	// the new type takes over what the old one had.
+	Retires func(ctx context.Context, was, typ string) (bool, error)
+	// SameType reports whether types a and b, which differ in more than their
+	// version, are one definition all the same. Where it is nil, they are not.
+	// A part keeps the type it was made as: what its composition then has under
+	// its name as another is not applied.
+	SameType func(ctx context.Context, a, b string) (bool, error)
+	// Migrations take a part to the type its composition now has it as. Where
+	// it is nil, or has no way there, the part stays as it is.
+	Migrations Migrations
 	// RunScope, when set, is given the context of every #apply, #read and
 	// #delete with the definition it runs, so the calls it makes are
 	// checked against what that definition may use.
@@ -321,6 +351,8 @@ type Part struct {
 	Healthy, Failed bool
 	Message         string
 	Outputs         map[string]any
+	// Migrating is the migration that holds the part, or nil.
+	Migrating *v1beta1.CompositionMigration
 }
 
 func (e *Engine) now() time.Time {
@@ -351,6 +383,11 @@ func (e *Engine) recheck() time.Duration {
 func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
 	p.Cluster = Cluster(p.Cluster)
 	e.sensitiveValues()
+	if waits, err := e.retire(ctx, name, typ, p.Cluster); err != nil {
+		return nil, err
+	} else if waits != "" {
+		return &Result{Message: waits, Next: e.recheck()}, nil
+	}
 	n, err := e.reconcile(ctx, name, typ, properties, nil, p)
 	if err != nil {
 		return nil, err
@@ -374,24 +411,43 @@ type nodeResult struct {
 	Next                     time.Duration
 	Conflicts                []Conflict
 	DriftHolds               []DriftHold
+	// Migrating is whether a migration holds the part, or one in it.
+	Migrating bool
 }
 
 func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
 	if depth := strings.Count(path, "/") + 1; depth > MaxDepth {
 		return &nodeResult{Errs: []string{fmt.Sprintf("%s: compositions nest at most %d deep", path, MaxDepth)}, Next: e.recheck()}, nil
 	}
+	entry := e.Store.Get(path, p.Cluster)
+	if out, now, err := e.migrate(ctx, entry, path, typ, properties, outputs, p); err != nil || out != nil {
+		return out, err
+	} else {
+		entry = now
+	}
+	return e.reconcileAs(ctx, entry, path, typ, properties, outputs, p)
+}
+
+// reconcileAs is reconcile for the part that is entry, or has none, as typ.
+func (e *Engine) reconcileAs(ctx context.Context, entry *v1beta1.CompositionEntry, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
+	if entry != nil {
+		if other, err := e.retypes(ctx, entry, typ); err != nil {
+			return nil, err
+		} else if other {
+			return e.holdType(ctx, entry, typ, outputs, p)
+		}
+	}
 	def, err := e.Definitions.Get(ctx, typ)
 	if err != nil {
 		return &nodeResult{Errs: []string{err.Error()}, Message: err.Error(), Next: e.recheck()}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 	}
-	entry := e.Store.Get(path, p.Cluster)
 	if entry == nil {
 		entry = &v1beta1.CompositionEntry{Path: path, Cluster: p.Cluster}
 	}
 	if err := e.restoreUnsaved(ctx, entry); err != nil {
 		return nil, err
 	}
-	entry.Namespace, entry.Type, entry.Definition = p.Namespace, typ, def.Namespace+"/"+def.Name
+	entry.Namespace, entry.Type, entry.Definition, entry.DefinitionRevision = p.Namespace, typ, def.Namespace+"/"+def.Name, def.Revision
 	entry.Orphan = e.Drift.orphans()
 	hash, err := inputHash(def.Revision, properties, p)
 	if err != nil {
@@ -423,11 +479,20 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	// waited is whether that #apply waited itself, as on an operation it
 	// started: there is nothing for #read to find yet.
 	waited := false
-	if entry.InputHash != hash || !entry.Settled {
+	// A template reading context.placements runs #apply again when what it
+	// read there changed.
+	placements := e.placementsFor(def, entry.Path)
+	placementsHash := ""
+	if placements != nil {
+		placementsHash = hashOf(placements)
+	}
+	if entry.InputHash != hash || !entry.Settled || entry.PlacementsHash != placementsHash {
 		if err := e.keepCreateKey(ctx, entry, def); err != nil {
 			return nil, err
 		}
 		r := newRun(e, entry, p)
+		r.placements = placements
+		entry.PlacementsHash = placementsHash
 		adopt := e.Drift.adopting(entry)
 		v, runErr := e.run(ctx, r, def, "#apply", properties, entry)
 		if err := r.err; err != nil {
@@ -454,9 +519,14 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		}
 		waiting := r.waiting
 		waited = waiting
+		var migrating []string
 		out.Conflicts = r.conflicts
 		for _, c := range r.children {
 			waiting = waiting || !r.results[c.Name].Settled
+			if res := r.results[c.Name]; res.Migrating {
+				out.Migrating = true
+				migrating = append(migrating, c.Name+": "+res.Message)
+			}
 			out.Conflicts = append(out.Conflicts, r.results[c.Name].Conflicts...)
 			out.DriftHolds = append(out.DriftHolds, r.results[c.Name].DriftHolds...)
 		}
@@ -483,6 +553,9 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 		case waiting:
 			entry.Settled = false
 			base = r.waitMessage
+			if base == "" {
+				base = strings.Join(migrating, "; ")
+			}
 			if base == "" {
 				base = "waiting for " + strings.Join(unsettled(r), ", ")
 			}
@@ -521,19 +594,31 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	} else {
 		children = map[string]*nodeResult{}
 		moved := false
+		var err error
 		for _, c := range entry.Children {
-			child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
-			if child == nil {
+			child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
+			if child == nil && !c.HubOnly {
 				continue
 			}
-			res, err := e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
+			// A migration applies the part with what #apply asks for it with now.
+			if moved, err = e.moves(ctx, child, c.Type); err != nil {
+				return nil, err
+			} else if moved {
+				break
+			}
+			var res *nodeResult
+			if c.HubOnly {
+				res, err = e.rereadHub(ctx, entry.Path+"/"+c.Name, c)
+			} else {
+				res, err = e.reconcile(ctx, child.Path, c.Type, mapOf(child.Properties), c.Outputs, p)
+			}
 			if err != nil {
 				return nil, err
 			}
 			// A part whose outputs differ from what #apply last passed on, as
 			// one made again does, is read by the parts after it and by this
 			// part's outputs: #apply runs before a sibling runs on the old ones.
-			if res.Settled && c.OutputsHash != hashOf(res.Outputs) {
+			if res == nil || res.Settled && c.OutputsHash != hashOf(res.Outputs) {
 				moved = true
 				break
 			}
@@ -663,6 +748,7 @@ func (e *Engine) observe(ctx context.Context, entry *v1beta1.CompositionEntry, d
 	}
 	if due {
 		r := newRun(e, entry, p)
+		r.placements = e.placementsFor(def, entry.Path)
 		v, runErr := e.run(ctx, r, def, "#read", properties, entry)
 		if r.err != nil {
 			return false, false, "", 0, r.err
@@ -843,7 +929,7 @@ func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEn
 			continue
 		}
 		res := &DeleteResult{}
-		if err := e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res); err != nil {
+		if err := e.deleteChild(ctx, entry, c, res); err != nil {
 			return nil, "", err
 		}
 		if len(res.Held) > 0 {
@@ -867,12 +953,12 @@ func (e *Engine) RecordedParts(path, cluster string) []Part {
 func (e *Engine) parts(entry *v1beta1.CompositionEntry) []Part {
 	var parts []Part
 	for _, c := range entry.Children {
-		child := e.Store.Get(entry.Path+"/"+c.Name, entry.Cluster)
+		child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
 		if child == nil {
 			continue
 		}
 		parts = append(parts, Part{Path: child.Path, Type: child.Type, Healthy: child.Healthy, Failed: child.Failed,
-			Message: child.Message, Outputs: mapOf(child.Outputs)})
+			Message: child.Message, Outputs: mapOf(child.Outputs), Migrating: child.Migrating})
 		parts = append(parts, e.parts(child)...)
 	}
 	return parts

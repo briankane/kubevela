@@ -58,14 +58,17 @@ func CheckApprover(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, l
 	if who == "" {
 		return fmt.Errorf("nobody can be named for %s, so its approval does not count: assume the role again", request.By)
 	}
-	changedBy := ""
+	changedBy, changed := "", "migrates the component whose type was changed by"
 	if op.Spec.Migration != nil {
 		changedBy = op.Spec.Migration.ChangedBy
+		if op.Spec.Migration.Part != "" {
+			changed = "migrates a part of the component that was last changed by"
+		}
 	}
 	same := func(name string) bool { return name != "" && links.Person(name) == links.Person(who) }
 	for _, did := range []struct{ what, user, person string }{
 		{"was created by", op.Spec.Invoker.User, op.Spec.Invoker.Person},
-		{"migrates the component whose type was changed by", changedBy, ""},
+		{changed, changedBy, ""},
 		{"was restarted by", a.RestartedBy, ""},
 	} {
 		if did.user == "" {

@@ -442,8 +442,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		edit(p, webKey, func() { p.Spec.Reads = nil })
 	})
 
-	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {
-		applyFile("testdata/touch.yaml")
+	It("checks a project's own step's calls as the project, saved and run, and gives it the tenant and project", func() {
 		touch := func(name string) *v1beta1.Application {
 			a := app(webNS, name, "e2e-db")
 			props, _ := json.Marshal(map[string]string{"name": name + "-out"})
@@ -451,21 +450,22 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				Name: "touch", Type: "e2e-touch", Properties: &runtime.RawExtension{Raw: props}}}}}
 			return a
 		}
-		refused := touch("touch-refused")
-		Expect(hub.Create(ctx, refused)).Should(Succeed())
-		Eventually(func(g Gomega) string {
-			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(refused), refused)).Should(Succeed())
-			b, _ := json.Marshal(refused.Status.Workflow)
-			return string(b)
-		}, 2*time.Minute).Should(ContainSubstring("may not call vela/kube.#Apply"))
-		Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "touch-refused-out"}, &corev1.ConfigMap{})).ShouldNot(Succeed())
+		mayApply := func() bool {
+			return allowed(web, webNS, access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
+		}
 
+		By("the definition is refused when saved, while the project may not make its calls")
+		Expect(mayApply()).Should(BeFalse())
+		for _, def := range readFile("testdata/touch.yaml") {
+			Expect(hub.Create(ctx, def)).Should(MatchError(ContainSubstring("project e2e-pay/web may not use vela/kube.#Apply")))
+		}
+
+		By("granted the calls, it is saved and runs")
 		write := "vela:packages:" + roles.PackageRoleSegment("vela/kube") + ":write"
 		p := &v1alpha1.Project{}
 		edit(p, webKey, func() { p.Spec.Grants = append(p.Spec.Grants, write) })
-		Eventually(func() bool {
-			return allowed(web, webNS, access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
-		}, time.Minute).Should(BeTrue())
+		Eventually(mayApply, time.Minute).Should(BeTrue())
+		applyFile("testdata/touch.yaml")
 		Expect(hub.Create(ctx, touch("touch"))).Should(Succeed())
 		Eventually(func(g Gomega) map[string]string {
 			cm := &corev1.ConfigMap{}
@@ -473,7 +473,17 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return cm.Data
 		}, 2*time.Minute).Should(Equal(map[string]string{"by": "e2e-touch", "tenant": "e2e-pay", "project": "web"}), "a step renders with the tenant and the project too")
 
-		edit(p, webKey, func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
+		By("the grant withdrawn, the saved definition is refused when it runs")
+		edit(p, webKey, func() { p.Spec.Grants = slices.DeleteFunc(p.Spec.Grants, func(g string) bool { return g == write }) })
+		Eventually(mayApply, time.Minute).Should(BeFalse())
+		refused := touch("touch-refused")
+		Expect(hub.Create(ctx, refused)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(refused), refused)).Should(Succeed())
+			b, _ := json.Marshal(refused.Status.Workflow)
+			return string(b)
+		}, 2*time.Minute).Should(ContainSubstring("may not call vela/kube.#Apply"))
+		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "touch-refused-out"}, &corev1.ConfigMap{}))).Should(BeTrue())
 	})
 
 	It("serves what the project may use, and renders as the project (KEP-2.38)", func() {
