@@ -1695,6 +1695,48 @@ type ComponentMigrationStatus struct {
 
 The annotation `app.oam.dev/component-type-changed-by` holds a JSON object of component name to the person who last changed that component's type. The Application's mutating webhook writes it, over whatever the request says of it.
 
+For a [part of a composition](README.md#a-part-inside-a-composition), `spec.migration` has a `part` and the same kind of annotation, `app.oam.dev/component-changed-by`, names whoever last changed each component in any way. How far a part has got is in its entry in the root ResourceTracker:
+
+```go
+// apis/core.oam.dev/v2alpha1/operation_types.go
+// OperationMove is the change of a Component, or of a part of one, from one type to another.
+type OperationMove struct {
+	// Part is the path of the part that changes, as in shop/store, where the Component is a composition. It is empty where the
+	// Component itself does.
+	// +optional
+	Part string `json:"part,omitempty"`
+	// From is the type the Component had.
+	// +kubebuilder:validation:MinLength=1
+	From string `json:"from"`
+	// To is the type it changes to.
+	// +kubebuilder:validation:MinLength=1
+	To string `json:"to"`
+	// Revision is the ApplicationRevision that had it as From.
+	// +kubebuilder:validation:MinLength=1
+	Revision string `json:"revision"`
+	// ChangedBy is who changed it, who may not approve the Operation. It is empty where nobody is on record.
+	// +optional
+	ChangedBy string `json:"changedBy,omitempty"`
+}
+```
+
+```go
+// apis/core.oam.dev/v1beta1/resourcetracker_types.go
+// CompositionMigration is a part's change from one type to another, which an
+// Operation carries out.
+type CompositionMigration struct {
+	// From and To are the types, without a version.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Operation is the name of the one that migrates it.
+	Operation string `json:"operation"`
+	// Revision is the ApplicationRevision that had it as From.
+	Revision string `json:"revision,omitempty"`
+	// Since is when the change was first seen.
+	Since metav1.Time `json:"since"`
+}
+```
+
 ### WorkflowStepDefinition and steps
 
 A definition says that its step is safe to run again. Upstream has no such field:

@@ -1,6 +1,6 @@
 # KEP-2.15 in VelaUX
 
-The server's routes and bodies, and the rules the screens go by. [What each screen shows](README.md#addendum-the-screens) is in the KEP, with pictures. The code is VelaUX's prototype, at `d8204951` of `feat/cluster-operations`.
+The server's routes and bodies, and the rules the screens go by. [What each screen shows](README.md#addendum-the-screens) is in the KEP, with pictures. The code is VelaUX's prototype, at `5cf510a7d` of `feat/cluster-operations`.
 
 - [How a request is made](#how-a-request-is-made)
 - [Routes](#routes)
@@ -1696,8 +1696,8 @@ const moveStep = 'migrate-component';
 // changeSteps are the types of the steps that make the change a hook is for, which goes ahead when the run is skipped.
 const changeSteps = [removeStep, upgradeStep, moveStep];
 
-// targetName is what people call what op runs on.
-export const targetName = (op: Operation) => op.targetAlias || op.spec.target?.name || '';
+// targetName is what people call what op runs on, or the part of it that op migrates.
+export const targetName = (op: Operation) => op.spec.migration?.part || op.targetAlias || op.spec.target?.name || '';
 
 const reached = (phase?: string) => !!phase && phase !== 'pending' && phase !== 'skipped';
 

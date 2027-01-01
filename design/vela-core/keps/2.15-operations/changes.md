@@ -856,10 +856,7 @@ func (h *ValidatingHandler) validateTypeChanges(ctx context.Context, app, was *v
   - The garbage collection runs the old type's `#delete` for them, once the rollout is over and the new type is up. Objects, records and Secrets the new type has too are left alone. With `leftovers: Keep` it lets go of them.
   - `PlanRetired` works out the same for a preview, once every placement of the new type is planned.
   - One whose `#delete` fails is kept and tried again. The Application's deletion waits for it as for any other.
-- **A part that changes type under the same name is held** by the composition engine, in `reconcile` and, for a part that runs once at the hub, in `askHub`:
-  - Names are compared without their version, and a definition that replaces another is the same one. A part with no records, objects, parts, Secrets or outputs, and that never settled, has made nothing and isn't held.
-  - It goes on being reconciled as the type its entry has, with the properties it last ran with. The entry is saved as unhealthy with the reason, and keeps its outputs. Where its definition has been removed, the message says that as well.
-  - A hub-only part that the component's new type has as another type is replaced instead. The clusters wait for each other, then its entry is given `retired` as the rest of the old type's are, and the new one is made.
+- **A hub-only part that the component's new type has as another type** is replaced with the component, and not migrated on its own. The clusters wait for each other, then its entry is given `retired` as the rest of the old type's are, and the new one is made.
 - **A composition in a cluster that no longer exists** has its entries dropped as placement moves it, and what they record outside the cluster is reported in `CompositionOrphaned`, with the reason `ClusterGone`.
 - **What the old type leaves**, with `leftovers: Keep`, is let go of by the garbage collection and not deleted:
 
@@ -949,9 +946,9 @@ func Migrations(ctx context.Context, cli client.Reader) ([]*v2alpha1.OperationTe
 	return out, nil
 }
 
-// NewMigration is the Operation, called name, that migrates app's component in cluster through move with tmpl.
+// NewMigration is the Operation, called name, that migrates app's component, or the part of it that move names, in cluster
+// through move with tmpl.
 func NewMigration(app *v1beta1.Application, name, component, cluster string, move v2alpha1.OperationMove, tmpl *v2alpha1.OperationTemplate) *v2alpha1.Operation {
-	move.ChangedBy = TypeChangedBy(app, component)
 	return &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: name,
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},
@@ -988,36 +985,705 @@ func MigrationOf(op *v2alpha1.Operation, app *v1beta1.Application) bool {
 
 // TypeChangedBy is who last changed the type of component in app, or "" where nobody is on record.
 func TypeChangedBy(app *v1beta1.Application, component string) string {
-	return typeChanges(app)[component]
+	return changes(app, oam.AnnotationComponentTypeChangedBy)[component]
+}
+
+// ChangedBy is who last changed component in app in any way, or "" where nobody is on record.
+func ChangedBy(app *v1beta1.Application, component string) string {
+	return changes(app, oam.AnnotationComponentChangedBy)[component]
 }
 
 // RecordTypeChanges has app, which who updates from was, say who last changed the type of each component: who, for those
 // whose type differs or that were not there, and whoever was already on record for the others. Whatever app says of it
 // itself counts for nothing. It reports whether it changed app.
 func RecordTypeChanges(was, app *v1beta1.Application, who string) bool {
-	types := map[string]string{}
+	return recordChanges(was, app, who, oam.AnnotationComponentTypeChangedBy, func(a, b common.ApplicationComponent) bool {
+		typ, _, _ := strings.Cut(a.Type, "@")
+		return SameType(typ, b.Type)
+	})
+}
+
+// RecordChanges is RecordTypeChanges for any change of a component.
+func RecordChanges(was, app *v1beta1.Application, who string) bool {
+	return recordChanges(was, app, who, oam.AnnotationComponentChangedBy, SameComponent)
+}
+
+// SameComponent reports whether a and b say the same of a component, however its properties are written.
+func SameComponent(a, b common.ApplicationComponent) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	var of, is any
+	return errX == nil && errY == nil && json.Unmarshal(x, &of) == nil && json.Unmarshal(y, &is) == nil && equality.Semantic.DeepEqual(of, is)
+}
+
+func recordChanges(was, app *v1beta1.Application, who, annotation string, same func(a, b common.ApplicationComponent) bool) bool {
+	had := map[string]common.ApplicationComponent{}
 	for _, c := range was.Spec.Components {
-		types[c.Name], _, _ = strings.Cut(c.Type, "@")
+		had[c.Name] = c
 	}
-	on, by := typeChanges(was), map[string]string{}
+	on, by := changes(was, annotation), map[string]string{}
 	for _, c := range app.Spec.Components {
-		if typ, there := types[c.Name]; !there || !SameType(typ, c.Type) {
+		if old, there := had[c.Name]; !there || !same(old, c) {
 			by[c.Name] = who
 		} else if on[c.Name] != "" {
 			by[c.Name] = on[c.Name]
 		}
 	}
-	is, has := app.Annotations[oam.AnnotationComponentTypeChangedBy]
+	is, has := app.Annotations[annotation]
 	if len(by) == 0 {
-		delete(app.Annotations, oam.AnnotationComponentTypeChangedBy)
+		delete(app.Annotations, annotation)
 		return has
 	}
 	record, err := json.Marshal(by)
 	if err != nil || has && is == string(record) {
 		return false
 	}
-	metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationComponentTypeChangedBy, string(record))
+	metav1.SetMetaDataAnnotation(&app.ObjectMeta, annotation, string(record))
 	return true
+}
+```
+
+### A part inside a composition
+
+Two sides meet at an interface, so that `pkg/composition` knows nothing of Operations:
+
+| Side | Knows | Code |
+|---|---|---|
+| The engine | that a part's type changed, what it was, and who reads it | `pkg/composition/migrate.go`, `retyped.go` |
+| The Application's controller | templates, Operations and who changed what | `part_migration.go`, on the same `migrations` a component uses |
+
+```go
+// pkg/composition/migrate.go
+// Move is a part that changes type, at one placement.
+type Move struct {
+	Path, Cluster string
+	v1beta1.CompositionMigration
+}
+
+// Stand is how far a Move has got.
+type Stand struct {
+	// Done is whether the part may be the new type from here on.
+	Done bool
+	// Apply is whether the part is to be applied as the new type now, for the
+	// migration to go on with.
+	Apply bool
+	// Message is what a part that is not Done waits for.
+	Message string
+}
+
+// Migrations take parts from one type to another.
+type Migrations interface {
+	// Plan completes m, which gives the part, its types and when the change
+	// was seen, or reports that nothing migrates it.
+	Plan(ctx context.Context, m *Move) (bool, error)
+	// Stand starts m where it has yet to be, and says how far it is.
+	Stand(ctx context.Context, m Move) (*Stand, error)
+	// Tell says how the part is as the new type, or why it can't be applied.
+	Tell(ctx context.Context, m Move, healthy bool, message string) error
+	// End has m, which is no longer wanted, end. It says what is still to
+	// end, or "" once it is over.
+	End(ctx context.Context, m Move) (string, error)
+}
+
+// migrate carries on the part at path's change to typ, if it is in one. It
+// returns what the part is as while that holds it, or else nil and its entry,
+// for it to be reconciled as typ.
+func (e *Engine) migrate(ctx context.Context, entry *v1beta1.CompositionEntry, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, *v1beta1.CompositionEntry, error) {
+	if e.Migrations == nil || !strings.Contains(path, "/") {
+		return nil, entry, nil
+	}
+	if entry == nil {
+		var err error
+		if entry, err = e.resume(ctx, path, typ, p); err != nil || entry == nil {
+			return nil, nil, err
+		}
+	}
+	if entry.Migrating != nil {
+		out, now, err := e.abandonMove(ctx, entry, typ)
+		if out != nil || now == nil || err != nil {
+			return out, now, err
+		}
+		entry = now
+	}
+	if entry.Migrating == nil {
+		if other, err := e.retypes(ctx, entry, typ); err != nil || !other {
+			return nil, entry, err
+		}
+		if was, err := e.replacedAs(ctx, path, p.Cluster, typ); err != nil {
+			return nil, nil, err
+		} else if was != nil {
+			entry, err = e.goBack(ctx, entry, was)
+			return nil, entry, err
+		}
+		m, err := e.planMove(ctx, entry, typ)
+		if err != nil {
+			out, err := e.stay(ctx, entry, fmt.Sprintf("can't change from %s to %s: %s", withoutVersion(entry.Type), withoutVersion(typ), err))
+			return out, nil, err
+		}
+		if m == nil {
+			out, err := e.holdType(ctx, entry, typ, outputs, p)
+			return out, nil, err
+		}
+		entry.Migrating = m
+		if err := e.Store.Save(ctx, entry); err != nil {
+			return nil, nil, err
+		}
+	}
+	move := moveOf(entry)
+	stand, err := e.Migrations.Stand(ctx, move)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !stand.Done && !stand.Apply {
+		out, err := e.stay(ctx, entry, stand.Message)
+		return out, nil, err
+	}
+	if !switched(entry) {
+		if entry, err = e.replace(ctx, entry, p); err != nil {
+			return nil, nil, err
+		}
+	}
+	if stand.Done {
+		entry.Migrating = nil
+		return nil, entry, e.Store.Save(ctx, entry)
+	}
+	out, err := e.reconcileAs(ctx, entry, path, typ, properties, outputs, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	healthy, message := out.Settled && out.Healthy, out.Message
+	switch {
+	case len(out.Errs) > 0:
+		healthy, message = false, strings.Join(out.Errs, "; ")
+	case healthy:
+		message = ""
+	}
+	if err := e.Migrations.Tell(ctx, move, healthy, message); err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case healthy:
+		message = stand.Message
+	case message == "":
+		message = fmt.Sprintf("is applied as %s, which is not healthy yet", move.To)
+	default:
+		message = fmt.Sprintf("is applied as %s, which is not healthy yet: %s", move.To, message)
+	}
+	next := out.Next
+	if out, err = e.stay(ctx, e.Store.Get(path, p.Cluster), message); err != nil {
+		return nil, nil, err
+	}
+	out.Next = soonest(next, out.Next)
+	return out, nil, nil
+}
+
+// abandonMove ends the migration of entry where its composition no longer wants
+// it to get to typ. It returns what the part is as while that holds it, or else
+// its entry: migrating still where that is wanted, and not where it isn't.
+func (e *Engine) abandonMove(ctx context.Context, entry *v1beta1.CompositionEntry, typ string) (*nodeResult, *v1beta1.CompositionEntry, error) {
+	if wanted, err := e.sameType(ctx, entry.Migrating.To, typ); err != nil || wanted {
+		return nil, entry, err
+	}
+	if waits, err := e.Migrations.End(ctx, moveOf(entry)); err != nil {
+		return nil, nil, err
+	} else if waits != "" {
+		out, err := e.stay(ctx, entry, waits)
+		return out, nil, err
+	}
+	if switched(entry) {
+		if back, err := e.sameType(ctx, entry.Migrating.From, typ); err != nil {
+			return nil, nil, err
+		} else if !back {
+			out, err := e.stay(ctx, entry, fmt.Sprintf("was half way from %s to %s when it was changed to %s. Go back to either and let that finish first",
+				entry.Migrating.From, entry.Migrating.To, withoutVersion(typ)))
+			return out, nil, err
+		}
+	}
+	entry.Migrating = nil
+	return nil, entry, e.Store.Save(ctx, entry)
+}
+
+// stay leaves entry as it is, for the reason given. It is not settled, so what
+// reads it stays as it is too.
+func (e *Engine) stay(ctx context.Context, entry *v1beta1.CompositionEntry, reason string) (*nodeResult, error) {
+	if e.unanswered != nil {
+		e.unanswered(entry.Path, entry.Cluster, reason)
+	}
+	entry.Healthy, entry.Message = false, reason
+	return &nodeResult{Migrating: true, Message: reason, Next: e.recheck()}, e.Store.Save(ctx, entry)
+}
+
+// replace sets what entry, which is migrating, is aside, and returns the entry
+// of the new type in its place.
+func (e *Engine) replace(ctx context.Context, entry *v1beta1.CompositionEntry, p Placement) (*v1beta1.CompositionEntry, error) {
+	if err := e.setPartAside(ctx, entry); err != nil {
+		return nil, err
+	}
+	now := &v1beta1.CompositionEntry{Path: entry.Path, Cluster: entry.Cluster, Namespace: p.Namespace, Type: entry.Migrating.To,
+		Migrating: entry.Migrating.DeepCopy(), Asks: slices.Clone(entry.Asks)}
+	return now, e.Store.Save(ctx, now)
+}
+
+// setPartAside retires entry and its parts as the type it is.
+func (e *Engine) setPartAside(ctx context.Context, entry *v1beta1.CompositionEntry) error {
+	for _, in := range e.Store.List() {
+		if (in.Path == entry.Path || strings.HasPrefix(in.Path, entry.Path+"/")) && Cluster(in.Cluster) == Cluster(entry.Cluster) {
+			// A record that was lost is of this type's.
+			if err := e.restoreUnsaved(ctx, &in); err != nil {
+				return err
+			}
+			if in.Path == entry.Path {
+				entry = &in
+			}
+		}
+	}
+	entry.Replaced = true
+	if err := e.Store.Save(ctx, entry); err != nil {
+		return err
+	}
+	return e.Store.Retire(ctx, entry.Path, entry.Cluster, "", withoutVersion(entry.Type))
+}
+
+// replacedAs is what the part at path was as typ, which is there still, or nil.
+func (e *Engine) replacedAs(ctx context.Context, path, cluster, typ string) (*v1beta1.CompositionEntry, error) {
+	for _, entry := range e.Store.Retired() {
+		if !entry.Replaced || entry.Path != path || Cluster(entry.Cluster) != Cluster(cluster) {
+			continue
+		}
+		if same, err := e.sameType(ctx, entry.Retired, typ); err != nil || same {
+			return &entry, err
+		}
+	}
+	return nil, nil
+}
+
+// goBack has the part that is entry be what it was before, and sets what it is
+// aside. entry is nil where that is done already.
+func (e *Engine) goBack(ctx context.Context, entry, was *v1beta1.CompositionEntry) (*v1beta1.CompositionEntry, error) {
+	asks := was.Asks
+	if entry != nil {
+		asks = entry.Asks
+		if err := e.setPartAside(ctx, entry); err != nil {
+			return nil, err
+		}
+	}
+	if err := e.Store.Retire(ctx, was.Path, was.Cluster, was.Retired, ""); err != nil {
+		return nil, err
+	}
+	back := e.Store.Get(was.Path, was.Cluster)
+	back.Replaced, back.Migrating, back.Asks = false, nil, slices.Clone(asks)
+	return back, e.Store.Save(ctx, back)
+}
+
+// resume is the entry of the part at path, which has none, where a migration
+// was cut short between setting one type aside and making the other, or nil.
+func (e *Engine) resume(ctx context.Context, path, typ string, p Placement) (*v1beta1.CompositionEntry, error) {
+	if was, err := e.replacedAs(ctx, path, p.Cluster, typ); err != nil {
+		return nil, err
+	} else if was != nil {
+		return e.goBack(ctx, nil, was)
+	}
+	for _, was := range e.Store.Retired() {
+		if !was.Replaced || was.Migrating == nil || was.Path != path || Cluster(was.Cluster) != Cluster(p.Cluster) {
+			continue
+		}
+		if same, err := e.sameType(ctx, was.Migrating.To, typ); err != nil {
+			return nil, err
+		} else if same {
+			now := &v1beta1.CompositionEntry{Path: path, Cluster: p.Cluster, Namespace: p.Namespace, Type: was.Migrating.To,
+				Migrating: was.Migrating.DeepCopy(), Asks: slices.Clone(was.Asks)}
+			return now, e.Store.Save(ctx, now)
+		}
+	}
+	return nil, nil
+}
+
+// standing is entry as what reads it sees it: what it was before, while it is
+// migrating.
+func (e *Engine) standing(entry *v1beta1.CompositionEntry) *v1beta1.CompositionEntry {
+	if entry == nil || entry.Migrating == nil || !switched(entry) {
+		return entry
+	}
+	was := &v1beta1.CompositionEntry{Path: entry.Path, Cluster: entry.Cluster, Retired: entry.Migrating.From}
+	for _, r := range e.Store.Retired() {
+		if resourcetracker.SameEntry(&r, was) {
+			return &r
+		}
+	}
+	return entry
+}
+```
+
+- **Where it has got to is in the part's own entry**, in the root tracker. `migrating` has the types, the Operation's name, the revision and when the change was seen. The entry's `type` says which side of `migrate-component` it is on. So a controller that restarts half way goes on from there.
+- **The old part's entry is set aside**, with `retired` as the old type and `replaced`, before the new one is made. `replaced` tells it from the parts of a component that changed type itself. `resume` covers a stop between the two writes.
+- **What reads the part gets `standing`**: the old entry's outputs until the move is done. Its result isn't settled either, so a part that reads it is left as it is.
+- **The name is fixed when the change is first seen**, from the path, the cluster, the types and that time. Going back and changing again makes another Operation.
+- **A hub-only part has one entry and one Operation.** Each cluster that asks for it finds the same one, and all of them wait.
+- **`endStale` ends the Operations of parts whose component is gone or is another type now**, before that component's own migration is looked at.
+- **Nothing starts outside a rollout.** One that is already running goes on, whatever becomes of the rollout.
+
+```go
+// pkg/controller/core.oam.dev/v1beta1/application/part_migration.go
+// partMigrations are the Operations that migrate parts of the Application's compositions, each named by the entry of the
+// part it is for. One is started in a rollout only, and goes on whatever becomes of that.
+type partMigrations struct {
+	h *AppHandler
+	// on does what is the same for a component.
+	on *migrations
+
+	mu sync.Mutex
+	// read is whether on has what it starts with.
+	read bool
+	last *v1beta1.ApplicationRevision
+}
+
+// findPartMigrations is nil where nothing migrates: Operations are off, or the Application keeps no revisions. ctx is the
+// reconcile's, in which KubeVela acts as itself.
+func (h *AppHandler) findPartMigrations(ctx context.Context) (*partMigrations, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCompositions) ||
+		DisableAllApplicationRevision || h.currentAppRev == nil || oam.HasRecordOwner(ctx) {
+		return nil, nil
+	}
+	p := &partMigrations{h: h, on: &migrations{ctx: ctx, cli: h.Client, app: h.app, now: h.currentAppRev}}
+	if h.apiReader != nil {
+		p.on.cli = cache.PastCache(h.Client, h.apiReader)
+	}
+	return p, p.endStale()
+}
+
+// endStale has the migrations of parts end whose component is gone or is of another type now: what that is migrated by, if
+// anything, waits for the same component.
+func (p *partMigrations) endStale() error {
+	migrating := slices.ContainsFunc(p.h.resourceKeeper.Compositions().List(), func(e v1beta1.CompositionEntry) bool { return e.Migrating != nil })
+	if !migrating {
+		return nil
+	}
+	if err := p.load(); err != nil {
+		return err
+	}
+	roots := p.h.resourceKeeper.Compositions().List()
+	for _, op := range p.on.open() {
+		typ, there := typeIn(p.on.now, op.Spec.Target.Name)
+		if there && !slices.ContainsFunc(roots, func(e v1beta1.CompositionEntry) bool { return e.Path == op.Spec.Target.Name && !sameType(e.Type, typ) }) {
+			continue
+		}
+		if err := p.on.terminate(op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Plan implements composition.Migrations.
+func (p *partMigrations) Plan(_ context.Context, m *composition.Move) (bool, error) {
+	if !p.inRollout() {
+		return false, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return false, err
+	}
+	tmpl, err := operation.PickMigration(p.on.templates, m.From, m.To)
+	if err != nil || tmpl == nil {
+		return false, err
+	}
+	m.Revision = p.on.now.Name
+	if p.last != nil {
+		m.Revision = p.last.Name
+	}
+	m.Operation = operation.MigrationName(p.h.app, m.Path, normaliseCluster(m.Cluster), moveOfPart(*m), m.Since)
+	return true, nil
+}
+
+// Stand implements composition.Migrations.
+func (p *partMigrations) Stand(_ context.Context, m composition.Move) (*composition.Stand, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return nil, err
+	}
+	move := moveOfPart(m)
+	op := p.on.ops[m.Operation]
+	if op == nil {
+		what := fmt.Sprintf("from %s to %s", m.From, m.To)
+		if !p.inRollout() {
+			return &composition.Stand{Message: "is to be migrated " + what + " by the next rollout"}, nil
+		}
+		tmpl, err := operation.PickMigration(p.on.templates, m.From, m.To)
+		if err == nil && tmpl == nil {
+			err = errors.New(operation.NoMigration(m.From, m.To))
+		}
+		if err == nil {
+			move.ChangedBy = p.changedBy(rootOf(m.Path))
+			op, err = p.on.start(&migrationPlan{name: m.Operation, move: *move, tmpl: tmpl}, rootOf(m.Path), normaliseCluster(m.Cluster))
+		}
+		if err != nil {
+			return &composition.Stand{Message: fmt.Sprintf("cannot be migrated %s: %s", what, err)}, nil //nolint:nilerr // it is why the part waits
+		}
+	}
+	if op.LetsGo() {
+		return &composition.Stand{Done: true}, nil
+	}
+	if operation.Migrating(op) != "" {
+		return &composition.Stand{Apply: true, Message: appliedAs(m.To, op)}, nil
+	}
+	return &composition.Stand{Message: waitsFor(op, move)}, nil
+}
+
+// changedBy is who led to a migration in component: whoever last changed that, unless it is as it was last rolled out and the
+// Application takes new definitions by itself.
+func (p *partMigrations) changedBy(component string) string {
+	if p.h.app.Annotations[oam.AnnotationAutoUpdate] == "true" && p.last != nil && p.last.Spec.DecodeError() == nil {
+		in := func(components []common.ApplicationComponent) *common.ApplicationComponent {
+			if i := slices.IndexFunc(components, func(c common.ApplicationComponent) bool { return c.Name == component }); i >= 0 {
+				return &components[i]
+			}
+			return nil
+		}
+		was, is := in(p.last.Spec.Application.Spec.Components), in(p.on.now.Spec.Application.Spec.Components)
+		if was != nil && is != nil && operation.SameComponent(*was, *is) {
+			return ""
+		}
+	}
+	return operation.ChangedBy(p.h.app, component)
+}
+
+// Tell implements composition.Migrations.
+func (p *partMigrations) Tell(_ context.Context, m composition.Move, healthy bool, message string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if op := p.on.ops[m.Operation]; op != nil && operation.Migrating(op) != "" {
+		return p.on.tell(op, healthy, message)
+	}
+	return nil
+}
+
+// End implements composition.Migrations.
+func (p *partMigrations) End(_ context.Context, m composition.Move) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return "", err
+	}
+	op := p.on.ops[m.Operation]
+	if op == nil || op.IsTerminal() {
+		return "", nil
+	}
+	if err := p.on.terminate(op); err != nil {
+		return "", err
+	}
+	return waitsToEnd(op), nil
+}
+
+// partLeftOver reports whether e, which a part was before it was migrated, is let go of rather than deleted: it was migrated by
+// a template that keeps what is left over.
+func partLeftOver(ops map[string]*v2alpha1.Operation, e v1beta1.CompositionEntry) bool {
+	if !e.Replaced || e.Retired == "" {
+		return false
+	}
+	for _, op := range ops {
+		if m := op.Spec.Migration; op.LetsGo() && keepsLeftovers(op) && m.Part == e.Path && sameType(m.From, e.Type) &&
+			slices.Contains(op.Spec.Clusters, normaliseCluster(e.Cluster)) {
+			return true
+		}
+	}
+	return false
+}
+
+// inMove reports whether e is, or is in, a part that is migrating, among entries.
+func inMove(entries []v1beta1.CompositionEntry, e v1beta1.CompositionEntry) bool {
+	return slices.ContainsFunc(entries, func(of v1beta1.CompositionEntry) bool {
+		return of.Migrating != nil && of.Retired == "" && normaliseCluster(of.Cluster) == normaliseCluster(e.Cluster) &&
+			(e.Path == of.Path || strings.HasPrefix(e.Path, of.Path+"/"))
+	})
+}
+
+// ReadPart is the part of a composition that entry is, as a component of the name its objects have: what it is, how it is and
+// what it has. It is read, and nothing of it is applied.
+func (h *AppHandler) ReadPart(ctx context.Context, appParser *appfile.Parser, af *appfile.Appfile, entry *v1beta1.CompositionEntry) (common.ApplicationComponent, *common.ApplicationComponentStatus, *unstructured.Unstructured, []*unstructured.Unstructured, error) {
+	c := composition.PlainComponent{Path: entry.Path, Type: entry.Type, Properties: map[string]any{},
+		Placement: composition.Placement{Cluster: composition.Cluster(entry.Cluster), Namespace: entry.Namespace}}
+	r := &composition.Result{Settled: entry.Settled, Healthy: entry.Healthy, Failed: entry.Failed, Message: entry.Message}
+	for _, in := range []struct {
+		from *runtime.RawExtension
+		to   *map[string]any
+	}{{entry.Properties, &c.Properties}, {entry.Outputs, &r.Outputs}} {
+		if in.from == nil || len(in.from.Raw) == 0 {
+			continue
+		}
+		if err := json.Unmarshal(in.from.Raw, in.to); err != nil {
+			return common.ApplicationComponent{}, nil, nil, nil, err
+		}
+	}
+	comp, err := partComponent(c)
+	if err != nil {
+		return comp, nil, nil, nil, err
+	}
+	if len(entry.Objects) == 0 {
+		if entry.Migrating != nil {
+			// It was healthy when its migration began, which is what its entry says since.
+			r.Healthy, r.Message = r.Settled, ""
+		}
+		h.statusDetails.Store(comp.Name, r.Outputs)
+		_, status, output := compositionHealth(comp, entry.Cluster, entry.Namespace, r)
+		return comp, status, output, nil, nil
+	}
+	plain := &plainParts{h: h, appParser: appParser, af: af}
+	wl, _, rctx, err := plain.render(ctx, c)
+	if err != nil {
+		return comp, nil, nil, nil, err
+	}
+	status, output, outputs, _, err := h.collectHealthStatus(rctx, wl, c.Placement.Namespace, false)
+	return comp, status, output, outputs, err
+}
+```
+
+The Operation's controller finds the part by the entry that names the Operation, and never by the path alone. The old one is read until `migrate-component` has applied the new one:
+
+```go
+// pkg/oam/operation/migration.go
+// Migrant is what op, a migration, migrates: a component, or the path of a part of one.
+func Migrant(op *v2alpha1.Operation) string {
+	if part := op.Spec.Migration.Part; part != "" {
+		return part
+	}
+	return op.Spec.Target.Name
+}
+
+// PartOf is the entry of the part that op migrates, as the type it has now or, where was is set, as the one it is migrated
+// from. It is nil where there is none, or where op is not the migration the part is in.
+func PartOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation, was bool) (*v1beta1.CompositionEntry, error) {
+	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
+	if err != nil {
+		return nil, fmt.Errorf("find what Application %s has recorded of %s: %w", app.Name, op.Spec.Migration.Part, err)
+	}
+	if trackers.Root == nil || len(op.Spec.Clusters) != 1 {
+		return nil, nil
+	}
+	find := func(retired string) *v1beta1.CompositionEntry {
+		key := &v1beta1.CompositionEntry{Path: op.Spec.Migration.Part, Cluster: op.Spec.Clusters[0], Retired: retired}
+		for i := range trackers.Root.Spec.Compositions {
+			if e := &trackers.Root.Spec.Compositions[i]; resourcetracker.SameEntry(e, key) {
+				return e
+			}
+		}
+		return nil
+	}
+	now := find("")
+	if now == nil || now.Migrating == nil || now.Migrating.Operation != op.Name {
+		return nil, nil
+	}
+	if was && !SameType(now.Type, op.Spec.Migration.From) {
+		return find(op.Spec.Migration.From), nil
+	}
+	return now, nil
+}
+
+// Abandoned is why op is no longer wanted: the revision app rolls out does not give the component the type op migrates it to, or
+// has the component that op removes where it was. It is "" for one that is still wanted, and for one that is for neither.
+func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, app *v1beta1.Application) (string, error) {
+	if op.Spec.Migration == nil && !IsLeaving(op) || app.Status.LatestRevision == nil || IsLeaving(op) && app.DeletionTimestamp != nil {
+		return "", nil
+	}
+	if m := op.Spec.Migration; m != nil && m.Part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s is no longer to be migrated to %s", m.Part, m.To), nil
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
+		return "", fmt.Errorf("get the ApplicationRevision that is rolled out: %w", err)
+	}
+	if err := rev.Spec.DecodeError(); err != nil {
+		return "", fmt.Errorf("read ApplicationRevision %s: %w", rev.Name, err)
+	}
+	if IsLeaving(op) {
+		return stays(ctx, cli, op, app, rev)
+	}
+	name, to, is := op.Spec.Target.Name, op.Spec.Migration.To, "has no such component"
+	for _, c := range rev.Spec.Application.Spec.Components {
+		if c.Name == name && SameType(to, c.Type) {
+			return "", nil
+		}
+		if c.Name == name {
+			is = "has it as " + c.Type
+		}
+	}
+	return fmt.Sprintf("%s is no longer to be migrated to %s: Application %s %s", name, to, app.Name, is), nil
+}
+```
+
+**A part no template covers is held** by the engine, in `reconcile` and, for one that runs once at the hub, in `askHub`. Names are compared without their version, and a definition that replaces another is the same one. A part with no records, objects, parts, Secrets or outputs, and that never settled, has made nothing and isn't held. It goes on being reconciled as the type its entry has, with the properties it last ran with. The entry is saved as unhealthy with the reason, and keeps its outputs. Where its definition has been removed, the message says that as well.
+
+```go
+// pkg/composition/retyped.go
+// retypes reports whether typ is another type than the part entry is of, which
+// has made something already. A component's own type is retire's concern.
+func (e *Engine) retypes(ctx context.Context, entry *v1beta1.CompositionEntry, typ string) (bool, error) {
+	if entry.Type == "" || !resourcetracker.IsPart(*entry) || madeNothing(entry) {
+		return false, nil
+	}
+	same, err := e.sameType(ctx, entry.Type, typ)
+	return !same, err
+}
+
+func madeNothing(entry *v1beta1.CompositionEntry) bool {
+	return !entry.Settled && entry.Outputs == nil &&
+		len(entry.Records) == 0 && len(entry.Objects) == 0 && len(entry.Children) == 0 && len(entry.Secrets) == 0
+}
+
+// holdType goes on reconciling a part as the type it is, with what it last ran
+// with, where its composition now has it as typ: the part is not healthy until
+// its author puts that back or gives the new part another name.
+func (e *Engine) holdType(ctx context.Context, entry *v1beta1.CompositionEntry, typ string, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
+	ways := "put the type back in the composition, or give the new part another name"
+	if e.Migrations != nil {
+		ways = "put the type back in the composition, give the new part another name, or have an OperationTemplate that migrates the one to the other"
+	}
+	reason := fmt.Sprintf("can't change from %s to %s, as what it made would be left behind: %s", entry.Type, typ, ways)
+	as := *e
+	as.Store = heldStore{Store: e.Store, path: entry.Path, cluster: p.Cluster, reason: reason}
+	as.Definitions = heldDefinitions{Definitions: e.Definitions, of: e, path: entry.Path, cluster: p.Cluster}
+	out, err := as.reconcile(ctx, entry.Path, entry.Type, mapOf(entry.Properties), outputs, p)
+	if err != nil {
+		return nil, err
+	}
+	out.Healthy, out.Message, out.Next = false, reason, soonest(out.Next, e.recheck())
+	if len(out.Errs) > 0 {
+		// What reads the part goes on with what it last gave.
+		out.Message += " (" + strings.Join(out.Errs, "; ") + ")"
+		out.Errs, out.Settled, out.Outputs = nil, entry.Settled, mapOf(entry.Outputs)
+	}
+	if e.unanswered != nil {
+		e.unanswered(entry.Path, entry.Cluster, reason)
+	}
+	kept := e.Store.Get(entry.Path, p.Cluster)
+	if kept == nil || (!kept.Healthy && kept.Message == out.Message) {
+		return out, nil
+	}
+	kept.Healthy, kept.Message = false, out.Message
+	return out, e.Store.Save(ctx, kept)
+}
+```
+
+A preview asks the same interface, with one that says every move is done, and lists the moves it was asked about:
+
+```go
+// pkg/controller/core.oam.dev/v1beta1/application/composition_plan.go
+// plannedTemplates are the OperationTemplates that migrate, read once they are asked for.
+type plannedTemplates struct {
+	cli    client.Client
+	read   bool
+	unread error
+	all    []*v2alpha1.OperationTemplate
+}
+
+// plannedMoves has a preview show each part that is migrated as it is once that is over, and says which those are.
+type plannedMoves struct {
+	*plannedTemplates
+	of []composition.PlannedMigration
 }
 ```
 

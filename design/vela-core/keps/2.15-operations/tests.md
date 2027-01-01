@@ -1002,6 +1002,81 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestRestartUpgrade`
 - `TestRestartRemoval`
 
+### A part inside a composition
+
+The engine against a fake `Migrations`, then the rollout, the webhooks and the Operation's controller against a real API server:
+
+**`pkg/composition/migrate_test.go`**
+
+- `TestAPartIsLeftAloneUntilItsMigrationAppliesIt`
+- `TestAPartIsMadeBesideWhatItWasAndReadOnceItsMigrationIsOver`
+- `TestASkippedMigrationAppliesThePartAtOnce`
+- `TestAMigrationIsToldWhyItsPartIsNotHealthy`
+- `TestAPartPutBackBeforeItIsAppliedIsAsItWas`
+- `TestAPartPutBackAfterItIsAppliedTakesUpWhatItWas`
+- `TestAPartChangedAgainBeforeItIsAppliedStartsOver`
+- `TestAPartChangedToAThirdTypeHalfWayIsHeld`
+- `TestAPartWithNoWayToItsNewTypeIsHeld`
+- `TestAPartWithTwoWaysToItsNewTypeSaysSo`
+- `TestAPartTakenOutGoesOnceItsMigrationHasEnded`
+- `TestAMigrationCutShortWhileItSwitchesGoesOn`
+- `TestAPartOfAPartIsMigratedAsTheOutermostThatChanged`
+- `TestAComponentChangesTypeOnceItsPartsMigrationsHaveEnded`
+- `TestAHubOnlyPartIsMigratedOnceEveryPlacementAsks`
+- `TestAHubOnlyPartIsPutBackOnceEveryPlacementAsks`
+- `TestAPlanShowsAMigratedPartAsItWillBe`
+
+**`pkg/composition/retyped_test.go`**
+
+- `TestAPartOfAnotherTypeIsHeldAsItIs`
+- `TestAHeldPartGoesAsTheTypeItIs`
+- `TestAPartMayBeOfAnotherVersionOrHaveMadeNothing`
+- `TestAHeldPartWhoseDefinitionIsGoneSaysBoth`
+- `TestAHubOnlyPartOfAnotherTypeIsHeldForEveryPlacement`
+- `TestAPlanSaysThatAPartIsHeld`
+- `TestAHubOnlyPartOfAnotherTypeIsReplacedWithTheComponents`
+- `TestAReplacedHubOnlyPartComesBackWithItsType`
+- `TestAPlanShowsThatAHubOnlyPartIsReplaced`
+- `TestAHubOnlyPartIsReplacedOnceNobodyHasTheOldType`
+- `TestAHeldHubOnlyPartIsNotDeletedWithAPlacement`
+- `TestAHeldPartRunsTheDefinitionItWasMadeWith`
+
+**`pkg/controller/core.oam.dev/v1beta1/application/part_migration_rollout_test.go`**
+
+- `TestWhoLedToAPartsMigration`
+- waits for the Operation, which applies it, and then has the new type
+- is previewed as it is once it has been migrated
+- keeps what the old type made where the template says so
+- tells the step why it is not healthy
+- is left as a failed one left it, and goes on once that is skipped
+- is applied again by the step of a restarted Operation
+- is put back before it is applied, once the Operation has ended
+- is put back after it is applied, and takes up what it was
+- is not kept from drifting while the Operation has hold of it
+- gives way to the migration of its whole component
+- goes with its component once the Operation has ended
+
+**`pkg/controller/core.oam.dev/v2alpha1/operation/part_migration_test.go`**
+
+- `TestAPartsMigrationReadsThePart`
+- `TestAPartsMigrationNobodyWantsAnyMoreRunsNoStep`
+- `TestAHubPartsMigrationRunsAtTheHub`
+
+Against a hub with a joined cluster, and an API outside both that logs what it is asked, each of these was run by hand:
+
+| Case | What the API was asked |
+|---|---|
+| A part migrated in both clusters | the new one made and then the old one deleted, in each |
+| Put back before the switch | nothing |
+| Put back after it | the old one put again, and the new one deleted |
+| A step fails after it, then a restart | the old one deleted only once the restart had succeeded |
+| Skipped | the new one made, the old one deleted, and no step run |
+| Staging, then production | production's Operation starts once staging's is over |
+| Two parts, the second of which reads the first | the second's Operation starts once the first's is over |
+| A part at the hub, asked for by two clusters | one Operation, and one of each call |
+| The Application deleted after the switch | both deleted, and the Application went |
+| No template | held, and put back or renamed as the message says |
+
 ### In VelaUX
 
 The server's run against a fake hub and a store in memory. The screens' run in Node with no browser, on the rules themselves or on the markup a component gives: `yarn test:ui`.

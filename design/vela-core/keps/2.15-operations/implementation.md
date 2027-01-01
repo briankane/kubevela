@@ -3091,6 +3091,12 @@ func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, a
 	if op.Spec.Migration == nil && !IsLeaving(op) || app.Status.LatestRevision == nil || IsLeaving(op) && app.DeletionTimestamp != nil {
 		return "", nil
 	}
+	if m := op.Spec.Migration; m != nil && m.Part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s is no longer to be migrated to %s", m.Part, m.To), nil
+	}
 	rev := &v1beta1.ApplicationRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
 		return "", fmt.Errorf("get the ApplicationRevision that is rolled out: %w", err)
@@ -3119,6 +3125,8 @@ A change of type that no template covers is [refused](changes.md#a-new-type), by
 `had` is what the component was, there: its type in the last rollout that finished, if a tracker still has something of it, and every type applied since. Two of them with a template each means it was changed again half way, and it is refused until one is finished.
 
 The new type is applied while the Operation is at its `migrate-component` step, and not before. Until the Operation has succeeded the component counts as unhealthy, so the Application's workflow waits, and nothing of the old type is collected.
+
+A part inside a composition goes the same way, from an entry rather than a component: [A part inside a composition](changes.md#a-part-inside-a-composition).
 
 ### An upgrade
 

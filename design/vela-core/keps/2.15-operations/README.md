@@ -3068,7 +3068,7 @@ The properties change along with the type, in the same edit. The new type's are 
 
 **Before and after are positions in one workflow, not two templates.** Steps ahead of `migrate-component` run against v1; steps after it run against v2. The backup location found before the migration reaches the restore after it through ordinary step `outputs` and `inputs`, with nothing to hand between two Operations.
 
-It falls out of rules this KEP already has. Context is [rebuilt per step](#resolution-timing-by-root), so `context.output` is the S3 bucket while `export` runs and the GCS bucket while `import` runs, with no special casing. `context.migration` adds `{from, to}` for a step that wants to say which way it is going. Only a migration template can read it, and `from` is the type the component had, never the template's pattern.
+It falls out of rules this KEP already has. Context is [rebuilt per step](#resolution-timing-by-root), so `context.output` is the S3 bucket while `export` runs and the GCS bucket while `import` runs, with no special casing. `context.migration` adds `{from, to, part}` for a step that wants to say which way it is going. `part` is for a [part of a composition](#a-part-inside-a-composition). Only a migration template can read it, and `from` is the type the component had, never the template's pattern.
 
 Before the step everything the steps read of the Application, its properties and its revision included, is as the old revision has it. A restart from a step before `migrate-component` reads v1 again, and one from a step after it reads v2.
 
@@ -3147,6 +3147,7 @@ spec:
     to: gcp-storage/v1/bucket
     revision: shop-v7                   # the ApplicationRevision that holds the old type
     changedBy: ann                      # who changed the type, and so can't approve this
+    # part: shop/store                  # only for a part of a composition: which one
 ```
 
 The Operation is kept until its Application goes, since it is the record that this move was made. One that succeeded can't be restarted.
@@ -3239,24 +3240,7 @@ flowchart LR
 
 A composition may have a part that runs once at the hub for every cluster it is in. **That part goes with the last cluster to finish changing**, deleted or kept as `leftovers` says. If the new type asks for a part of the same name and type at the hub, it takes the old one over and nothing is deleted. If it asks for one of another type under that name, the old one stays until the last cluster has changed. The new one is made then, and the old one goes as `leftovers` says.
 
-**A part inside a composition that changes type is held.** Say a new version of `shop` has its `store` part as a `gcp-bucket`, where it was an `aws-bucket`. No migration covers a part, and applying the new type would leave the old bucket behind with nobody to delete it. So KubeVela keeps the part as the type it is:
-
-- It's still managed: its drift is corrected, and the parts that read its outputs still get them.
-- The component is unhealthy until its author settles it, and its status says why, as does a preview:
-
-```text
-store: can't change from aws-bucket to gcp-bucket, as what it made would be left behind: put the type back in the composition, or give the new part another name
-```
-
-| The part | |
-|---|---|
-| `aws-bucket` to `gcp-bucket` | held |
-| `aws-bucket@v1` to `aws-bucket@v2` | applied: another version of the same definition |
-| a type to the definition that replaces it, or back | applied: it is the same definition |
-| one that has made nothing yet | applied as the new type |
-| `store` removed, and `archive` added as a `gcp-bucket` | applied: `archive` is made, then the `aws-bucket`'s own `#delete` runs |
-
-**This is a hold and not a refusal**, since the webhook sees only the component. Its parts are known once its `#apply` has run. It holds with Operations switched off too: there, a component that becomes another composition is taken over in place, and its parts are held in the same way.
+A part inside a composition that changes type is [migrated on its own](#a-part-inside-a-composition).
 
 What `Keep` lets go of is nobody's from then on. It loses KubeVela's labels, and deleting the Application doesn't delete it.
 
@@ -3301,11 +3285,75 @@ Reverting the type string to v1 terminates the Operation, waits for it to end so
 
 **A migration the Application has moved on from can't be restarted.** Once the component's type has gone back, or on to a third one, a restart is refused as it is asked for, saying which type the component is now, so the record of what ran stays as it was. Change the type again to migrate again.
 
+### A part inside a composition
+
+A composition's parts are components too, and a new version of it may have one as another type. Say `shop` had its `store` part as an `aws-bucket`, and its new version has a `gcp-bucket` under the same name. **The template that migrates a component from `aws-bucket` to `gcp-bucket` migrates the part as well.** It isn't told apart and nobody opts in: its steps read the part through the same `context` as they would a component of that type.
+
+```mermaid
+flowchart LR
+    subgraph shop["shop, in eu-west"]
+        direction TB
+        DB["db<br/>aws-postgres"]
+        ST["store<br/>aws-bucket to gcp-bucket"]
+        PG["page<br/>reads store's address"]
+    end
+    OP["Operation<br/>target shop, part shop/store"] -->|"migrates"| ST
+    DB -.->|"goes on as usual"| DB
+    PG -.->|"reads the old store until<br/>the Operation has succeeded"| ST
+```
+
+What is different from a component:
+
+| | |
+|---|---|
+| Who may edit the composition | nothing is asked of them that wasn't before. The webhook sees only the component, as its parts are known once its `#apply` has run |
+| The Operation | its target is still the component, and `spec.migration.part` is the part's path, `shop/store`. `context.migration.part` has the same, and is `""` where a whole component is migrated |
+| `context.componentName`, `output`, `status` | the part's own. Before `migrate-component` they are the old part's, and after it the new one's |
+| The rest of the composition | is reconciled as usual, but for the parts that read the one being migrated. They stay as they are, and go on reading the old part, until the whole Operation has succeeded |
+| Two parts at once | an Operation each, side by side. Where one reads the other, the second starts once the first is over |
+| A part that runs once at the hub | one Operation, at the hub. Every cluster whose component asks for it waits for that one |
+| The old part's leftovers | `Delete` runs its own `#delete`, when the rollout has finished. `Keep` lets go of it |
+| The component | unhealthy until it is over, so its Application's rollout waits. `status.services` has a line for the part, with its `migration` |
+| The type put back | as for a component: the old part is picked up where it was, and only what the new one made is deleted |
+| Skip | the part becomes the new type at once, without the steps |
+| The component is removed, or changes type itself, half way | the part's Operation is ended first |
+| The Application is deleted half way | the Operation goes with it, and both the old part's `#delete` and the new one's run |
+
+![A part whose migration failed: the component is unhealthy, and the card names the part and its Operation](./images/part-migration-failed.png)
+
+**Whoever last changed the component can't approve it.** A part can change type because somebody edited the component, or because the platform published a new version of the composition. The Application's author may not know which. So the webhook keeps a second annotation, `app.oam.dev/component-changed-by`, which names whoever last changed each component in any way, and `spec.migration.changedBy` is taken from that. Where the Application takes new versions by itself (`app.oam.dev/autoUpdate`) and the component is as it was last rolled out, nobody in it led to the change, so nobody is named and anybody with approval rights may give it.
+
+**Going back from a new version is the composition's to do.** The type isn't the author's to put back, so VelaUX doesn't offer them the old type. They restart or skip the Operation, or name the old version of the composition.
+
+`vela dry-run` names it, and the template that does it, ahead of what is made and deleted:
+
+```text
+#   > shop.web.store["eu-west"] is migrated from aws-bucket to gcp-bucket first, by an Operation of bucket-to-gcp
+#   + shop.web.store["eu-west"] (gcp-bucket)
+#   - shop.web.store["eu-west"] (aws-bucket)
+```
+
+**Where no template covers the change, the part is held.** Applying the new type would leave the old bucket behind with nobody to delete it. So KubeVela keeps the part as the type it is. Its drift is corrected, and the parts that read its outputs still get them. The component is unhealthy until this is settled, and its status says why, as does a preview:
+
+```text
+store: can't change from aws-bucket to gcp-bucket, as what it made would be left behind: put the type back in the composition, give the new part another name, or have an OperationTemplate that migrates the one to the other
+```
+
+| The part | With a template | Without |
+|---|---|---|
+| `aws-bucket` to `gcp-bucket` | migrated | held |
+| `aws-bucket@v1` to `aws-bucket@v2` | applied: another version of the same definition | the same |
+| a type to the definition that replaces it, or back | applied: it is the same definition | the same |
+| one that has made nothing yet | applied as the new type | the same |
+| `store` removed, and `archive` added as a `gcp-bucket` | applied: `archive` is made, then the `aws-bucket`'s own `#delete` runs. Nothing is copied | the same |
+
+With Operations switched off, or on a hub that keeps no revisions, no template can run and every such part is held. There, a component that becomes another composition is taken over in place, and its parts are held in the same way.
+
 ### A platform act, not an operator's
 
 **The author asked for v2, not for a migration.** Consuming v2 is what the author is permitted or not; moving the data is something the platform must do to honour that, the same way it renders the new line's resources without asking the author whether they may create a GCS bucket. So none of the [invoker checks](#permissions) apply: there is no invoker. For the same reason restarting, suspending or terminating one takes `operate` on the Application and the cluster and nothing on the template: its template is granted to nobody, and whoever may change the type sets off as much. A migration runs unattended, whatever its steps do, unless its template asks for an [approval](#approval-by-somebody-else). Where it does, whoever changed the type can't be the one to give it, nor approve anything the migration [dispatches](#dispatched-children-inherit-the-grant).
 
-**KubeVela records who that is when the edit is made.** The Application's mutating webhook keeps an annotation, `app.oam.dev/component-type-changed-by`, that names whoever last changed each component's type. Nothing else can write it, a policy included, and later edits by other people don't take a name off it. It stays on the Application: the objects it renders don't get a copy. Taking a component out and putting it back as another type counts as changing it. The rollout copies the name to the Operation. Where a tool makes the edit, a GitOps controller for instance, the name on record is the tool's account: KubeVela can't see who merged the change, so the review there has to be the second pair of eyes.
+**KubeVela records who that is when the edit is made.** The Application's mutating webhook keeps an annotation, `app.oam.dev/component-type-changed-by`, that names whoever last changed each component's type. Nothing else can write it, a policy included, and later edits by other people don't take a name off it. It stays on the Application: the objects it renders don't get a copy. Taking a component out and putting it back as another type counts as changing it. The rollout copies the name to the Operation. For a [part of a composition](#a-part-inside-a-composition) it is whoever last changed the component at all. Where a tool makes the edit, a GitOps controller for instance, the name on record is the tool's account: KubeVela can't see who merged the change, so the review there has to be the second pair of eyes.
 
 That puts the weight on the template, and three rules keep it there:
 
@@ -5128,6 +5176,8 @@ VelaUX as it is in the prototype, taken against a running hub with one joined cl
 ### Changes that wait for a run
 
 ![Nine screens: a failed migration, deleting a Tenant, a held Tenant, skipping, and an addon upgrade before, while held and after](./images/collage-4-hooks.png)
+
+![The page of an Operation that migrates a part, with the part as its target](./images/part-migration-operation.png)
 
 ### Tenants and clusters that wait for a run
 

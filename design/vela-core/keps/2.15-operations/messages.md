@@ -1274,3 +1274,33 @@ these addons have an Operation to run first, which needs KubeVela:
 Addon %s is not upgraded yet: %s
 To see how it goes: vela addon status %s
 ```
+
+## Parts of a composition
+
+These are in the branch on top, `fix/composition-hub-parts` at `b4e5d7e9a`. A part's message has its path in front where the component says it.
+
+**`pkg/composition/migrate.go`**
+
+```text
+can't change from %s to %s: %s
+is applied as %s, which is not healthy yet
+is applied as %s, which is not healthy yet: %s
+was half way from %s to %s when it was changed to %s. Go back to either and let that finish first
+```
+
+**`pkg/composition/retyped.go`**
+
+```text
+put the type back in the composition, or give the new part another name
+put the type back in the composition, give the new part another name, or have an OperationTemplate that migrates the one to the other
+can't change from %s to %s, as what it made would be left behind: %s
+```
+
+**`pkg/controller/core.oam.dev/v1beta1/application/part_migration.go`**
+
+```text
+list the Application's revisions: %w
+from %s to %s
+"is to be migrated " + what + " by the next rollout"
+cannot be migrated %s: %s
+```
