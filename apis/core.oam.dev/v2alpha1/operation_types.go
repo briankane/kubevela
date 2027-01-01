@@ -299,10 +299,14 @@ type OperationClusterApplication struct {
 // OperationLeavingComponent is a component that leaves a cluster, as it last was there. Its properties are left out, since
 // they may hold credentials.
 type OperationLeavingComponent struct {
+	// Part is the path of the part that leaves, as in shop/store, where the target is a composition and only a part of it
+	// goes. The rest here is then the part's. It is empty where the component itself leaves.
+	// +optional
+	Part string `json:"part,omitempty"`
 	// Type it was, as the Application wrote it.
 	// +kubebuilder:validation:MinLength=1
 	Type string `json:"type"`
-	// Revision is the ApplicationRevision that dispatched it there last.
+	// Revision is the ApplicationRevision that last had it there.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
 	// Namespace it is in there.

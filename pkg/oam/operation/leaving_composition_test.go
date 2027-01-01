@@ -77,7 +77,7 @@ func TestWhetherACompositionIsStillThere(t *testing.T) {
 			require.NoError(t, v1beta1.AddToScheme(s))
 			cli := fake.NewClientBuilder().WithScheme(s).WithObjects(root).Build()
 			left := Left{Component: "db", Cluster: "us", Is: v2alpha1.OperationLeavingComponent{Type: "postgres", Namespace: "prod", Revision: "shop-v1"}}
-			there, err := StillThere(context.Background(), cli, app, left)
+			there, err := StillThere(context.Background(), cli, app, NewLeaving("", app, left, 0))
 			require.NoError(t, err)
 			require.Equal(t, tc.there, there != "", there)
 			if app.DeletionTimestamp != nil {

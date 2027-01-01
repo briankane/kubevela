@@ -390,15 +390,24 @@ func Migrant(op *v2alpha1.Operation) string {
 	return op.Spec.Target.Name
 }
 
-// PartOf is the entry of the part that op migrates, as the type it has now or, where was is set, as the one it is migrated
-// from. It is nil where there is none, or where op is not the migration the part is in.
+// PartOf is the entry of the part that op removes, or that it migrates, as the type it has now or, where was is set, as the one it
+// is migrated from. It is nil where there is none, or where op is not what the part waits for.
 func PartOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation, was bool) (*v1beta1.CompositionEntry, error) {
 	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
 	if err != nil {
-		return nil, fmt.Errorf("find what Application %s has recorded of %s: %w", app.Name, op.Spec.Migration.Part, err)
+		return nil, fmt.Errorf("find what Application %s has recorded of its parts: %w", app.Name, err)
 	}
 	if trackers.Root == nil || len(op.Spec.Clusters) != 1 {
 		return nil, nil
+	}
+	if PartLeaving(op) != "" {
+		i := slices.IndexFunc(trackers.Root.Spec.Compositions, func(e v1beta1.CompositionEntry) bool {
+			return e.Path == PartLeaving(op) && e.Leaving != nil && e.Leaving.Operation == op.Name
+		})
+		if i < 0 {
+			return nil, nil
+		}
+		return &trackers.Root.Spec.Compositions[i], nil
 	}
 	find := func(retired string) *v1beta1.CompositionEntry {
 		key := &v1beta1.CompositionEntry{Path: op.Spec.Migration.Part, Cluster: op.Spec.Clusters[0], Retired: retired}
@@ -430,6 +439,12 @@ func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, a
 			return "", err
 		}
 		return fmt.Sprintf("%s is no longer to be migrated to %s", m.Part, m.To), nil
+	}
+	if part := PartLeaving(op); part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e != nil || RemovalLetGo(op) || ReachedRemoval(op) {
+			return "", err
+		}
+		return part + " is no longer to be removed", nil
 	}
 	rev := &v1beta1.ApplicationRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {

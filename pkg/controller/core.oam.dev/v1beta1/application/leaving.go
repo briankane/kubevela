@@ -22,10 +22,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
@@ -60,6 +58,9 @@ type leavings struct {
 	stored   *v1beta1.Application
 	services []common.ApplicationComponentStatus
 
+	// parts are those of compositions that leave.
+	parts *partRemovals
+
 	trackers   resourcetracker.Trackers
 	revisions  []v1beta1.ApplicationRevision
 	templates  []*v2alpha1.OperationTemplate
@@ -84,7 +85,7 @@ func (h *AppHandler) leavingsOf(ctx context.Context) *leavings {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || DisableAllApplicationRevision || h.app.Namespace == oam.SystemDefinitionNamespace {
 		return nil
 	}
-	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, services: h.services, waits: map[string]bool{}}
+	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, services: h.services, parts: h.partRemovals, waits: map[string]bool{}}
 	l.stored, _ = originalAppFrom(ctx)
 	if h.currentAppRev != nil {
 		l.now = h.currentAppRev.Name
@@ -113,8 +114,12 @@ func (l *leavings) ask(trackers resourcetracker.Trackers, doomed []resourcekeepe
 		return nil, err
 	}
 	l.asked = true
-	l.app.Status.Leaving = held
-	l.sayHeld(held)
+	parts, err := l.parts.waiting()
+	if err != nil {
+		return nil, err
+	}
+	l.app.Status.Leaving = append(held, parts...)
+	sayHeld(l.app, l.app.Status.Leaving)
 	return l.has, nil
 }
 
@@ -139,7 +144,7 @@ func (l *leavings) composedGoing() []v1beta1.CompositionEntry {
 			continue
 		}
 		waited := slices.ContainsFunc(l.app.Status.Leaving, func(c common.LeavingComponent) bool {
-			return c.Component == e.Path && c.Cluster == normaliseCluster(e.Cluster)
+			return c.Component == e.Path && c.Part == "" && c.Cluster == normaliseCluster(e.Cluster)
 		})
 		if l.app.DeletionTimestamp != nil || waited || l.due(resourcetracker.CompositionResource(e)) {
 			out = append(out, e)
@@ -279,7 +284,7 @@ func (l *leavings) held(doomed []resourcekeeper.Doomed) ([]common.LeavingCompone
 	if len(doomed) == 0 && len(l.composed) == 0 {
 		return nil, nil
 	}
-	free, err := l.free()
+	free, err := nothingWaits(l.ctx, l.cli, l.app)
 	if err != nil || free {
 		return nil, err
 	}
@@ -323,21 +328,6 @@ func (l *leavings) held(doomed []resourcekeeper.Doomed) ([]common.LeavingCompone
 	}
 	l.holdParts()
 	return out, nil
-}
-
-// free reports whether nothing waits, since Kubernetes lets no Operation be created in a namespace that is going.
-func (l *leavings) free() (bool, error) {
-	if meta.FinalizerExists(l.app, oam.FinalizerOrphanResource) {
-		return true, nil
-	}
-	ns := &corev1.Namespace{}
-	if err := l.cli.Get(l.ctx, client.ObjectKey{Name: l.app.Namespace}, ns); err != nil {
-		if apierrors.IsNotFound(err) {
-			return true, nil
-		}
-		return false, fmt.Errorf("read namespace %s: %w", l.app.Namespace, err)
-	}
-	return ns.DeletionTimestamp != nil, nil
 }
 
 // leavers are the components that doomed has all of what they are somewhere of, in order.
@@ -584,8 +574,8 @@ func leavingState(reason string) common.LeavingState {
 }
 
 // sayHeld says in a condition what of held needs somebody first, or else what the first waits for.
-func (l *leavings) sayHeld(held []common.LeavingComponent) {
-	status := &l.app.Status
+func sayHeld(app *v1beta1.Application, held []common.LeavingComponent) {
+	status := &app.Status
 	if len(held) == 0 {
 		if status.GetCondition(tenancy.ConditionComponentRemovalHeld).Status == corev1.ConditionTrue {
 			status.SetConditions(condition.Condition{Type: tenancy.ConditionComponentRemovalHeld, Status: corev1.ConditionFalse, LastTransitionTime: metav1.Now(), Reason: tenancy.RemovalReleased})
@@ -595,7 +585,11 @@ func (l *leavings) sayHeld(held []common.LeavingComponent) {
 	at := max(0, slices.IndexFunc(held, func(c common.LeavingComponent) bool { return c.State != common.LeavingWaiting }))
 	reason := map[common.LeavingState]condition.ConditionReason{common.LeavingWaiting: tenancy.RemovalWaitingForOperation,
 		common.LeavingFailed: tenancy.RemovalOperationFailed, common.LeavingRefused: tenancy.RemovalOperationRefused}[held[at].State]
-	message := fmt.Sprintf("%s is still in cluster %s: %s", held[at].Component, held[at].Cluster, held[at].Message)
+	what := held[at].Component
+	if held[at].Part != "" {
+		what = held[at].Part
+	}
+	message := fmt.Sprintf("%s is still in cluster %s: %s", what, held[at].Cluster, held[at].Message)
 	if more := len(held) - 1; more > 0 {
 		message += fmt.Sprintf(" (and %d more in status.leaving)", more)
 	}

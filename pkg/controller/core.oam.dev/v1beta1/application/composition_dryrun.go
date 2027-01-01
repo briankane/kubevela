@@ -95,7 +95,7 @@ func WriteCompositionPlans(w io.Writer, app string, names []string, plans []Comp
 		for _, p := range plans {
 			WriteChanges(w, "# ", app, p.Plan, counts)
 			unplanned += len(p.Plan.Unplanned())
-			changed = changed || len(p.Plan.Changes) > 0 || len(p.Plan.Waiting) > 0 || len(p.Plan.Migrations) > 0
+			changed = changed || len(p.Plan.Changes) > 0 || len(p.Plan.Waiting) > 0 || len(p.Plan.Migrations) > 0 || len(p.Plan.Removals) > 0
 		}
 		if !changed {
 			_, _ = fmt.Fprintln(w, "#   No changes.")
@@ -128,6 +128,14 @@ func WriteChanges(w io.Writer, prefix, app string, plan *composition.PlanResult,
 			by += " of " + m.Template
 		}
 		_, _ = fmt.Fprintf(w, "%s  > %s is migrated from %s to %s first, by %s\n", prefix, composition.Address(app, composition.Change{Path: m.Path, Cluster: m.Cluster}), m.From, m.To, by)
+	}
+	for _, r := range plan.Removals {
+		part := fmt.Sprintf("%s  > %s (%s)", prefix, composition.Address(app, composition.Change{Path: r.Path, Cluster: r.Cluster}), r.Type)
+		if r.Refused != "" {
+			_, _ = fmt.Fprintf(w, "%s stays: %s\n", part, r.Refused)
+			continue
+		}
+		_, _ = fmt.Fprintf(w, "%s goes once an Operation of %s has run\n", part, r.Template)
 	}
 	for _, c := range plan.Changes {
 		counts[c.Action]++

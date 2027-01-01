@@ -422,6 +422,19 @@ type CompositionPlan struct {
 	Errors []string `json:"errors,omitempty"`
 	// Migrations are the parts that change type, each migrated by an Operation first.
 	Migrations []PlannedMigration `json:"migrations,omitempty"`
+	// Removals are the parts that go once an Operation has run.
+	Removals []PlannedRemoval `json:"removals,omitempty"`
+}
+
+// PlannedRemoval is a part that an Operation runs for before it is deleted.
+type PlannedRemoval struct {
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	Type    string `json:"type"`
+	// Template is the OperationTemplate that holds it.
+	Template string `json:"template,omitempty"`
+	// Refused is why no Operation can run, which keeps the part.
+	Refused string `json:"refused,omitempty"`
 }
 
 // PlannedMigration is a part that an Operation migrates to another type.

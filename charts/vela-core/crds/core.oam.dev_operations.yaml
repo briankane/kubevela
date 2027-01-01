@@ -279,9 +279,14 @@ spec:
                       namespace:
                         description: Namespace it is in there.
                         type: string
+                      part:
+                        description: |-
+                          Part is the path of the part that leaves, as in shop/store, where the target is a composition and only a part of it
+                          goes. The rest here is then the part's. It is empty where the component itself leaves.
+                        type: string
                       revision:
-                        description: Revision is the ApplicationRevision that dispatched
-                          it there last.
+                        description: Revision is the ApplicationRevision that last
+                          had it there.
                         minLength: 1
                         type: string
                       type:

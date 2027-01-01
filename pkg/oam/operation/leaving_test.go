@@ -142,7 +142,7 @@ func TestTheOperationOfAComponentThatLeaves(t *testing.T) {
 	}
 
 	read := RemovalContext(op.Spec.Target, op.Spec.Removal)
-	require.Equal(t, map[string]interface{}{"namespace": "team", "component": "db", "type": "postgres"}, read)
+	require.Equal(t, map[string]interface{}{"namespace": "team", "component": "db", "type": "postgres", "part": ""}, read)
 	schema := cuecontext.New().CompileString(RemovalContextSchema(v2alpha1.OperationAttachScopeComponent))
 	require.NoError(t, schema.Unify(schema.Context().Encode(read)).Validate(cue.Concrete(true)))
 	in, err := ClustersOfChange(context.Background(), nil, op)
