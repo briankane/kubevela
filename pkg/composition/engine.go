@@ -933,7 +933,11 @@ func (e *Engine) removeUnasked(ctx context.Context, entry *v1beta1.CompositionEn
 			return nil, "", err
 		}
 		if len(res.Held) > 0 {
-			kept = append(kept, c)
+			for _, behind := range entry.Children[:i+1] {
+				if !wanted[behind.Name] {
+					kept = append(kept, behind)
+				}
+			}
 			return kept, res.Held[0].Message(), nil
 		}
 	}
