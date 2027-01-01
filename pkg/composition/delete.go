@@ -119,6 +119,12 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	if entry == nil {
 		return nil
 	}
+	if waits, err := e.endMove(ctx, entry); err != nil {
+		return err
+	} else if waits != "" {
+		res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: []string{waits}, Since: e.now()})
+		return nil
+	}
 	for i := len(entry.Children) - 1; i >= 0; i-- {
 		held := len(res.Held)
 		if err := e.deleteChild(ctx, entry, entry.Children[i], res); err != nil {

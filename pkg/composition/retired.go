@@ -81,19 +81,23 @@ func componentOf(path string) string {
 }
 
 // retire sets what component was in cluster aside where it is of another
-// type now, and brings back what it was of typ.
-func (e *Engine) retire(ctx context.Context, component, typ, cluster string) error {
+// type now, and brings back what it was of typ. It says what has to end
+// first, or "".
+func (e *Engine) retire(ctx context.Context, component, typ, cluster string) (string, error) {
 	if e.Retires == nil {
-		return nil
+		return "", nil
 	}
 	typ = withoutVersion(typ)
 	if is := e.Store.Get(component, cluster); is != nil {
 		was := withoutVersion(is.Type)
 		if was == typ {
-			return nil
+			return "", nil
 		}
 		if retires, err := e.Retires(ctx, was, typ); err != nil || !retires {
-			return err
+			return "", err
+		}
+		if waits, err := e.endMoves(ctx, component, cluster); err != nil || waits != "" {
+			return waits, err
 		}
 		for _, entry := range e.Store.List() {
 			if componentOf(entry.Path) != component || Cluster(entry.Cluster) != Cluster(cluster) {
@@ -101,18 +105,18 @@ func (e *Engine) retire(ctx context.Context, component, typ, cluster string) err
 			}
 			// A record that was lost is of the old type's.
 			if err := e.restoreUnsaved(ctx, &entry); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if err := e.Store.Retire(ctx, component, cluster, "", was); err != nil {
-			return err
+			return "", err
 		}
 	}
 	back := &v1beta1.CompositionEntry{Path: component, Cluster: cluster, Retired: typ}
 	if slices.ContainsFunc(e.Store.Retired(), func(r v1beta1.CompositionEntry) bool { return resourcetracker.SameEntry(&r, back) }) {
-		return e.Store.Retire(ctx, component, cluster, typ, "")
+		return "", e.Store.Retire(ctx, component, cluster, typ, "")
 	}
-	return nil
+	return "", nil
 }
 
 // OfRetired is e for what is retired as typ, to delete it or let go of it.
@@ -122,8 +126,8 @@ func (e *Engine) OfRetired(typ string) *Engine {
 	return &of
 }
 
-// PruneRetired deletes the components' old types, but for those that keep
-// holds for.
+// PruneRetired deletes the components' old types, and those of parts that were
+// migrated, but for those that keep holds for and of parts that still are.
 func (e *Engine) PruneRetired(ctx context.Context, keep func(entry v1beta1.CompositionEntry) bool) (*DeleteResult, error) {
 	res := &DeleteResult{}
 	entries := e.Store.Retired()
@@ -131,7 +135,7 @@ func (e *Engine) PruneRetired(ctx context.Context, keep func(entry v1beta1.Compo
 		return slices.Compare([]string{a.Path, a.Cluster, a.Retired}, []string{b.Path, b.Cluster, b.Retired})
 	})
 	for _, entry := range entries {
-		if resourcetracker.IsPart(entry) || keep(entry) {
+		if resourcetracker.IsPart(entry) && !e.isReplaced(&entry) || keep(entry) {
 			continue
 		}
 		held := len(res.Held)
@@ -143,6 +147,16 @@ func (e *Engine) PruneRetired(ctx context.Context, keep func(entry v1beta1.Compo
 		}
 	}
 	return res, nil
+}
+
+// isReplaced reports whether entry is what a part was before it was migrated,
+// which is over.
+func (e *Engine) isReplaced(entry *v1beta1.CompositionEntry) bool {
+	if entry.Retired == "" || !entry.Replaced {
+		return false
+	}
+	is := e.Store.Get(entry.Path, entry.Cluster)
+	return is == nil || is.Migrating == nil
 }
 
 // anotherRun reports whether a and b are of one component but not of one run

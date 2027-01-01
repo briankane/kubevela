@@ -231,7 +231,7 @@ func (e *Engine) setAside(ctx context.Context, hub *v1beta1.CompositionEntry, wa
 // where it is of type typ, or nil.
 func (e *Engine) bringBack(ctx context.Context, path, typ string) (*v1beta1.CompositionEntry, error) {
 	for _, entry := range e.Store.Retired() {
-		if entry.Path != path || len(entry.Asks) == 0 {
+		if entry.Path != path || len(entry.Asks) == 0 || entry.Replaced {
 			continue
 		}
 		same, err := e.sameType(ctx, entry.Type, typ)

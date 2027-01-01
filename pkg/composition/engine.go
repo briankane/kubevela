@@ -192,6 +192,9 @@ type Engine struct {
 	// A part keeps the type it was made as: what its composition then has under
 	// its name as another is not applied.
 	SameType func(ctx context.Context, a, b string) (bool, error)
+	// Migrations take a part to the type its composition now has it as. Where
+	// it is nil, or has no way there, the part stays as it is.
+	Migrations Migrations
 	// RunScope, when set, is given the context of every #apply, #read and
 	// #delete with the definition it runs, so the calls it makes are
 	// checked against what that definition may use.
@@ -348,6 +351,8 @@ type Part struct {
 	Healthy, Failed bool
 	Message         string
 	Outputs         map[string]any
+	// Migrating is the migration that holds the part, or nil.
+	Migrating *v1beta1.CompositionMigration
 }
 
 func (e *Engine) now() time.Time {
@@ -378,8 +383,10 @@ func (e *Engine) recheck() time.Duration {
 func (e *Engine) Reconcile(ctx context.Context, name, typ string, properties map[string]any, p Placement) (*Result, error) {
 	p.Cluster = Cluster(p.Cluster)
 	e.sensitiveValues()
-	if err := e.retire(ctx, name, typ, p.Cluster); err != nil {
+	if waits, err := e.retire(ctx, name, typ, p.Cluster); err != nil {
 		return nil, err
+	} else if waits != "" {
+		return &Result{Message: waits, Next: e.recheck()}, nil
 	}
 	n, err := e.reconcile(ctx, name, typ, properties, nil, p)
 	if err != nil {
@@ -411,6 +418,16 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 		return &nodeResult{Errs: []string{fmt.Sprintf("%s: compositions nest at most %d deep", path, MaxDepth)}, Next: e.recheck()}, nil
 	}
 	entry := e.Store.Get(path, p.Cluster)
+	if out, now, err := e.migrate(ctx, entry, path, typ, properties, outputs, p); err != nil || out != nil {
+		return out, err
+	} else {
+		entry = now
+	}
+	return e.reconcileAs(ctx, entry, path, typ, properties, outputs, p)
+}
+
+// reconcileAs is reconcile for the part that is entry, or has none, as typ.
+func (e *Engine) reconcileAs(ctx context.Context, entry *v1beta1.CompositionEntry, path, typ string, properties map[string]any, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
 	if entry != nil {
 		if other, err := e.retypes(ctx, entry, typ); err != nil {
 			return nil, err
@@ -567,13 +584,19 @@ func (e *Engine) reconcileComposition(ctx context.Context, entry *v1beta1.Compos
 	} else {
 		children = map[string]*nodeResult{}
 		moved := false
+		var err error
 		for _, c := range entry.Children {
 			child := e.Store.Get(entry.Path+"/"+c.Name, clusterOf(entry, c))
 			if child == nil && !c.HubOnly {
 				continue
 			}
+			// A migration applies the part with what #apply asks for it with now.
+			if moved, err = e.moves(ctx, child, c.Type); err != nil {
+				return nil, err
+			} else if moved {
+				break
+			}
 			var res *nodeResult
-			var err error
 			if c.HubOnly {
 				res, err = e.rereadHub(ctx, entry.Path+"/"+c.Name, c)
 			} else {
@@ -925,7 +948,7 @@ func (e *Engine) parts(entry *v1beta1.CompositionEntry) []Part {
 			continue
 		}
 		parts = append(parts, Part{Path: child.Path, Type: child.Type, Healthy: child.Healthy, Failed: child.Failed,
-			Message: child.Message, Outputs: mapOf(child.Outputs)})
+			Message: child.Message, Outputs: mapOf(child.Outputs), Migrating: child.Migrating})
 		parts = append(parts, e.parts(child)...)
 	}
 	return parts

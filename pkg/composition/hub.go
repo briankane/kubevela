@@ -95,6 +95,27 @@ func (e *Engine) askHub(ctx context.Context, path, typ string, properties map[st
 			retyped = false
 		}
 	}
+	moves, err := e.moves(ctx, hub, typ)
+	if err != nil {
+		return nil, err
+	}
+	if moves && retyped {
+		// It is migrated once for all of them.
+		have, err := e.hubParents(ctx, e.Store.List(), hub.Path, hub.Type)
+		if err != nil {
+			return nil, err
+		}
+		have = slices.DeleteFunc(have, func(parent v1beta1.CompositionEntry) bool { return Cluster(parent.Cluster) == Cluster(asker) })
+		if len(have) > 0 {
+			waits := []string{asker}
+			for _, parent := range have {
+				waits = append(waits, Cluster(parent.Cluster))
+			}
+			slices.Sort(waits)
+			hub.Asks = setAsk(hub.Asks, asker, hash)
+			return e.awaitAgreement(ctx, hub, waits)
+		}
+	}
 	if hub == nil {
 		hub = &v1beta1.CompositionEntry{Path: path, Cluster: hubCluster, Namespace: p.Namespace, Type: typ}
 	}
@@ -104,7 +125,7 @@ func (e *Engine) askHub(ctx context.Context, path, typ string, properties map[st
 	if err := e.Store.Save(ctx, hub); err != nil {
 		return nil, err
 	}
-	if differ := disagreeing(hub.Asks); differ != nil && !retyped {
+	if differ := disagreeing(hub.Asks); differ != nil && (!retyped || moves) {
 		return e.awaitAgreement(ctx, hub, differ)
 	}
 	return e.reconcile(ctx, path, typ, properties, outputs, p)
@@ -149,9 +170,10 @@ func (e *Engine) awaitAgreement(ctx context.Context, hub *v1beta1.CompositionEnt
 	if err := e.Store.Save(ctx, hub); err != nil {
 		return nil, err
 	}
-	out := &nodeResult{Settled: hub.Settled, Healthy: hub.Healthy, Failed: hub.Failed, Message: hub.Message, Next: e.recheck()}
-	if hub.Settled {
-		out.Outputs = mapOf(hub.Outputs)
+	is := e.standing(hub)
+	out := &nodeResult{Settled: is.Settled, Healthy: hub.Healthy, Failed: hub.Failed, Message: hub.Message, Next: e.recheck()}
+	if is.Settled {
+		out.Outputs = mapOf(is.Outputs)
 	}
 	return out, nil
 }
@@ -248,7 +270,7 @@ func (e *Engine) placementsView(path string) map[string]any {
 			if c.HubOnly {
 				continue
 			}
-			child := e.Store.Get(path+"/"+c.Name, other.Cluster)
+			child := e.standing(e.Store.Get(path+"/"+c.Name, other.Cluster))
 			if child == nil || !child.Settled {
 				continue
 			}
