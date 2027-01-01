@@ -167,6 +167,17 @@ func (e *Engine) remove(ctx context.Context, entry *v1beta1.CompositionEntry) er
 	return e.Store.Remove(ctx, entry.Path, entry.Cluster)
 }
 
+// definitionOf is the definition that made entry: the copy kept of it, or
+// when none is kept, what its type names now.
+func (e *Engine) definitionOf(ctx context.Context, entry *v1beta1.CompositionEntry) (*Definition, error) {
+	if kept, ok := e.Definitions.(KeptDefinitions); ok && entry.DefinitionRevision != "" {
+		if def := kept.Kept(entry.Definition, entry.DefinitionRevision); def != nil {
+			return def, nil
+		}
+	}
+	return e.Definitions.Get(ctx, entry.Type)
+}
+
 type deletePolicy struct {
 	timeout   time.Duration
 	onTimeout string
@@ -175,7 +186,7 @@ type deletePolicy struct {
 // runDelete runs the part's #delete, or deletes what a plain part
 // dispatched, returning what failed.
 func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry) ([]string, deletePolicy, error) {
-	def, err := e.Definitions.Get(ctx, entry.Type)
+	def, err := e.definitionOf(ctx, entry)
 	if err != nil {
 		return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 	}

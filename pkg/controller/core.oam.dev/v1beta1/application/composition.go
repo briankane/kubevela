@@ -18,8 +18,11 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -494,6 +497,9 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	if err != nil {
 		return nil, err
 	}
+	if err := h.pruneCompositionDefinitions(ctx); err != nil {
+		return nil, err
+	}
 	for _, held := range res.Held {
 		root := held.Path
 		if i := strings.Index(root, "/"); i >= 0 {
@@ -665,15 +671,9 @@ func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composit
 		return def, nil
 	}
 	ctx = oamutil.SetNamespaceInCtx(ctx, d.h.app.Namespace)
-	tmpl, err := appfile.LoadTemplate(ctx, d.h.Client, typ, types.TypeComponentDefinition, d.h.app.Annotations)
+	def, err := d.resolve(ctx, typ)
 	if err != nil {
 		return nil, err
-	}
-	def := &composition.Definition{Name: typ, Template: tmpl.TemplateStr, HealthPolicy: tmpl.Health, CustomStatus: tmpl.CustomStatus}
-	if cd := tmpl.ComponentDefinition; cd != nil {
-		def.Name, def.Namespace = cd.Name, cd.Namespace
-		def.Revision = fmt.Sprintf("%s/%d", cd.UID, cd.Generation)
-		def.Composition = cd.Spec.Type == v1beta1.ComponentTypeComposition
 	}
 	if def.Composition {
 		ok, err := compositionNamespaceAllowed(ctx, d.h.Client, def.Namespace)
@@ -687,6 +687,142 @@ func (d *compositionDefinitions) Get(ctx context.Context, typ string) (*composit
 	}
 	d.cache[typ] = def
 	return def, nil
+}
+
+// resolve picks typ's definition as an Application component's is picked. An
+// Application that auto-updates follows the definition as it is now. Any
+// other keeps what its revision took: the ApplicationRevision's own copy for a
+// type its components name, and for an inner part's type the copy the
+// revision's first run read, so every placement of one revision runs the
+// same definition. Each copy is kept on the root tracker, so #delete runs the
+// one that made a part. With no tracker (a plan) it is the definition as it
+// is now.
+func (d *compositionDefinitions) resolve(ctx context.Context, typ string) (*composition.Definition, error) {
+	store := d.keptStore()
+	rev := d.h.currentAppRev
+	if store == nil || rev == nil {
+		return d.live(ctx, typ)
+	}
+	if oamutil.IsAutoUpdate(d.h.app.Annotations) {
+		def, err := d.live(ctx, typ)
+		if err != nil {
+			return nil, err
+		}
+		return def, keepDefinition(ctx, store, def, "", "")
+	}
+	tmpl, err := appfile.LoadTemplateFromRevision(typ, types.TypeComponentDefinition, rev, d.h.Client.RESTMapper())
+	if err == nil {
+		def := compositionDefinitionOf(typ, tmpl)
+		return def, keepDefinition(ctx, store, def, "", "")
+	}
+	if !appfile.IsNotFoundInAppRevision(err) {
+		return nil, err
+	}
+	for _, c := range store.Definitions() {
+		if c.AppRevision == rev.Name && slices.Contains(c.Types, typ) {
+			return definitionFromCopy(c), nil
+		}
+	}
+	def, err := d.live(ctx, typ)
+	if err != nil {
+		return nil, err
+	}
+	return def, keepDefinition(ctx, store, def, rev.Name, typ)
+}
+
+// live reads typ's definition as it is now.
+func (d *compositionDefinitions) live(ctx context.Context, typ string) (*composition.Definition, error) {
+	tmpl, err := appfile.LoadTemplate(ctx, d.h.Client, typ, types.TypeComponentDefinition, d.h.app.Annotations)
+	if err != nil {
+		return nil, err
+	}
+	return compositionDefinitionOf(typ, tmpl), nil
+}
+
+// Kept returns the copy of definition at revision the root tracker keeps.
+func (d *compositionDefinitions) Kept(definition, revision string) *composition.Definition {
+	store := d.keptStore()
+	if store == nil {
+		return nil
+	}
+	for _, c := range store.Definitions() {
+		if c.Definition == definition && c.Revision == revision {
+			return definitionFromCopy(c)
+		}
+	}
+	return nil
+}
+
+func (d *compositionDefinitions) keptStore() resourcekeeper.CompositionDefinitionStore {
+	if d.h.resourceKeeper == nil {
+		return nil
+	}
+	store, _ := d.h.resourceKeeper.Compositions().(resourcekeeper.CompositionDefinitionStore)
+	return store
+}
+
+var _ composition.KeptDefinitions = (*compositionDefinitions)(nil)
+
+// compositionDefinitionOf is what the engine runs of typ's template. Its
+// Revision is a hash of that, so the same definition read live or from a
+// revision's copy is the same revision.
+func compositionDefinitionOf(typ string, tmpl *appfile.Template) *composition.Definition {
+	def := &composition.Definition{Name: typ, Template: tmpl.TemplateStr, HealthPolicy: tmpl.Health, CustomStatus: tmpl.CustomStatus}
+	if cd := tmpl.ComponentDefinition; cd != nil {
+		def.Name, def.Namespace = cd.Name, cd.Namespace
+		def.Composition = cd.Spec.Type == v1beta1.ComponentTypeComposition
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%t\x00%s\x00%s\x00%s", def.Composition, def.Template, def.HealthPolicy, def.CustomStatus)))
+	def.Revision = hex.EncodeToString(sum[:16])
+	return def
+}
+
+func definitionFromCopy(c v1beta1.CompositionDefinition) *composition.Definition {
+	ns, name, _ := strings.Cut(c.Definition, "/")
+	return &composition.Definition{Name: name, Namespace: ns, Revision: c.Revision, Composition: c.Composition,
+		Template: c.Template, HealthPolicy: c.HealthPolicy, CustomStatus: c.CustomStatus}
+}
+
+// keepDefinition keeps def on the root tracker, and when appRev is set,
+// records that appRev took it for typ.
+func keepDefinition(ctx context.Context, store resourcekeeper.CompositionDefinitionStore, def *composition.Definition, appRev, typ string) error {
+	key := def.Namespace + "/" + def.Name
+	c := v1beta1.CompositionDefinition{Definition: key, Revision: def.Revision, Composition: def.Composition,
+		Template: def.Template, HealthPolicy: def.HealthPolicy, CustomStatus: def.CustomStatus}
+	for _, have := range store.Definitions() {
+		if have.Definition == key && have.Revision == def.Revision {
+			c = have
+		}
+	}
+	if appRev != "" {
+		if c.AppRevision != appRev {
+			c.AppRevision, c.Types = appRev, nil
+		}
+		if !slices.Contains(c.Types, typ) {
+			c.Types = append(c.Types, typ)
+		}
+	}
+	return store.SaveDefinition(ctx, &c)
+}
+
+// pruneCompositionDefinitions drops the copies no entry was made by and the
+// current revision did not take.
+func (h *AppHandler) pruneCompositionDefinitions(ctx context.Context) error {
+	store, ok := h.resourceKeeper.Compositions().(resourcekeeper.CompositionDefinitionStore)
+	if !ok {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, e := range h.resourceKeeper.Compositions().List() {
+		used[e.Definition+"@"+e.DefinitionRevision] = true
+	}
+	current := ""
+	if h.currentAppRev != nil {
+		current = h.currentAppRev.Name
+	}
+	return store.PruneDefinitions(ctx, func(c v1beta1.CompositionDefinition) bool {
+		return used[c.Definition+"@"+c.Revision] || (current != "" && c.AppRevision == current)
+	})
 }
 
 // plainParts renders a composition's plain inner parts as the deploy step

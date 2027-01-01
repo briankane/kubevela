@@ -79,6 +79,10 @@ type ResourceTrackerSpec struct {
 	// holds them, so an update's garbage collection never drops a record
 	// that still needs #delete.
 	Compositions []CompositionEntry `json:"compositions,omitempty"`
+	// CompositionDefinitions are the definitions composition runs use, each
+	// kept once, so a run goes on with the one its Application revision took
+	// when the definition is republished.
+	CompositionDefinitions []CompositionDefinition `json:"compositionDefinitions,omitempty"`
 
 	// UndecodedReason records why Compression could not be decoded on read, or is empty; see
 	// DecodeError. It is set only by UnmarshalJSON and never serialized (json:"-", so it is in
@@ -154,6 +158,22 @@ func (in *ResourceTrackerSpec) UnmarshalJSON(src []byte) error {
 	return nil
 }
 
+// CompositionDefinition is a copy of a definition composition runs used.
+type CompositionDefinition struct {
+	// Definition is where it was read from, namespace/name.
+	Definition string `json:"definition"`
+	// Revision is a hash of what the engine runs of it.
+	Revision     string `json:"revision"`
+	Composition  bool   `json:"composition,omitempty"`
+	Template     string `json:"template"`
+	HealthPolicy string `json:"healthPolicy,omitempty"`
+	CustomStatus string `json:"customStatus,omitempty"`
+	// Types are the types AppRevision took this copy for, so every placement
+	// of that revision runs the same one.
+	AppRevision string   `json:"appRevision,omitempty"`
+	Types       []string `json:"types,omitempty"`
+}
+
 // CompositionEntry is one composition run's state: what it recorded outside
 // the cluster, what it last observed, its outputs and its inner parts.
 type CompositionEntry struct {
@@ -166,9 +186,11 @@ type CompositionEntry struct {
 	Namespace string `json:"namespace,omitempty"`
 	// Type is the ComponentDefinition the run used.
 	Type string `json:"type"`
-	// Definition is where Type was read from, namespace/name, so #delete
-	// runs the definition that made the entry.
-	Definition string `json:"definition,omitempty"`
+	// Definition is where Type was read from, namespace/name, and
+	// DefinitionRevision which copy of it, so #delete runs the definition
+	// that made the entry.
+	Definition         string `json:"definition,omitempty"`
+	DefinitionRevision string `json:"definitionRevision,omitempty"`
 	// InputHash is the hash of the inputs #apply last settled on.
 	InputHash string `json:"inputHash,omitempty"`
 	// Settled is whether #apply last ran to the end without waiting.

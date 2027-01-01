@@ -60,6 +60,44 @@ spec:
               applicationGeneration:
                 format: int64
                 type: integer
+              compositionDefinitions:
+                description: |-
+                  CompositionDefinitions are the definitions composition runs use, each
+                  kept once, so a run goes on with the one its Application revision took
+                  when the definition is republished.
+                items:
+                  description: CompositionDefinition is a copy of a definition composition
+                    runs used.
+                  properties:
+                    appRevision:
+                      description: |-
+                        Types are the types AppRevision took this copy for, so every placement
+                        of that revision runs the same one.
+                      type: string
+                    composition:
+                      type: boolean
+                    customStatus:
+                      type: string
+                    definition:
+                      description: Definition is where it was read from, namespace/name.
+                      type: string
+                    healthPolicy:
+                      type: string
+                    revision:
+                      description: Revision is a hash of what the engine runs of it.
+                      type: string
+                    template:
+                      type: string
+                    types:
+                      items:
+                        type: string
+                      type: array
+                  required:
+                  - definition
+                  - revision
+                  - template
+                  type: object
+                type: array
               compositions:
                 description: |-
                   Compositions is what each composition run keeps between reconciles:
@@ -157,8 +195,11 @@ spec:
                       type: string
                     definition:
                       description: |-
-                        Definition is where Type was read from, namespace/name, so #delete
-                        runs the definition that made the entry.
+                        Definition is where Type was read from, namespace/name, and
+                        DefinitionRevision which copy of it, so #delete runs the definition
+                        that made the entry.
+                      type: string
+                    definitionRevision:
                       type: string
                     deleteFailingSince:
                       description: |-

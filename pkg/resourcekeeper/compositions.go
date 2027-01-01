@@ -20,6 +20,7 @@ import (
 	"context"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -113,6 +114,71 @@ func (s compositionStore) write(ctx context.Context, path, cluster string, entry
 		kept = append(kept, w)
 	}
 	rt.Spec.Compositions = kept
+	if err := resourcetracker.Patch(localCluster(ctx), h.Client, rt, client.MergeFrom(h._rootRT)); err != nil {
+		return err
+	}
+	h._rootRT = rt
+	return nil
+}
+
+var _ CompositionDefinitionStore = compositionStore{}
+
+func (s compositionStore) Definitions() []v1beta1.CompositionDefinition {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	if s.h._rootRT == nil {
+		return nil
+	}
+	out := make([]v1beta1.CompositionDefinition, 0, len(s.h._rootRT.Spec.CompositionDefinitions))
+	for _, d := range s.h._rootRT.Spec.CompositionDefinitions {
+		out = append(out, *d.DeepCopy())
+	}
+	return out
+}
+
+func (s compositionStore) SaveDefinition(ctx context.Context, d *v1beta1.CompositionDefinition) error {
+	return s.writeDefinitions(ctx, true, func(have []v1beta1.CompositionDefinition) []v1beta1.CompositionDefinition {
+		for i := range have {
+			if have[i].Definition == d.Definition && have[i].Revision == d.Revision {
+				have[i] = *d.DeepCopy()
+				return have
+			}
+		}
+		return append(have, *d.DeepCopy())
+	})
+}
+
+func (s compositionStore) PruneDefinitions(ctx context.Context, keep func(v1beta1.CompositionDefinition) bool) error {
+	return s.writeDefinitions(ctx, false, func(have []v1beta1.CompositionDefinition) []v1beta1.CompositionDefinition {
+		var kept []v1beta1.CompositionDefinition
+		for _, d := range have {
+			if keep(d) {
+				kept = append(kept, d)
+			}
+		}
+		return kept
+	})
+}
+
+// writeDefinitions changes spec.compositionDefinitions with a merge patch of
+// the root tracker, under the keeper's lock, as write does for entries.
+func (s compositionStore) writeDefinitions(ctx context.Context, create bool, change func([]v1beta1.CompositionDefinition) []v1beta1.CompositionDefinition) error {
+	h := s.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h._rootRT == nil {
+		if !create {
+			return nil
+		}
+		if _, err := h.getRootRT(ctx); err != nil {
+			return err
+		}
+	}
+	rt := h._rootRT.DeepCopy()
+	rt.Spec.CompositionDefinitions = change(rt.Spec.CompositionDefinitions)
+	if apiequality.Semantic.DeepEqual(rt.Spec.CompositionDefinitions, h._rootRT.Spec.CompositionDefinitions) {
+		return nil
+	}
 	if err := resourcetracker.Patch(localCluster(ctx), h.Client, rt, client.MergeFrom(h._rootRT)); err != nil {
 		return err
 	}

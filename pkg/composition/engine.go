@@ -90,6 +90,14 @@ type Definitions interface {
 	Get(ctx context.Context, typ string) (*Definition, error)
 }
 
+// KeptDefinitions are Definitions that keep each copy a run used, so #delete
+// runs the one that made the entry after the definition is republished.
+type KeptDefinitions interface {
+	// Kept returns the copy of definition (namespace/name) at revision, or
+	// nil when none is kept.
+	Kept(definition, revision string) *Definition
+}
+
 // App is the Application the compositions run for.
 type App struct {
 	Name, Namespace string
@@ -391,7 +399,7 @@ func (e *Engine) reconcile(ctx context.Context, path, typ string, properties map
 	if err := e.restoreUnsaved(ctx, entry); err != nil {
 		return nil, err
 	}
-	entry.Namespace, entry.Type, entry.Definition = p.Namespace, typ, def.Namespace+"/"+def.Name
+	entry.Namespace, entry.Type, entry.Definition, entry.DefinitionRevision = p.Namespace, typ, def.Namespace+"/"+def.Name, def.Revision
 	entry.Orphan = e.Drift.orphans()
 	hash, err := inputHash(def.Revision, properties, p)
 	if err != nil {
