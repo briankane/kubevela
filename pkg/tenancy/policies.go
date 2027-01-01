@@ -56,6 +56,20 @@ var SystemControllers = []string{
 // project or a cluster, which have fields of their own.
 const grantable = "^vela:(all|all:use|(definitions|packages|operations|templates|planes):.+)$"
 
+// ownAccounts are what the usernames of ServiceAccounts in KubeVela's own namespaces start with: the Platform's, and any
+// that controllers run in.
+func ownAccounts(controllers []string) []string {
+	const sa = "system:serviceaccount:"
+	out := []string{sa + PlatformTenant() + ":"}
+	for _, c := range controllers {
+		ns, _, ok := strings.Cut(strings.TrimPrefix(c, sa), ":")
+		if own := sa + ns + ":"; ok && strings.HasPrefix(c, sa) && !slices.Contains(SystemControllers, c) && !slices.Contains(out, own) {
+			out = append(out, own)
+		}
+	}
+	return out
+}
+
 // Policies are the ValidatingAdmissionPolicies that guard what the Tenant controller owns. controllers are the
 // usernames allowed past the guards, the Tenant controller's own among them.
 func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []admissionv1.ValidatingAdmissionPolicyBinding) {
@@ -93,6 +107,14 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	isMove := "request.operation == 'CREATE' && " + movedFrom + " != '' && " + canUpdate(movedFrom) + " && variables.tenantAdmin"
 	newNS := field("object", "namespace")
 	isTenants := "(request.resource.resource == 'tenants')"
+
+	meta := func(obj, f, none string) string { return obj + ".metadata.?" + f + ".orValue(" + none + ")" }
+	same := func(f, none string) string { return meta("object", f, none) + " == " + meta("oldObject", f, none) }
+	// Anybody with every right in a namespace has the one to finalizers, so it takes an account of KubeVela's own too.
+	holdsCluster := strings.Join([]string{"request.operation == 'UPDATE'", "request.resource.group == '" + SpokeClusterGVK.Group + "'", "request.resource.resource == 'spokeclusters'",
+		"['" + strings.Join(ownAccounts(controllers), "', '") + "'].exists(p, request.userInfo.username.startsWith(p))",
+		same("labels", "{}"), same("annotations", "{}"), same("ownerReferences", "[]"), "object.?spec.orValue(null) == oldObject.?spec.orValue(null)",
+		"authorizer.group('" + SpokeClusterGVK.Group + "').resource('spokeclusters').subresource('finalizers').namespace(request.namespace).name(request.name).check('update').allowed()"}, " && ")
 
 	var aboveUnchanged []string
 	for _, f := range aboveFields {
@@ -312,11 +334,12 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'DELETE' || " + label("oldObject", LabelInUse) + " != 'true'", Message: "this revision is in use: move the blueprints or Tenants naming it to another first"}},
 		},
 		{
-			// What a plane makes is not the project's to change.
+			// What a plane makes is not the project's to change. The controller that joins clusters has an account of its own,
+			// and holds a SpokeCluster by its finalizers: the labels, which say whose the cluster is, are not its to write.
 			name:     "vela-tenancy-plane-objects",
 			selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelPlane, Operator: metav1.LabelSelectorOpExists}}},
 			rules:    []admissionv1.NamedRuleWithOperations{rule("*", "*", cud)},
-			validations: []admissionv1.Validation{{Expression: isController,
+			validations: []admissionv1.Validation{{Expression: isController + " || (" + holdsCluster + ")",
 				Message: "the Platform set this object up for the Tenant (tenant.oam.dev/plane): change the plane or the Tenant's values, not the object"}},
 		},
 		{

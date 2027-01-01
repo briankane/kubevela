@@ -21,11 +21,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	rbacv1 "k8s.io/api/rbac/v1"
 	crdv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
@@ -103,6 +105,64 @@ func TestAProjectsClusterFromItsBlueprint(t *testing.T) {
 	})
 	e.pass()
 
+	t.Run("the controller that joins clusters holds it, and changes nothing else of it", func(t *testing.T) {
+		rule := func(resources ...string) rbacv1.PolicyRule {
+			return rbacv1.PolicyRule{APIGroups: []string{"core.oam.dev"}, Resources: resources, Verbs: []string{"get", "update", "delete"}}
+		}
+		account := func(ns, name string, r rbacv1.PolicyRule) client.Client {
+			e.create(&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}, Rules: []rbacv1.PolicyRule{r}},
+				&rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name},
+					Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Namespace: ns, Name: name}}})
+			return e.as("system:serviceaccount:"+ns+":"+name, "system:serviceaccounts", "system:serviceaccounts:"+ns)
+		}
+		joins := account("vela-system", "cluster-core", rule("spokeclusters", "spokeclusters/finalizers"))
+		const held = "spokecluster.core.oam.dev/finalizer"
+		write := func(c client.Client, change func(*unstructured.Unstructured)) error {
+			sc := e.spoke("birch-production-cluster")
+			change(sc)
+			return c.Update(ctx, sc)
+		}
+		hold := func(sc *unstructured.Unstructured) { controllerutil.AddFinalizer(sc, held) }
+		eventually(t, "it puts its finalizer on", func() error { return write(joins, hold) })
+		require.Contains(t, e.spoke("birch-production-cluster").GetFinalizers(), held)
+
+		const why = "the Platform set this object up"
+		for what, change := range map[string]func(*unstructured.Unstructured){
+			"whose it is": func(sc *unstructured.Unstructured) {
+				l := sc.GetLabels()
+				l[tenancy.LabelProject] = "other-app"
+				sc.SetLabels(l)
+			},
+			"no plane's": func(sc *unstructured.Unstructured) { sc.SetLabels(nil) },
+			"an annotation": func(sc *unstructured.Unstructured) {
+				sc.SetAnnotations(map[string]string{tenancy.AnnotationLeftBy: "x"})
+			},
+			"its owner": func(sc *unstructured.Unstructured) {
+				sc.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "v1", Kind: "ConfigMap", Name: "x", UID: "x"}})
+			},
+			"its spec": func(sc *unstructured.Unstructured) {
+				require.NoError(t, unstructured.SetNestedField(sc.Object, "large", "spec", "size"))
+			},
+		} {
+			refused(t, what, why, func() error {
+				return write(joins, func(sc *unstructured.Unstructured) { controllerutil.RemoveFinalizer(sc, held); change(sc) })
+			})
+		}
+		refused(t, "deleting it", why, func() error { return joins.Delete(ctx, e.spoke("birch-production-cluster")) })
+		letGo := func(sc *unstructured.Unstructured) { sc.SetFinalizers(nil) }
+		unasked := account("vela-system", "no-finalizers", rule("spokeclusters"))
+		elsewhere := account("birch-production", "deployer", rule("*"))
+		for what, c := range map[string]client.Client{"a hub admin": e.as("mallory", "system:masters"), "an account without the right to finalizers": unasked,
+			"a project's account that may do anything": elsewhere} {
+			refused(t, what+" lets it go", why, func() error { return write(c, letGo) })
+		}
+		refused(t, "its finalizers on what is no cluster", why, func() error {
+			c := e.cm("birch-production", "values")
+			c.Finalizers = []string{"example.com/held"}
+			return e.as("system:serviceaccount:vela-system:cluster-core", "system:masters").Update(ctx, c)
+		})
+		require.NoError(t, write(joins, func(sc *unstructured.Unstructured) { controllerutil.RemoveFinalizer(sc, held) }), "it takes its finalizer off")
+	})
 	t.Run("only a project's plane makes one", func(t *testing.T) {
 		require.Contains(t, ready(e.tenant("other")).Message, "only a plane in vela-system")
 	})
