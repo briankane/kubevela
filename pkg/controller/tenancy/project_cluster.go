@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -110,14 +111,40 @@ func holding(sc *unstructured.Unstructured, agreed bool) string {
 		return fmt.Sprintf(" (%s; a Tenant's admin agrees to that with the annotation %s: \"true\" on the Project)", why, tenancy.AnnotationDeleteData)
 	case held(sc):
 		return " (an Operation that runs before it is removed has not let it go)"
+	case letGoSince(sc):
+		return ""
 	}
 	return " (something else holds it: a hub admin can see what on the SpokeCluster)"
 }
 
-func held(sc *unstructured.Unstructured) bool {
+// removalHeld is the condition of sc that says whether an Operation holds its removal, nil where none ever did.
+func removalHeld(sc *unstructured.Unstructured) map[string]interface{} {
 	conditions, _, _ := unstructured.NestedSlice(sc.Object, "status", "conditions")
-	return slices.ContainsFunc(conditions, func(c interface{}) bool {
-		m, _ := c.(map[string]interface{})
-		return m["type"] == string(conditionRemovalHeld) && m["status"] == "True"
-	})
+	for _, c := range conditions {
+		if m, _ := c.(map[string]interface{}); m["type"] == string(conditionRemovalHeld) {
+			return m
+		}
+	}
+	return nil
+}
+
+func held(sc *unstructured.Unstructured) bool {
+	return removalHeld(sc)["status"] == "True"
+}
+
+// letGoSince reports whether the Operation that held sc has let it go since sc last said what is in the way: nothing takes
+// that message off until the removal has more to say.
+func letGoSince(sc *unstructured.Unstructured) bool {
+	c := removalHeld(sc)
+	if c["status"] != "False" {
+		return false
+	}
+	changed, _ := c["lastTransitionTime"].(string)
+	said, _, _ := unstructured.NestedString(sc.Object, "status", "health", "lastPulledAt")
+	letGo, err := time.Parse(time.RFC3339, changed)
+	if err != nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, said)
+	return err == nil && !at.After(letGo)
 }

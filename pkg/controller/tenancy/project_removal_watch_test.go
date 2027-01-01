@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -35,6 +36,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 )
 
+// connectedClusterTemplate makes a cluster that the SpokeCluster kind itself takes.
+const connectedClusterTemplate = `output: {apiVersion: "core.oam.dev/v1beta1", kind: "SpokeCluster", metadata: name: "x", spec: {
+	mode: "connect", credential: {type: "kubeconfig", kubeconfig: secretRef: {name: "kc", key: "config"}}}}
+parameter: {}`
+
 // A project being removed moves on when its last Application goes, sooner than either controller would look again.
 func TestRemovalGoesOnWhenTheLastApplicationGoes(t *testing.T) {
 	e := startSetup(t)
@@ -42,7 +48,13 @@ func TestRemovalGoesOnWhenTheLastApplicationGoes(t *testing.T) {
 	defer stop()
 	_, err := envtest.InstallCRDs(e.cfg, envtest.CRDInstallOptions{Paths: []string{filepath.Join("..", "..", "..", "charts", "vela-core", "crds")}, ErrorIfPathMissing: true})
 	require.NoError(t, err)
-	e.create(spokeClusterCRD())
+	// The chart may have the kind itself.
+	stub := spokeClusterCRD()
+	if err := e.admin.Get(ctx, client.ObjectKeyFromObject(stub), stub); apierrors.IsNotFound(err) {
+		e.create(stub)
+	} else {
+		require.NoError(t, err)
+	}
 	eventually(t, "the SpokeCluster kind is served", func() error {
 		l := &unstructured.UnstructuredList{}
 		l.SetGroupVersionKind(spokeClusterGVK.GroupVersion().WithKind("SpokeClusterList"))
@@ -50,7 +62,7 @@ func TestRemovalGoesOnWhenTheLastApplicationGoes(t *testing.T) {
 	})
 	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "own-cluster"}, Spec: v1beta1.ComponentDefinitionSpec{
 		Workload:  common.WorkloadTypeDescriptor{Type: "autodetects.core.oam.dev"},
-		Schematic: &common.Schematic{CUE: &common.CUE{Template: ownClusterTemplate}}}}
+		Schematic: &common.Schematic{CUE: &common.CUE{Template: connectedClusterTemplate}}}}
 	e.create(def)
 	e.defRevision(def, 1)
 	makes := common.ApplicationComponent{Name: "cluster", Type: "own-cluster", Properties: raw(`{}`)}
