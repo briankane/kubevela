@@ -45,7 +45,7 @@ func checkApproval(op *v2alpha1.Operation, request *v2alpha1.OperationRequest) e
 }
 
 // CheckApprover is why whoever made request may not approve op, or nil: nobody approves a run they asked for or
-// restarted, one that removes what they removed or that their change of the component led to, or the same one twice, whichever of their names they use and in
+// restarted, one that removes what they removed or upgrades what they moved, one that their change of the component led to, or the same one twice, whichever of their names they use and in
 // or out of a role. Where nobody can be named for a role, the approval does not count.
 func CheckApprover(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, links people.Links) error {
 	a, who := op.Status.Approval, people.Recorded(request.By, request.Person)
@@ -82,7 +82,7 @@ func CheckApprover(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, l
 			return fmt.Errorf("operation %s %s %s, so somebody else must approve it", op.Name, did.what, who)
 		}
 	}
-	if why := RemovedTheirs(op, who, links); why != "" {
+	if why := TheirChange(op, who, links); why != "" {
 		return fmt.Errorf("operation %s %s", op.Name, why)
 	}
 	if slices.ContainsFunc(a.Approvals, func(g v2alpha1.OperationApprovalGiven) bool { return same(g.By) }) {
@@ -91,25 +91,31 @@ func CheckApprover(op *v2alpha1.Operation, request *v2alpha1.OperationRequest, l
 	return nil
 }
 
-// RemovedTheirs is why who may not approve op, or what it dispatched, for having removed what op removes, or "". Where nobody is on
-// record for deleting that, or can be named, nobody may.
-func RemovedTheirs(op *v2alpha1.Operation, who string, links people.Links) string {
+// TheirChange is why who may not approve op, or what it dispatched, for having removed what op removes, or moved what it upgrades, or
+// "". Where nobody can be named for that, or is on record for deleting it, nobody may.
+func TheirChange(op *v2alpha1.Operation, who string, links people.Links) string {
+	if up := op.Spec.Upgrade; up != nil && up.ChangedBy != nil {
+		return theirs("is for the move to version "+up.To+" by", "moves it", up.ChangedBy, who, links)
+	}
 	if op.Spec.Removal == nil {
 		return ""
 	}
-	const again = "so nobody may approve it until somebody who can be named removes that again"
 	by := oamoperation.RemovedBy(op)
 	if by == nil {
-		return "removes what nobody is on record for deleting, " + again
+		return "removes what nobody is on record for deleting, so nobody may approve it until somebody who can be named deletes that again"
 	}
+	return theirs("removes what was removed by", "removes that", by, who, links)
+}
+
+func theirs(did, does string, by *v2alpha1.OperationActor, who string, links people.Links) string {
 	if by.User == "" {
 		return ""
 	}
 	switch person := people.Recorded(by.User, by.Person); {
 	case person == "":
-		return "removes what was removed by " + by.User + ", and nobody can be named for that, " + again
+		return did + " " + by.User + ", and nobody can be named for that, so nobody may approve it until somebody who can be named " + does + " again"
 	case links.Person(person) == links.Person(who):
-		return "removes what was removed by " + who + ", so somebody else must approve it"
+		return did + " " + who + ", so somebody else must approve it"
 	}
 	return ""
 }

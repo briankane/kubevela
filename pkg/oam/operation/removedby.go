@@ -40,7 +40,7 @@ import (
 const maxTakenOut = 100
 
 // RemovedBy is who removed what op, a removal, is for, or nil where nobody is on record.
-func RemovedBy(op *v2alpha1.Operation) *v2alpha1.OperationRemovedBy {
+func RemovedBy(op *v2alpha1.Operation) *v2alpha1.OperationActor {
 	if op.Status.RemovedBy != nil {
 		return op.Status.RemovedBy
 	}
@@ -51,16 +51,16 @@ func RemovedBy(op *v2alpha1.Operation) *v2alpha1.OperationRemovedBy {
 }
 
 // DeletedBy is who deleted obj, or nil where nobody is on record.
-func DeletedBy(obj metav1.Object) *v2alpha1.OperationRemovedBy {
+func DeletedBy(obj metav1.Object) *v2alpha1.OperationActor {
 	r := deletedby.Of(obj)
 	if r == nil {
 		return nil
 	}
-	return &v2alpha1.OperationRemovedBy{User: r.User, Person: r.Person, Time: r.At.DeepCopy()}
+	return &v2alpha1.OperationActor{User: r.User, Person: r.Person, Time: r.At.DeepCopy()}
 }
 
 // noteRemover has op say that by removed what it is for, where nobody could be named for that until now.
-func noteRemover(ctx context.Context, cli client.Client, op *v2alpha1.Operation, by *v2alpha1.OperationRemovedBy) error {
+func noteRemover(ctx context.Context, cli client.Client, op *v2alpha1.Operation, by *v2alpha1.OperationActor) error {
 	if by == nil || people.Recorded(by.User, by.Person) == "" {
 		return nil
 	}
@@ -82,7 +82,7 @@ func noteRemoverOf(ctx context.Context, cli client.Client, app *v1beta1.Applicat
 
 // TakenOutBy is who had left go: whoever deleted app, took the component out, changed its type, or else changed where app's
 // components are placed. It is nil where app is deleted and nobody is on record for that, and empty where nobody is for the rest.
-func TakenOutBy(app *v1beta1.Application, left Left) *v2alpha1.OperationRemovedBy {
+func TakenOutBy(app *v1beta1.Application, left Left) *v2alpha1.OperationActor {
 	if app.DeletionTimestamp != nil {
 		return DeletedBy(app)
 	}
@@ -92,15 +92,15 @@ func TakenOutBy(app *v1beta1.Application, left Left) *v2alpha1.OperationRemovedB
 		return &who
 	}
 	if is, _, _ := strings.Cut(app.Spec.Components[at].Type, "@"); !SameType(is, left.Is.Type) {
-		return &v2alpha1.OperationRemovedBy{User: TypeChangedBy(app, left.Component)}
+		return &v2alpha1.OperationActor{User: TypeChangedBy(app, left.Component)}
 	}
-	return &v2alpha1.OperationRemovedBy{User: app.Annotations[oam.AnnotationPlacementChangedBy]}
+	return &v2alpha1.OperationActor{User: app.Annotations[oam.AnnotationPlacementChangedBy]}
 }
 
-func takenOut(app *v1beta1.Application) map[string]v2alpha1.OperationRemovedBy {
-	by := map[string]v2alpha1.OperationRemovedBy{}
+func takenOut(app *v1beta1.Application) map[string]v2alpha1.OperationActor {
+	by := map[string]v2alpha1.OperationActor{}
 	if err := json.Unmarshal([]byte(app.Annotations[oam.AnnotationComponentRemovedBy]), &by); err != nil {
-		return map[string]v2alpha1.OperationRemovedBy{}
+		return map[string]v2alpha1.OperationActor{}
 	}
 	return by
 }
@@ -111,7 +111,7 @@ func takenOut(app *v1beta1.Application) map[string]v2alpha1.OperationRemovedBy {
 func RecordTakenOut(was, app *v1beta1.Application, who string, now time.Time) bool {
 	by := takenOut(was)
 	for _, c := range was.Spec.Components {
-		by[c.Name] = v2alpha1.OperationRemovedBy{User: who, Time: &metav1.Time{Time: now.UTC().Truncate(time.Second)}}
+		by[c.Name] = v2alpha1.OperationActor{User: who, Time: &metav1.Time{Time: now.UTC().Truncate(time.Second)}}
 	}
 	for _, c := range app.Spec.Components {
 		delete(by, c.Name)
@@ -170,16 +170,48 @@ func samePlacement(a, b *v1beta1.Application) bool {
 	return errX == nil && errY == nil && equality.Semantic.DeepEqual(x, y)
 }
 
-// annotate has app say value under key, or nothing where that is "", and reports whether it changed app.
-func annotate(app *v1beta1.Application, key, value string) bool {
-	is, has := app.Annotations[key]
+// VersionChangedBy is who last moved obj to another version, or nil where nobody is on record.
+func VersionChangedBy(obj metav1.Object) *v2alpha1.OperationActor {
+	by := &v2alpha1.OperationActor{}
+	if err := json.Unmarshal([]byte(obj.GetAnnotations()[oam.AnnotationVersionChangedBy]), by); err != nil || by.User == "" {
+		return nil
+	}
+	return by
+}
+
+// RecordVersion has is, which by updates from was, say who last moved it to another version: by, where changed says that this does,
+// and whoever was on record already where it does not. by is nil for KubeVela. It reports whether it changed is.
+func RecordVersion(was, is metav1.Object, changed bool, by *v2alpha1.OperationActor) bool {
+	value := was.GetAnnotations()[oam.AnnotationVersionChangedBy]
+	if changed {
+		value = ""
+		if by != nil {
+			record, err := json.Marshal(by)
+			if err != nil {
+				return false
+			}
+			value = string(record)
+		}
+	}
+	return annotate(is, oam.AnnotationVersionChangedBy, value)
+}
+
+// annotate has obj say value under key, or nothing where that is "", and reports whether it changed obj.
+func annotate(obj metav1.Object, key, value string) bool {
+	on := obj.GetAnnotations()
+	is, has := on[key]
 	if value == "" {
-		delete(app.Annotations, key)
+		delete(on, key)
+		obj.SetAnnotations(on)
 		return has
 	}
 	if has && is == value {
 		return false
 	}
-	metav1.SetMetaDataAnnotation(&app.ObjectMeta, key, value)
+	if on == nil {
+		on = map[string]string{}
+	}
+	on[key] = value
+	obj.SetAnnotations(on)
 	return true
 }

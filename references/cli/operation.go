@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access/sessions"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
 	veloperation "github.com/oam-dev/kubevela/pkg/workflow/operation"
@@ -526,6 +527,18 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	}
 	if p := op.Spec.Pool; p != nil {
 		cmd.Printf("Pool: %s, %s of %s\n", p.Name, p.When, p.Cluster)
+	}
+	if op.Spec.Removal != nil {
+		by := oamoperation.RemovedBy(op)
+		switch {
+		case by == nil:
+			cmd.Println("Removed by: nobody is on record")
+		case by.User != "":
+			cmd.Printf("Removed by: %s\n", operationAsker(by.User, by.Person))
+		}
+	}
+	if up := op.Spec.Upgrade; up != nil && up.ChangedBy != nil {
+		cmd.Printf("Version changed by: %s\n", operationAsker(up.ChangedBy.User, up.ChangedBy.Person))
 	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {

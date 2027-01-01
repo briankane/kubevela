@@ -600,6 +600,18 @@ webhooks:
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail
+- name: mutating.core.oam.dev.v1beta1.versionchanges
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v1beta1-versionchanges
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["*"]
+    resources: ["tenants", "tenantblueprints", "spokeclusters"]
+    operations: ["CREATE", "UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
 - name: mutating.core.oam.dev.v2alpha1.operations
   clientConfig:
     url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v2alpha1-operations

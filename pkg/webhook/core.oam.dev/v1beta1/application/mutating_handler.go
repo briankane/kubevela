@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"time"
 
 	"github.com/kubevela/pkg/controller/sharding"
 	"github.com/pkg/errors"
@@ -37,6 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -163,16 +163,20 @@ func keepIdentity(oldApp, app *v1beta1.Application) bool {
 }
 
 // recordChanges has app say who last changed each component, and its type, who took out those it no longer has, and who changed
-// where they go, which decides who may not approve a migration or a removal.
+// where they go or which version of an addon it is, which decides who may not approve a migration, a removal or an upgrade.
 // vela-core's own writes keep what they carry: it writes for others, and who that is stays on record. A new Application
 // has nothing to migrate, so it says nothing.
 func (h *MutatingHandler) recordChanges(ctx context.Context, req admission.Request, oldApp, app *v1beta1.Application) (bool, error) {
-	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || slices.Contains(h.skipUsers, req.UserInfo.Username) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
 		return false, nil
+	}
+	version := oldApp.Labels[oam.LabelAddonVersion] != app.Labels[oam.LabelAddonVersion]
+	if slices.Contains(h.skipUsers, req.UserInfo.Username) {
+		return operation.RecordVersion(oldApp, app, version, nil), nil
 	}
 	if req.Operation != admissionv1.Update {
 		claimed := false
-		for _, key := range []string{oam.AnnotationComponentTypeChangedBy, oam.AnnotationComponentChangedBy, oam.AnnotationComponentRemovedBy, oam.AnnotationPlacementChangedBy} {
+		for _, key := range []string{oam.AnnotationComponentTypeChangedBy, oam.AnnotationComponentChangedBy, oam.AnnotationComponentRemovedBy, oam.AnnotationPlacementChangedBy, oam.AnnotationVersionChangedBy} {
 			_, has := app.Annotations[key]
 			delete(app.Annotations, key)
 			claimed = claimed || has
@@ -183,12 +187,14 @@ func (h *MutatingHandler) recordChanges(ctx context.Context, req admission.Reque
 	if err != nil {
 		return false, err
 	}
+	now := metav1.Now()
+	modified := operation.RecordVersion(oldApp, app, version, &v2alpha1.OperationActor{User: req.UserInfo.Username, Person: who, Time: &now})
 	if who == "" {
 		who = req.UserInfo.Username
 	}
-	modified := operation.RecordTypeChanges(oldApp, app, who)
+	modified = operation.RecordTypeChanges(oldApp, app, who) || modified
 	modified = operation.RecordChanges(oldApp, app, who) || modified
-	modified = operation.RecordTakenOut(oldApp, app, who, time.Now()) || modified
+	modified = operation.RecordTakenOut(oldApp, app, who, now.Time) || modified
 	return operation.RecordPlacement(oldApp, app, who) || modified, nil
 }
 

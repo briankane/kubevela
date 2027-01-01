@@ -118,7 +118,7 @@ func (l *leavings) ask(trackers resourcetracker.Trackers, doomed []resourcekeepe
 	if err != nil {
 		return nil, err
 	}
-	l.app.Status.Leaving = append(held, parts...)
+	l.app.Status.Leaving = slices.Concat(held, parts)
 	sayHeld(l.app, l.app.Status.Leaving)
 	return l.has, nil
 }

@@ -383,6 +383,11 @@ const (
 	// components go. Whoever is named may not approve the removal of a component from a cluster it was moved off.
 	AnnotationPlacementChangedBy = "app.oam.dev/placement-changed-by"
 
+	// AnnotationVersionChangedBy is who last moved an addon's Application, a Tenant or a SpokeCluster to another version, or
+	// published one of a TenantBlueprint, as a v2alpha1.OperationActor. Only KubeVela writes it: whoever is named may not
+	// approve the upgrade.
+	AnnotationVersionChangedBy = "app.oam.dev/version-changed-by"
+
 	// AnnotationDeletedBy is who deleted an Application, a Tenant, a Project or a SpokeCluster, as deletedby.Record has it.
 	// Only KubeVela writes it, as its webhook is asked about the delete: whoever is named may not approve the removal.
 	AnnotationDeletedBy = "app.oam.dev/deleted-by"

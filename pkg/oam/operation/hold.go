@@ -51,7 +51,7 @@ type Removal struct {
 	Target v2alpha1.OperationTarget
 	UID    types.UID
 	// By is who deleted the target, or nil where nobody is on record.
-	By *v2alpha1.OperationRemovedBy
+	By *v2alpha1.OperationActor
 	// Application is the target, where that is an Application and no addon's.
 	Application *v1beta1.Application
 	// Cluster is the target, where that is a cluster.

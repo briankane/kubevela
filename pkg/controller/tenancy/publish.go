@@ -42,6 +42,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	velaaccess "github.com/oam-dev/kubevela/pkg/controller/access"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -133,6 +134,9 @@ func (r *Publisher) Reconcile(ctx context.Context, _ reconcile.Request) (reconci
 				}
 			}
 			rev := &v1alpha1.TenantBlueprintRevision{ObjectMeta: at, Spec: v1alpha1.TenantBlueprintRevisionSpec{Version: version, Hash: hash, Blueprint: b.Spec}}
+			if by, known := b.Annotations[oam.AnnotationVersionChangedBy]; known {
+				metav1.SetMetaDataAnnotation(&rev.ObjectMeta, oam.AnnotationVersionChangedBy, by)
+			}
 			if err := r.Client.Create(ctx, rev); err != nil {
 				return err
 			}

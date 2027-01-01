@@ -100,9 +100,14 @@ func TestNobodyApprovesAnOperationOfTheirOwn(t *testing.T) {
 	annAsAdmin, bobAsAdmin := somebody{roleAdmin, "JTI=ann"}, somebody{roleAdmin, "JTI=bob"}
 	links := &configv1alpha1.Config{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "identity-links"},
 		Spec: configv1alpha1.ConfigSpec{Properties: &runtime.RawExtension{Raw: []byte(`{"people":[{"names":["oidc:ann","ann"]}]}`)}}}
-	removes := func(by *v2alpha1.OperationRemovedBy) func(*v2alpha1.Operation) {
+	removes := func(by *v2alpha1.OperationActor) func(*v2alpha1.Operation) {
 		return func(op *v2alpha1.Operation) {
 			op.Spec.Removal = &v2alpha1.OperationRemoved{UID: "u", Namespace: "prod", RemovedBy: by}
+		}
+	}
+	moves := func(by *v2alpha1.OperationActor) func(*v2alpha1.Operation) {
+		return func(op *v2alpha1.Operation) {
+			op.Spec.Upgrade = &v2alpha1.OperationUpgraded{UID: "u", Namespace: "prod", From: "1.0.0", To: "2.0.0", ChangedBy: by}
 		}
 	}
 	approved := func(by string) func(*v2alpha1.Operation) {
@@ -127,19 +132,24 @@ func TestNobodyApprovesAnOperationOfTheirOwn(t *testing.T) {
 		"one they changed the type for": {bob, annAsAdmin, func(op *v2alpha1.Operation) {
 			op.Spec.Migration = &v2alpha1.OperationMove{From: "a", To: "b", Revision: "r", ChangedBy: "ann"}
 		}, "type was changed by oidc:ann"},
-		"one that removes what they deleted, in a role": {bob, annAsAdmin, removes(&v2alpha1.OperationRemovedBy{User: "ann"}), "removes what was removed by oidc:ann, so somebody else must approve it"},
-		"one that removes what they deleted in a role":  {bob, ann, removes(&v2alpha1.OperationRemovedBy{User: roleAdmin, Person: "ann"}), "so somebody else must approve it"},
-		"one that removes what somebody else deleted":   {somebody{user: "cat"}, bobAsAdmin, removes(&v2alpha1.OperationRemovedBy{User: roleAdmin, Person: "ann"}), ""},
-		"one that removes what nobody did":              {ann, bob, removes(&v2alpha1.OperationRemovedBy{}), ""},
-		"one that removes what KubeVela did":            {ann, bob, removes(&v2alpha1.OperationRemovedBy{User: vela}), ""},
+		"one that removes what they deleted, in a role": {bob, annAsAdmin, removes(&v2alpha1.OperationActor{User: "ann"}), "removes what was removed by oidc:ann, so somebody else must approve it"},
+		"one that removes what they deleted in a role":  {bob, ann, removes(&v2alpha1.OperationActor{User: roleAdmin, Person: "ann"}), "so somebody else must approve it"},
+		"one that removes what somebody else deleted":   {somebody{user: "cat"}, bobAsAdmin, removes(&v2alpha1.OperationActor{User: roleAdmin, Person: "ann"}), ""},
+		"one that removes what nobody did":              {ann, bob, removes(&v2alpha1.OperationActor{}), ""},
+		"one that removes what KubeVela did":            {ann, bob, removes(&v2alpha1.OperationActor{User: vela}), ""},
 		"one with nobody on record for the delete":      {ann, bob, removes(nil), "nobody is on record for deleting"},
-		"one where they cannot be named":                {ann, bob, removes(&v2alpha1.OperationRemovedBy{User: roleAdmin}), "nobody can be named for that"},
+		"one where they cannot be named":                {ann, bob, removes(&v2alpha1.OperationActor{User: roleAdmin}), "nobody can be named for that"},
 		"one where they are named since": {ann, bob, func(op *v2alpha1.Operation) {
 			removes(nil)(op)
-			op.Status.RemovedBy = &v2alpha1.OperationRemovedBy{User: "bob"}
+			op.Status.RemovedBy = &v2alpha1.OperationActor{User: "bob"}
 		}, "removes what was removed by bob"},
-		"a second time, by another name": {bob, ann, approved("ann"), "has approved operation run already"},
-		"a second time, in a role":       {somebody{user: "cat"}, bobAsAdmin, approved("bob"), "has approved operation run already"},
+		"one for a version they moved to":           {bob, annAsAdmin, moves(&v2alpha1.OperationActor{User: "ann"}), "is for the move to version 2.0.0 by oidc:ann, so somebody else must approve it"},
+		"one for a version they moved to in a role": {bob, ann, moves(&v2alpha1.OperationActor{User: roleAdmin, Person: "ann"}), "so somebody else must approve it"},
+		"one for a version somebody else moved to":  {somebody{user: "cat"}, bobAsAdmin, moves(&v2alpha1.OperationActor{User: "ann"}), ""},
+		"one for a version nobody moved to":         {ann, bob, moves(nil), ""},
+		"one for a version moved to by who knows":   {ann, bob, moves(&v2alpha1.OperationActor{User: roleAdmin}), "until somebody who can be named moves it again"},
+		"a second time, by another name":            {bob, ann, approved("ann"), "has approved operation run already"},
+		"a second time, in a role":                  {somebody{user: "cat"}, bobAsAdmin, approved("bob"), "has approved operation run already"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, _ := approves(t, c.by, c.started, c.change, links, inRole("a", "oidc:ann", "JTI=ann"), inRole("b", "bob", "JTI=bob"))

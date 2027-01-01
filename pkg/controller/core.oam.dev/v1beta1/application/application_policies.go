@@ -874,7 +874,7 @@ func identityProtected() bool {
 // is read from (see identityProtected).
 func webhookAnnotations() []string {
 	keys := []string{oam.AnnotationComponentTypeChangedBy, oam.AnnotationComponentChangedBy, oam.AnnotationComponentRemovedBy,
-		oam.AnnotationPlacementChangedBy, oam.AnnotationDeletedBy}
+		oam.AnnotationPlacementChangedBy, oam.AnnotationVersionChangedBy, oam.AnnotationDeletedBy}
 	if identityProtected() {
 		keys = append(keys, auth.IdentityAnnotations...)
 	}

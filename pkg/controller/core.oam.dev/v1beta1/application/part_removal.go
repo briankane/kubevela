@@ -167,14 +167,14 @@ func (p *partRemovals) Stand(_ context.Context, l composition.Leave) (string, er
 
 // removedBy is who had something that component had in cluster go: whoever last changed that since last was rolled out, where it is
 // there still, or else whoever had the component itself go.
-func removedBy(app *v1beta1.Application, last *v1beta1.ApplicationRevision, component, cluster string) *v2alpha1.OperationRemovedBy {
+func removedBy(app *v1beta1.Application, last *v1beta1.ApplicationRevision, component, cluster string) *v2alpha1.OperationActor {
 	of := operation.Left{Component: component, Cluster: cluster}
 	for _, c := range app.Spec.Components {
 		if c.Name != component || app.DeletionTimestamp != nil {
 			continue
 		}
 		if _, moved := operation.Moved(app, component, cluster); !moved {
-			return &v2alpha1.OperationRemovedBy{User: lastChangedBy(app, last, app.Spec.Components, component)}
+			return &v2alpha1.OperationActor{User: lastChangedBy(app, last, app.Spec.Components, component)}
 		}
 		of.Is.Type = bare(c.Type)
 	}
@@ -274,7 +274,7 @@ func (h *AppHandler) sayPartsLeaving() error {
 		return err
 	}
 	all := slices.DeleteFunc(slices.Clone(h.app.Status.Leaving), func(c common.LeavingComponent) bool { return c.Part != "" })
-	h.app.Status.Leaving = append(all, parts...)
+	h.app.Status.Leaving = slices.Concat(all, parts)
 	sayHeld(h.app, h.app.Status.Leaving)
 	return nil
 }

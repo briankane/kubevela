@@ -292,6 +292,7 @@ var DefaultFilterAnnots = []string{
 	oam.AnnotationComponentChangedBy,
 	oam.AnnotationComponentRemovedBy,
 	oam.AnnotationPlacementChangedBy,
+	oam.AnnotationVersionChangedBy,
 	oam.AnnotationDeletedBy,
 }
 

@@ -226,7 +226,7 @@ type OperationRemoved struct {
 	// RemovedBy is who removed it, who may not approve the Operation. It is unset where nobody is on record for deleting
 	// it, and then nobody may approve: status.removedBy is whoever deletes it again.
 	// +optional
-	RemovedBy *OperationRemovedBy `json:"removedBy,omitempty"`
+	RemovedBy *OperationActor `json:"removedBy,omitempty"`
 	// Namespace is the target's own in the hub: the one a Tenant shares with its projects, the Project's, the Application's,
 	// also for a component of it, the SpokeCluster's, or that of the addon's.
 	// +kubebuilder:validation:MinLength=1
@@ -255,8 +255,8 @@ type OperationRemoved struct {
 	Cluster *OperationRemovedCluster `json:"cluster,omitempty"`
 }
 
-// OperationRemovedBy is who removed something. It is empty where no one person did.
-type OperationRemovedBy struct {
+// OperationActor is who did something that an Operation is for. It is empty where no one person did.
+type OperationActor struct {
 	// User is the username it was done under.
 	// +optional
 	User string `json:"user,omitempty"`
@@ -377,6 +377,9 @@ type OperationUpgraded struct {
 	// of it.
 	// +kubebuilder:validation:MinLength=1
 	Revision string `json:"revision"`
+	// ChangedBy is who moved it to the other version, who may not approve the Operation. It is unset where nobody is on record.
+	// +optional
+	ChangedBy *OperationActor `json:"changedBy,omitempty"`
 	// Clusters it has objects in, that the Tenant's projects have environments on, or the cluster itself.
 	// +optional
 	Clusters []string `json:"clusters,omitempty"`
@@ -848,7 +851,7 @@ type OperationStatus struct {
 
 	// RemovedBy is who deleted what the Operation removes, once they can be named, where spec.removal.removedBy names nobody.
 	// +optional
-	RemovedBy *OperationRemovedBy `json:"removedBy,omitempty"`
+	RemovedBy *OperationActor `json:"removedBy,omitempty"`
 
 	// Skipped is set once the change that waited for the Operation is let go on without it.
 	// +optional

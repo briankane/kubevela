@@ -173,7 +173,7 @@ parameter: size: *"1" | string
 		Expect(op.Spec.Target).Should(Equal(&v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: "shop", Name: "web"}))
 		Expect(op.Spec.Clusters).Should(Equal([]string{"local"}))
 		Expect(op.Spec.Removal.Component).Should(Equal(&v2alpha1.OperationLeavingComponent{Part: "web/store", Type: "kept-bucket", Revision: "shop-v1", Namespace: ns}))
-		Expect(op.Spec.Removal.RemovedBy).Should(Equal(&v2alpha1.OperationRemovedBy{User: "ann"}))
+		Expect(op.Spec.Removal.RemovedBy).Should(Equal(&v2alpha1.OperationActor{User: "ann"}))
 		Expect(has("web-store")).Should(BeTrue())
 		Expect(app.Status.Leaving).Should(HaveLen(1))
 		Expect(app.Status.Leaving[0]).Should(And(HaveField("Component", "web"), HaveField("Part", "web/store"), HaveField("Type", "kept-bucket"), HaveField("Cluster", "local"),
@@ -240,7 +240,7 @@ parameter: size: *"1" | string
 		metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationComponentRemovedBy, `{"web":{"user":"bob"}}`)
 		Expect(k8sClient.Update(ctx, app)).Should(Succeed())
 		settle()
-		Expect(operations()[0].Spec.Removal.RemovedBy).Should(Equal(&v2alpha1.OperationRemovedBy{User: "bob"}))
+		Expect(operations()[0].Spec.Removal.RemovedBy).Should(Equal(&v2alpha1.OperationActor{User: "bob"}))
 		Expect(leaving()).Should(Equal([]string{"web/logs Waiting"}))
 		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning), "%+v", app.Status.Services)
 		ends("web/logs", v2alpha1.OperationPhaseSucceeded)

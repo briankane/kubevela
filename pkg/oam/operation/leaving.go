@@ -306,7 +306,7 @@ func HoldLeaving(ctx context.Context, cli client.Client, app *v1beta1.Applicatio
 }
 
 // HoldPart is HoldLeaving for a part of a composition, which by took out, and whose Operation is called name.
-func HoldPart(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, by *v2alpha1.OperationRemovedBy, name string, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, error) {
+func HoldPart(ctx context.Context, cli client.Client, app *v1beta1.Application, left Left, by *v2alpha1.OperationActor, name string, ops map[string]*v2alpha1.Operation, templates []*v2alpha1.OperationTemplate) (Hold, error) {
 	if is := ops[name]; is != nil {
 		return standing(is), noteRemoverOf(ctx, cli, app, is)
 	}

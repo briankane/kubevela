@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
@@ -81,11 +82,15 @@ func TestAnUpgradeStaysOnItsVersionUntilItsOperationLetsItGo(t *testing.T) {
 	e.pass()
 	require.Equal(t, since, e.spoke().Status.DispatchedAt)
 
+	named := e.spoke()
+	metav1.SetMetaDataAnnotation(&named.ObjectMeta, oam.AnnotationVersionChangedBy, `{"user":"ann"}`)
+	require.NoError(t, admin.Update(context.Background(), named))
 	e.follow("std-v2.0.0")
 	e.pass()
 	ops := e.removals()
 	require.Len(t, ops, 1)
 	up := ops[0].Spec.Upgrade
+	require.Equal(t, "ann", up.ChangedBy.User)
 	require.Equal(t, "1.0.0 2.0.0 std-v1.0.0 std", up.From+" "+up.To+" "+up.Revision+" "+up.Cluster.Blueprint)
 	require.True(t, since.Equal(up.Cluster.Since))
 	sc := e.spoke()

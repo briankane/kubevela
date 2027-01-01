@@ -463,6 +463,23 @@ spec:
                   of the target Tenant or cluster, from one version to a later one.
                   Only KubeVela writes it.
                 properties:
+                  changedBy:
+                    description: ChangedBy is who moved it to the other version, who
+                      may not approve the Operation. It is unset where nobody is on
+                      record.
+                    properties:
+                      person:
+                        description: Person is who was behind User, where that is
+                          a role they assumed.
+                        type: string
+                      time:
+                        description: Time is when.
+                        format: date-time
+                        type: string
+                      user:
+                        description: User is the username it was done under.
+                        type: string
+                    type: object
                   cluster:
                     description: Cluster is the cluster whose blueprint it is.
                     properties:

@@ -116,7 +116,9 @@ var _ = Describe("Who deletes something", Ordered, func() {
 	BeforeAll(func() {
 		gates, was := utilfeature.DefaultMutableFeatureGate, utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations)
 		Expect(gates.SetFromMap(map[string]bool{string(features.EnableOperations): true})).To(Succeed())
-		DeferCleanup(func() { Expect(gates.SetFromMap(map[string]bool{string(features.EnableOperations): was})).To(Succeed()) })
+		DeferCleanup(func() {
+			Expect(gates.SetFromMap(map[string]bool{string(features.EnableOperations): was})).To(Succeed())
+		})
 		const role = "system:serviceaccount:access:vela-role-breakglass"
 		_, name, ok := sessions.RoleOf(role)
 		Expect(ok).To(BeTrue())
@@ -167,11 +169,11 @@ var _ = Describe("Who deletes something", Ordered, func() {
 		}).WithTimeout(20 * time.Second).Should(Succeed())
 
 		// The webhook and the policy take effect once the API server has loaded them.
-		probe := made(app("probe"))
+		probe, n := made(app("probe")), 0
 		Eventually(func(g Gomega) {
-			g.Expect(annotate(bob, probe, `"x"`)).To(MatchError(ContainSubstring(refusal)))
+			n++
+			g.Expect(annotate(bob, probe, fmt.Sprintf(`"%d"`, n))).To(MatchError(ContainSubstring(refusal)))
 		}).WithTimeout(30 * time.Second).Should(Succeed())
-		n := 0
 		Eventually(func(g Gomega) {
 			n++
 			u := made(app(fmt.Sprintf("probe-%d", n)))
