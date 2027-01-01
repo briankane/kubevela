@@ -830,7 +830,8 @@ spec:
     cluster: east                  # with path, the key: one entry per placement ("" is the hub)
     namespace: team-a
     type: dbaas-database
-    definition: vela-system/dbaas-database   # #delete runs the definition that made the entry
+    definition: vela-system/dbaas-database   # with definitionRevision, the kept copy #delete runs
+    definitionRevision: 5d1e07ab93c2f014     # a hash of the template and status rules
     appRevision: shop-v3           # the revision whose deploy last ran a root entry; earlier ones are pruned
     inputHash: 9f2c41d0a1b2c3d4    # what #apply last settled on
     settled: true
@@ -856,6 +857,13 @@ spec:
       backoff: 4m0s
       until: "2026-12-19T20:34:51Z"
       conflicts: [{path: repo, cluster: east, holder: local, kind: github-repository, at: https://api.github.com/repos/acme/shop}]
+  compositionDefinitions:          # one copy of each definition a run used
+  - definition: vela-system/dbaas-database
+    revision: 5d1e07ab93c2f014
+    composition: true
+    template: "..."                # with healthPolicy and customStatus, what the engine runs
+    appRevision: shop-v3           # the revision that took this copy for types
+    types: [dbaas-database]
 ```
 
 How the pieces of an entry relate:
@@ -866,10 +874,11 @@ classDiagram
   class ResourceTracker {
     type: root
     compositions[]
+    compositionDefinitions[]
   }
   class CompositionEntry {
     path, cluster: the key
-    type, definition, appRevision
+    type, definition, definitionRevision, appRevision
     inputHash, settled, healthy, failed, message
     properties, outputs
     deleteFailingSince, corrections, driftHold, hold
@@ -1540,6 +1549,14 @@ Application's spec is what it wants, and the controller reconciles it the way it
 | A definition's new revision | `app.oam.dev/autoUpdate`, and version pins on the type |
 | A change made outside KubeVela | the `drift` policy: corrected, or reported only |
 | Policy over the change | `vela dry-run --changes-json` in `terraform show -json`'s `resource_changes` shape, so conftest, checkov and Infracost read it |
+
+**A definition reaches a composition as it reaches a component**, inner parts included. A running Application keeps
+the definitions its revision took: the component's own type from the ApplicationRevision's copy, and each inner
+part's type from the copy that revision's first run read, so every placement of one revision runs the same
+definition however long its rollout takes. Republishing a definition changes nothing until the Application's spec
+next changes, or at once with `autoUpdate`. Each copy is kept once in the root tracker's
+`spec.compositionDefinitions`, and an entry names the copy that made it, so `#delete` runs that definition after
+the definition is republished or its type retired.
 
 There is no plan pinning, held plan or approve command of its own: those would be a second approval mechanism
 beside the workflow's, and an operator would need to know which applies to which component.
