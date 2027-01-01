@@ -18,6 +18,7 @@ package tenancy
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -153,6 +154,25 @@ func TestRemovingAProjectRemovesItsApplicationsFirst(t *testing.T) {
 		says("acorn", `deletion blocked: cluster globex-billing requires it: the annotation cluster.oam.dev/break-requirements: "true" overrides this`)
 		require.NotContains(t, why("acorn").Message, "globex")
 		require.Contains(t, why("acorn").Message, "a hub admin")
+	})
+	t.Run("an Operation that has let the cluster go is not what holds it", func(t *testing.T) {
+		const waits = "deletion blocked: waits for Operation vela-system/remove-acorn"
+		at := time.Now().Add(-time.Minute)
+		stands := func(held, message string, changed, said time.Time) string {
+			sc := e.spoke("acorn-app-cluster")
+			require.NoError(t, unstructured.SetNestedSlice(sc.Object, []interface{}{map[string]interface{}{
+				"type": "RemovalHeld", "status": held, "lastTransitionTime": changed.UTC().Format(time.RFC3339)}}, "status", "conditions"))
+			require.NoError(t, unstructured.SetNestedMap(sc.Object, map[string]interface{}{
+				"message": message, "lastPulledAt": said.UTC().Format(time.RFC3339)}, "status", "health"))
+			require.NoError(t, e.admin.Update(ctx, sc))
+			e.pass()
+			return why("acorn").Message
+		}
+		require.Contains(t, stands("True", waits, at, at), "an Operation that runs before it is removed")
+		require.Equal(t, "waiting for acorn-app-cluster to be removed", stands("False", waits, at.Add(10*time.Second), at), "its last word is from before it let go")
+		got := stands("False", "deletion blocked: cluster globex-billing requires it", at.Add(10*time.Second), at.Add(20*time.Second))
+		require.Contains(t, got, "a hub admin", "what came in the way since does hold it")
+		require.NotContains(t, got, "globex")
 	})
 	t.Run("the Tenant's admins agree to lose the data", func(t *testing.T) {
 		agree := func(c client.Client) error {
