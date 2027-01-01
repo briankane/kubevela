@@ -2317,7 +2317,7 @@ sequenceDiagram
   O->>O: tell
 ```
 
-**Held means untouched.** Until the Operation reaches `remove-target`, people keep their access, quotas and network policies stay, and nobody else can claim the namespaces. Once let go it isn't held again, even where a later step fails, since some of it is already gone. `deletionPolicy` decides what happens to the namespaces, as it does without a hook.
+**Held means untouched.** Until the Operation reaches `remove-target`, people keep their access, quotas and network policies stay, and nobody else can claim the namespaces. With `approval: {before: remove}` that is once somebody has approved it, not when the step comes up. Once let go it isn't held again, even where a later step fails, since some of it is already gone. `deletionPolicy` decides what happens to the namespaces, as it does without a hook.
 
 The `RemovalHeld` condition on the Tenant or project says how it stands:
 
@@ -2356,7 +2356,7 @@ There is no Application, so none of `context.output` and its like.
 | set it off | whoever may delete the Tenant or project. They need nothing on the template |
 | restart it once it has failed | the same, [through the Tenant or project](#restarting-a-failed-removal) |
 | suspend or terminate it, or restart it with `force` | the same, if they may also write to Operations in `vela-system`. As a rule that's a hub admin |
-| approve | who the template [says](#approval-by-somebody-else). KubeVela creates the Operation and Kubernetes doesn't record who deleted an object, so approval can't leave out whoever deleted it, as it does whoever invokes one |
+| approve | who the template [says](#approval-by-somebody-else), but never [whoever deleted it](#who-removed-it) |
 | skip | holders of `skip`, as for any hook. To be let delete a Tenant isn't to be let do it without the export |
 
 #### Restarting a failed removal
@@ -2526,6 +2526,31 @@ The page of an environment then has a card for each component that is held, with
 ![A database still up in one cluster because its Operation failed, with Restart and Skip, the rest of the Application gone](./images/component-leaving-held.png)
 
 **The change can be taken back.** Put `eu-west` back while `db` is held there, and its Operation is ended and `db` stays, never having been touched. Taking it out again later starts another.
+
+#### A part that leaves a composition
+
+A composition's parts are components too, so **a type's hook covers a part of that type as well.** Say a new version of `shop` has no `store`, or calls it `archive`. The old part is held where it is, and its Operation runs, before its own `#delete` does:
+
+```mermaid
+flowchart TD
+    N["a new version of shop has no store"] --> Q{"Is there a hook<br/>for store's type?"}
+    Q -->|no| D["store's #delete runs"]
+    Q -->|yes| H["store is held.<br/>The rest of shop goes on"]
+    H --> O["Operation: target shop,<br/>part shop/store"]
+    O -->|"remove-target, or skip"| D
+```
+
+| | |
+|---|---|
+| The Operation | its target is the component, and `spec.removal.component.part` is the part's path, `shop/store` |
+| What the steps read | the part's own `context.componentName`, `output` and the rest, as it last was |
+| The rest of the composition | goes on as usual. New parts come up beside the one that is held |
+| `status.leaving` | has a line for the part, with its `part` |
+| The part is put back | its Operation is ended and it stays, as for a component |
+| The whole component leaves, or its Application is deleted | the hooks of its parts run too, beside the component's own |
+| The part changes type | that is a [migration](#a-part-inside-a-composition), which stands for the removal of the old one: no second Operation runs for it |
+
+![An environment page saying that a part of a component is leaving a cluster, and stays there until its Operation lets it go](./images/part-leaving.png)
 
 #### When it doesn't run
 
@@ -4601,6 +4626,52 @@ if standby.$returns != _|_ if !standby.$returns.allowed {
 
 **A platform that does not want the distinction pays nothing for it.** Granting `operate` on `virtualclusters` with no `resourceNames` covers every cluster, so the check passes always and the gate costs one rule per role. The verbosity only arrives when a platform actually wants to draw the line, which is the right way round.
 
+### Who removed it
+
+**Whoever removes something can't approve its removal, and whoever moves something to another version can't approve its upgrade.** KubeVela creates the Operation for both, so it has to know who is behind it. Kubernetes doesn't say who deleted an object, so the webhooks write it down as it happens:
+
+```mermaid
+sequenceDiagram
+    actor A as Ann
+    actor B as Bob
+    participant W as Webhook
+    participant T as Tenant acme
+    participant O as Operation remove-acme
+    A->>T: delete
+    T->>W: Ann is deleting this
+    W->>T: app.oam.dev/deleted-by: ann
+    T->>O: created, removedBy: ann
+    A->>O: approve
+    O--xA: refused: ann removed it
+    B->>O: approve
+    O->>T: remove-target
+```
+
+| What happens | Where the name is kept | On the Operation |
+|---|---|---|
+| A Tenant, a project, a cluster or an Application is deleted | `app.oam.dev/deleted-by` on it | `spec.removal.removedBy` |
+| A component is taken out of an Application | `app.oam.dev/component-removed-by` on the Application | the same |
+| A component leaves a cluster, as the policies changed | `app.oam.dev/placement-changed-by` on the Application | the same |
+| A part leaves a composition | whoever last changed the component, as for a [migration](#a-part-inside-a-composition) | the same |
+| An addon, a Tenant or a cluster moves to another version | `app.oam.dev/version-changed-by` on it. For a Tenant that follows the newest version, it is whoever published that, or had the Tenant follow it, whichever came last. For a cluster that a rollout moves, it is whoever started the rollout | `spec.upgrade.changedBy` |
+
+Only KubeVela can write these. What somebody writes themselves is dropped, or refused. An approval by somebody who was in a role counts as that person's, as it does for [any approval](#approval-by-somebody-else), and the rule holds for what the Operation dispatches as well.
+
+What happens where there is no one person to name:
+
+| | May anybody with `approve` approve it? |
+|---|---|
+| Kubernetes or KubeVela did it: a namespace is deleted, or a new version arrives by itself | yes |
+| A role did, with nobody to name behind it | no, until somebody who can be named does it again |
+| The webhook was down for the delete | no. The delete goes on, and deleting it again, by anybody, records a name |
+| An upgrade has nobody on record | yes: whoever holds `approve` is the second person already |
+
+The webhook that notes a delete never refuses one, so nobody is kept from deleting something by KubeVela being down. The one for versions does hold up a change of version until KubeVela is back, and nothing else.
+
+![An Operation that removes a part, shown to whoever removed it: Terminate is there and Approve isn't, and the page says why](./images/removed-by.png)
+
+**What this doesn't stop.** Two people who agree to it, which is the point of asking for two. Only the last person to change an Application's policies is on record. And relabelling a cluster, or changing an environment, can move a component with no name kept.
+
 ### Approval by somebody else
 
 Some procedures should not run on one person's word. Which ones is the author's call, so nothing waits for an approval unless its template has an `approval` block, and a template used by a schedule, or by a [migration](#component-migrations), runs from end to end without one. KubeVela mandates none, not even before an `Irreversible` step: a hub-wide rule would hold a nightly backup until somebody got up.
@@ -4633,6 +4704,7 @@ An approver holds `approve` on the template, as an invoker holds `invoke`, so a 
 | whoever created the Operation | |
 | whoever restarted it | for the approval that restart needs |
 | whoever changed the component's type | for a [migration](#a-platform-act-not-an-operators) |
+| [whoever removed it](#who-removed-it), or moved it to another version | for the hook of a removal or an upgrade |
 | whoever has approved it already | `count: 2` means two people |
 | a role with nobody to name behind it | the approval doesn't count, and says to assume the role again |
 

@@ -1,6 +1,6 @@
 # KEP-2.15 inside a run
 
-The parts of the Operation controller that are easy to guess wrong: who a request is made as, when a run is held, how a child is told apart from an older one, and what is kept for a restart. [Building it](implementation.md) has the order things happen in, and this page has the code behind each part of it. As there, the code is the prototype's, at `bc007a88d` of `feat/cluster-operations`.
+The parts of the Operation controller that are easy to guess wrong: who a request is made as, when a run is held, how a child is told apart from an older one, and what is kept for a restart. [Building it](implementation.md) has the order things happen in, and this page has the code behind each part of it. As there, the code is the prototype's, at `7685cf62a` of `feat/cluster-operations`.
 
 - [Who a request is made as](#who-a-request-is-made-as)
 - [Who may ask what of a run](#who-may-ask-what-of-a-run)
@@ -3458,11 +3458,11 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	}
 	pCtx := velaprocess.NewContext(data)
 	if left {
-		pCtx.PushData(velaprocess.ContextComponentName, op.Spec.Target.Name)
+		pCtx.PushData(velaprocess.ContextComponentName, opoperation.ComponentName(opoperation.LeftOf(op).Name()))
 		pCtx.PushData(velaprocess.ContextComponentType, op.Spec.Removal.Component.Type)
 	}
 	if m := op.Spec.Migration; m != nil {
-		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To})
+		pCtx.PushData(velaprocess.ContextMigration, map[string]interface{}{"from": m.From, "to": m.To, "part": m.Part})
 	}
 	if removed := op.Spec.Removal; removed != nil {
 		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(op.Spec.Target, removed))
@@ -4227,7 +4227,7 @@ func Placements(ctx context.Context, cli client.Client, app *v1beta1.Application
 		}
 		// A composition has no resource of its own, only an entry whose path is the component's name.
 		for _, e := range rt.Spec.Compositions {
-			if e.Orphan || (component != "" && e.Path != component) {
+			if e.Orphan || e.Retired != "" || (component != "" && e.Path != component) {
 				continue
 			}
 			at(e.Cluster, e.Namespace)

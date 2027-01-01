@@ -1641,6 +1641,9 @@ export const asker = (who?: { user?: string; person?: string }) => {
   return role ? `${who?.person ? `${who.person} in ` : ''}role ${role}` : person(who?.user);
 };
 
+// removerOf is who removed what op removes, where that is known.
+export const removerOf = (op: Operation) => op.status.removedBy || op.spec.removal?.removedBy;
+
 // operationLink is an Operation's page, under its application where it has one, or what else it is on.
 export const operationLink = (op: Pick<Operation, 'appName' | 'env' | 'on'>, name: string) =>
   op.on
@@ -1696,15 +1699,19 @@ const moveStep = 'migrate-component';
 // changeSteps are the types of the steps that make the change a hook is for, which goes ahead when the run is skipped.
 const changeSteps = [removeStep, upgradeStep, moveStep];
 
-// targetName is what people call what op runs on, or the part of it that op migrates.
-export const targetName = (op: Operation) => op.spec.migration?.part || op.targetAlias || op.spec.target?.name || '';
+// targetName is what people call what op runs on, or the part of it that op migrates or removes.
+export const targetName = (op: Operation) =>
+  op.spec.migration?.part || op.spec.removal?.component?.part || op.targetAlias || op.spec.target?.name || '';
 
 const reached = (phase?: string) => !!phase && phase !== 'pending' && phase !== 'skipped';
 
-// targetWent is whether a removal or an upgrade has let its target go, whatever came after.
+// targetWent is whether a removal or an upgrade has let its target go, whatever came after. A step held for approval says it is
+// running, and hasn't.
 export const targetWent = (op: Operation) =>
   !!op.status.workflows?.some((w) =>
-    w.steps.some((s) => [removeStep, upgradeStep].includes(s.type) && reached(s.phase))
+    w.steps.some(
+      (s) => [removeStep, upgradeStep].includes(s.type) && reached(s.phase) && !isHeld(op, w.cluster, s.name)
+    )
   );
 
 // hasMoved is whether a migration has put its target on the new type, whatever came after.

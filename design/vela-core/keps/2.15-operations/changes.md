@@ -1,6 +1,6 @@
 # KEP-2.15 changes that wait for an Operation
 
-How each controller holds a change for a hook, in code: a component's new type, a removal, an upgrade. [The KEP](README.md#hooks) says what each does and why, and [Building it](implementation.md#changes-that-wait) has the shape they share. The code is the prototype's, at `bc007a88d` of `feat/cluster-operations`.
+How each controller holds a change for a hook, in code: a component's new type, a removal, an upgrade. [The KEP](README.md#hooks) says what each does and why, and [Building it](implementation.md#changes-that-wait) has the shape they share. The code is the prototype's, at `7685cf62a` of `feat/cluster-operations`.
 
 - [What wakes each controller](#what-wakes-each-controller)
 - [The step that lets go](#the-step-that-lets-go)
@@ -164,11 +164,15 @@ func (r *Reconciler) leaving(own context.Context, op *v2alpha1.Operation) (oampr
 	if app.UID != op.Spec.Removal.UID {
 		return oamprovidertypes.Outcome{}, nil
 	}
-	there, err := opoperation.StillThere(own, velacache.PastCache(r.Client, r.APIReader), app, left)
+	there, err := opoperation.StillThere(own, velacache.PastCache(r.Client, r.APIReader), app, op)
 	if err != nil || there == "" {
 		return oamprovidertypes.Outcome{}, err
 	}
-	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for component %s to go from cluster %s: %s is still there", left.Component, left.Cluster, there)}, nil
+	what := "component " + left.Component
+	if left.Is.Part != "" {
+		what = "part " + left.Is.Part
+	}
+	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for %s to go from cluster %s: %s is still there", what, left.Cluster, there)}, nil
 }
 ```
 
@@ -283,7 +287,7 @@ func before(op *v2alpha1.Operation) string {
 	if opoperation.IsLeaving(op) {
 		return op.Spec.Removal.Component.Revision
 	}
-	if op.Spec.Migration == nil || opoperation.Migrated(op) {
+	if op.Spec.Migration == nil || op.Spec.Migration.Part != "" || opoperation.Migrated(op) {
 		return ""
 	}
 	return op.Spec.Migration.Revision
@@ -296,7 +300,7 @@ func migration(op *v2alpha1.Operation, done func()) oamprovidertypes.MigrateComp
 		if op.Spec.Migration == nil {
 			return oamprovidertypes.Outcome{Failed: true, Message: "the Operation migrates no component"}
 		}
-		what := fmt.Sprintf("%s to be applied as %s", op.Spec.Target.Name, op.Spec.Migration.To)
+		what := fmt.Sprintf("%s to be applied as %s", opoperation.Migrant(op), op.Spec.Migration.To)
 		switch at := op.Status.Migration; {
 		case at == nil || at.StepSession != session:
 			return oamprovidertypes.Outcome{Waiting: true, Message: "waits for " + what}
@@ -317,6 +321,7 @@ func (r *Reconciler) moved(ctx context.Context, op *v2alpha1.Operation, ws *v2al
 		return err
 	}
 	*target = *now
+	target.migrated = true
 	data := velaprocess.ContextData{Ctx: ctx, Namespace: op.Namespace, Cluster: ws.Cluster}
 	target.describe(&data)
 	fresh := velaprocess.NewContext(data)
@@ -414,7 +419,7 @@ The Application's rollout wraps the function it applies components with. For a c
 ```go
 // pkg/controller/core.oam.dev/v1beta1/application/migration.go
 // findMigrations reads what tells which components change type. It is nil where the gate is off, no rollout is under way,
-// or there is nothing that could migrate any of them.
+// or none of them has ever been of another.
 func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || h.currentAppRev == nil {
 		return nil, nil
@@ -439,7 +444,12 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 		return nil, err
 	}
 	if len(m.ops) == 0 && !slices.ContainsFunc(m.now.Spec.Application.Spec.Components, func(c common.ApplicationComponent) bool { return m.reachable(c.Type) }) {
-		return nil, nil
+		if m.revisions, err = appkeeper.ListApplicationRevisions(ctx, h.Client, h.app.Name, h.app.Namespace); err != nil {
+			return nil, fmt.Errorf("list the Application's revisions: %w", err)
+		}
+		if !m.changed() {
+			return nil, nil
+		}
 	}
 	if m.ops, err = migrationsOf(ctx, m.cli, h.app); err != nil {
 		return nil, err
@@ -460,19 +470,9 @@ func (h *AppHandler) findMigrations(ctx context.Context) (*migrations, error) {
 	return m, nil
 }
 
-// migrationsOf are the migrations app's rollouts started, by name.
+// migrationsOf are the migrations of components that app's rollouts started, by name.
 func migrationsOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
-	list := &v2alpha1.OperationList{}
-	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
-		return nil, fmt.Errorf("list the Application's migrations: %w", err)
-	}
-	out := map[string]*v2alpha1.Operation{}
-	for i := range list.Items {
-		if op := &list.Items[i]; operation.MigrationOf(op, app) {
-			out[op.Name] = op
-		}
-	}
-	return out, nil
+	return migrationsWhere(ctx, cli, app, func(m *v2alpha1.OperationMove) bool { return m.Part == "" })
 }
 
 // open are the migrations that are not over.
@@ -500,7 +500,8 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	defer m.mu.Unlock()
 	cluster = normaliseCluster(cluster)
 	plan, err := m.plan(comp, cluster)
-	if err != nil {
+	unbacked := unbackedError{}
+	if err != nil && !errors.As(err, &unbacked) {
 		return fmt.Sprintf("not applied, since what it had before may need migrating: %s", err)
 	}
 	for _, op := range m.open() {
@@ -510,7 +511,10 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		if err := m.terminate(op); err != nil {
 			return err.Error()
 		}
-		return fmt.Sprintf("waits for Operation %s, which was migrating it to %s, to end", op.Name, op.Spec.Migration.To)
+		return waitsToEnd(op)
+	}
+	if err != nil {
+		return unbacked.Error()
 	}
 	if plan == nil {
 		return ""
@@ -521,6 +525,7 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 		return "is to be migrated " + what
 	}
 	if op == nil {
+		plan.move.ChangedBy = operation.TypeChangedBy(m.app, comp.Name)
 		if op, err = m.start(plan, comp.Name, cluster); err != nil {
 			return fmt.Sprintf("cannot be migrated %s: %s", what, err)
 		}
@@ -528,22 +533,7 @@ func (m *migrations) see(comp common.ApplicationComponent, cluster string, start
 	if op.LetsGo() {
 		return ""
 	}
-	switch op.Status.Phase { //nolint:exhaustive // a Succeeded one lets go
-	case v2alpha1.OperationPhaseFailed, v2alpha1.OperationPhaseCancelled:
-		why := ""
-		if op.Status.Message != "" {
-			why = ": " + op.Status.Message
-		}
-		return fmt.Sprintf("was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s", what, op.Name, op.Status.Phase, why, plan.move.From)
-	default:
-		if op.AwaitsApproval() {
-			return fmt.Sprintf("waits for Operation %s, which waits for approval, to migrate it %s", op.Name, what)
-		}
-		if op.Status.Phase == v2alpha1.OperationPhaseSuspended && op.Status.Message != "" {
-			return fmt.Sprintf("waits for Operation %s, which is Suspended (%s), to migrate it %s", op.Name, op.Status.Message, what)
-		}
-		return fmt.Sprintf("waits for Operation %s to migrate it %s", op.Name, what)
-	}
+	return waitsFor(op, &plan.move)
 }
 
 // applied are what the trackers have of component in cluster, the oldest first.
@@ -564,12 +554,22 @@ func (m *migrations) applied(component, cluster string) []appliedBy {
 			}
 		}
 	}
+	if m.trackers.Root != nil {
+		for _, e := range m.trackers.Root.Spec.Compositions {
+			if e.Path == component && normaliseCluster(e.Cluster) == cluster {
+				out = append(out, appliedBy{revision: e.AppRevision, kept: true, composed: e.Type})
+			}
+		}
+	}
 	return out
 }
 
 // by reports whether a applied component as was. It is taken to have if its revision is gone, since that is older than the
 // last to finish.
 func (m *migrations) by(a appliedBy, component, was string) bool {
+	if a.composed != "" {
+		return sameType(a.composed, was)
+	}
 	rev := m.revision(a.revision)
 	if rev == nil {
 		return true
@@ -670,11 +670,7 @@ func (m *migrations) status(comp common.ApplicationComponent, cluster string) *c
 	if op == nil {
 		return nil
 	}
-	state := common.ComponentMigrating
-	if op.IsTerminal() {
-		state = common.ComponentMigrationFailed
-	}
-	return &common.ComponentMigrationStatus{State: state, Operation: op.Name, From: plan.move.From, To: plan.move.To}
+	return migrationStatus(op, plan.move.From, plan.move.To)
 }
 
 // tell writes how the component stands for the step of op that waits for it.
@@ -686,7 +682,7 @@ func (m *migrations) tell(op *v2alpha1.Operation, healthy bool, message string) 
 	is := op.DeepCopy()
 	is.Status.Migration = now
 	if err := m.cli.Status().Patch(m.here(), is, client.MergeFrom(op)); client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, op.Spec.Target.Name, err)
+		return fmt.Errorf("tell Operation %s how %s stands: %w", op.Name, operation.Migrant(op), err)
 	}
 	return nil
 }
@@ -972,7 +968,7 @@ func Migrating(op *v2alpha1.Operation) string {
 // restart from before the step takes it back.
 func Migrated(op *v2alpha1.Operation) bool {
 	return slices.ContainsFunc(op.Status.Workflows, func(ws v2alpha1.OperationWorkflowStatus) bool {
-		return slices.ContainsFunc(stepsOfType(&ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
+		return slices.ContainsFunc(stepsOfType(op, &ws, MigrateStepType), func(s workflowv1alpha1.StepStatus) bool {
 			return s.Phase == workflowv1alpha1.WorkflowStepPhaseSucceeded
 		})
 	})
@@ -1434,19 +1430,7 @@ func (p *partMigrations) Stand(_ context.Context, m composition.Move) (*composit
 // changedBy is who led to a migration in component: whoever last changed that, unless it is as it was last rolled out and the
 // Application takes new definitions by itself.
 func (p *partMigrations) changedBy(component string) string {
-	if p.h.app.Annotations[oam.AnnotationAutoUpdate] == "true" && p.last != nil && p.last.Spec.DecodeError() == nil {
-		in := func(components []common.ApplicationComponent) *common.ApplicationComponent {
-			if i := slices.IndexFunc(components, func(c common.ApplicationComponent) bool { return c.Name == component }); i >= 0 {
-				return &components[i]
-			}
-			return nil
-		}
-		was, is := in(p.last.Spec.Application.Spec.Components), in(p.on.now.Spec.Application.Spec.Components)
-		if was != nil && is != nil && operation.SameComponent(*was, *is) {
-			return ""
-		}
-	}
-	return operation.ChangedBy(p.h.app, component)
+	return lastChangedBy(p.h.app, p.last, p.on.now.Spec.Application.Spec.Components, component)
 }
 
 // Tell implements composition.Migrations.
@@ -1551,15 +1535,24 @@ func Migrant(op *v2alpha1.Operation) string {
 	return op.Spec.Target.Name
 }
 
-// PartOf is the entry of the part that op migrates, as the type it has now or, where was is set, as the one it is migrated
-// from. It is nil where there is none, or where op is not the migration the part is in.
+// PartOf is the entry of the part that op removes, or that it migrates, as the type it has now or, where was is set, as the one it
+// is migrated from. It is nil where there is none, or where op is not what the part waits for.
 func PartOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation, was bool) (*v1beta1.CompositionEntry, error) {
 	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
 	if err != nil {
-		return nil, fmt.Errorf("find what Application %s has recorded of %s: %w", app.Name, op.Spec.Migration.Part, err)
+		return nil, fmt.Errorf("find what Application %s has recorded of its parts: %w", app.Name, err)
 	}
 	if trackers.Root == nil || len(op.Spec.Clusters) != 1 {
 		return nil, nil
+	}
+	if PartLeaving(op) != "" {
+		i := slices.IndexFunc(trackers.Root.Spec.Compositions, func(e v1beta1.CompositionEntry) bool {
+			return e.Path == PartLeaving(op) && e.Leaving != nil && e.Leaving.Operation == op.Name
+		})
+		if i < 0 {
+			return nil, nil
+		}
+		return &trackers.Root.Spec.Compositions[i], nil
 	}
 	find := func(retired string) *v1beta1.CompositionEntry {
 		key := &v1beta1.CompositionEntry{Path: op.Spec.Migration.Part, Cluster: op.Spec.Clusters[0], Retired: retired}
@@ -1591,6 +1584,12 @@ func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, a
 			return "", err
 		}
 		return fmt.Sprintf("%s is no longer to be migrated to %s", m.Part, m.To), nil
+	}
+	if part := PartLeaving(op); part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e != nil || RemovalLetGo(op) || ReachedRemoval(op) {
+			return "", err
+		}
+		return part + " is no longer to be removed", nil
 	}
 	rev := &v1beta1.ApplicationRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {
@@ -1795,8 +1794,13 @@ func (h *AppHandler) leavingsOf(ctx context.Context) *leavings {
 	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || DisableAllApplicationRevision || h.app.Namespace == oam.SystemDefinitionNamespace {
 		return nil
 	}
-	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, services: h.services, waits: map[string]bool{}}
+	l := &leavings{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), cli: h.Client, app: h.app, services: h.services, parts: h.partRemovals, waits: map[string]bool{}}
 	l.stored, _ = originalAppFrom(ctx)
+	if h.currentAppRev != nil {
+		l.now = h.currentAppRev.Name
+	} else if latest := h.app.Status.LatestRevision; latest != nil {
+		l.now = latest.Name
+	}
 	if h.apiReader != nil {
 		l.cli = cache.PastCache(h.Client, h.apiReader)
 	}
@@ -1814,12 +1818,20 @@ type leavings struct {
 	stored   *v1beta1.Application
 	services []common.ApplicationComponentStatus
 
+	// parts are those of compositions that leave.
+	parts *partRemovals
+
 	trackers   resourcetracker.Trackers
 	revisions  []v1beta1.ApplicationRevision
 	templates  []*v2alpha1.OperationTemplate
 	migrations []*v2alpha1.OperationTemplate
 	ops        map[string]*v2alpha1.Operation
 	moves      map[string]*v2alpha1.Operation
+
+	// now is the revision that is rolled out.
+	now string
+	// composed are the compositions that are to go. Their #delete is run by KubeVela itself, ahead of the garbage collection.
+	composed []v1beta1.CompositionEntry
 
 	// waits are the resources that stay as they are, by key.
 	waits map[string]bool
@@ -1901,21 +1913,6 @@ type leaver struct {
 	keys       []string
 }
 
-// free reports whether nothing waits, since Kubernetes lets no Operation be created in a namespace that is going.
-func (l *leavings) free() (bool, error) {
-	if meta.FinalizerExists(l.app, oam.FinalizerOrphanResource) {
-		return true, nil
-	}
-	ns := &corev1.Namespace{}
-	if err := l.cli.Get(l.ctx, client.ObjectKey{Name: l.app.Namespace}, ns); err != nil {
-		if apierrors.IsNotFound(err) {
-			return true, nil
-		}
-		return false, fmt.Errorf("read namespace %s: %w", l.app.Namespace, err)
-	}
-	return ns.DeletionTimestamp != nil, nil
-}
-
 // leavers are the components that doomed has all of what they are somewhere of, in order.
 func (l *leavings) leavers(doomed []resourcekeeper.Doomed) ([]*leaver, error) {
 	var out []*leaver
@@ -1975,7 +1972,8 @@ func (l *leavings) askedFor(left operation.Left) string {
 	return rev
 }
 
-// going is what is to go of component itself in cluster: what the trackers that go have, and what is left where it was moved from.
+// going is what is to go of component itself in cluster: what the trackers that go have, what is left where it was moved from,
+// and the composition it is.
 func (l *leavings) going(component, cluster string) []v1beta1.ManagedResource {
 	var out []v1beta1.ManagedResource
 	for _, rt := range append(slices.Clone(l.trackers.History), l.trackers.Current, l.trackers.Root) {
@@ -1990,6 +1988,11 @@ func (l *leavings) going(component, cluster string) []v1beta1.ManagedResource {
 			if operation.IsPrimary(mr) && mr.Component == component && (cluster == "" || normaliseCluster(mr.Cluster) == cluster) {
 				out = append(out, *mr)
 			}
+		}
+	}
+	for _, e := range l.composed {
+		if e.Path == component && (cluster == "" || normaliseCluster(e.Cluster) == cluster) {
+			out = append(out, resourcetracker.CompositionResource(e))
 		}
 	}
 	return out
@@ -2098,8 +2101,8 @@ func leavingState(reason string) common.LeavingState {
 }
 
 // sayHeld says in a condition what of held needs somebody first, or else what the first waits for.
-func (l *leavings) sayHeld(held []common.LeavingComponent) {
-	status := &l.app.Status
+func sayHeld(app *v1beta1.Application, held []common.LeavingComponent) {
+	status := &app.Status
 	if len(held) == 0 {
 		if status.GetCondition(tenancy.ConditionComponentRemovalHeld).Status == corev1.ConditionTrue {
 			status.SetConditions(condition.Condition{Type: tenancy.ConditionComponentRemovalHeld, Status: corev1.ConditionFalse, LastTransitionTime: metav1.Now(), Reason: tenancy.RemovalReleased})
@@ -2109,7 +2112,11 @@ func (l *leavings) sayHeld(held []common.LeavingComponent) {
 	at := max(0, slices.IndexFunc(held, func(c common.LeavingComponent) bool { return c.State != common.LeavingWaiting }))
 	reason := map[common.LeavingState]condition.ConditionReason{common.LeavingWaiting: tenancy.RemovalWaitingForOperation,
 		common.LeavingFailed: tenancy.RemovalOperationFailed, common.LeavingRefused: tenancy.RemovalOperationRefused}[held[at].State]
-	message := fmt.Sprintf("%s is still in cluster %s: %s", held[at].Component, held[at].Cluster, held[at].Message)
+	what := held[at].Component
+	if held[at].Part != "" {
+		what = held[at].Part
+	}
+	message := fmt.Sprintf("%s is still in cluster %s: %s", what, held[at].Cluster, held[at].Message)
 	if more := len(held) - 1; more > 0 {
 		message += fmt.Sprintf(" (and %d more in status.leaving)", more)
 	}
@@ -2125,7 +2132,7 @@ func (l *leavings) sayHeld(held []common.LeavingComponent) {
 | What does it need to go on working while it waits? | `holdNeeded`: what it depends on, directly or not, waits too |
 | Was it put back? | `takeBack` ends the Operation |
 | Has placement moved it to another cluster? | `movedOff`, from the Application's `status.placements`, then `due`: it goes once the workflow has succeeded, so it is up where it went first |
-| Is the namespace going, or is the Application orphaning? | `free`: nothing waits, since no Operation could be created there |
+| Is the namespace going, or is the Application orphaning? | `nothingWaits`: nothing does, since no Operation could be created there |
 
 ```go
 // pkg/oam/operation/leaving.go
@@ -2213,41 +2220,18 @@ func LeavingHoldersOf(ctx context.Context, cli client.Reader, app *v1beta1.Appli
 // app's namespace and outlives app. again tells apart those for a component that one revision dispatched and that left more
 // than once.
 func NewLeaving(template string, app *v1beta1.Application, left Left, again int) *v2alpha1.Operation {
-	on := notInAName.ReplaceAllString(strings.ToLower("remove-"+app.Name+"-"+left.Component), "-")
-	is := left.Is
-	return &v2alpha1.Operation{
-		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace,
-			Name: shorten(on, strings.Join([]string{string(app.UID), left.Component, left.Cluster, is.Namespace, is.Revision, strconv.Itoa(again)}, "/"))},
-		Spec: v2alpha1.OperationSpec{
-			Template: template,
-			Target:   &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetComponent, Application: app.Name, Name: left.Component},
-			Clusters: []string{left.Cluster},
-			Removal:  &v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace, Component: &is},
-			// That it Succeeded is why the component may go, so it is not collected before KubeVela has seen it.
-			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
-		},
-	}
+	return newLeaving(template, leavingName(app, left.Component, left.Cluster, left.Is.Namespace, left.Is.Revision, strconv.Itoa(again)), app, left)
 }
 
 // LeavingOf are the Operations for components of app that leave a cluster, by name.
 func LeavingOf(ctx context.Context, cli client.Reader, app *v1beta1.Application) (map[string]*v2alpha1.Operation, error) {
-	list := &v2alpha1.OperationList{}
-	if err := cli.List(ctx, list, client.InNamespace(app.Namespace)); err != nil {
-		return nil, fmt.Errorf("list the Operations in %s: %w", app.Namespace, err)
-	}
-	out := map[string]*v2alpha1.Operation{}
-	for i := range list.Items {
-		if op := &list.Items[i]; IsLeaving(op) && op.Spec.Removal.UID == app.UID && op.Spec.Target.OfApplication() && op.Spec.Target.ApplicationName() == app.Name {
-			out[op.Name] = op
-		}
-	}
-	return out, nil
+	return leavingWhere(ctx, cli, app, func(op *v2alpha1.Operation) bool { return PartLeaving(op) == "" })
 }
 
 // LeavingWaits is what keeps cluster as it is while components of app leave it, or "": their Operations that have yet to let them
 // go, or that could not be created.
 func LeavingWaits(ctx context.Context, cli client.Reader, app *v1beta1.Application, cluster string) (string, error) {
-	ops, err := LeavingOf(ctx, cli, app)
+	ops, err := leavingWhere(ctx, cli, app, func(*v2alpha1.Operation) bool { return true })
 	if err != nil {
 		return "", err
 	}
@@ -2283,6 +2267,14 @@ func LeavingWaits(ctx context.Context, cli client.Reader, app *v1beta1.Applicati
 
 // PlacementsOf are the clusters that op's target is in. For a component that leaves one, that is where it leaves.
 func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation) ([]Placement, error) {
+	if op.Spec.Migration != nil && op.Spec.Migration.Part != "" || PartLeaving(op) != "" {
+		// A part that runs once at the hub is there whether or not its component is.
+		e, err := PartOf(ctx, cli, app, op, false)
+		if err != nil || e == nil {
+			return nil, err
+		}
+		return []Placement{{Cluster: clusterName(e.Cluster), Recorded: e.Cluster, Namespaces: []string{e.Namespace}}}, nil
+	}
 	placements, err := Placements(ctx, cli, app, op.Spec.Target)
 	if err != nil || !IsLeaving(op) {
 		return placements, err
@@ -2350,9 +2342,16 @@ func Placed(app *v1beta1.Application, trackers resourcetracker.Trackers, compone
 		}
 	}
 	add(trackers.Current, func(*v1beta1.ManagedResource) bool { return true })
+	now := rolledOut(app, trackers)
 	if trackers.Current != nil {
-		now := trackers.Current.Labels[oam.LabelAppRevision]
 		add(trackers.Root, func(mr *v1beta1.ManagedResource) bool { return RecordedFor(trackers.Root, mr) == now })
+	}
+	if trackers.Root != nil && trackers.Root.DeletionTimestamp == nil && now != "" {
+		for _, e := range trackers.Root.Spec.Compositions {
+			if e.Path == component && clusterName(e.Cluster) == clusterName(cluster) && e.AppRevision == now && e.Retired == "" {
+				out = append(out, resourcetracker.CompositionResource(e))
+			}
+		}
 	}
 	return out
 }
@@ -2397,6 +2396,778 @@ func RecordedFor(rt *v1beta1.ResourceTracker, mr *v1beta1.ManagedResource) strin
 **The name** is `remove-<app>-<component>` with a hash of the Application's UID, the component, the cluster, the namespace, the revision and `again`. `again` starts at 0 and counts up past each Operation of that name that was for an earlier time the component left (`overBefore`), which is how a component that comes back and leaves again gets a new one.
 
 **The platform's own template goes before one that came with an addon or a crate.** Which is which is told by the labels KubeVela puts on what it installs (`shipped`).
+
+### A part that leaves its composition
+
+As with a [migration](#a-part-inside-a-composition), `pkg/composition` knows nothing of Operations. It asks an interface, and the Application's controller answers:
+
+```go
+// pkg/composition/removal.go
+// Leave is a part that is to be deleted, at one placement.
+type Leave struct {
+	// Type is the part's, without a version.
+	Path, Cluster, Namespace, Type string
+	v1beta1.CompositionLeaving
+}
+
+// Removals hold parts that are to be deleted until what runs first has.
+type Removals interface {
+	// Plan completes l, or reports that nothing runs before it.
+	Plan(ctx context.Context, l *Leave) (bool, error)
+	// Stand starts what runs before l where it has yet to be, and says what l
+	// waits for, or "" once it may go.
+	Stand(ctx context.Context, l Leave) (string, error)
+	// End has what runs before l, which is wanted again, end. It says what is
+	// still to end, or "" once it is over.
+	End(ctx context.Context, l Leave) (string, error)
+}
+
+// planned completes what is to run before entry, a part, is deleted, or reports
+// that nothing is: its composition is what the hook of a component is for, a
+// migration looks after what a part was, and nothing is lost of what stays.
+func (e *Engine) planned(ctx context.Context, entry *v1beta1.CompositionEntry) (*Leave, bool, error) {
+	if e.Removals == nil || !resourcetracker.IsPart(*entry) || entry.Retired != "" {
+		return nil, false, nil
+	}
+	own := e.unshared(entry)
+	if len(entry.Records) > 0 && (entry.Orphan || len(own.Records) == 0) {
+		return nil, false, nil
+	}
+	l := leaveOf(entry)
+	if l.Since.IsZero() {
+		l.Since = metav1.NewTime(e.now())
+	}
+	ok, err := e.Removals.Plan(ctx, &l)
+	return &l, ok, err
+}
+
+// awaitRemoval is what entry, which is to be deleted, waits for, or "". Once
+// that lets go of it, nothing holds it again.
+func (e *Engine) awaitRemoval(ctx context.Context, entry *v1beta1.CompositionEntry) (string, error) {
+	if e.Removals == nil || entry.Leaving != nil && entry.Leaving.LetGo {
+		return "", nil
+	}
+	if entry.Leaving == nil || entry.Leaving.Operation == "" {
+		l, ok, err := e.planned(ctx, entry)
+		if err != nil || !ok {
+			return "", err
+		}
+		entry.Leaving = &l.CompositionLeaving
+		if err := e.Store.Save(ctx, entry); err != nil {
+			return "", err
+		}
+	}
+	waits, err := e.Removals.Stand(ctx, leaveOf(entry))
+	if err != nil || waits != "" {
+		return waits, err
+	}
+	entry.Leaving.LetGo = true
+	return "", e.Store.Save(ctx, entry)
+}
+
+// takeBack ends what runs before entry is deleted, now that it is wanted again.
+// It says what is still to end, or "".
+func (e *Engine) takeBack(ctx context.Context, entry *v1beta1.CompositionEntry) (string, error) {
+	if entry == nil || entry.Leaving == nil {
+		return "", nil
+	}
+	if e.Removals != nil && entry.Leaving.Operation != "" {
+		if waits, err := e.Removals.End(ctx, leaveOf(entry)); err != nil || waits != "" {
+			return waits, err
+		}
+	}
+	entry.Leaving = nil
+	return "", e.Store.Save(ctx, entry)
+}
+```
+
+- **Where it has got to is in the part's own entry**, as `leaving`: when it was dropped, the revision that last had it, its Operation and, once that is past `remove-target`, `letGo`. Nothing holds it again after that, even where its `#delete` then fails.
+- **A part that is dropped is deleted after the rollout, not during it.** The composition is done with it at once, so that its other parts go on, and `PruneDropped` deletes those that were dropped in the reverse of the order they were made. Where nothing waits, a part is deleted in the rollout as before.
+- **`takeBack` comes first in a reconcile.** A part that is wanted again has its Operation ended before anything else is done to it.
+- **A delete that stops half way leaves the composition unsettled**, so that `#apply` runs again, and makes again what had gone, if the component is put back.
+
+```go
+// pkg/composition/removal.go
+// holdsIn reports whether something runs before the part at path in cluster, or
+// one in it, is deleted.
+func (e *Engine) holdsIn(ctx context.Context, path, cluster string) (bool, error) {
+	entry := e.Store.Get(path, cluster)
+	if e.Removals == nil || entry == nil {
+		return false, nil
+	}
+	if _, ok, err := e.planned(ctx, entry); err != nil || ok {
+		return ok, err
+	}
+	for _, c := range entry.Children {
+		if ok, err := e.holdsIn(ctx, path+"/"+c.Name, clusterOf(entry, c)); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+// drop has entry's child c, which was its part number order, be deleted by
+// PruneDropped. A hub-only part is, once the last placement asking for it
+// drops it.
+func (e *Engine) drop(ctx context.Context, entry *v1beta1.CompositionEntry, c v1beta1.CompositionChild, order int) error {
+	path := entry.Path + "/" + c.Name
+	mark := func(of *Engine, cluster string) error {
+		part := of.Store.Get(path, cluster)
+		if part == nil || part.Leaving != nil {
+			return nil
+		}
+		part.Leaving = &v1beta1.CompositionLeaving{Since: metav1.NewTime(e.now()), Dropped: true, Order: order}
+		// What it was is known now, and may not be once the rollout is over.
+		l, ok, err := of.planned(ctx, part)
+		if err != nil {
+			return err
+		}
+		if l != nil {
+			part.Leaving.Revision = l.Revision
+		}
+		if ok {
+			part.Leaving.Operation = l.Operation
+		}
+		return of.Store.Save(ctx, part)
+	}
+	if c.HubOnly {
+		return e.leaveHub(ctx, path, entry.Cluster, func(hub *Engine) error { return mark(hub, hubCluster) })
+	}
+	return mark(e, entry.Cluster)
+}
+
+// PruneDropped deletes the parts that their compositions no longer have, once
+// what runs first has, and those made before them after that.
+func (e *Engine) PruneDropped(ctx context.Context) (*DeleteResult, error) {
+	return e.pruneDroppedOf(ctx, func(v1beta1.CompositionEntry) bool { return true })
+}
+
+func (e *Engine) pruneDroppedOf(ctx context.Context, those func(v1beta1.CompositionEntry) bool) (*DeleteResult, error) {
+	res := &DeleteResult{}
+	of := map[[2]string][]v1beta1.CompositionEntry{}
+	var in [][2]string
+	for _, part := range e.Store.List() {
+		if !isDropped(part) || !those(part) {
+			continue
+		}
+		at := [2]string{parentOf(part.Path), Cluster(part.Cluster)}
+		if of[at] == nil {
+			in = append(in, at)
+		}
+		of[at] = append(of[at], part)
+	}
+	slices.SortFunc(in, func(a, b [2]string) int { return slices.Compare(a[:], b[:]) })
+	for _, at := range in {
+		parts := of[at]
+		slices.SortFunc(parts, byDrop)
+		for i := len(parts) - 1; i >= 0; i-- {
+			held := len(res.Held)
+			if err := e.pruneDropped(ctx, parts[i], res); err != nil {
+				return res, err
+			}
+			if len(res.Held) > held {
+				break
+			}
+		}
+	}
+	return res, nil
+}
+```
+
+```go
+// pkg/controller/core.oam.dev/v1beta1/application/part_removal.go
+// partRemovals are the Operations that run before parts of the Application's compositions are deleted, each named by the entry
+// of the part it is for.
+type partRemovals struct {
+	// ctx is the reconcile's, in which KubeVela acts as itself.
+	ctx context.Context //nolint:containedctx // the compositions run as the Application's requester
+	h   *AppHandler
+	cli client.Client
+
+	mu sync.Mutex
+	// read is whether what follows is known.
+	read bool
+	// free is whether nothing waits.
+	free      bool
+	ops       map[string]*v2alpha1.Operation
+	templates []*v2alpha1.OperationTemplate
+	revisions []v1beta1.ApplicationRevision
+	// holds are how those asked about in this reconcile stand, by the name of their Operation.
+	holds map[string]operation.Hold
+}
+
+// findPartRemovals is nil where nothing waits for an Operation: see leavingsOf.
+func (h *AppHandler) findPartRemovals(ctx context.Context) *partRemovals {
+	gate := utilfeature.DefaultMutableFeatureGate
+	if !gate.Enabled(features.EnableOperations) || !gate.Enabled(features.EnableCompositions) || DisableAllApplicationRevision ||
+		h.app.Namespace == oam.SystemDefinitionNamespace || oam.HasRecordOwner(ctx) {
+		return nil
+	}
+	p := &partRemovals{ctx: multicluster.ContextWithClusterName(ctx, multicluster.ClusterLocalName), h: h, cli: h.Client, holds: map[string]operation.Hold{}}
+	if h.apiReader != nil {
+		p.cli = cache.PastCache(h.Client, h.apiReader)
+	}
+	return p
+}
+
+// revision is the one that last had the part at path in cluster, or the newest there is that has its component.
+func (p *partRemovals) revision(path, cluster string) string {
+	root := rootOf(path)
+	has := func(name string) bool {
+		rev := revisionIn(p.revisions, name)
+		if rev == nil {
+			return false
+		}
+		_, there := typeIn(rev, root)
+		return there
+	}
+	if wf := p.h.app.Status.Workflow; p.h.app.DeletionTimestamp == nil && wf != nil && !wf.Finished {
+		if last := operation.LastFinished(p.revisions); last != nil && has(last.Name) {
+			return last.Name
+		}
+	}
+	if e := p.h.resourceKeeper.Compositions().Get(root, cluster); e != nil && has(e.AppRevision) {
+		return e.AppRevision
+	}
+	for _, rev := range slices.Backward(p.revisions) {
+		if has(rev.Name) {
+			return rev.Name
+		}
+	}
+	return ""
+}
+
+// Plan implements composition.Removals.
+func (p *partRemovals) Plan(_ context.Context, l *composition.Leave) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil || p.free {
+		return false, err
+	}
+	if l.Revision == "" || revisionIn(p.revisions, l.Revision) == nil {
+		l.Revision = p.revision(l.Path, l.Cluster)
+	}
+	tmpl, err := operation.PickComponentRemoval(p.templates, l.Type)
+	// Where it can't be told which of two is for it, the part waits until it can.
+	if err == nil && tmpl == nil || l.Revision == "" {
+		return false, nil
+	}
+	l.Operation = operation.PartLeavingName(p.h.app, l.Path, normaliseCluster(l.Cluster), l.Since)
+	return true, nil
+}
+
+// Stand implements composition.Removals.
+func (p *partRemovals) Stand(_ context.Context, l composition.Leave) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil || p.free {
+		return "", err
+	}
+	left := operation.Left{Component: rootOf(l.Path), Cluster: normaliseCluster(l.Cluster),
+		Is: v2alpha1.OperationLeavingComponent{Part: l.Path, Type: bare(l.Type), Revision: l.Revision, Namespace: l.Namespace}}
+	hold, err := operation.HoldPart(p.ctx, p.cli, p.h.app, left, removedBy(p.h.app, operation.LastFinished(p.revisions), left.Component, left.Cluster), l.Operation, p.ops, p.templates)
+	if err != nil {
+		return "", fmt.Errorf("find what the removal of %s from cluster %s waits for: %w", l.Path, left.Cluster, err)
+	}
+	p.holds[l.Operation] = hold
+	if !hold.Held {
+		return "", nil
+	}
+	return hold.Message, nil
+}
+
+// End implements composition.Removals.
+func (p *partRemovals) End(_ context.Context, l composition.Leave) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return "", err
+	}
+	delete(p.holds, l.Operation)
+	op := p.ops[l.Operation]
+	if op == nil || op.IsTerminal() {
+		return "", nil
+	}
+	if err := operation.EndOperation(p.ctx, p.cli, p.h.app, op); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("waits for Operation %s, which was removing it, to end", op.Name), nil
+}
+
+// endStale ends the Operations of parts that are there no more, or are wanted again, and that had yet to let them go.
+func (p *partRemovals) endStale() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.load(); err != nil {
+		return err
+	}
+	waits := map[string]bool{}
+	for _, e := range p.entries() {
+		waits[e.Leaving.Operation] = true
+	}
+	for name, op := range p.ops {
+		if waits[name] || op.IsTerminal() || operation.RemovalLetGo(op) {
+			continue
+		}
+		if err := operation.EndOperation(p.ctx, p.cli, p.h.app, op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removedBy is who had something that component had in cluster go: whoever last changed that since last was rolled out, where it is
+// there still, or else whoever had the component itself go.
+func removedBy(app *v1beta1.Application, last *v1beta1.ApplicationRevision, component, cluster string) *v2alpha1.OperationActor {
+	of := operation.Left{Component: component, Cluster: cluster}
+	for _, c := range app.Spec.Components {
+		if c.Name != component || app.DeletionTimestamp != nil {
+			continue
+		}
+		if _, moved := operation.Moved(app, component, cluster); !moved {
+			return &v2alpha1.OperationActor{User: lastChangedBy(app, last, app.Spec.Components, component)}
+		}
+		of.Is.Type = bare(c.Type)
+	}
+	return operation.TakenOutBy(app, of)
+}
+
+// nothingWaits reports whether app's components go without an Operation: what they have is to stay, or Kubernetes lets none be
+// created in a namespace that is going.
+func nothingWaits(ctx context.Context, cli client.Reader, app *v1beta1.Application) (bool, error) {
+	if meta.FinalizerExists(app, oam.FinalizerOrphanResource) {
+		return true, nil
+	}
+	ns := &corev1.Namespace{}
+	if err := cli.Get(ctx, client.ObjectKey{Name: app.Namespace}, ns); err != nil {
+		if apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, fmt.Errorf("read namespace %s: %w", app.Namespace, err)
+	}
+	return ns.DeletionTimestamp != nil, nil
+}
+```
+
+## Who made a change
+
+Kubernetes tells a controller that something is being deleted, and never by whom. Only admission knows, so a webhook writes it down:
+
+| Change | Written by | Kept in |
+|---|---|---|
+| Something is deleted | `/validating-core-oam-dev-v1beta1-deletions`, which patches the object as its delete is asked for | `app.oam.dev/deleted-by` |
+| A component or a cluster is taken out of an Application | the Application's mutating webhook | `app.oam.dev/component-removed-by`, `app.oam.dev/placement-changed-by` |
+| A Tenant, a cluster or a blueprint changes version | `/mutating-core-oam-dev-v1beta1-versionchanges` | `app.oam.dev/version-changed-by` |
+| An addon does | the Application's mutating webhook | the same |
+
+```go
+// pkg/oam/deletedby/deletedby.go
+// Record is who asked for an object to be deleted.
+type Record struct {
+	// User is the username the delete was made under.
+	User string `json:"user,omitempty"`
+	// Person is who opened the session, where User is a role they assumed.
+	Person string `json:"person,omitempty"`
+	// UID is the object's. What is copied onto another counts for nothing there.
+	UID types.UID `json:"uid"`
+	// At is when they did.
+	At metav1.Time `json:"at"`
+	// PassedOn is set where KubeVela deletes the object because of what User did, so that the delete itself is not theirs.
+	PassedOn bool `json:"passedOn,omitempty"`
+}
+
+// Username is who is behind r, or "" where nobody can be named.
+func (r *Record) Username() string { return people.Recorded(r.User, r.Person) }
+
+// Of is who deleted obj, or nil where obj is not being deleted or nobody is on record.
+func Of(obj metav1.Object) *Record {
+	gone, r := obj.GetDeletionTimestamp(), read(obj)
+	// One from before then is of a delete that did not go through.
+	if gone == nil || r == nil || r.User == "" || r.At.Add(around).Before(gone.Time) {
+		return nil
+	}
+	return r
+}
+
+// Keeps reports whether what obj says stays, now that who deletes it: somebody who can be named deleted it already, KubeVela has
+// just said whose doing this delete is, or obj names who as it is. The API server asks again once a name is written.
+func Keeps(obj metav1.Object, who Record) bool {
+	if r := Of(obj); r != nil && r.Username() != "" {
+		return true
+	}
+	r := read(obj)
+	if r == nil || who.At.Sub(r.At.Time).Abs() >= around {
+		return false
+	}
+	return r.PassedOn && obj.GetDeletionTimestamp() == nil || r.User == who.User && r.Person == who.Person
+}
+
+// Patch has obj, which it does not change, say r.
+func Patch(obj metav1.Object, r Record) (client.Patch, error) {
+	value, err := annotation(obj, r)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(map[string]any{"metadata": map[string]any{"uid": obj.GetUID(), "annotations": map[string]string{oam.AnnotationDeletedBy: value}}})
+	return client.RawPatch(types.MergePatchType, body), err
+}
+
+// PassOn has obj, which KubeVela is about to write and then to delete, say that r is whose doing that is. Where r is nil it says
+// that nobody is on record, rather than that KubeVela deleted it.
+func PassOn(obj metav1.Object, r *Record) error {
+	if r == nil {
+		r = &Record{}
+	}
+	value, err := annotation(obj, Record{User: r.User, Person: r.Person, At: metav1.Now(), PassedOn: true})
+	if err != nil {
+		return err
+	}
+	on := obj.GetAnnotations()
+	if on == nil {
+		on = map[string]string{}
+	}
+	on[oam.AnnotationDeletedBy] = value
+	obj.SetAnnotations(on)
+	return nil
+}
+
+// Records reports whether the objects of kind, which is of core.oam.dev, say who deleted them.
+func Records(kind string) bool {
+	switch kind {
+	case "Application", "Tenant", "Project", "SpokeCluster":
+		return true
+	}
+	return false
+}
+```
+
+```go+
+// Package deletion has an Application, a Tenant, a Project or a SpokeCluster say who deleted it.
+package deletion
+
+import (
+	"context"
+	"encoding/json"
+
+	admissionv1 "k8s.io/api/admission/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/klog/v2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	"github.com/oam-dev/kubevela/pkg/access/people"
+	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/oam/deletedby"
+)
+
+// ValidatingPath is where the API server sends each delete, before it does it.
+const ValidatingPath = "/validating-core-oam-dev-v1beta1-deletions"
+
+// Register serves ValidatingPath.
+func Register(mgr manager.Manager) {
+	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Recorder{Client: mgr.GetClient(), Live: mgr.GetAPIReader()}})
+}
+
+// Recorder writes who asks for an object to be deleted on it, as KubeVela. It refuses nothing: where it cannot write, the
+// object is deleted without a name, and nobody may approve its removal until it is deleted again.
+//
+// The write changes the object's resourceVersion, so a delete of one exact version fails the first time, and succeeds once the
+// object is read again.
+type Recorder struct {
+	Client client.Client
+	// Live reads sessions, past the cache.
+	Live client.Reader
+}
+
+// Handle implements admission.Handler.
+func (h Recorder) Handle(ctx context.Context, req admission.Request) admission.Response {
+	if req.Operation != admissionv1.Delete || req.SubResource != "" || req.DryRun != nil && *req.DryRun || !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) {
+		return admission.Allowed("")
+	}
+	if err := h.record(ctx, req); client.IgnoreNotFound(err) != nil {
+		klog.ErrorS(err, "Cannot record who deletes it, so nobody may approve its removal until it is deleted again",
+			"kind", req.Kind.Kind, "object", klog.KRef(req.Namespace, req.Name), "user", req.UserInfo.Username)
+	}
+	return admission.Allowed("")
+}
+
+func (h Recorder) record(ctx context.Context, req admission.Request) error {
+	obj := &metav1.PartialObjectMetadata{}
+	if err := json.Unmarshal(req.OldObject.Raw, obj); err != nil {
+		return err
+	}
+	obj.SetGroupVersionKind(schema.GroupVersionKind(req.Kind))
+	person, err := people.Behind(ctx, h.Live, req.UserInfo)
+	if err != nil {
+		// The role is on record with nobody behind it, which has nobody approve the removal.
+		klog.ErrorS(err, "Cannot find who is behind a role", "user", req.UserInfo.Username)
+	}
+	who := deletedby.Record{User: req.UserInfo.Username, Person: person, At: metav1.Now()}
+	if deletedby.Keeps(obj, who) {
+		return nil
+	}
+	patch, err := deletedby.Patch(obj, who)
+	if err != nil {
+		return err
+	}
+	return h.Client.Patch(ctx, obj, patch)
+}
+```
+
+- **A delete is never refused for it.** The webhook's `failurePolicy` is `Ignore`, and it allows the delete where its patch fails. What nobody is on record for, nobody may approve, until it is deleted again.
+- **A ValidatingAdmissionPolicy keeps everybody else off the annotation**, since somebody who may edit the object could otherwise write another name.
+- **The first person stays.** A second delete of something that is going already changes nothing, unless nobody was on record.
+- **A delete by KubeVela's own account passes on who was behind it** (`passOnWhoDeletes`), where what goes is an Application, a Tenant or a cluster that another Application made.
+
+```go
+// pkg/oam/operation/removedby.go
+// RemovedBy is who removed what op, a removal, is for, or nil where nobody is on record.
+func RemovedBy(op *v2alpha1.Operation) *v2alpha1.OperationActor {
+	if op.Status.RemovedBy != nil {
+		return op.Status.RemovedBy
+	}
+	if op.Spec.Removal != nil {
+		return op.Spec.Removal.RemovedBy
+	}
+	return nil
+}
+
+// DeletedBy is who deleted obj, or nil where nobody is on record.
+func DeletedBy(obj metav1.Object) *v2alpha1.OperationActor {
+	r := deletedby.Of(obj)
+	if r == nil {
+		return nil
+	}
+	return &v2alpha1.OperationActor{User: r.User, Person: r.Person, Time: r.At.DeepCopy()}
+}
+
+// noteRemover has op say that by removed what it is for, where nobody could be named for that until now.
+func noteRemover(ctx context.Context, cli client.Client, op *v2alpha1.Operation, by *v2alpha1.OperationActor) error {
+	if by == nil || people.Recorded(by.User, by.Person) == "" {
+		return nil
+	}
+	if is := RemovedBy(op); is != nil && (is.User == "" || people.Recorded(is.User, is.Person) != "") {
+		return nil
+	}
+	was := op.DeepCopy()
+	op.Status.RemovedBy = by
+	return client.IgnoreNotFound(cli.Status().Patch(ctx, op, client.MergeFrom(was)))
+}
+
+// TakenOutBy is who had left go: whoever deleted app, took the component out, changed its type, or else changed where app's
+// components are placed. It is nil where app is deleted and nobody is on record for that, and empty where nobody is for the rest.
+func TakenOutBy(app *v1beta1.Application, left Left) *v2alpha1.OperationActor {
+	if app.DeletionTimestamp != nil {
+		return DeletedBy(app)
+	}
+	at := slices.IndexFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == left.Component })
+	if at < 0 {
+		who := takenOut(app)[left.Component]
+		return &who
+	}
+	if is, _, _ := strings.Cut(app.Spec.Components[at].Type, "@"); !SameType(is, left.Is.Type) {
+		return &v2alpha1.OperationActor{User: TypeChangedBy(app, left.Component)}
+	}
+	return &v2alpha1.OperationActor{User: app.Annotations[oam.AnnotationPlacementChangedBy]}
+}
+
+// RecordTakenOut has app, which who updates from was, say who took out each component it no longer has: who, for those that were
+// there, and whoever was already on record for the others. Whatever app says of it itself counts for nothing. It reports whether
+// it changed app.
+func RecordTakenOut(was, app *v1beta1.Application, who string, now time.Time) bool {
+	by := takenOut(was)
+	for _, c := range was.Spec.Components {
+		by[c.Name] = v2alpha1.OperationActor{User: who, Time: &metav1.Time{Time: now.UTC().Truncate(time.Second)}}
+	}
+	for _, c := range app.Spec.Components {
+		delete(by, c.Name)
+	}
+	if over := len(by) - maxTakenOut; over > 0 {
+		names := make([]string, 0, len(by))
+		for name := range by {
+			names = append(names, name)
+		}
+		slices.SortFunc(names, func(a, b string) int {
+			x, y := by[a].Time, by[b].Time
+			switch {
+			case x.Before(y):
+				return -1
+			case y.Before(x):
+				return 1
+			}
+			return strings.Compare(a, b)
+		})
+		for _, name := range names[:over] {
+			delete(by, name)
+		}
+	}
+	value := ""
+	if len(by) > 0 {
+		record, err := json.Marshal(by)
+		if err != nil {
+			return false
+		}
+		value = string(record)
+	}
+	return annotate(app, oam.AnnotationComponentRemovedBy, value)
+}
+
+// RecordPlacement has app, which who updates from was, say who last changed its policies or its workflow, as RecordTakenOut does.
+func RecordPlacement(was, app *v1beta1.Application, who string) bool {
+	// The steps of was have the names they were given when it was stored.
+	is := app.DeepCopy()
+	oamutil.NameWorkflowSteps(is)
+	if samePlacement(was, is) {
+		who = was.Annotations[oam.AnnotationPlacementChangedBy]
+	}
+	return annotate(app, oam.AnnotationPlacementChangedBy, who)
+}
+
+// VersionChangedBy is who last moved obj to another version, or nil where nobody is on record.
+func VersionChangedBy(obj metav1.Object) *v2alpha1.OperationActor {
+	by := &v2alpha1.OperationActor{}
+	if err := json.Unmarshal([]byte(obj.GetAnnotations()[oam.AnnotationVersionChangedBy]), by); err != nil || by.User == "" {
+		return nil
+	}
+	return by
+}
+
+// RecordVersion has is, which by updates from was, say who last moved it to another version: by, where changed says that this does,
+// and whoever was on record already where it does not. by is nil for KubeVela. It reports whether it changed is.
+func RecordVersion(was, is metav1.Object, changed bool, by *v2alpha1.OperationActor) bool {
+	value := was.GetAnnotations()[oam.AnnotationVersionChangedBy]
+	if changed {
+		value = ""
+		if by != nil {
+			record, err := json.Marshal(by)
+			if err != nil {
+				return false
+			}
+			value = string(record)
+		}
+	}
+	return annotate(is, oam.AnnotationVersionChangedBy, value)
+}
+```
+
+```go+
+// Package deletedby keeps who deleted something on it, since Kubernetes does not: whoever it is may not approve the Operation
+// Package versionchange has a Tenant, a TenantBlueprint or a SpokeCluster say who last moved it to another version, or published one.
+package versionchange
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	admissionv1 "k8s.io/api/admission/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
+	"github.com/oam-dev/kubevela/pkg/features"
+	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
+)
+
+// MutatingPath is where the API server sends what may change a version.
+const MutatingPath = "/mutating-core-oam-dev-v1beta1-versionchanges"
+
+// Register serves MutatingPath.
+func Register(mgr manager.Manager) {
+	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Recorder{Self: &operation.Self{Client: mgr.GetClient()}, Live: mgr.GetAPIReader()}})
+}
+
+// Recorder writes who changes a version on what it is of, and keeps anybody from writing that themselves.
+type Recorder struct {
+	Self *operation.Self
+	// Live reads sessions, past the cache.
+	Live client.Reader
+}
+
+// Handle implements admission.Handler.
+func (h Recorder) Handle(ctx context.Context, req admission.Request) admission.Response {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || req.SubResource != "" {
+		return admission.Allowed("")
+	}
+	is, was := &unstructured.Unstructured{}, &unstructured.Unstructured{Object: map[string]interface{}{}}
+	if err := json.Unmarshal(req.Object.Raw, &is.Object); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+	if req.Operation == admissionv1.Update {
+		if err := json.Unmarshal(req.OldObject.Raw, &was.Object); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
+		}
+	}
+	changed := false
+	switch {
+	case req.Kind.Kind == "TenantBlueprint":
+		changed = was.GetAnnotations()[v1alpha1.AnnotationBlueprintVersion] != is.GetAnnotations()[v1alpha1.AnnotationBlueprintVersion]
+	case req.Operation == admissionv1.Update:
+		of := func(u *unstructured.Unstructured) any {
+			ref, _, _ := unstructured.NestedFieldNoCopy(u.Object, "spec", "blueprintRef")
+			return ref
+		}
+		changed = !equality.Semantic.DeepEqual(of(was), of(is))
+	}
+	var by *v2alpha1.OperationActor
+	if changed {
+		self, err := h.Self.Is(ctx, req.UserInfo)
+		if err != nil {
+			return admission.Errored(http.StatusInternalServerError, err)
+		}
+		if !self {
+			person, err := people.Behind(ctx, h.Live, req.UserInfo)
+			if err != nil {
+				return admission.Errored(http.StatusInternalServerError, err)
+			}
+			now := metav1.Now()
+			by = &v2alpha1.OperationActor{User: req.UserInfo.Username, Person: person, Time: &now}
+		}
+	}
+	if !oamoperation.RecordVersion(was, is, changed, by) {
+		return admission.Allowed("")
+	}
+	raw, err := json.Marshal(is.Object)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	return admission.PatchResponseFromRaw(req.Object.Raw, raw)
+}
+```
+
+The name is copied onto the Operation as it is created, and added later where there was none yet. The webhook and the controller both hold an approval to it, so a request that one of them misses is refused by the other:
+
+```go
+// pkg/workflow/operation/approval.go
+// TheirChange is why who may not approve op, or what it dispatched, for having removed what op removes, or moved what it upgrades, or
+// "". Where nobody can be named for that, or is on record for deleting it, nobody may.
+func TheirChange(op *v2alpha1.Operation, who string, links people.Links) string {
+	if up := op.Spec.Upgrade; up != nil && up.ChangedBy != nil {
+		return theirs("is for the move to version "+up.To+" by", "moves it", up.ChangedBy, who, links)
+	}
+	if op.Spec.Removal == nil {
+		return ""
+	}
+	by := oamoperation.RemovedBy(op)
+	if by == nil {
+		return "removes what nobody is on record for deleting, so nobody may approve it until somebody who can be named deletes that again"
+	}
+	return theirs("removes what was removed by", "removes that", by, who, links)
+}
+```
 
 ## Drift, while something waits
 
@@ -2857,6 +3628,7 @@ func (r *Setup) follows(ctx context.Context, st *hubState, t *v1alpha1.Tenant, f
 		return rev.Name, hold, restart(ctx, r.Client, t, nil, tenancy.AnnotationRestartUpgrade)
 	}
 	up := describeUpgrade(st, t, rev)
+	up.ChangedBy = movedBy(st.tenants[f.From], f, rev)
 	if t.Annotations[tenancy.AnnotationRestartUpgrade] != "" {
 		op, err := operation.CurrentUpgrade(ctx, r.Client, t, &up)
 		if err != nil {
@@ -2882,6 +3654,19 @@ func (r *Setup) follows(ctx context.Context, st *hubState, t *v1alpha1.Tenant, f
 		return is.Revision, hold, nil
 	}
 	return rev.Name, hold, nil
+}
+
+// movedBy is who had the Tenants that follow f go to rev: whoever had from, the Tenant that names the blueprint, go to that version,
+// or else whoever published it. It is nil where nobody is on record.
+func movedBy(from *v1alpha1.Tenant, f *tenancy.Following, rev *v1alpha1.TenantBlueprintRevision) *v2alpha1.OperationActor {
+	var moved *v2alpha1.OperationActor
+	if from != nil {
+		moved = operation.VersionChangedBy(from)
+	}
+	if f.Ref.Revision != "" || moved != nil && moved.Time != nil && rev.CreationTimestamp.Before(moved.Time) {
+		return moved
+	}
+	return operation.VersionChangedBy(rev)
 }
 
 // ofBlueprint reports whether t was set up with a revision of the blueprint that ref names.
@@ -3131,7 +3916,7 @@ func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1
 // removal is how the removal of o, which is target, stands with its Operation. describe says what goes with target, and what
 // has to go before it.
 func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, o client.Object, describe func() (*v2alpha1.OperationRemoved, string)) (operation.Hold, error) {
-	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: target, UID: o.GetUID(), Describe: describe,
+	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: target, UID: o.GetUID(), By: operation.DeletedBy(o), Describe: describe,
 		Asked: func(op *v2alpha1.Operation) error {
 			return restart(ctx, r.Client, o, op, tenancy.AnnotationRestartRemoval)
 		}})
@@ -3301,12 +4086,13 @@ func Awaits(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster, op
 }
 
 // HoldUpgrade is how the move of sc to revision stands with its Operation, which it starts if there is a template for one. Going
-// to an earlier version waits for none.
-func HoldUpgrade(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, revision string) (operation.Hold, error) {
+// to an earlier version waits for none. by is who moves it, or nil where nobody is on record.
+func HoldUpgrade(ctx context.Context, cli client.Client, sc *v1beta1.SpokeCluster, revision string, by *v2alpha1.OperationActor) (operation.Hold, error) {
 	up := upgradeTo(sc, revision)
 	if up == nil {
 		return operation.Hold{Reason: tenancy.RemovalReleased}, nil
 	}
+	up.ChangedBy = by
 	ops, err := operation.UpgradesOf(ctx, cli, sc)
 	if err != nil {
 		return operation.Hold{}, err
@@ -3474,7 +4260,7 @@ func (r *Reconciler) removal(ctx context.Context, sc *v1beta1.SpokeCluster) (ope
 		return free, err
 	}
 	return operation.HoldRemoval(ctx, r.Client, operation.Removal{
-		Target: v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: sc.Name}, UID: sc.UID, Cluster: sc,
+		Target: v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: sc.Name}, UID: sc.UID, By: operation.DeletedBy(sc), Cluster: sc,
 		Describe: func() (*v2alpha1.OperationRemoved, string) {
 			return &v2alpha1.OperationRemoved{UID: sc.UID, Namespace: sc.Namespace,
 				Cluster: &v2alpha1.OperationRemovedCluster{OperationCluster: *is, Destroyed: sc.TakesDown()}}, ""
@@ -3527,7 +4313,11 @@ func (r *Reconciler) holdUpgrade(ctx context.Context, sc *v1beta1.SpokeCluster, 
 	if !r.Operations || movedByRollout(sc) {
 		return "", nil
 	}
-	hold, err := fleet.HoldUpgrade(ctx, r.Client, sc, revision)
+	var by *v2alpha1.OperationActor
+	if ref := sc.Spec.BlueprintRef; ref != nil && ref.Revision == revision {
+		by = operation.VersionChangedBy(sc)
+	}
+	hold, err := fleet.HoldUpgrade(ctx, r.Client, sc, revision, by)
 	if err != nil {
 		return "", fmt.Errorf("find what the upgrade of cluster %s waits for: %w", sc.Name, err)
 	}
@@ -3585,6 +4375,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
 	clusterfleet "github.com/oam-dev/kubevela/pkg/oam/fleet"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -3653,7 +4444,11 @@ func (f *fleet) mayUpgrade(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta
 	if !f.Operations {
 		return true, nil
 	}
-	hold, err := clusterfleet.HoldUpgrade(f.ctx, f.Client, sc, c.To)
+	var by *v2alpha1.OperationActor
+	if who := f.ro.Spec.Invoker; who != nil {
+		by = &v2alpha1.OperationActor{User: who.User, Person: who.Person, Time: f.ro.CreationTimestamp.DeepCopy()}
+	}
+	hold, err := clusterfleet.HoldUpgrade(f.ctx, f.Client, sc, c.To, by)
 	if err != nil {
 		return false, err
 	}

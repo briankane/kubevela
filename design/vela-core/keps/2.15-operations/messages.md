@@ -1,6 +1,6 @@
 # KEP-2.15 messages
 
-What a person is told, word for word, by file. It is what the prototype says at commit `bc007a88d` of `feat/cluster-operations`, taken from its code: refusals, warnings, conditions and what a run says of itself. `%s` and its like are filled in as it is written. [Building it](implementation.md) says when each comes up.
+What a person is told, word for word, by file. It is what the prototype says at commit `7685cf62a` of `feat/cluster-operations`, taken from its code: refusals, warnings, conditions and what a run says of itself. `%s` and its like are filled in as it is written. [Building it](implementation.md) says when each comes up.
 
 The rules they keep to: say what is wrong and then what to do about it; name the object, with its kind; say nothing of the target to somebody who may not see it; and where a program has to tell cases apart, give it a [cause](implementation.md#conditions-and-reasons) rather than have it read the words.
 
@@ -141,6 +141,9 @@ it is for scope Component
 attach.hook.migrate names the definition itself
 more than one OperationTemplate in %s migrates %s to %s: %s
 list OperationTemplates in %s: %w
+find what Application %s has recorded of its parts: %w
+%s is no longer to be migrated to %s
+part + " is no longer to be removed"
 get the ApplicationRevision that is rolled out: %w
 read ApplicationRevision %s: %w
 has no such component
@@ -202,6 +205,16 @@ spec.target is required for attach.scope %q
 operation template is %q-scoped, cannot be invoked against a target of kind %q
 component %q not found in application %q%w
 operation template does not allow component type %q (allowed: %v)
+```
+
+**`pkg/oam/operation/types.go`**
+
+```text
+"a component can't change from %s to %s, as no migration covers it. Put it back to %s, or have an OperationTemplate in %s " + "with attach.hook.migrate from %s to %s"
+find which definition type %s is: %w
+find what Application %s has dispatched: %w
+list the revisions of Application %s: %w
+read ApplicationRevision %s: %w
 ```
 
 **`pkg/oam/operation/upgrade.go`**
@@ -282,6 +295,8 @@ read the Operation that dispatched it
 the Operation that dispatched it is gone
 Operation %s did not take OperationTemplate %s when it started
 read status.resolved.parameters
+%s is no longer to be migrated to %s
+%s is no longer to be removed
 find what component %s is in cluster %s
 read component %s
 read the properties of component %s
@@ -358,7 +373,7 @@ the Operation removes nothing
 look for %s %s: %w
 waits for %s %s to go
 look for Application %s: %w
-waits for component %s to go from cluster %s: %s is still there
+waits for %s to go from cluster %s: %s is still there
 ```
 
 **`pkg/controller/core.oam.dev/v2alpha1/operation/request.go`**
@@ -429,12 +444,19 @@ an approval is for the whole run, so it names no step
 operation %s waited for approval until %s, and is over
 operation %s does not say who created it, so nobody may approve it
 nobody can be named for %s, so its approval does not count: assume the role again
-was created by
 migrates the component whose type was changed by
+migrates a part of the component that was last changed by
+was created by
 was restarted by
 operation %s %s %s, and nobody can be named for that, so nobody may approve it: create it again
 operation %s %s %s, so somebody else must approve it
+operation %s %s
 %s has approved operation %s already, and it needs %d people
+"is for the move to version " + up.To + " by"
+removes what nobody is on record for deleting, so nobody may approve it until somebody who can be named deletes that again
+removes what was removed by
+did + " " + by.User + ", and nobody can be named for that, so nobody may approve it until somebody who can be named " + does + " again"
+did + " " + who + ", so somebody else must approve it"
 not approved by %s
 ```
 
@@ -524,7 +546,7 @@ operation %s is %s, and only a Suspended one can be resumed
 operation %s goes on as a whole after KubeVela stopped during a step, so a resume names no step
 operation %s waits for approval, not to be resumed
 operation %s was skipped, and what waited for it has gone on
-operation %s has migrated the component to %s, and the type it had is gone
+operation %s has migrated %s to %s, and the type it had is gone
 operation %s has Succeeded, and pool %s has gone on
 operation %s has removed %s %s
 operation %s has upgraded %s %s to %s
@@ -659,6 +681,7 @@ pool %s has no such Operation at %s: KubeVela writes this, for those in the pool
 only KubeVela writes it, when a component leaves a cluster, or an Application, a cluster, a Tenant, a Project or an addon is deleted
 it is of a component, an Application, a cluster, a Tenant, a Project or an addon
 it goes with a target of kind Component
+it is not a part of %s
 "it runs in the Application's own namespace, and what is in " + oam.SystemDefinitionNamespace + " is the platform's own"
 it runs in the SpokeCluster's own namespace
 "it runs in " + oam.SystemDefinitionNamespace + ", which outlives the target"
@@ -694,7 +717,10 @@ KubeVela writes it, when an Operation restarts one it dispatched
 %s may not %s Operation %s: no role they hold lets them
 operation %s would go on as %s, which may not in %s: %s
 "the Operation that dispatched " + at.Name + " is gone"
-operation %s is part of %s, which migrates the component because %s changed its type, so somebody else must approve it
+"the component because " + who + " changed its type"
+m.Part + " because " + who + " changed the component it is in"
+operation %s is part of %s, which migrates %s, so somebody else must approve it
+operation %s is part of %s, which %s
 ```
 
 **`pkg/webhook/core.oam.dev/v2alpha1/operation/template.go`**
@@ -801,7 +827,6 @@ read namespace %s: %w
 ```text
 list the Application's revisions: %w
 find what the removal of %s from cluster %s waits for: %w
-read namespace %s: %w
 deleting what an Application's component had without looking for an Operation: its ApplicationRevision is gone
 %s is still in cluster %s: %s
  (and %d more in status.leaving)
@@ -813,11 +838,13 @@ deleting what an Application's component had without looking for an Operation: i
 list the Application's revisions: %w
 find what the Application has dispatched: %w
 list the Application's migrations: %w
+"not applied: " + operation.NoMigration(e.from, e.to)
 not applied, since what it had before may need migrating: %s
-waits for Operation %s, which was migrating it to %s, to end
 from %s to %s
 "is to be migrated " + what
 cannot be migrated %s: %s
+waits for Operation %s, which was migrating it to %s, to end
+is applied as %s, and waits for Operation %s to finish
 was not migrated %s: Operation %s is %s%s. Restart it, skip it, or go back to %s
 waits for Operation %s, which waits for approval, to migrate it %s
 waits for Operation %s, which is Suspended (%s), to migrate it %s
@@ -827,7 +854,6 @@ ApplicationRevision %q, which it was applied for, is not there to say which type
 read ApplicationRevision %s: %w
 there is an Operation %s already, which is not the migration
 the workflow is done and no longer applies what %s migrates, which has yet to end
-is applied as %s, and waits for Operation %s to finish
 tell Operation %s how %s stands: %w
 ```
 
@@ -990,6 +1016,11 @@ Target: %s %s%s
 Started by: %s
 
 Pool: %s, %s of %s
+
+Removed by: nobody is on record
+Removed by: %s
+
+Version changed by: %s
 
 Skipped by: %s
 
@@ -1278,6 +1309,16 @@ To see how it goes: vela addon status %s
 ## Parts of a composition
 
 These are in the branch on top, `fix/composition-hub-parts` at `b4e5d7e9a`. A part's message has its path in front where the component says it.
+
+**`pkg/controller/core.oam.dev/v1beta1/application/part_removal.go`**
+
+```text
+list the Application's revisions: %w
+find what the removal of %s from cluster %s waits for: %w
+waits for Operation %s, which was removing it, to end
+waits for its Operation to start
+read namespace %s: %w
+```
 
 **`pkg/composition/migrate.go`**
 

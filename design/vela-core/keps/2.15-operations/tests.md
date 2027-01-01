@@ -1,6 +1,6 @@
 # KEP-2.15 tests
 
-What proves the prototype, at commit `bc007a88d` of `feat/cluster-operations`. A test's name says the behaviour it covers.
+What proves the prototype, at commit `7685cf62a` of `feat/cluster-operations`. A test's name says the behaviour it covers.
 
 - [Against a live hub](#against-a-live-hub)
 - [Running the live tests](#running-the-live-tests)
@@ -94,6 +94,11 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 
 - `TestWhatWaitsForApproval`
 
+**`pkg/oam/operation/awaits_test.go`**
+
+- `TestAStepThatWaitsForApprovalLetsNothingGo`
+- `TestAnUpgradeThatWasNotApprovedDoesNotGo`
+
 **`pkg/oam/operation/clusters_test.go`**
 
 - `TestPlacements`
@@ -122,6 +127,10 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestRunsAs`
 - `TestRunsAwayAs`
 
+**`pkg/oam/operation/leaving_composition_test.go`**
+
+- `TestWhetherACompositionIsStillThere`
+
 **`pkg/oam/operation/leaving_test.go`**
 
 - `TestWhatTheRemovalOfAComponentMaySay`
@@ -144,6 +153,7 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestWhereAMigrationIs`
 - `TestOnlyAMigrationReadsWhatItMoves`
 - `TestWhoChangedTheTypeIsOnRecord`
+- `TestWhoChangedAComponentIsOnRecord`
 
 **`pkg/oam/operation/offered_test.go`**
 
@@ -186,6 +196,12 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestWhatAnApplicationWaitsForBeforeItsRemoval`
 - `TestWhichTemplateIsForAClustersRemoval`
 - `TestTheOperationOfAClustersRemoval`
+
+**`pkg/oam/operation/removedby_test.go`**
+
+- `TestWhoTookAComponentOut`
+- `TestWhoHadAComponentLeaveACluster`
+- `TestARemovalSaysWhoDeletedWhatItIsFor`
 
 **`pkg/oam/operation/repeat_test.go`**
 
@@ -388,6 +404,12 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestAStepReadsTheTypeAndTraitsAnOverrideGives`
 - `TestAClusterThatCannotBeLookedUpIsWaitedFor`
 
+**`pkg/controller/core.oam.dev/v2alpha1/operation/part_migration_test.go`**
+
+- `TestAPartsMigrationReadsThePart`
+- `TestAPartsMigrationNobodyWantsAnyMoreRunsNoStep`
+- `TestAHubPartsMigrationRunsAtTheHub`
+
 **`pkg/controller/core.oam.dev/v2alpha1/operation/reach_test.go`**
 
 - `TestAStepReachesTheClustersItsInvokerMayOperateOn`
@@ -405,6 +427,7 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 **`pkg/controller/core.oam.dev/v2alpha1/operation/removal_test.go`**
 
 - `TestARemovalWaitsUntilTheTargetIsGone`
+- `TestARemovalIsHeldWhileItsOwnStepWaitsForApproval`
 - `TestAnotherOfTheNameIsNotWaitedFor`
 - `TestAnAddonsRemovalWaitsUntilItsApplicationIsGone`
 - `TestAnAddonMayShipTheStepsOfItsRemoval`
@@ -738,6 +761,7 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 **`pkg/controller/core.oam.dev/v1beta1/application/leaving_moves_test.go`**
 
 - `TestAComponentThatIsMovedWaitsForItsOperation`
+- `TestACompositionThatIsMovedWaitsForItsOperation`
 - `TestAMoveIsAskedAboutOnceItIsStored`
 - `TestAMoveIsNotAskedAboutWhileAnEarlierOneIsStored`
 - `TestAMoveWaitsUntilTheComponentIsUpWhereItWent`
@@ -759,6 +783,8 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestAComponentThatIsBackStays`
 - `TestAComponentThatLeavesAgainHasAnotherOperation`
 - `TestNothingWaitsWhereOperationsAreOff`
+- `TestWhichCompositionWaitsBeforeItLeaves`
+- `TestACompositionThatIsBackStays`
 
 **`pkg/controller/core.oam.dev/v1beta1/application/migration_rollout_test.go`**
 
@@ -792,6 +818,32 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestLeftoversAreCollectedWhereOperationsAreOff`
 - `TestAStepThatStartsOrEndsWakesTheRollout`
 - `TestAPolicyDoesNotSayWhoChangedAType`
+
+**`pkg/controller/core.oam.dev/v1beta1/application/part_migration_rollout_test.go`**
+
+- `TestWhoLedToAPartsMigration`
+- waits for the Operation, which applies it, and then has the new type
+- is previewed as it is once it has been migrated
+- keeps what the old type made where the template says so
+- tells the step why it is not healthy
+- is left as a failed one left it, and goes on once that is skipped
+- is applied again by the step of a restarted Operation
+- is put back before it is applied, once the Operation has ended
+- is put back after it is applied, and takes up what it was
+- is not kept from drifting while the Operation has hold of it
+- gives way to the migration of its whole component
+- goes with its component once the Operation has ended
+
+**`pkg/controller/core.oam.dev/v1beta1/application/part_removal_rollout_test.go`**
+
+- carries on without the part, which stays until the Operation has run
+- is not kept from drifting while it waits
+- keeps the part where the Operation failed, until that is skipped
+- keeps a part that is put back, once the Operation has ended
+- runs them one after another when the component goes
+- runs them when the Application is deleted
+- drops it at once where there is no template for it
+- says so beforehand, and starts nothing
 
 **`pkg/controller/core.oam.dev/v1beta1/application/pause_test.go`**
 
@@ -832,6 +884,7 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestAVersionThatIsGoneIsNotMovedFrom`
 - `TestTwoTemplatesForOneUpgradeHoldIt`
 - `TestAFailedUpgradeIsRestartedThroughItsTenant`
+- `TestAnUpgradeSaysWhoMovedItsTenant`
 
 **`pkg/controller/clusterblueprint/removal_test.go`**
 
@@ -985,6 +1038,7 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestLogsAreReadInTheClusterTheirPodIsIn`
 - `TestLogsAreLookedForWhereTheStepSays`
 - `TestASkippedOperationSaysWhoWentOnWithoutIt`
+- `TestAnOperationSaysWhoDidWhatItIsFor`
 
 **`references/cli/operation_test.go`**
 
@@ -1155,6 +1209,7 @@ The server's run against a fake hub and a store in memory. The screens' run in N
 - `TestAnAdministratorOnlyReadsTheRemovalOfACluster`
 - `TestTheOperationThatUpgradesATenant`
 - `TestRestartUpgrade`
+- `TestWhatWaitsForApprovalHasNotGone`
 
 **`pkg/server/domain/service/operation_run_test.go`**
 
