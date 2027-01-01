@@ -358,6 +358,14 @@ func TestGeneratedSource(t *testing.T) {
 		map[string]any{"credentials": "db", "id": "db-9"},
 		map[string]any{"cluster": "local", "appLabels": map[string]any{"team": "payments"}})
 	require.Equal(t, []string{"GET " + srv.URL + `/databases/db-9 returned 404: {"message":"not found"}`}, decode[[]string](t, errs, ""))
+
+	// A web page where the API should be is a failed read too.
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>Sign in</html>")) }))
+	defer page.Close()
+	errs = runDefinition(context.Background(), t, newCompiler(t, page.URL, "dbaas/v1", pkg), src, "errs", "orders",
+		map[string]any{"credentials": "db", "id": "db-7"},
+		map[string]any{"cluster": "local", "appLabels": map[string]any{"team": "payments"}})
+	require.Equal(t, []string{"GET " + page.URL + "/databases/db-7 returned 200, not JSON: <html>Sign in</html>"}, decode[[]string](t, errs, ""))
 }
 
 // A source compiles against the source compiler, so it may import only what

@@ -49,9 +49,12 @@ import (
 	// response is the answer's body decoded, null when it has none or it is
 	// not JSON.
 	response: [if $returns.body != _|_ if json.Valid($returns.body) {json.Unmarshal($returns.body)}, null][0]
-	// reason is what the server said when it refused, cut to 300 characters,
-	// there only when it said something.
-	_said: [if $returns.body != _|_ if status >= 300 {strings.TrimSpace($returns.body)}, ""][0]
+	// notJSON is set when the server answered a success with a body that is
+	// not JSON, as a web page answers a baseURL that misses the API.
+	notJSON: [if $returns.body != _|_ if status < 300 if $returns.body != "" {!json.Valid($returns.body)}, false][0]
+	// reason is what the server said when it refused, or when its answer was
+	// not JSON, cut to 300 characters; there only when it said something.
+	_said: [if $returns.body != _|_ if status >= 300 || notJSON {strings.TrimSpace($returns.body)}, ""][0]
 	if _said != "" {
 		reason: [
 			if len(strings.Runes(_said)) > 300 {strings.SliceRunes(_said, 0, 300) + "..."},

@@ -173,7 +173,9 @@ package composition
 	_pollFailed: [if _pollOK {pollFailed}, false][0]
 
 	current: {if known {#get}}
-	_status: [if known {current.status}, 404][0]
+	_readNotJSON: [if known {(_#NotJSON & {call: current}).out}, false][0]
+	// An answer that is not JSON reads as neither found nor absent.
+	_status: [if _readNotJSON {0}, if known {current.status}, 404][0]
 	// at is where the object is read from, which names it before it has a
 	// record.
 	_at: [if known {current.$params.url}, ""][0]
@@ -184,6 +186,7 @@ package composition
 	// A comparison kept out of the comprehension: CUE reads one there as a
 	// struct while created is not yet concrete.
 	_createdStatus: [if _status == 404 if !_polling if changes {created.status}, 0][0]
+	_createdNotJSON: [if _status == 404 if !_polling if changes {(_#NotJSON & {call: created}).out}, false][0]
 	_accepted: _createdStatus == 202
 	_location: [
 		if _accepted if created.$returns.header.Location != _|_ {created.$returns.header.Location[0]},
@@ -196,7 +199,7 @@ package composition
 	ok: [
 		if _polling {_done},
 		if _status == 404 if !changes {false},
-		if _status == 404 {_createdStatus < 300 && !_accepted},
+		if _status == 404 {_createdStatus < 300 && !_accepted && !_createdNotJSON},
 		_status == 200,
 	][0]
 	live: [
@@ -215,7 +218,7 @@ package composition
 	// desired: desired would refer to itself.
 	diff: {if ok if hasUpdate if claimed if changes {#Diff & {$params: {"desired": desired, "live": live, "sets": sets, "unread": unread, "sent": sent}}}}
 	_diffed: ok && hasUpdate && claimed && changes
-	_created: _createdStatus > 0 && _createdStatus < 300 && !_accepted
+	_created: _createdStatus > 0 && _createdStatus < 300 && !_accepted && !_createdNotJSON
 	_unsent: [
 		if _diffed if _created {followCreate},
 		if _diffed {diff.$returns.unsent},
@@ -223,7 +226,7 @@ package composition
 	][0]
 	_changed: [if _diffed {len(diff.$returns.fields) > 0 || _unsent}, false][0]
 	updated: {if _changed {#update}}
-	_updatedOK: [if _changed {updated.status < 300}, true][0]
+	_updatedOK: [if _changed {updated.status < 300 && !(_#NotJSON & {call: updated}).out}, true][0]
 	state: [if _changed if _updatedOK {updated.response}, live][0]
 	_secret: [if secret != _|_ if len(secret.data) > 0 {secret}, null][0]
 	// What a create or update carried is what was last sent.
@@ -291,10 +294,18 @@ _#Refused: {
 		if call.$returns.body != _|_ {call.$returns.body},
 		"",
 	][0]
+	_how: [if (_#NotJSON & {"call": call}).out {", not JSON"}, ""][0]
 	out: [
 		if _said == "" {"\(call.$params.method) \(call.$params.url) returned \(call.status)"},
-		"\(call.$params.method) \(call.$params.url) returned \(call.status): \(_said)",
+		"\(call.$params.method) \(call.$params.url) returned \(call.status)\(_how): \(_said)",
 	][0]
+}
+
+// _#NotJSON is whether a call succeeded with an answer that is not JSON,
+// which generated calls say; such an answer is a failure.
+_#NotJSON: {
+	call: _
+	out: [if call.notJSON != _|_ {call.notJSON}, false][0]
 }
 
 // #Remove deletes one object, only when it was recorded: something found by

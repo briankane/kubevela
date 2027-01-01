@@ -37,7 +37,7 @@ import (
 
 template: {
 	parameter: {
-		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
+		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL: the whole server address, with the API's path (such as https://git.example.com/api/v1)
 		credentials: string
 		id:          string
 		// +usage=A label for the backup.

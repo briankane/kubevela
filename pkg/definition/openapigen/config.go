@@ -36,7 +36,7 @@ import (
 type Config struct {
 	// API names the API. It prefixes nothing; it is recorded on each definition.
 	API string `json:"api"`
-	// BaseURL overrides the document's first server.
+	// BaseURL replaces the document's first server whole, path included.
 	BaseURL string `json:"baseURL,omitempty"`
 	// Auth says how a request's credentials are sent.
 	Auth Auth `json:"auth"`

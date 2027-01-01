@@ -65,6 +65,16 @@ func TestGenerateGolden(t *testing.T) {
 	require.NoError(t, compiles(t, out["github-repository"], "github/repos", pkg))
 }
 
+// A baseURL replaces the document's server whole, so one without the API's
+// path reaches the wrong place: its usage says so.
+func TestBaseURLSaysItReplacesTheWholeServer(t *testing.T) {
+	gh, _ := generateGitHub(t)
+	db, _ := generateDBaaS(t)
+	for name, src := range map[string][]byte{"github-repository": gh["github-repository"], "dbaas-database": db["dbaas-database"], "dbaas-database-info": db["dbaas-database-info"]} {
+		require.Contains(t, string(src), "the whole server address, with the API's path (such as https://git.example.com/api/v1)", name)
+	}
+}
+
 func TestSuggestFindsRESTfulResources(t *testing.T) {
 	doc, err := LoadSpec("testdata/petstore/spec.yaml")
 	require.NoError(t, err)

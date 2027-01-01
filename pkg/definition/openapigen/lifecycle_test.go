@@ -485,6 +485,40 @@ func TestGeneratedLifecycleFailuresSayWhatTheServerSaid(t *testing.T) {
 	require.Equal(t, []string{"GET " + url + ` returned 403: {"message":"Resource not accessible by integration"}`}, decode[[]string](t, applied, "errs"))
 }
 
+// A baseURL that misses the API's path often reaches a web page, answered
+// 200: that is a failed read, not the object.
+func TestGeneratedLifecycleAReplyThatIsNotJSONFails(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		_, _ = w.Write([]byte("<!DOCTYPE html><html>Sign in</html>\n"))
+	}))
+	defer srv.Close()
+	l := newLifecycle(t, srv)
+
+	applied := l.run("#apply", map[string]any{"credentials": "gh", "org": "acme", "name": "web"}, nil)
+	require.Equal(t, []string{"GET /repos/acme/web"}, calls, "nothing is created")
+	require.Equal(t, []string{"GET " + srv.URL + "/repos/acme/web returned 200, not JSON: <!DOCTYPE html><html>Sign in</html>"}, decode[[]string](t, applied, "errs"))
+	require.False(t, applied.LookupPath(cue.ParsePath("record.$params")).Exists())
+
+	// A create answered with a web page made nothing this part can name.
+	calls = nil
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("<html>Created</html>"))
+	}))
+	defer pages.Close()
+	applied = newLifecycle(t, pages).run("#apply", map[string]any{"credentials": "gh", "org": "acme", "name": "web"}, nil)
+	require.Equal(t, []string{"GET /repos/acme/web", "POST /orgs/acme/repos"}, calls)
+	require.Equal(t, []string{"POST " + pages.URL + "/orgs/acme/repos returned 201, not JSON: <html>Created</html>"}, decode[[]string](t, applied, "errs"))
+	require.False(t, applied.LookupPath(cue.ParsePath("record.$params")).Exists())
+}
+
 // compiles checks a generated definition compiles with every call left
 // unresolved, as admission would compile it.
 func compiles(t *testing.T, def []byte, path string, pkg []byte) error {

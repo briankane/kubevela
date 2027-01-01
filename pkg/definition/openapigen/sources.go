@@ -209,10 +209,10 @@ template: {
 {{- if .Scheme}}
 		// +usage=Name of the {{.Scheme}} Config in this namespace holding the API credentials
 		credentials: string
-		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install
+		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install: the whole server address, with the API's path (such as https://git.example.com/api/v1)
 		baseURL?: string
 {{- else}}
-		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
+		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL: the whole server address, with the API's path (such as https://git.example.com/api/v1)
 		credentials: string
 {{- end}}
 {{range .Parameters}}{{write .}}{{end}}	}
@@ -243,6 +243,7 @@ template: {
 
 	_get: {{.Get}}
 	errs: [
+		if _get.notJSON {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status), not JSON: \(_get.reason)"},
 		if _get.status != 200 if _get.reason != _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status): \(_get.reason)"},
 		if _get.status != 200 if _get.reason == _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"},
 	]

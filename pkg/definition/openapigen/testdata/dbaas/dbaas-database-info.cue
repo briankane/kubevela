@@ -24,7 +24,7 @@ template: {
 	}
 
 	parameter: {
-		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL
+		// +usage=Name of the Config in this namespace holding the API credential, and optionally a baseURL: the whole server address, with the API's path (such as https://git.example.com/api/v1)
 		credentials: string
 		id:          string
 	}
@@ -46,6 +46,7 @@ template: {
 
 	_get: v1.#GetDatabase & {client: _client, path: id: parameter.id}
 	errs: [
+		if _get.notJSON {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status), not JSON: \(_get.reason)"},
 		if _get.status != 200 if _get.reason != _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status): \(_get.reason)"},
 		if _get.status != 200 if _get.reason == _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"},
 	]

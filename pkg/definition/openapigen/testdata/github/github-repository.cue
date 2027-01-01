@@ -35,7 +35,7 @@ template: {
 	parameter: {
 		// +usage=Name of the http-bearer Config in this namespace holding the API credentials
 		credentials: string
-		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install
+		// +usage=Where the API is served, when not at the document's server, such as a self-hosted install: the whole server address, with the API's path (such as https://git.example.com/api/v1)
 		baseURL?: string
 		// +usage=The organization name. The name is not case sensitive.
 		org: string
