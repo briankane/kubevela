@@ -375,6 +375,18 @@ const (
 	// AnnotationComponentTypeChangedBy is for its type. Whoever is named may not approve the migration of a part of it.
 	AnnotationComponentChangedBy = "app.oam.dev/component-changed-by"
 
+	// AnnotationComponentRemovedBy is who took each component out of the Application, and when, as a JSON object by
+	// component name. Whoever is named may not approve its removal.
+	AnnotationComponentRemovedBy = "app.oam.dev/component-removed-by"
+
+	// AnnotationPlacementChangedBy is who last changed the policies or the workflow of the Application, which say where its
+	// components go. Whoever is named may not approve the removal of a component from a cluster it was moved off.
+	AnnotationPlacementChangedBy = "app.oam.dev/placement-changed-by"
+
+	// AnnotationDeletedBy is who deleted an Application, a Tenant, a Project or a SpokeCluster, as deletedby.Record has it.
+	// Only KubeVela writes it, as its webhook is asked about the delete: whoever is named may not approve the removal.
+	AnnotationDeletedBy = "app.oam.dev/deleted-by"
+
 	// AnnotationAppSharedBy records who share the application
 	AnnotationAppSharedBy = "app.oam.dev/shared-by"
 

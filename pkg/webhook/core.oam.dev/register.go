@@ -30,6 +30,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterremoval"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/componentdefinition"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/deletion"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/planerequest"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/policydefinition"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/sharedinfrastructure"
@@ -59,6 +60,7 @@ func Register(mgr manager.Manager, args controller.Args) {
 	sharedinfrastructure.Register(mgr)
 	clusterpool.Register(mgr)
 	clusterremoval.Register(mgr)
+	deletion.Register(mgr)
 	server := mgr.GetWebhookServer()
 	server.Register("/convert", conversion.NewWebhookHandler(mgr.GetScheme(), conversion.NewRegistry()))
 }
