@@ -1189,6 +1189,14 @@ func (r *Setup) SetupWithManager(mgr ctrl.Manager) error {
 			}
 			return out
 		}), builder.WithPredicates(predicate.Funcs{UpdateFunc: setsUp})).
+		// What planes made for a project being removed waits for its Applications.
+		Watches(&v1beta1.Application{}, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+			p, err := goneFrom(ctx, r.Client, o)
+			if err != nil || p == nil {
+				return nil
+			}
+			return []reconcile.Request{{NamespacedName: client.ObjectKey{Name: tenancy.ProjectTenant(p)}}}
+		}), builder.WithPredicates(goes)).
 		// Who is in a project, which the Tenant controller writes as its bindings, is who is shown what a plane made for it.
 		Watches(&rbacv1.RoleBinding{}, handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
 			var p v1alpha1.ProjectList

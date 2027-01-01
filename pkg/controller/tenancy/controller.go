@@ -1402,6 +1402,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return b.
 		Watches(&v1alpha1.Tenant{}, all, notJustSetUp).
 		Watches(&v1alpha1.Project{}, all, notJustSetUp).
+		Watches(&v1beta1.Application{}, all, builder.WithPredicates(goes, predicate.NewPredicateFuncs(func(o client.Object) bool {
+			p, err := goneFrom(context.Background(), mgr.GetClient(), o)
+			return p != nil || err != nil
+		}))).
 		Watches(&corev1.Namespace{}, all, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
 			if o.GetLabels()[tenancy.LabelTenant] != "" || o.GetLabels()[tenancy.LabelTenantNamespace] != "" {
 				return true
