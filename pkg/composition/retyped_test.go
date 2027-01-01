@@ -24,6 +24,8 @@ import (
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+
 	compprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 )
@@ -265,7 +267,7 @@ func TestAPlanShowsThatAHubOnlyPartIsReplaced(t *testing.T) {
 		require.Empty(t, plan.Errors)
 		plans = append(plans, plan)
 	}
-	was, err := f.e.PlanRetired(ctx, "x", plans, func(string) bool { return false })
+	was, err := f.e.PlanRetired(ctx, "x", plans, func(v1beta1.CompositionEntry) bool { return false })
 	require.NoError(t, err)
 	require.Equal(t, ActionDelete, actionOf(was, "x/store"))
 }

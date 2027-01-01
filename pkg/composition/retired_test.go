@@ -218,7 +218,7 @@ func TestAPlanShowsWhatBecomesOfWhatItWas(t *testing.T) {
 			require.Equal(t, "res", p.Changes[0].Type)
 			plans = append(plans, p)
 		}
-		was, err := f.e.PlanRetired(ctx, "x", plans, func(was string) bool { return was == "pair" && tc.keep })
+		was, err := f.e.PlanRetired(ctx, "x", plans, func(was v1beta1.CompositionEntry) bool { return was.Retired == "pair" && tc.keep })
 		require.NoError(t, err)
 		require.Empty(t, was.Errors)
 		require.Len(t, was.Changes, 6, "x, x/a and x/b in each cluster")

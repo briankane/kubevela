@@ -22,9 +22,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	compprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
 )
 
 var errTwo = errors.New("two templates")
@@ -434,4 +437,44 @@ func TestAHubOnlyPartIsPutBackOnceEveryPlacementAsks(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, f.store.Retired())
 	require.NotNil(t, f.store.Get("y/store", "local"))
+}
+
+func TestAPlanShowsAMigratedPartAsItWillBe(t *testing.T) {
+	for _, tc := range []struct {
+		keep   bool
+		action string
+		call   string
+	}{{false, ActionDelete, "DELETE"}, {true, ActionForget, ""}} {
+		f, m, props := migrating(t)
+		m.stand = Stand{Done: true}
+		f.e.Compiler = cuex.NewCompilerWithInternalPackages(compprovider.Package, guardedhttp.Package)
+		plan, err := f.e.Plan(context.Background(), "x", "shop", props, local)
+		require.NoError(t, err)
+		made := map[string]string{}
+		for _, c := range plan.Changes {
+			made[c.Path+" "+c.Type] = c.Action
+		}
+		require.Equal(t, ActionCreate, made["x/store blob"], "%+v", plan)
+		require.NotContains(t, made, "x/store thing")
+		require.Empty(t, plan.Errors)
+		was, err := f.e.PlanRetired(context.Background(), "x", []*PlanResult{plan}, func(e v1beta1.CompositionEntry) bool {
+			require.Equal(t, "x/store", e.Path)
+			require.Equal(t, "blob", e.Migrating.To)
+			return tc.keep
+		})
+		require.NoError(t, err)
+		require.Len(t, was.Changes, 1)
+		require.Equal(t, "thing", was.Changes[0].Type)
+		require.Equal(t, tc.action, was.Changes[0].Action)
+		if tc.call == "" {
+			require.Empty(t, was.Changes[0].Calls)
+		} else {
+			require.Equal(t, tc.call, was.Changes[0].Calls[len(was.Changes[0].Calls)-1].Method)
+		}
+		for _, call := range f.api.take() {
+			require.True(t, strings.HasPrefix(call, "GET"), call)
+		}
+		require.Empty(t, f.store.Retired(), "a preview changes nothing")
+		require.Equal(t, "thing", f.store.Get("x/store", "local").Type)
+	}
 }

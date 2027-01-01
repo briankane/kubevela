@@ -19,6 +19,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
@@ -228,6 +229,32 @@ parameter: size: *"1" | string
 		settle()
 		Expect(read("web-store").Data).Should(HaveKeyWithValue("size", "3"))
 		Expect(operations()).Should(HaveLen(1))
+	})
+
+	It("is previewed as it is once it has been migrated", func() {
+		preview := func() string {
+			GinkgoHelper()
+			plans, err := PlanApplication(ctx, k8sClient, app, nil)
+			Expect(err).Should(Succeed())
+			var text strings.Builder
+			WriteCompositionPlans(&text, "shop", []string{"web"}, plans)
+			return text.String()
+		}
+		for range 2 {
+			Expect(preview()).Should(And(
+				ContainSubstring("#   > shop.web.store is migrated from old-bucket to new-bucket first, by an Operation of old-to-new-bucket\n"),
+				ContainSubstring("#   + shop.web.store (new-bucket)\n"),
+				ContainSubstring("#   - shop.web.store (old-bucket)\n"),
+				Not(ContainSubstring("can't change"))))
+			waits("one", workflowv1alpha1.WorkflowStepPhaseRunning)
+			settle()
+			if read("web-store-new-bucket") != nil {
+				break
+			}
+		}
+		asked := len(operations())
+		preview()
+		Expect(operations()).Should(HaveLen(asked))
 	})
 
 	It("keeps what the old type made where the template says so", func() {

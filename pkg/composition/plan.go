@@ -67,11 +67,24 @@ type PlanResult struct {
 	// Errors names what failed, which no apply of this plan would answer: a
 	// Config that is not there, an API that refused a read.
 	Errors []string `json:"errors,omitempty"`
+	// Migrations are the parts that change type, each migrated by an
+	// Operation before Changes has what it says of them.
+	Migrations []PlannedMigration `json:"migrations,omitempty"`
 
 	// entries are the component's at the placement as the plan leaves them,
 	// for PlanRetired.
 	entries []v1beta1.CompositionEntry
 	cluster string
+}
+
+// PlannedMigration is a part that an Operation migrates to another type.
+type PlannedMigration struct {
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	// Template is the OperationTemplate that migrates it.
+	Template string `json:"template,omitempty"`
 }
 
 func partKey(path, cluster string) string { return path + "@" + cluster }
@@ -255,11 +268,12 @@ func keysOf(entries []v1beta1.CompositionEntry) map[string]bool {
 
 func releaseNothing(context.Context, []common.ClusterObjectReference) error { return nil }
 
-// PlanRetired reports what becomes of what component was before it was of
-// another type, once plans, which are its own at each placement, are applied:
-// PruneRetired deletes it, or it is let go of where keep holds, and so does a
-// hub-only part that nothing asks for then. It changes nothing.
-func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*PlanResult, keep func(was string) bool) (*PlanResult, error) {
+// PlanRetired reports what becomes of what component, and each part of it that
+// is migrated, was before it was of another type, once plans, which are the
+// component's own at each placement, are applied: PruneRetired deletes it, or
+// it is let go of where keep holds, and so does a hub-only part that nothing
+// asks for then. It changes nothing.
+func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*PlanResult, keep func(was v1beta1.CompositionEntry) bool) (*PlanResult, error) {
 	pe, _, plan := e.planner()
 	store := NewMemoryStore()
 	planned := map[string]bool{}
@@ -299,20 +313,21 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 		}
 	}
 	current := store.List()
-	var was []v1beta1.CompositionEntry
+	var was, kept []v1beta1.CompositionEntry
 	for _, entry := range store.Retired() {
 		if componentOf(entry.Path) != component {
 			continue
 		}
 		was = append(was, entry)
-		if entry.Path == component && keep(entry.Retired) {
+		if (entry.Path == component || pe.Replaced(entry)) && keep(entry) {
+			kept = append(kept, entry)
 			if err := pe.OfRetired(entry.Retired).LetGo(ctx, entry.Path, entry.Cluster, releaseNothing); err != nil {
 				return nil, err
 			}
 		}
 	}
 	left := keysOf(store.List())
-	pruned, err := pe.PruneRetired(ctx, func(entry v1beta1.CompositionEntry) bool { return entry.Path != component })
+	pruned, err := pe.PruneRetired(ctx, func(entry v1beta1.CompositionEntry) bool { return componentOf(entry.Path) != component })
 	if err != nil {
 		return nil, err
 	}
@@ -334,7 +349,9 @@ func (e *Engine) PlanRetired(ctx context.Context, component string, plans []*Pla
 		res.Changes = append(res.Changes, c)
 	}
 	for _, entry := range was {
-		goes(entry, keep(entry.Retired))
+		goes(entry, slices.ContainsFunc(kept, func(of v1beta1.CompositionEntry) bool {
+			return entry.Retired == of.Retired && (entry.Path == of.Path || strings.HasPrefix(entry.Path, of.Path+"/"))
+		}))
 	}
 	after := keysOf(store.List())
 	for _, entry := range current {

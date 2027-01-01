@@ -277,7 +277,7 @@ func TestAPlanShowsWhatBecomesOfAHubOnlyPart(t *testing.T) {
 				require.NoError(t, err)
 				plans = append(plans, plan)
 			}
-			was, err := f.e.PlanRetired(ctx, "x", plans, func(string) bool { return tc.keep })
+			was, err := f.e.PlanRetired(ctx, "x", plans, func(v1beta1.CompositionEntry) bool { return tc.keep })
 			require.NoError(t, err)
 			require.Equal(t, tc.action, actionOf(was, "x/cat"))
 			if tc.action == "" {

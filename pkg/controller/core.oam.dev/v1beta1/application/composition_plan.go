@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // PlanOptions are PlanApplication's options.
@@ -106,6 +107,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	ctx = velaconfig.WithConsumerNamespace(ctx, app.Namespace)
 	var out []ComponentPlan
 	kept := map[string]bool{}
+	templates := &plannedTemplates{cli: cli}
 	migrates := utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision
 	for _, comp := range app.Spec.Components {
 		def, err := defs.Get(ctx, comp.Type)
@@ -131,28 +133,40 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		if migrates {
 			engine.Retires = h.retires
 		}
+		left := &plannedLeftovers{plannedTemplates: templates, h: h, known: map[string]bool{}}
 		var plans []*composition.PlanResult
 		for _, cluster := range rootClustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
+			moves := &plannedMoves{plannedTemplates: templates}
+			if migrates {
+				engine.Migrations = moves
+			}
 			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
 				composition.Placement{Cluster: cluster, Namespace: app.Namespace})
 			if err != nil {
 				return nil, fmt.Errorf("planning %s at %s: %w", comp.Name, cluster, err)
 			}
+			plan.Migrations = moves.of
 			out = append(out, ComponentPlan{Component: comp.Name, Cluster: cluster, Plan: plan})
 			plans = append(plans, plan)
 		}
-		was, err := h.planRetired(ctx, engine, comp, plans)
+		was, err := engine.PlanRetired(ctx, comp.Name, plans, func(e v1beta1.CompositionEntry) bool {
+			if resourcetracker.IsPart(e) {
+				return templates.keep(ctx, e)
+			}
+			return left.kept(ctx, comp, e.Retired)
+		})
 		if err != nil {
 			return nil, fmt.Errorf("planning what %s was: %w", comp.Name, err)
 		}
+		left.report(was)
 		if len(was.Changes) > 0 {
 			out = append(out, ComponentPlan{Component: comp.Name, Plan: was})
 		}
 	}
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope, SameType: h.sameType}
-	left := &plannedLeftovers{h: h, known: map[string]bool{}}
+	left := &plannedLeftovers{plannedTemplates: templates, h: h, known: map[string]bool{}}
 	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
 		return kept[rootOf(e.Path)+"@"+e.Cluster]
 	}, func(e v1beta1.CompositionEntry) bool {
@@ -172,27 +186,75 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	return out, nil
 }
 
-// planRetired is what becomes of what comp was before it was of its type.
-func (h *AppHandler) planRetired(ctx context.Context, engine *composition.Engine, comp common.ApplicationComponent, plans []*composition.PlanResult) (*composition.PlanResult, error) {
-	left := &plannedLeftovers{h: h, known: map[string]bool{}}
-	res, err := engine.PlanRetired(ctx, comp.Name, plans, func(was string) bool { return left.kept(ctx, comp, was) })
-	if err != nil {
-		return nil, err
-	}
-	left.report(res)
-	return res, nil
-}
-
 // plannedLeftovers is what migrations do with what components were. What
 // decides that is said to be unknown where whoever asks may not read it.
 type plannedLeftovers struct {
-	h         *AppHandler
-	read      bool
-	unread    error
-	templates []*v2alpha1.OperationTemplate
-	known     map[string]bool
-	problems  []string
+	*plannedTemplates
+	h        *AppHandler
+	known    map[string]bool
+	problems []string
 }
+
+// plannedTemplates are the OperationTemplates that migrate, read once they are asked for.
+type plannedTemplates struct {
+	cli    client.Client
+	read   bool
+	unread error
+	all    []*v2alpha1.OperationTemplate
+}
+
+// pick is the one that migrates from one type to another, or nil. l.unread is set where they could not be read.
+func (l *plannedTemplates) pick(ctx context.Context, from, to string) (*v2alpha1.OperationTemplate, error) {
+	if !l.read {
+		l.all, l.unread = operation.Migrations(ctx, l.cli)
+		l.read = true
+	}
+	return operation.PickMigration(l.all, from, to)
+}
+
+// keep reports whether what a part made as e stays once it has been migrated.
+func (l *plannedTemplates) keep(ctx context.Context, e v1beta1.CompositionEntry) bool {
+	if e.Migrating == nil {
+		return false
+	}
+	tmpl, err := l.pick(ctx, e.Migrating.From, e.Migrating.To)
+	return err == nil && tmpl != nil && tmpl.Spec.Attach.Migration().Leftovers == v2alpha1.OperationLeftoversKeep
+}
+
+// plannedMoves has a preview show each part that is migrated as it is once that is over, and says which those are.
+type plannedMoves struct {
+	*plannedTemplates
+	of []composition.PlannedMigration
+}
+
+var _ composition.Migrations = (*plannedMoves)(nil)
+
+// Plan implements composition.Migrations.
+func (p *plannedMoves) Plan(ctx context.Context, m *composition.Move) (bool, error) {
+	tmpl, err := p.pick(ctx, m.From, m.To)
+	if p.unread != nil {
+		return false, fmt.Errorf("whether a migration covers it is not known: %w", p.unread)
+	}
+	return tmpl != nil, err
+}
+
+// Stand implements composition.Migrations.
+func (p *plannedMoves) Stand(ctx context.Context, m composition.Move) (*composition.Stand, error) {
+	move := composition.PlannedMigration{Path: m.Path, Cluster: m.Cluster, From: m.From, To: m.To}
+	if tmpl, err := p.pick(ctx, m.From, m.To); err == nil && tmpl != nil {
+		move.Template = tmpl.Name
+	}
+	if !slices.Contains(p.of, move) {
+		p.of = append(p.of, move)
+	}
+	return &composition.Stand{Done: true}, nil
+}
+
+// Tell implements composition.Migrations.
+func (p *plannedMoves) Tell(context.Context, composition.Move, bool, string) error { return nil }
+
+// End implements composition.Migrations.
+func (p *plannedMoves) End(context.Context, composition.Move) (string, error) { return "", nil }
 
 // kept reports whether what comp made as was stays once it is of its type.
 func (l *plannedLeftovers) kept(ctx context.Context, comp common.ApplicationComponent, was string) bool {
@@ -208,11 +270,7 @@ func (l *plannedLeftovers) kept(ctx context.Context, comp common.ApplicationComp
 		}
 		return false
 	}
-	if !l.read {
-		l.templates, l.unread = operation.Migrations(ctx, l.h.Client)
-		l.read = true
-	}
-	tmpl, err := operation.PickMigration(l.templates, was, bare(comp.Type))
+	tmpl, err := l.pick(ctx, was, bare(comp.Type))
 	switch {
 	case l.unread != nil:
 		l.problems = append(l.problems, fmt.Sprintf("%s: whether what it made as %s is deleted or kept is not known: %s", comp.Name, was, l.unread))
