@@ -254,8 +254,9 @@ package test
 		// definitions are keyed by kind, then installed name, as in
 		// definitions: TraitDefinition: "kit-v1-gadget": {...}.
 		definitions?: [string]: [string]: {...}
-		// objects are the auxiliary objects, keyed by placement, hub or
-		// runtime, then kind, then name, as in
+		// objects are the auxiliary objects and the OperationTemplates, which
+		// are the hub's, keyed by placement, hub or runtime, then kind, then
+		// name, as in
 		// objects: runtime: ConfigMap: "kit-settings": {...}: the line that
 		// ships each (absent for the crate's own) and the object. A crate can
 		// ship an object of one kind and name to both placements; two in one
