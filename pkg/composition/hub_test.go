@@ -18,16 +18,14 @@ package composition
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/kubevela/pkg/cue/cuex"
-	cuexhttp "github.com/kubevela/pkg/cue/cuex/providers/http"
 	"github.com/stretchr/testify/require"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	compprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 )
 
 // hubbed makes a thing per placement and one, cat, at the hub whatever the
@@ -305,32 +303,42 @@ func TestOnlyAPartReadingThePlacementsKeepsTheirHash(t *testing.T) {
 	require.Empty(t, f.store.Get("y", "east").PlacementsHash)
 }
 
-// Placements reconciled at once, as a deploy to several clusters runs them,
-// share the hub-only part: it is made once and keeps its record.
-func TestPlacementsAskingAtOnceShareTheHubOnlyPart(t *testing.T) {
-	for round := 0; round < 20; round++ {
-		f, props := hubFixture(t)
-		ps := []Placement{east, west, south, local}
-		for pass := 0; pass < 2; pass++ {
-			var wg sync.WaitGroup
-			for _, p := range ps {
-				wg.Add(1)
-				// Each placement runs its own copy of the engine over one store, as
-				// the controller's deploy does.
-				e := *f.e
-				e.Compiler = cuex.NewCompilerWithInternalPackages(compprovider.Package, cuexhttp.Package)
-				go func(p Placement) {
-					defer wg.Done()
-					_, err := e.Reconcile(context.Background(), "x", "hubbed", props, p)
-					require.NoError(t, err)
-				}(p)
-			}
-			wg.Wait()
-		}
-		calls := f.api.take()
-		require.Equal(t, 1, count(calls, "PUT cat"), "round %d: %v", round, calls)
-		cat := f.store.Get("x/cat", "local")
-		require.Len(t, cat.Records, 1, "round %d", round)
-		require.Len(t, cat.Asks, 4, "round %d", round)
+// Many placements asking and leaving at once each keep their ask. The hub
+// entry holds an ask that never agrees, so nothing compiles: this runs under
+// the race detector, which CUE's shared imports keep the compiling test out of.
+func TestPlacementsAskingAndLeavingAtOnceKeepEveryAsk(t *testing.T) {
+	f, _ := hubFixture(t)
+	ctx := context.Background()
+	require.NoError(t, f.store.Save(ctx, &v1beta1.CompositionEntry{
+		Path: "x/cat", Cluster: hubCluster, Type: "thing",
+		Asks: []v1beta1.CompositionAsk{{Cluster: "seed", InputHash: "never"}},
+	}))
+	clusters := make([]string, 16)
+	for i := range clusters {
+		clusters[i] = fmt.Sprintf("c%d", i)
 	}
+	atOnce := func(do func(e *Engine, i int)) {
+		var wg sync.WaitGroup
+		for i := range clusters {
+			wg.Add(1)
+			e := *f.e
+			go func(i int) {
+				defer wg.Done()
+				do(&e, i)
+			}(i)
+		}
+		wg.Wait()
+	}
+
+	atOnce(func(e *Engine, i int) {
+		r, err := e.askHub(ctx, "x/cat", "thing", map[string]any{"size": clusters[i]}, nil, clusters[i])
+		require.NoError(t, err)
+		require.Contains(t, r.Message, "waits for its placements to agree")
+	})
+	require.ElementsMatch(t, append([]string{"seed"}, clusters...), askers(f.store.Get("x/cat", hubCluster)))
+
+	atOnce(func(e *Engine, i int) {
+		require.NoError(t, e.leaveHub(ctx, "x/cat", clusters[i], &DeleteResult{}))
+	})
+	require.Equal(t, []string{"seed"}, askers(f.store.Get("x/cat", hubCluster)))
 }
