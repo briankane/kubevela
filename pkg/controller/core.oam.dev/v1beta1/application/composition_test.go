@@ -872,6 +872,96 @@ var _ = Describe("Compositions", Ordered, func() {
 		Expect(string(cond.Reason)).To(Equal("PlacementsAgree"))
 	})
 
+	// liveDefs makes a pair and the thing it names, under names of their own,
+	// so a spec can change them without touching another spec's.
+	liveDefs := func(prefix string) {
+		Expect(k8sClient.Create(ctx, compositionDef(prefix+"-thing", compThingTemplate, true))).To(Succeed())
+		Expect(k8sClient.Create(ctx, compositionDef(prefix, strings.ReplaceAll(compPairTemplate, `"comp-thing"`, `"`+prefix+`-thing"`), true))).To(Succeed())
+	}
+	changeDef := func(name string, change func(string) string) {
+		cd := &v1beta1.ComponentDefinition{}
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: name}, cd)).To(Succeed())
+		cd.Spec.Schematic.CUE.Template = change(cd.Spec.Schematic.CUE.Template)
+		Expect(k8sClient.Update(ctx, cd)).To(Succeed())
+	}
+	renamePart := func(t string) string { return strings.ReplaceAll(t, `name: "a"`, `name: "b"`) }
+	touch := func(t string) string { return t + "\n// republished\n" }
+	reconcileTimes := func(key types.NamespacedName, n int) {
+		for i := 0; i < n; i++ {
+			testutil.ReconcileOnce(reconciler, ctrl.Request{NamespacedName: key})
+		}
+	}
+
+	It("keeps a running Application on the definitions its revision took, until its spec changes", func() {
+		liveDefs("comp-live")
+		key := types.NamespacedName{Namespace: namespace, Name: "live"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("l", "comp-live", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		By("republishing the composition and its inner part's definition")
+		changeDef("comp-live", renamePart)
+		changeDef("comp-live-thing", touch)
+		reconcileTimes(key, 4)
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		Expect(app.Status.LatestRevision.Name).To(Equal("live-v1"))
+		Expect(rootCompositions(app)).To(ConsistOf("l", "l/a", "l/cm"))
+		Expect(api.take()).NotTo(ContainElement(HavePrefix("PUT")), "nothing runs #apply again")
+
+		By("a change to the spec, whose new revision takes them")
+		Expect(k8sClient.Get(ctx, key, app)).To(Succeed())
+		app.Spec.Components = append(app.Spec.Components, common.ApplicationComponent{Name: "extra", Type: "comp-cm",
+			Properties: &runtime.RawExtension{Raw: []byte(`{"v":"x"}`)}})
+		Expect(k8sClient.Update(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool {
+			return a.Status.Phase == common.ApplicationRunning && a.Status.LatestRevision.Name == "live-v2"
+		})
+		Expect(app.Status.LatestRevision.Name).To(Equal("live-v2"), "%+v", app.Status)
+		Expect(api.take()).To(ContainElements("PUT b", "DELETE a"))
+		Expect(rootCompositions(app)).To(ConsistOf("l", "l/b", "l/cm"))
+	})
+
+	It("follows a republished definition at once when the Application auto-updates", func() {
+		liveDefs("comp-auto")
+		key := types.NamespacedName{Namespace: namespace, Name: "auto"}
+		app := compositionApp(key.Name, namespace, compositionComponent("u", "comp-auto", srv.URL))
+		app.Annotations = map[string]string{oam.AnnotationAutoUpdate: "true"}
+		Expect(k8sClient.Create(ctx, app)).To(Succeed())
+		app = reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		By("an inner part's definition")
+		changeDef("comp-auto-thing", touch)
+		reconcileTimes(key, 3)
+		Expect(api.take()).To(ContainElement("PUT a"))
+
+		By("the composition's own")
+		changeDef("comp-auto", renamePart)
+		reconcileTimes(key, 4)
+		Expect(api.take()).To(ContainElements("PUT b", "DELETE a"))
+	})
+
+	It("deletes a part with the definition that made it", func() {
+		liveDefs("comp-kept")
+		key := types.NamespacedName{Namespace: namespace, Name: "kept"}
+		Expect(k8sClient.Create(ctx, compositionApp(key.Name, namespace, compositionComponent("k", "comp-kept", srv.URL)))).To(Succeed())
+		app := reconcileUntil(key, func(a *v1beta1.Application) bool { return a.Status.Phase == common.ApplicationRunning })
+		Expect(app.Status.Phase).To(Equal(common.ApplicationRunning), "%+v", app.Status)
+		api.take()
+
+		changeDef("comp-kept-thing", func(t string) string {
+			i := strings.Index(t, "#delete")
+			return t[:i] + strings.ReplaceAll(t[i:], "/things/", "/elsewhere/")
+		})
+		Expect(k8sClient.Delete(ctx, app)).To(Succeed())
+		reconcileTimes(key, 4)
+		calls := api.take()
+		Expect(calls).To(ContainElement("DELETE a"))
+		Expect(calls).NotTo(ContainElement(ContainSubstring("elsewhere")))
+	})
+
 	It("keeps the placement and trait objects a new revision's deploy finds healthy", func() {
 		key := types.NamespacedName{Namespace: namespace, Name: "redeployed"}
 		comp := compositionComponent("r", "comp-thing", srv.URL)

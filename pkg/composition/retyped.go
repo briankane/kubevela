@@ -44,6 +44,31 @@ func (s heldStore) Save(ctx context.Context, entry *v1beta1.CompositionEntry) er
 	return s.Store.Save(ctx, entry)
 }
 
+// heldDefinitions are Definitions that answer with what the part at path, and
+// its parts, were made with.
+type heldDefinitions struct {
+	Definitions
+	of      *Engine
+	path    string
+	cluster string
+}
+
+func (d heldDefinitions) Get(ctx context.Context, typ string) (*Definition, error) {
+	for _, entry := range d.of.Store.List() {
+		if entry.Type == typ && Cluster(entry.Cluster) == Cluster(d.cluster) && (entry.Path == d.path || strings.HasPrefix(entry.Path, d.path+"/")) {
+			return d.of.definitionOf(ctx, &entry)
+		}
+	}
+	return d.Definitions.Get(ctx, typ)
+}
+
+func (d heldDefinitions) Kept(definition, revision string) *Definition {
+	if kept, ok := d.Definitions.(KeptDefinitions); ok {
+		return kept.Kept(definition, revision)
+	}
+	return nil
+}
+
 func (e *Engine) sameType(ctx context.Context, a, b string) (bool, error) {
 	if withoutVersion(a) == withoutVersion(b) {
 		return true, nil
@@ -77,6 +102,7 @@ func (e *Engine) holdType(ctx context.Context, entry *v1beta1.CompositionEntry, 
 		entry.Type, typ)
 	as := *e
 	as.Store = heldStore{Store: e.Store, path: entry.Path, cluster: p.Cluster, reason: reason}
+	as.Definitions = heldDefinitions{Definitions: e.Definitions, of: e, path: entry.Path, cluster: p.Cluster}
 	out, err := as.reconcile(ctx, entry.Path, entry.Type, mapOf(entry.Properties), outputs, p)
 	if err != nil {
 		return nil, err

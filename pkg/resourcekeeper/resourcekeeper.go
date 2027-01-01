@@ -86,6 +86,14 @@ type CompositionStore interface {
 	Drop(ctx context.Context, entry *v1beta1.CompositionEntry) error
 }
 
+// CompositionDefinitionStore keeps the definitions composition runs use, one
+// copy of each by Definition and Revision. Definitions returns copies.
+type CompositionDefinitionStore interface {
+	Definitions() []v1beta1.CompositionDefinition
+	SaveDefinition(ctx context.Context, d *v1beta1.CompositionDefinition) error
+	PruneDefinitions(ctx context.Context, keep func(v1beta1.CompositionDefinition) bool) error
+}
+
 type resourceKeeper struct {
 	client.Client
 	// owner is who the keeper acts for.

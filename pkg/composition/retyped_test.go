@@ -18,6 +18,7 @@ package composition
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/kubevela/pkg/cue/cuex"
@@ -318,4 +319,19 @@ func TestAHeldHubOnlyPartIsNotDeletedWithAPlacement(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, count(f.api.take(), "DELETE store"))
 	require.Equal(t, "store: "+cantChange, f.reconcile(t, "x", "shop", props, east).Message)
+}
+
+func TestAHeldPartRunsTheDefinitionItWasMadeWith(t *testing.T) {
+	f, props := retyped(t)
+	f.e.Definitions = keptDefs{defs: f.defs, kept: map[string]*Definition{}}
+	f.shop("store", "thing", "")
+	require.True(t, f.reconcile(t, "x", "shop", props, local).Healthy)
+	f.api.take()
+	republished := *f.defs["thing"]
+	republished.Revision, republished.Template = "2", strings.ReplaceAll(republished.Template, "/things/", "/elsewhere/")
+	f.defs["thing"] = &republished
+	f.shop("store", "blob", "")
+	f.reconcile(t, "x", "shop", props, local)
+	require.Zero(t, count(f.api.take(), "PUT /elsewhere/store"))
+	require.Equal(t, "1", f.store.Get("x/store", "local").DefinitionRevision)
 }
