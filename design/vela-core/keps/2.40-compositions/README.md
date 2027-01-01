@@ -178,7 +178,8 @@ on every apply. The engine selects one function per run and resolves only that.
   one starts.
 - **A delete during `#apply`** abandons it and runs `#delete`. A `#delete` that keeps failing is retried with
   backoff and holds: the component's removal, or the Application's finalizer, waits, and `status.services` names
-  the failing call. Nothing is orphaned by default, since some objects are dangerous to leave behind. A resource
+  the failing call and what its server said (`DELETE <url> returned 500: <body>`, the body cut to 300 characters;
+  the Application's `Deleting` condition carries the same while its finalizer waits). Nothing is orphaned by default, since some objects are dangerous to leave behind. A resource
   opts in with `#delete: {timeout: "10m", onTimeout: "orphan"}` (the generator config can set it per resource);
   after its timeout the entry is dropped and the condition `CompositionOrphaned` names what was left.
 
@@ -1246,7 +1247,9 @@ package repos
 	client:    #Client
 	$params: {method: string, url: string, request: {header: client.header, body?: string}}
 	status:   $returns.statusCode
-	response: [if $returns.body != _|_ if $returns.body != "" {json.Unmarshal($returns.body)}, null][0]
+	response: [if $returns.body != _|_ if json.Valid($returns.body) {json.Unmarshal($returns.body)}, null][0]
+	// reason: what the server said when it refused, trimmed and cut to 300 characters; absent when it said nothing.
+	reason?: string
 	...
 }
 
@@ -1338,7 +1341,7 @@ template: {
 	_cacheBy: {cluster: context.cluster, "appLabels[team]": *context.appLabels["team"] | ""}
 	_client: v1.#Client & {credentials: parameter.credentials}
 	_get:  v1.#GetDatabase & {client: _client, path: id: parameter.id}
-	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]
+	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status): \(_get.reason)"}, ...]
 	output: {if _get.response.host != _|_ {host: _get.response.host}, ...}
 }
 ```
