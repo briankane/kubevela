@@ -121,6 +121,9 @@ func TestACompositionIsRecordedAsTheKeeper(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, rk.Compositions().Save(ctx, &v1beta1.CompositionEntry{Path: "db", Cluster: "local", Type: "db"}))
 	require.NoError(t, rk.Compositions().Remove(ctx, "db", "local"))
+	definitions := rk.Compositions().(CompositionDefinitionStore)
+	require.NoError(t, definitions.SaveDefinition(ctx, &v1beta1.CompositionDefinition{Definition: "vela-system/db", Revision: "1", Template: "parameter: {}"}))
+	require.NoError(t, definitions.PruneDefinitions(ctx, func(v1beta1.CompositionDefinition) bool { return false }))
 	require.Empty(t, as)
 }
 

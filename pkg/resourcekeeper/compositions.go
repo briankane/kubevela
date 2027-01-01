@@ -179,6 +179,7 @@ func (s compositionStore) PruneDefinitions(ctx context.Context, keep func(v1beta
 // the root tracker, under the keeper's lock, as write does for entries.
 func (s compositionStore) writeDefinitions(ctx context.Context, create bool, change func([]v1beta1.CompositionDefinition) []v1beta1.CompositionDefinition) error {
 	h := s.h
+	ctx = asSelf(ctx)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h._rootRT == nil {
