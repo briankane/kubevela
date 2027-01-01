@@ -242,7 +242,10 @@ template: {
 {{- end}}
 
 	_get: {{.Get}}
-	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]
+	errs: [
+		if _get.status != 200 if _get.reason != _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status): \(_get.reason)"},
+		if _get.status != 200 if _get.reason == _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"},
+	]
 {{if .Output}}
 	output: {
 {{range .Output}}		if {{.Value}} != _|_ { {{.Key}}: {{.Value}} }

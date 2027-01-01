@@ -45,7 +45,10 @@ template: {
 	}
 
 	_get: v1.#GetDatabase & {client: _client, path: id: parameter.id}
-	errs: [if _get.status != 200 {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"}]
+	errs: [
+		if _get.status != 200 if _get.reason != _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status): \(_get.reason)"},
+		if _get.status != 200 if _get.reason == _|_ {"\(_get.$params.method) \(_get.$params.url) returned \(_get.status)"},
+	]
 
 	output: {
 		if _get.response.host != _|_ {host: _get.response.host}

@@ -342,6 +342,12 @@ func TestGeneratedSource(t *testing.T) {
 	require.Equal(t, map[string]any{"host": "db-7.db.example.com", "status": "available"}, got)
 	require.Equal(t, []string{"GET /databases/db-7"}, api.takeCalls())
 	require.NoError(t, v.Validate(cue.Concrete(true)))
+
+	// A failed read says what the server said.
+	errs := runDefinition(context.Background(), t, compiler, src, "errs", "orders",
+		map[string]any{"credentials": "db", "id": "db-9"},
+		map[string]any{"cluster": "local", "appLabels": map[string]any{"team": "payments"}})
+	require.Equal(t, []string{"GET " + srv.URL + `/databases/db-9 returned 404: {"message":"not found"}`}, decode[[]string](t, errs, ""))
 }
 
 // A source compiles against the source compiler, so it may import only what

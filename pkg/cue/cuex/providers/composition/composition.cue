@@ -208,13 +208,13 @@ package composition
 		if operation == "" if _gone {replaces: {"kind": kind}}
 	}}}}
 	errs: [
-		if _status != 200 && _status != 404 {"\(current.$params.method) \(current.$params.url) returned \(_status)"},
+		if _status != 200 && _status != 404 {(_#Refused & {call: current}).out},
 		if _status == 404 if !changes {"\(kind) is not there, and the drift policy only observes: nothing is created"},
-		if _status == 404 if !_polling if changes if !ok if !_accepted {"\(created.$params.method) \(created.$params.url) returned \(created.status): \(created.$returns.body)"},
+		if _status == 404 if !_polling if changes if !ok if !_accepted {(_#Refused & {call: created}).out},
 		if _accepted if _location == "" {"\(created.$params.method) \(created.$params.url) returned 202 with no Location to follow"},
-		if _polling if !_pollOK {"GET \(operation) returned \(poll.status)"},
+		if _polling if !_pollOK {(_#Refused & {call: poll}).out},
 		if _pollFailed {"creating \(kind) failed: \(operation) reports it will not complete"},
-		if !_updatedOK {"\(updated.$params.method) \(updated.$params.url) returned \(updated.status): \(updated.$returns.body)"},
+		if !_updatedOK {(_#Refused & {call: updated}).out},
 	]
 }
 
@@ -244,11 +244,26 @@ package composition
 	exists: [if known {current.status == 200}, false][0]
 	// errs is a read that found neither the object nor its absence, which
 	// says nothing about whether it is there.
-	errs: [if known if current.status != 200 if current.status != 404 {"\(current.$params.method) \(current.$params.url) returned \(current.status)"}]
+	errs: [if known if current.status != 200 if current.status != 404 {(_#Refused & {call: current}).out}]
 	live: [if exists {current.response}, {...}][0]
 	diff: {if exists {#Diff & {$params: {"desired": desired, "live": live, "sets": sets}}}}
 	drift: [if exists {diff.$returns.fields}, []][0]
 	wrote: {if exists if secret != _|_ if len(secret.data) > 0 {#WriteSecret & {$params: secret}}}
+}
+
+// _#Refused names a call that failed and what its server said: the call's
+// reason where it gives one, as generated calls do, else the body as sent.
+_#Refused: {
+	call: _
+	_said: [
+		if call.reason != _|_ {call.reason},
+		if call.$returns.body != _|_ {call.$returns.body},
+		"",
+	][0]
+	out: [
+		if _said == "" {"\(call.$params.method) \(call.$params.url) returned \(call.status)"},
+		"\(call.$params.method) \(call.$params.url) returned \(call.status): \(_said)",
+	][0]
 }
 
 // #Remove deletes one object, only when it was recorded: something found by
@@ -263,7 +278,7 @@ package composition
 
 	removed: {if recorded {#remove}}
 	errs: [
-		if recorded if removed.status >= 300 && removed.status != 404 {"\(removed.$params.method) \(removed.$params.url) returned \(removed.status)"},
+		if recorded if removed.status >= 300 && removed.status != 404 {(_#Refused & {call: removed}).out},
 	]
 }
 

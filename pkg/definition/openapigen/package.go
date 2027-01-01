@@ -94,12 +94,12 @@ type packageFunction struct {
 
 type packageData struct {
 	Package string
-	// UsesNet and UsesStrings say whether a function escapes a path or builds
-	// a query, so the package imports only what it uses.
-	UsesNet, UsesStrings bool
-	BaseURL              string
-	Headers              []string
-	Functions            []packageFunction
+	// UsesNet says whether a function escapes a path or builds a query, so
+	// the package imports net only when it uses it.
+	UsesNet   bool
+	BaseURL   string
+	Headers   []string
+	Functions []packageFunction
 }
 
 // packageOperations are the operations the package holds: those the
@@ -220,7 +220,6 @@ func GeneratePackage(doc *openapi3.T, cfg *Config) ([]byte, error) {
 			f.BodyRequired = op.RequestBody.Value.Required
 		}
 		data.UsesNet = data.UsesNet || len(f.PathParams) > 0 || len(f.QueryParams) > 0
-		data.UsesStrings = data.UsesStrings || len(f.QueryParams) > 0
 		data.Functions = append(data.Functions, f)
 	}
 	var buf bytes.Buffer
@@ -311,9 +310,7 @@ import (
 {{- if .UsesNet}}
 	"net"
 {{- end}}
-{{- if .UsesStrings}}
 	"strings"
-{{- end}}
 )
 
 // #Client is where and as whom a function calls: credentials names the Config
@@ -354,8 +351,18 @@ import (
 	}
 	// status is the answer's status code.
 	status: $returns.statusCode
-	// response is the answer's body decoded, null when it has none.
-	response: [if $returns.body != _|_ if $returns.body != "" {json.Unmarshal($returns.body)}, null][0]
+	// response is the answer's body decoded, null when it has none or it is
+	// not JSON.
+	response: [if $returns.body != _|_ if json.Valid($returns.body) {json.Unmarshal($returns.body)}, null][0]
+	// reason is what the server said when it refused, cut to 300 characters,
+	// there only when it said something.
+	_said: [if $returns.body != _|_ if status >= 300 {strings.TrimSpace($returns.body)}, ""][0]
+	if _said != "" {
+		reason: [
+			if len(strings.Runes(_said)) > 300 {strings.SliceRunes(_said, 0, 300) + "..."},
+			_said,
+		][0]
+	}
 	...
 }
 {{range .Functions}}

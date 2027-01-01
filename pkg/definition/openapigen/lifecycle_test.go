@@ -52,6 +52,15 @@ type fakeGitHub struct {
 	calls  []string
 	// failCreate answers every create with this status when set.
 	failCreate int
+	// failDelete and failRead answer every repository delete or read with
+	// refusal when set.
+	failDelete, failRead *refusal
+}
+
+// refusal is a failed answer: its status and the body as sent.
+type refusal struct {
+	status int
+	body   string
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -103,6 +112,12 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		repo, ok := f.repos[key]
 		if !ok {
 			reply(http.StatusNotFound, map[string]any{"message": "Not Found"})
+			return
+		}
+		refused := map[string]*refusal{http.MethodGet: f.failRead, http.MethodDelete: f.failDelete}[r.Method]
+		if refused != nil {
+			w.WriteHeader(refused.status)
+			_, _ = w.Write([]byte(refused.body))
 			return
 		}
 		switch r.Method {
@@ -436,6 +451,38 @@ func TestGeneratedLifecycleCreateFailureIsReported(t *testing.T) {
 	require.Len(t, errs, 1)
 	require.Contains(t, errs[0], "returned 403")
 	require.False(t, applied.LookupPath(cue.ParsePath("record.$params")).Exists())
+}
+
+func TestGeneratedLifecycleFailuresSayWhatTheServerSaid(t *testing.T) {
+	gh := newFakeGitHub()
+	srv := httptest.NewServer(gh)
+	defer srv.Close()
+	l := newLifecycle(t, srv)
+	params := map[string]any{"credentials": "gh", "org": "acme", "name": "web"}
+	records := []map[string]any{recordOf(t, l.run("#apply", params, nil))}
+	url := srv.URL + "/repos/acme/web"
+
+	gh.failDelete = &refusal{http.StatusInternalServerError, `{"message":"user still has ownership of packages [uid: 9]"}` + "\n"}
+	deleted := l.run("#delete", params, records)
+	require.Equal(t, []string{"DELETE " + url + ` returned 500: {"message":"user still has ownership of packages [uid: 9]"}`}, decode[[]string](t, deleted, "errs"))
+
+	gh.failDelete = &refusal{http.StatusBadGateway, "upstream connect error"}
+	deleted = l.run("#delete", params, records)
+	require.Equal(t, []string{"DELETE " + url + " returned 502: upstream connect error"}, decode[[]string](t, deleted, "errs"))
+
+	gh.failDelete = &refusal{http.StatusServiceUnavailable, ""}
+	deleted = l.run("#delete", params, records)
+	require.Equal(t, []string{"DELETE " + url + " returned 503"}, decode[[]string](t, deleted, "errs"))
+
+	gh.failDelete = &refusal{http.StatusInternalServerError, strings.Repeat("x", 400)}
+	deleted = l.run("#delete", params, records)
+	require.Equal(t, []string{"DELETE " + url + " returned 500: " + strings.Repeat("x", 300) + "..."}, decode[[]string](t, deleted, "errs"))
+
+	gh.failRead = &refusal{http.StatusForbidden, `{"message":"Resource not accessible by integration"}`}
+	read := l.run("#read", params, records)
+	require.Equal(t, []string{"GET " + url + ` returned 403: {"message":"Resource not accessible by integration"}`}, decode[[]string](t, read, "errs"))
+	applied := l.run("#apply", params, records)
+	require.Equal(t, []string{"GET " + url + ` returned 403: {"message":"Resource not accessible by integration"}`}, decode[[]string](t, applied, "errs"))
 }
 
 // compiles checks a generated definition compiles with every call left

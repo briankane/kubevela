@@ -3,6 +3,7 @@ package repos
 import (
 	"encoding/json"
 	"net"
+	"strings"
 )
 
 // #Client is where and as whom a function calls: credentials names the Config
@@ -45,8 +46,18 @@ import (
 	}
 	// status is the answer's status code.
 	status: $returns.statusCode
-	// response is the answer's body decoded, null when it has none.
-	response: [if $returns.body != _|_ if $returns.body != "" {json.Unmarshal($returns.body)}, null][0]
+	// response is the answer's body decoded, null when it has none or it is
+	// not JSON.
+	response: [if $returns.body != _|_ if json.Valid($returns.body) {json.Unmarshal($returns.body)}, null][0]
+	// reason is what the server said when it refused, cut to 300 characters,
+	// there only when it said something.
+	_said: [if $returns.body != _|_ if status >= 300 {strings.TrimSpace($returns.body)}, ""][0]
+	if _said != "" {
+		reason: [
+			if len(strings.Runes(_said)) > 300 {strings.SliceRunes(_said, 0, 300) + "..."},
+			_said,
+		][0]
+	}
 	...
 }
 
