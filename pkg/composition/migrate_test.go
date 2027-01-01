@@ -257,7 +257,7 @@ func TestAPartWithNoWayToItsNewTypeIsHeld(t *testing.T) {
 	f, m, props := migrating(t)
 	delete(m.ways, "thing>blob")
 	r := f.reconcile(t, "x", "shop", props, local)
-	require.Equal(t, cantChange, r.Parts[0].Message)
+	require.Equal(t, strings.Replace(cantChange, ", or give the new part another name", ", give the new part another name, or have an OperationTemplate that migrates the one to the other", 1), r.Parts[0].Message)
 	require.Nil(t, f.store.Get("x/store", "local").Migrating)
 
 	// A template made since is found, and has the new type's properties.

@@ -98,8 +98,11 @@ func madeNothing(entry *v1beta1.CompositionEntry) bool {
 // with, where its composition now has it as typ: the part is not healthy until
 // its author puts that back or gives the new part another name.
 func (e *Engine) holdType(ctx context.Context, entry *v1beta1.CompositionEntry, typ string, outputs workflowv1alpha1.StepOutputs, p Placement) (*nodeResult, error) {
-	reason := fmt.Sprintf("can't change from %s to %s, as what it made would be left behind: put the type back in the composition, or give the new part another name",
-		entry.Type, typ)
+	ways := "put the type back in the composition, or give the new part another name"
+	if e.Migrations != nil {
+		ways = "put the type back in the composition, give the new part another name, or have an OperationTemplate that migrates the one to the other"
+	}
+	reason := fmt.Sprintf("can't change from %s to %s, as what it made would be left behind: %s", entry.Type, typ, ways)
 	as := *e
 	as.Store = heldStore{Store: e.Store, path: entry.Path, cluster: p.Cluster, reason: reason}
 	as.Definitions = heldDefinitions{Definitions: e.Definitions, of: e, path: entry.Path, cluster: p.Cluster}

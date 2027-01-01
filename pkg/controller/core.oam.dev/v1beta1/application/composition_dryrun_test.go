@@ -32,7 +32,8 @@ func TestWriteCompositionPlans(t *testing.T) {
 		{Path: "db/user", Cluster: "local", Type: "dbaas-user", Action: composition.ActionCreate,
 			Calls: []callmode.Call{{Method: "POST", URL: "https://api.example.com/users"}}},
 	}}
-	db.Migrations = []composition.PlannedMigration{{Path: "db/user", Cluster: "local", From: "aws-user", To: "dbaas-user", Template: "aws-to-dbaas"}}
+	db.Migrations = []composition.PlannedMigration{{Path: "db/user", Cluster: "local", From: "aws-user", To: "dbaas-user", Template: "aws-to-dbaas"},
+		{Path: "db/user", Cluster: "east", From: "aws-user", To: "dbaas-user"}}
 	db.Waiting = []string{"db/user: waiting for https://api.example.com/databases/db"}
 	gone := &composition.PlanResult{Changes: []composition.Change{
 		{Path: "old", Cluster: "local", Type: "dbaas-database", Action: composition.ActionForget},
@@ -45,6 +46,7 @@ func TestWriteCompositionPlans(t *testing.T) {
 ---
 
 #   > shop.db.user is migrated from aws-user to dbaas-user first, by an Operation of aws-to-dbaas
+#   > shop.db.user["east"] is migrated from aws-user to dbaas-user first, by an Operation
 #   ~ shop.db (dbaas-database): size
 #       PATCH https://api.example.com/databases/db
 #   + shop.db.user (dbaas-user)

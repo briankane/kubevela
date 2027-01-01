@@ -127,7 +127,7 @@ func WriteChanges(w io.Writer, prefix, app string, plan *composition.PlanResult,
 		if m.Template != "" {
 			by += " of " + m.Template
 		}
-		_, _ = fmt.Fprintf(w, "%s  > %s.%s is migrated from %s to %s first, by %s\n", prefix, app, strings.ReplaceAll(m.Path, "/", "."), m.From, m.To, by)
+		_, _ = fmt.Fprintf(w, "%s  > %s is migrated from %s to %s first, by %s\n", prefix, composition.Address(app, composition.Change{Path: m.Path, Cluster: m.Cluster}), m.From, m.To, by)
 	}
 	for _, c := range plan.Changes {
 		counts[c.Action]++
