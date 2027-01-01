@@ -19,8 +19,6 @@ package composition
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sync"
@@ -156,7 +154,7 @@ func (r *run) Record(ctx context.Context, in *compprovider.RecordParams) (*compp
 	if field := r.e.secret.find(in.Params.ID); field != "" {
 		return nil, refuseSensitive(what+" id", field)
 	}
-	rec := v1beta1.CompositionRecord{Kind: in.Params.Kind, ID: rawOf(in.Params.ID), Fields: rawOf(in.Params.Fields), At: in.Params.At}
+	rec := v1beta1.CompositionRecord{Kind: in.Params.Kind, ID: rawOf(in.Params.ID), Fields: rawOf(in.Params.Fields), At: in.Params.At, Sent: in.Params.Sent}
 	if in.Params.Desired != nil {
 		rec.Desired = hashOf(in.Params.Desired)
 	}
@@ -258,9 +256,7 @@ func recordedFirst(a *v1beta1.CompositionRecord, ca string, b *v1beta1.Compositi
 
 // hashOf is a short hash of v's JSON, keys sorted.
 func hashOf(v any) string {
-	b, _ := json.Marshal(v)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:8])
+	return compprovider.Hash(v)
 }
 
 // run compiles one of the template's functions with context and parameter
@@ -268,7 +264,11 @@ func hashOf(v any) string {
 func (e *Engine) run(ctx context.Context, r *run, def *Definition, fn string, properties map[string]any, entry *v1beta1.CompositionEntry) (cue.Value, error) {
 	records := []map[string]any{}
 	for _, rec := range entry.Records {
-		records = append(records, map[string]any{"kind": rec.Kind, "id": mapOf(rec.ID), "fields": mapOf(rec.Fields)})
+		r := map[string]any{"kind": rec.Kind, "id": mapOf(rec.ID), "fields": mapOf(rec.Fields)}
+		if rec.Sent != "" {
+			r["sent"] = rec.Sent
+		}
+		records = append(records, r)
 	}
 	// A part adopting reads what the id names as if it had recorded it, and
 	// changes nothing until its own #Record keeps it.

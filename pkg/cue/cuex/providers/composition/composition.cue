@@ -14,9 +14,17 @@ package composition
 		live: _
 		// sets are dotted paths of lists whose order means nothing.
 		sets?: [...string]
+		// unread are fields sent that the read never returns, never
+		// compared with live; sent is the hash of them last sent.
+		unread?: {...}
+		sent?: string
 	}
 	$returns?: {
 		fields: [...string]
+		// unreadHash is the hash of unread; unsent is set when unread holds
+		// fields and differs from what was last sent.
+		unreadHash: string
+		unsent:     bool
 	}
 }
 
@@ -36,6 +44,9 @@ package composition
 		// different desired values conflict.
 		at?: string
 		desired?: {...}
+		// sent is the hash of the fields last sent that the read never
+		// returns, given back in context.records.
+		sent?: string
 		// secret is written before the record is kept, and its values
 		// may then appear in no record, output or dispatched object.
 		secret?: #SecretData
@@ -132,6 +143,13 @@ package composition
 	changes: *true | bool
 	// sets are dotted paths of desired lists whose order means nothing.
 	sets: *[] | [...string]
+	// unread are fields #update sends that #get never returns: never
+	// compared with live, they are sent again when they differ from sent,
+	// the hash of them last sent, from the record. followCreate is set when
+	// the create carried only some of them, so an update follows it.
+	unread: *{} | {...}
+	sent:   *"" | string
+	followCreate: *false | bool
 	id: {...}
 	outputs: {...}
 	// secret names the Secret the object's sensitive fields are written
@@ -195,14 +213,27 @@ package composition
 	claimed: [if _status == 200 if _at != "" {claim.$returns.ok}, true][0]
 	// Labels quoted where they share a name with what they read: an unquoted
 	// desired: desired would refer to itself.
-	diff: {if ok if hasUpdate if claimed if changes {#Diff & {$params: {"desired": desired, "live": live, "sets": sets}}}}
-	_changed: [if ok if hasUpdate if claimed if changes {len(diff.$returns.fields) > 0}, false][0]
+	diff: {if ok if hasUpdate if claimed if changes {#Diff & {$params: {"desired": desired, "live": live, "sets": sets, "unread": unread, "sent": sent}}}}
+	_diffed: ok && hasUpdate && claimed && changes
+	_created: _createdStatus > 0 && _createdStatus < 300 && !_accepted
+	_unsent: [
+		if _diffed if _created {followCreate},
+		if _diffed {diff.$returns.unsent},
+		false,
+	][0]
+	_changed: [if _diffed {len(diff.$returns.fields) > 0 || _unsent}, false][0]
 	updated: {if _changed {#update}}
 	_updatedOK: [if _changed {updated.status < 300}, true][0]
 	state: [if _changed if _updatedOK {updated.response}, live][0]
 	_secret: [if secret != _|_ if len(secret.data) > 0 {secret}, null][0]
+	// What a create or update carried is what was last sent.
+	_sentNow: [
+		if _diffed if _created || _changed {diff.$returns.unreadHash},
+		sent,
+	][0]
 	record: {if ok if _updatedOK if claimed {#Record & {$params: {
 		"kind": kind, "id": id, fields: outputs, at: _at, "desired": desired
+		if _sentNow != "" {"sent": _sentNow}
 		if _secret != null {"secret": _secret}
 		if operation != "" {replaces: {"kind": _opKind, id: {url: operation}}}
 		if operation == "" if _gone {replaces: {"kind": kind}}

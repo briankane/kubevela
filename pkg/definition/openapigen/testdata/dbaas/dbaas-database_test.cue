@@ -25,14 +25,16 @@ _live: {
 	definition: "dbaas-database"
 	packages: ["package-dbaas-v1.yaml"]
 	parameter: {
-		credentials: "api-credentials"
-		name:        "sample-name"
-		size:        "small"
+		credentials:       "api-credentials"
+		maintenanceWindow: "sample-maintenanceWindow"
+		name:              "sample-name"
+		size:              "small"
 	}
 	mocks: "vela/config": "#ReadConfig": $returns: config: token: "test-token"
 	steps: [{
 		mocks: "vela/http": "#Do": [
 			{$params: method: "POST", $returns: {statusCode: 201, body: json.Marshal(_created)}},
+			{$params: method: "PATCH", $returns: {statusCode: 200, body: json.Marshal(_live)}},
 			{$params: method: "GET", $returns: {statusCode: 200, body: json.Marshal(_live)}},
 		]
 		expect: {

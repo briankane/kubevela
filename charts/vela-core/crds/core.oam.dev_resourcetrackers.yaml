@@ -403,6 +403,11 @@ spec:
                               that disagree on one object, the one that recorded it first keeps it.
                             format: date-time
                             type: string
+                          sent:
+                            description: |-
+                              Sent is a hash of the fields last sent that the object's read never
+                              returns, so a change to one is sent although no read shows it.
+                            type: string
                         required:
                         - kind
                         type: object

@@ -75,6 +75,9 @@ type lifecycleTest struct {
 	DriftField, ReadInterval   string
 	SecretName, Secret         string
 	HasDelete                  bool
+	// UpdateMethod is set when the create is followed by an update, to send
+	// what the update takes, the read never returns and the create lacks.
+	UpdateMethod string
 }
 
 func lifecycleData(doc *openapi3.T, cfg *Config, name string, res Resource) (*lifecycleTest, error) {
@@ -122,6 +125,13 @@ func lifecycleData(doc *openapi3.T, cfg *Config, name string, res Resource) (*li
 			if p := body.Properties[k]; p != nil && p.Value != nil && !p.Value.ReadOnly && (isScalar(p.Value) || inList(body.Required, k)) {
 				params[k] = s.value(k, p.Value, 0)
 			}
+		}
+	}
+
+	for _, k := range d.UnreadAfterCreate {
+		if _, set := params[k]; set {
+			update, _ := parseOperation(res.Update)
+			l.UpdateMethod = update.Method
 		}
 	}
 
@@ -200,6 +210,9 @@ _live: {{.Live}}
 			{$params: method: "GET", times: 1, $returns: {statusCode: 404, body: ""}},
 {{- end}}
 			{$params: method: {{quote .CreateMethod}}, $returns: {statusCode: {{.CreateStatus}}, body: json.Marshal(_created)}},
+{{- if .UpdateMethod}}
+			{$params: method: {{quote .UpdateMethod}}, $returns: {statusCode: 200, body: json.Marshal(_live)}},
+{{- end}}
 			{$params: method: "GET", $returns: {statusCode: 200, body: json.Marshal(_live)}},
 		]
 		expect: {

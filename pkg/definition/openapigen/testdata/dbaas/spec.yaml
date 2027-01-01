@@ -54,6 +54,7 @@ paths:
               properties:
                 size: {type: string, enum: [small, medium, large]}
                 allowedCIDRs: {type: array, uniqueItems: true, items: {type: string}, description: Networks allowed to connect; order does not matter.}
+                maintenanceWindow: {type: string, description: When upgrades may run; never returned.}
       responses:
         "200":
           description: The database.

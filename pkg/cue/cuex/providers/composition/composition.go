@@ -21,7 +21,9 @@ package composition
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +52,10 @@ type DiffVars struct {
 	Live    any            `json:"live"`
 	// Sets are dotted paths of lists whose order means nothing.
 	Sets []string `json:"sets,omitempty"`
+	// Unread are fields sent that the read never returns, so they are never
+	// compared with live; Sent is the Hash of them last sent.
+	Unread map[string]any `json:"unread,omitempty"`
+	Sent   string         `json:"sent,omitempty"`
 }
 
 // DiffParams is #Diff's input.
@@ -58,6 +64,10 @@ type DiffParams providers.Params[DiffVars]
 // DiffResult is #Diff's result.
 type DiffResult struct {
 	Fields []string `json:"fields"`
+	// UnreadHash is the Hash of Unread; Unsent is set when Unread holds
+	// fields and differs from what was last sent.
+	UnreadHash string `json:"unreadHash"`
+	Unsent     bool   `json:"unsent"`
 }
 
 // DiffReturns is #Diff's output.
@@ -77,13 +87,31 @@ func Diff(ctx context.Context, in *DiffParams) (*DiffReturns, error) {
 	d := differ{ignore: ignore, sets: in.Params.Sets}
 	fields := []string{}
 	d.diff("", in.Params.Desired, in.Params.Live, &fields)
-	sort.Strings(fields)
-	if plan := callmode.From(ctx).Plan; plan != nil && len(fields) > 0 {
-		if part := callmode.PartFrom(ctx); part != "" {
-			plan.AddFields(part, fields)
+	unreadHash := Hash(in.Params.Unread)
+	unsent := len(in.Params.Unread) > 0 && unreadHash != in.Params.Sent
+	planned := slices.Clone(fields)
+	if unsent {
+		for k := range in.Params.Unread {
+			if !slices.Contains(planned, k) {
+				planned = append(planned, k)
+			}
 		}
 	}
-	return &DiffReturns{Returns: DiffResult{Fields: fields}}, nil
+	sort.Strings(fields)
+	sort.Strings(planned)
+	if plan := callmode.From(ctx).Plan; plan != nil && len(planned) > 0 {
+		if part := callmode.PartFrom(ctx); part != "" {
+			plan.AddFields(part, planned)
+		}
+	}
+	return &DiffReturns{Returns: DiffResult{Fields: fields, UnreadHash: unreadHash, Unsent: unsent}}, nil
+}
+
+// Hash is a short digest of v's JSON, comparing values by what they hold.
+func Hash(v any) string {
+	b, _ := json.Marshal(v)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 type differ struct {
@@ -230,6 +258,8 @@ type RecordVars struct {
 	// asked it to be.
 	At      string         `json:"at,omitempty"`
 	Desired map[string]any `json:"desired,omitempty"`
+	// Sent is the Hash of the fields last sent that the read never returns.
+	Sent string `json:"sent,omitempty"`
 	// Secret is written before the record is kept.
 	Secret *SecretVars `json:"secret,omitempty"`
 	// Replaces is a record dropped as this one is kept.

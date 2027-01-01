@@ -46,6 +46,8 @@ template: {
 		size?: "small" | "medium" | "large"
 		// +usage=Networks allowed to connect; order does not matter. Set by an update after the resource is created.
 		allowedCIDRs?: [...string]
+		// +usage=When upgrades may run; never returned. Set by an update after the resource is created.
+		maintenanceWindow?: string
 	}
 
 	_cred: config.#ReadConfig & {$params: {name: parameter.credentials, namespace: context.appNamespace}}
@@ -68,9 +70,16 @@ template: {
 		if parameter.size != _|_ {size: parameter.size}
 	}
 	_desired: {
-		if parameter.allowedCIDRs != _|_ {allowedCIDRs: parameter.allowedCIDRs}
 		if parameter.size != _|_ {size: parameter.size}
 	}
+	// The update takes these and the read never returns them, so they are
+	// sent when they change, never compared.
+	_unread: {
+		if parameter.allowedCIDRs != _|_ {allowedCIDRs: parameter.allowedCIDRs}
+		if parameter.maintenanceWindow != _|_ {maintenanceWindow: parameter.maintenanceWindow}
+	}
+	_updateBody: _desired & _unread
+	_sent: [for r in context.records if r.kind == "dbaas-database" if r.sent != _|_ {r.sent}, ""][0]
 
 	#apply: composition.#Resource & {
 		kind:    "dbaas-database"
@@ -79,6 +88,9 @@ template: {
 		// Under a drift policy that only observes, nothing is created or updated.
 		changes: !context.observeOnly
 		sets: ["allowedCIDRs"]
+		unread: _unread
+		sent:   _sent
+		followCreate: len([if parameter.allowedCIDRs != _|_ {true}, if parameter.maintenanceWindow != _|_ {true}]) > 0
 		#get: v1.#GetDatabase & {client: _client, path: id: _id.id}
 		#create: v1.#CreateDatabase & {client: _client, body: _createBody}
 
@@ -88,7 +100,7 @@ template: {
 		_target: [for i in _recorded {i}, {
 			id: live.id
 		}][0]
-		#update: v1.#UpdateDatabase & {client: _client, path: id: _target.id, body: _desired}
+		#update: v1.#UpdateDatabase & {client: _client, path: id: _target.id, body: _updateBody}
 
 		state: _
 		id: id: state.id

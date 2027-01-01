@@ -56,3 +56,20 @@ func TestDiffComparesByMeaning(t *testing.T) {
 		})
 	}
 }
+
+func TestDiffSendsUnreadFieldsOnlyWhenTheyChange(t *testing.T) {
+	ctx := context.Background()
+	unread := map[string]any{"enable_prune": true}
+	diff := func(unread map[string]any, sent string) DiffResult {
+		out, err := Diff(ctx, &DiffParams{Params: DiffVars{Desired: map[string]any{}, Live: map[string]any{}, Unread: unread, Sent: sent}})
+		require.NoError(t, err)
+		require.Empty(t, out.Returns.Fields, "unread fields are never compared with live")
+		return out.Returns
+	}
+
+	first := diff(unread, "")
+	require.True(t, first.Unsent, "never sent")
+	require.False(t, diff(unread, first.UnreadHash).Unsent, "sent as it is")
+	require.True(t, diff(map[string]any{"enable_prune": false}, first.UnreadHash).Unsent, "changed since sent")
+	require.False(t, diff(nil, first.UnreadHash).Unsent, "nothing to send")
+}

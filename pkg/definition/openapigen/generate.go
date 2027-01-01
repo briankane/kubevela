@@ -110,7 +110,11 @@ type definitionData struct {
 	Out     []kv
 	ReadOut []kv
 
-	CreateBody, UpdateBody []string
+	// UpdateBody are the update's fields the read returns, compared with
+	// live; Unread the rest, sent without comparing, and UnreadAfterCreate
+	// those of them the create does not carry.
+	CreateBody, UpdateBody    []string
+	Unread, UnreadAfterCreate []string
 
 	// Secret are the sensitive fields, keyed by their Secret key, as paths
 	// into state; ReadSecret the same into live.
@@ -163,14 +167,17 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 
 	createBody := requestSchema(createOp)
 	var updateBody *openapi3.Schema
+	var update operation
+	var updateOp *openapi3.Operation
+	byTarget := func(p string) string { return "_target." + label(p) }
 	if res.Update != "" {
-		update, _ := parseOperation(res.Update)
-		updateOp, err := lookupOperation(doc, update)
+		update, _ = parseOperation(res.Update)
+		updateOp, err = lookupOperation(doc, update)
 		if err != nil {
 			return nil, err
 		}
 		updateBody = requestSchema(updateOp)
-		d.Update = call(pkg, update, updateOp, func(p string) string { return "_target." + label(p) }, "_desired")
+		d.Update = call(pkg, update, updateOp, byTarget, "_desired")
 		opIDs = append(opIDs, updateOp.OperationID)
 	}
 	opIDs = append(opIDs, delOp.OperationID)
@@ -209,9 +216,28 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 			taken[f.name] = true
 		}
 	}
+	readFields := map[string]bool{}
+	if rs := responseSchema(readOp); rs != nil {
+		for k := range rs.Properties {
+			readFields[k] = true
+		}
+	}
+	created := map[string]bool{}
+	for _, f := range d.CreateBody {
+		created[f] = true
+	}
 	if updateBody != nil {
 		for _, f := range fieldsOf(updateBody, 1, nil) {
-			d.UpdateBody = append(d.UpdateBody, f.name)
+			switch {
+			// A read with no declared fields may return any of them.
+			case len(readFields) == 0 || readFields[f.name]:
+				d.UpdateBody = append(d.UpdateBody, f.name)
+			default:
+				d.Unread = append(d.Unread, f.name)
+				if !created[f.name] {
+					d.UnreadAfterCreate = append(d.UnreadAfterCreate, f.name)
+				}
+			}
 			if taken[f.name] {
 				continue
 			}
@@ -219,6 +245,9 @@ func resourceData(doc *openapi3.T, cfg *Config, name string, res Resource) (*def
 			f.doc = sentence(f.doc, "Set by an update after the resource is created.")
 			d.Parameters = append(d.Parameters, f)
 			taken[f.name] = true
+		}
+		if len(d.Unread) > 0 {
+			d.Update = call(pkg, update, updateOp, byTarget, "_updateBody")
 		}
 	}
 
@@ -687,6 +716,15 @@ template: {
 	_desired: {
 {{range .UpdateBody}}		if parameter.{{label .}} != _|_ { {{label .}}: parameter.{{label .}} }
 {{end}}	}
+{{- if .Unread}}
+	// The update takes these and the read never returns them, so they are
+	// sent when they change, never compared.
+	_unread: {
+{{range .Unread}}		if parameter.{{label .}} != _|_ { {{label .}}: parameter.{{label .}} }
+{{end}}	}
+	_updateBody: _desired & _unread
+	_sent: [for r in context.records if r.kind == {{quote .Name}} if r.sent != _|_ {r.sent}, ""][0]
+{{- end}}
 
 {{- if .Async}}
 	// A create answered 202 left its operation's Location as a record.
@@ -705,6 +743,13 @@ template: {
 		changes: !context.observeOnly
 {{- if .Sets}}
 		sets: {{.Sets}}
+{{- end}}
+{{- if .Unread}}
+		unread: _unread
+		sent:   _sent
+{{- if .UnreadAfterCreate}}
+		followCreate: len([{{range $i, $f := .UnreadAfterCreate}}{{if $i}}, {{end}}if parameter.{{label $f}} != _|_ {true}{{end}}]) > 0
+{{- end}}
 {{- end}}
 		#get:    {{.Get}}
 		#create: {{.Create}}{{if .IdempotencyHeader}} & {$params: request: header: {{quote .IdempotencyHeader}}: context.createKey}{{end}}

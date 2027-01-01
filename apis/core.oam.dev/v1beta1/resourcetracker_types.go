@@ -301,6 +301,9 @@ type CompositionRecord struct {
 	At string `json:"at,omitempty"`
 	// Desired is a hash of what the placement last asked the object to be.
 	Desired string `json:"desired,omitempty"`
+	// Sent is a hash of the fields last sent that the object's read never
+	// returns, so a change to one is sent although no read shows it.
+	Sent string `json:"sent,omitempty"`
 	// RecordedAt is when the object was first recorded here: of placements
 	// that disagree on one object, the one that recorded it first keeps it.
 	RecordedAt *metav1.Time `json:"recordedAt,omitempty"`

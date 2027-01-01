@@ -54,11 +54,14 @@ type fakeDBaaS struct {
 	operations map[string]int
 	opBackup   map[string]map[string]any
 	keys       map[string]string
+	// cidrs are each database's allowedCIDRs, which its read never returns,
+	// like maintenanceWindow, which is not kept at all.
+	cidrs map[string]any
 }
 
 func newFakeDBaaS() *fakeDBaaS {
 	return &fakeDBaaS{databases: map[string]map[string]any{}, reads: map[string]int{}, users: map[string]map[string]any{},
-		backups: map[string]map[string]any{}, operations: map[string]int{}, opBackup: map[string]map[string]any{}, keys: map[string]string{}}
+		backups: map[string]map[string]any{}, operations: map[string]int{}, opBackup: map[string]map[string]any{}, keys: map[string]string{}, cidrs: map[string]any{}}
 }
 
 func (f *fakeDBaaS) takeCalls() []string {
@@ -117,6 +120,13 @@ func (f *fakeDBaaS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(http.StatusOK, db)
 		case http.MethodPatch:
 			for k, v := range body {
+				if k == "allowedCIDRs" {
+					f.cidrs[parts[1]] = v
+					continue
+				}
+				if k == "maintenanceWindow" {
+					continue
+				}
 				db[k] = v
 			}
 			reply(http.StatusOK, db)
@@ -471,4 +481,38 @@ func TestAnUpdateOnlyFieldFollowsACreateTheServerNames(t *testing.T) {
 	e := h.entry("orders")
 	require.Equal(t, "creating", e.Message, "waiting on its health, not failed")
 	require.Len(t, e.Records, 1)
+}
+
+// A field the update takes and the read never returns is not drift: it is
+// sent after the create, and again only when the spec changes it.
+func TestAFieldTheReadNeverReturnsIsSentOnlyWhenItChanges(t *testing.T) {
+	api := newFakeDBaaS()
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+	out, pkg := generateDBaaS(t)
+	h := newEngine(t, srv.URL, "dbaas/v1", map[string]string{"dbaas-database": string(out["dbaas-database"])}, pkg)
+	params := map[string]any{"credentials": "db", "name": "orders", "allowedCIDRs": []any{"10.0.0.0/8"}}
+
+	h.reconcile("orders", "dbaas-database", params)
+	require.Equal(t, []string{"POST /databases", "PATCH /databases/db-1", "GET /databases/db-1"}, api.takeCalls())
+	r := h.reconcile("orders", "dbaas-database", params)
+	require.True(t, r.Healthy)
+	require.Equal(t, []string{"GET /databases/db-1"}, api.takeCalls())
+	require.Equal(t, []any{"10.0.0.0/8"}, api.cidrs["db-1"])
+
+	// Read on interval: the networks never come back, and nothing is sent.
+	for range 3 {
+		h.now = h.now.Add(11 * time.Minute)
+		h.reconcile("orders", "dbaas-database", params)
+		require.Equal(t, []string{"GET /databases/db-1"}, api.takeCalls())
+	}
+
+	// Changed in the spec: sent once.
+	params["allowedCIDRs"] = []any{"10.0.0.0/8", "192.168.0.0/16"}
+	h.reconcile("orders", "dbaas-database", params)
+	require.Equal(t, []string{"GET /databases/db-1", "PATCH /databases/db-1"}, api.takeCalls())
+	require.Equal(t, []any{"10.0.0.0/8", "192.168.0.0/16"}, api.cidrs["db-1"])
+	h.now = h.now.Add(11 * time.Minute)
+	h.reconcile("orders", "dbaas-database", params)
+	require.Equal(t, []string{"GET /databases/db-1"}, api.takeCalls())
 }

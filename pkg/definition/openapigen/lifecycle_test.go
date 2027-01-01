@@ -489,7 +489,7 @@ func TestGeneratedLifecycleFailuresSayWhatTheServerSaid(t *testing.T) {
 // unresolved, as admission would compile it.
 func compiles(t *testing.T, def []byte, path string, pkg []byte) error {
 	compiler := newCompiler(t, "http://unused", path, pkg)
-	src := strings.Replace(string(def), "\ntemplate: {\n", "\ntemplate: {\ncontext: {name: string, path: string, namespace: string, appName: string, appNamespace: string, observeOnly: bool, createKey?: string, records: [...{kind: string, id: {...}, fields: {...}}]}\n", 1)
+	src := strings.Replace(string(def), "\ntemplate: {\n", "\ntemplate: {\ncontext: {name: string, path: string, namespace: string, appName: string, appNamespace: string, observeOnly: bool, createKey?: string, records: [...{kind: string, id: {...}, fields: {...}, sent?: string}]}\n", 1)
 	v, err := compiler.CompileStringWithOptions(context.Background(), src, cuex.DisableResolveProviderFunctions{})
 	if err != nil {
 		return err
