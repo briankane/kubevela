@@ -1082,5 +1082,31 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Eventually(func() bool {
 			return apierrors.IsUnauthorized(role.Create(ctx, &authnv1.SelfSubjectReview{}))
 		}, 30*time.Second, time.Second).Should(BeTrue(), "the token stops working once the session ends")
+
+		By("whoever let somebody in sees them out, with no Tenant admin")
+		pam := as("e2e-pam", "system:authenticated")
+		Expect(hub.Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "support"}, Spec: accessv1alpha1.AccessRoleSpec{
+			Role: "operator", AssumableBy: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}},
+			RequireApproval: &accessv1alpha1.Approval{Count: 1, Approvers: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "e2e-pam"}}}}})).Should(Succeed())
+		let := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "support-1", Annotations: map[string]string{
+			sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
+			Spec: accessv1alpha1.AccessSessionSpec{Role: "support", Duration: metav1.Duration{Duration: 15 * time.Minute}, PublicKey: public}}
+		Expect(ann.Create(ctx, let)).Should(Succeed())
+		phase := func(c client.Client) func(g Gomega) accessv1alpha1.SessionPhase {
+			return func(g Gomega) accessv1alpha1.SessionPhase {
+				g.Expect(c.Get(ctx, client.ObjectKeyFromObject(let), let)).Should(Succeed())
+				return let.Status.Phase
+			}
+		}
+		Eventually(phase(ann), time.Minute).Should(Equal(accessv1alpha1.SessionPending), func() string { return let.Status.Message })
+		pamIs := &authnv1.SelfSubjectReview{}
+		Expect(pam.Create(ctx, pamIs)).Should(Succeed())
+		Expect(pam.Create(ctx, &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "support-1", Annotations: sessions.Requester(pamIs.Status.UserInfo)},
+			Spec: accessv1alpha1.AccessApprovalSpec{Session: let.Name, Decision: accessv1alpha1.DecisionApprove}})).Should(Succeed())
+		Eventually(phase(pam), time.Minute).Should(Equal(accessv1alpha1.SessionOpen), func() string { return let.Status.Message })
+		end := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+accessv1alpha1.AnnotationEnd+`":"e2e-pam"}}}`))
+		Expect(pam.Patch(ctx, s, end)).Should(MatchError(ContainSubstring("whoever may approve its role")), "a role that asks nobody")
+		Expect(pam.Patch(ctx, let, end)).Should(Succeed())
+		Eventually(phase(pam), time.Minute).Should(Equal(accessv1alpha1.SessionEnded))
 	})
 })

@@ -239,7 +239,8 @@ func (e *errPending) Error() string {
 	return fmt.Sprintf("session %s/%s is waiting: %s", e.namespace, e.session, e.message)
 }
 
-// endSession marks a session ended in the caller's name; admission lets its requester or the tenant admins do so.
+// endSession marks a session ended in the caller's name; admission lets its requester, its role's approvers
+// and the tenant admins do so.
 func endSession(ctx context.Context, c client.Client, ns, name string) error {
 	who := &authnv1.SelfSubjectReview{}
 	if err := c.Create(ctx, who); err != nil {

@@ -28,6 +28,7 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
@@ -237,7 +238,7 @@ func TestAssumedRoles(t *testing.T) {
 		Spec: accessv1alpha1.AccessRoleSpec{Role: "developer", MaxDuration: metav1.Duration{Duration: time.Hour},
 			AssumableBy:        []rbacv1.Subject{group("api-devs")},
 			Limits:             []accessv1alpha1.SessionLimit{{Count: 2, Per: metav1.Duration{Duration: 24 * time.Hour}, Scope: accessv1alpha1.LimitPersonAndRole}},
-			ExemptionApprovers: []rbacv1.Subject{group("payments-leads")}}}
+			ExemptionApprovers: []rbacv1.Subject{group("payments-leads"), group("duty-managers")}}}
 	for _, r := range []*accessv1alpha1.AccessRole{gated, limited} {
 		eventually(t, "a tenant admin writing "+r.Name, func() error { return e.as("lee", "payments-leads").Create(ctx, r.DeepCopy()) })
 		if _, err := roles.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(r)}); err != nil {
@@ -355,6 +356,43 @@ func TestAssumedRoles(t *testing.T) {
 		now = now.Add(2 * time.Hour)
 		if got := reconcileSession(t, "ann-gated-3"); got.Status.Phase != accessv1alpha1.SessionExpired || !strings.Contains(got.Status.Message, "not approved within 1h") {
 			t.Errorf("unanswered: %s %q", got.Status.Phase, got.Status.Message)
+		}
+	})
+
+	t.Run("whoever may approve a role ends its sessions", func(t *testing.T) {
+		now = time.Now()
+		end := func(session, as, user string, groups ...string) error {
+			var x accessv1alpha1.AccessSession
+			if err := e.admin.Get(ctx, client.ObjectKey{Namespace: "payments-api", Name: session}, &x); err != nil {
+				return err
+			}
+			x.Annotations[accessv1alpha1.AnnotationEnd] = as
+			return e.as(user, groups...).Update(ctx, &x)
+		}
+		open(t, "ann-gated-4", "gated", "ann", []string{"api-devs"}, 15*time.Minute, "")
+		decide(t, "lee-yes-4", "ann-gated-4", accessv1alpha1.DecisionApprove, "lee", "payments-leads")
+		if got := reconcileSession(t, "ann-gated-4"); got.Status.Phase != accessv1alpha1.SessionOpen {
+			t.Fatalf("approved: %s %s", got.Status.Phase, got.Status.Message)
+		}
+		refused(t, "a stranger ending it", "ended by its requester", func() error { return end("ann-gated-4", "bob", "bob", "strangers") })
+		if err := end("ann-gated-4", "bob", "bob", "strangers"); !apierrors.IsForbidden(err) {
+			t.Errorf("the refusal is %v, want Forbidden", err)
+		}
+		refused(t, "an approver of another role ending it", "ended by its requester", func() error { return end("ann-gated-4", "dee", "dee", "duty-managers") })
+		refused(t, "an approver ending it in another's name", "ended by its requester", func() error { return end("ann-gated-4", "lee", "cal", "api-devs") })
+		refused(t, "an approver deleting it", "ended, not deleted", func() error {
+			return e.as("cal", "api-devs").Delete(ctx, &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "ann-gated-4"}})
+		})
+		if err := end("ann-gated-4", "cal", "cal", "api-devs"); err != nil {
+			t.Fatalf("an approver who is no Tenant admin: %v", err)
+		}
+		if got := reconcileSession(t, "ann-gated-4"); got.Status.Phase != accessv1alpha1.SessionEnded || got.Status.Message != "ended by cal" {
+			t.Errorf("ended: %s %q", got.Status.Phase, got.Status.Message)
+		}
+
+		refused(t, "an exemption approver ending a session within the limits", "ended by its requester", func() error { return end("ann-lim-4", "dee", "dee", "duty-managers") })
+		if err := end("ann-ex", "dee", "dee", "duty-managers"); err != nil {
+			t.Errorf("an exemption approver ending an exempted one: %v", err)
 		}
 	})
 

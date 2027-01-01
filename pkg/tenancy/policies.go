@@ -138,6 +138,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		credential("object") + " != '' && " + credential("object") + " == request.userInfo.?extra[?'" + user.CredentialIDKey + "'][?0].orValue('') : " +
 		credential("object") + " == '')"
 	credentialMessage := "in a role, " + sessions.AnnotationCredential + " is the credential ID the API server gives the session, and otherwise it is left out: vela access sets it"
+	// mayAnswer is whether somebody holds verb on the role of the session they write to.
+	mayAnswer := func(verb string) string {
+		return "authorizer.group('access.oam.dev').resource('roles').namespace(request.namespace).name(oldObject.spec.role).check('" + verb + "').allowed()"
+	}
 	tokenFor := annotation("object", corev1.ServiceAccountNameKey)
 	type spec struct {
 		name     string
@@ -348,6 +352,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			// The minter acts for whoever these name, so only the API server's word for the requester stands.
 			name:  "vela-access-session-requester",
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions", cud)},
+			variables: []admissionv1.Variable{
+				{Name: "tenantAdmin", Expression: label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin},
+				// A Tenant may have no admins of its own, and whoever lets somebody in can see them out.
+				{Name: "approver", Expression: mayAnswer(access.VerbApprove) + " || (oldObject.spec.?exemption.orValue(false) && " + mayAnswer(access.VerbExempt) + ")"}},
 			validations: []admissionv1.Validation{
 				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
 					annotation("object", sessions.AnnotationGroups) + " == " + sessions.JoinedGroups("request.userInfo.?groups.orValue([])") + ")",
@@ -359,12 +367,11 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "a session's requester cannot change"},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("object", accessv1alpha1.AnnotationEnd) + " == " + annotation("oldObject", accessv1alpha1.AnnotationEnd) +
 					" || (" + annotation("object", accessv1alpha1.AnnotationEnd) + " == request.userInfo.username && (" + annotation("oldObject", sessions.AnnotationUser) +
-					" == request.userInfo.username || (" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")))",
-					Message: "a session is ended by its requester or the project's tenant admins, who set " + accessv1alpha1.AnnotationEnd + " to their own name"},
+					" == request.userInfo.username || variables.tenantAdmin || variables.approver))", Reason: ptr.To(metav1.StatusReasonForbidden),
+					Message: "a session is ended by its requester, whoever may approve its role, or the project's tenant admins, who set " + accessv1alpha1.AnnotationEnd + " to their own name"},
 				// A session is the record its role's limits count, so its requester ends it (access.oam.dev/end) and
 				// the minter removes it once no window reaches it.
-				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || " +
-					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
+				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || variables.tenantAdmin", Reason: ptr.To(metav1.StatusReasonForbidden),
 					Message: "a session is ended, not deleted, by its requester (set " + accessv1alpha1.AnnotationEnd + "); it is removed by the project's tenant admins"},
 			},
 		},
