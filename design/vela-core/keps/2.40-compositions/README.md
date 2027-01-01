@@ -846,6 +846,7 @@ spec:
       id: {id: db-2}
       at: https://dbaas.example.com/v1/databases/db-2   # where #get reads it; with kind, the shared identity
       desired: 4be1c0ffee12ab34    # hash of what this placement asks the object to be
+      sent: 9d41b7e02c6a5f13       # hash of the unread fields last sent (the update takes them, the read never returns them)
       recordedAt: "2026-12-19T20:26:08Z"                # first recorded wins a conflict
     observed: {observedAt: "2026-12-19T20:31:08Z", exists: true, drift: [], keep: {health: available}}
     children: [{name: user, type: dbaas-user, outputsHash: 3e5a90c4d1f2b7a8}]   # creation order, for reverse removal; outputsHash: what #apply last passed on from the part
@@ -890,6 +891,7 @@ classDiagram
     kind, id
     at: where #get reads it
     desired: hash
+    sent: hash of unread fields last sent
     recordedAt
   }
   class CompositionChild {
@@ -1310,6 +1312,7 @@ The calls are definitions (`#get`, `#create`) so none runs until `#Resource` pla
 | query parameters | function `query`, escaped and joined |
 | in the create body but not the update body | create-only: sent on create, never compared for drift |
 | in the update body but not the create body | sent by an update straight after the create |
+| in the update body but not the read response | unread: sent with every update and never compared for drift, since no read shows it; the record keeps a hash of what was last sent (`sent`), so a spec change to one still sends an update. A record from before `sent` existed sends them once |
 | `readOnly` properties | left out |
 | `enum`, `required`, `pattern`, `minimum`/`maximum`, `oneOf`/`anyOf`/`allOf`, integer path parameters | CUE constraints, the same in the function and the component |
 | descriptions, defaults | `+usage`, so VelaUX's form and the definition reference carry them |
