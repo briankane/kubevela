@@ -39,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam/appstatus"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/registry"
+	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 	"github.com/oam-dev/kubevela/version"
 )
 
@@ -367,11 +368,7 @@ func readAddons(ctx context.Context, opts ...client.ListOption) ([]Addon, error)
 		return nil, fmt.Errorf("more than %d addons are enabled, the most one call may return", MaxListItems)
 	}
 	out := make([]Addon, 0, len(apps.Items))
-	for i := range apps.Items {
-		app := &apps.Items[i]
-		if app.Labels[oam.LabelAddonName] == "" {
-			continue
-		}
+	for _, app := range addonutil.AddonApplications(apps.Items) {
 		out = append(out, Addon{
 			Name: app.Labels[oam.LabelAddonName], Version: app.Labels[oam.LabelAddonVersion], Registry: app.Labels[oam.LabelAddonRegistry],
 			Phase: string(app.Status.Phase), Healthy: appstatus.Healthy(app),
