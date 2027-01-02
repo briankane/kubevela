@@ -59,7 +59,7 @@ func hub(t *testing.T, m may) client.Client {
 	tmpl := func(ns, name string, scope v2alpha1.OperationAttachScope) client.Object {
 		return &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: scope}}}
 	}
-	return interceptor.NewClient(fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl("vela-system", "backup", v2alpha1.OperationAttachScopeNone), tmpl("infra", "of-app", v2alpha1.OperationAttachScopeApplication)).Build(),
+	return interceptor.NewClient(fake.NewClientBuilder().WithScheme(s).WithObjects(tmpl("vela-system", "backup", v2alpha1.OperationAttachScopeNone), tmpl("infra", "of-app", v2alpha1.OperationAttachScopeApplication), tmpl("infra", "of-cluster", v2alpha1.OperationAttachScopeCluster)).Build(),
 		interceptor.Funcs{Create: func(_ context.Context, _ client.WithWatch, o client.Object, _ ...client.CreateOption) error {
 			switch r := o.(type) {
 			case *authzv1.SubjectAccessReview:
@@ -96,7 +96,7 @@ func TestWhatIsRefusedOfATriggerIsToldApart(t *testing.T) {
 }
 
 func TestWhoMayPublishATrigger(t *testing.T) {
-	m := may{"ann use serviceaccounts ops": true, "ann invoke operationtemplates vela-system.backup": true, "ann invoke operationtemplates infra.of-app": true,
+	m := may{"ann use serviceaccounts ops": true, "ann invoke operationtemplates vela-system.backup": true, "ann invoke operationtemplates infra.of-app": true, "ann invoke operationtemplates infra.of-cluster": true,
 		"bob invoke operationtemplates vela-system.backup": true, "cat use serviceaccounts ops": true}
 	revision := func(p *v1beta1.ClusterPlane) client.Object {
 		return &v1beta1.ClusterPlaneRevision{ObjectMeta: p.ObjectMeta, Spec: v1beta1.ClusterPlaneRevisionSpec{Version: "1.0.0", Plane: p.Spec}}
@@ -126,7 +126,8 @@ func TestWhoMayPublishATrigger(t *testing.T) {
 		"no trigger":                        {who: "bob", next: plane("1.0.0", "")},
 		"a trigger taken out":               {who: "bob", was: plane("1.0.0", "backup"), next: plane("1.1.0", "")},
 		"a template that is not there":      {who: "ann", next: plane("1.0.0", "gone"), refused: "Not found"},
-		"a template for Applications":       {who: "ann", next: plane("1.0.0", "of-app"), refused: "attach.scope None"},
+		"a template for Applications":       {who: "ann", next: plane("1.0.0", "of-app"), refused: "attach.scope Cluster or None"},
+		"a template for clusters":           {who: "ann", next: plane("1.0.0", "of-cluster")},
 		"a revision written past the plane": {who: "bob", next: revision(plane("1.0.0", "backup")), refused: "may not use"},
 		"a step that may run":               {who: "bob", next: tells("1.0.0", `status.check.failed && "$(context.cluster.labels.tier)" == "gold"`)},
 		"a step always skipped":             {who: "bob", next: tells("1.0.0", "failure()"), refused: "spec.workflow.steps[1].if: Invalid value"},

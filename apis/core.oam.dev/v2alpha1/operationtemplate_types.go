@@ -45,6 +45,8 @@ const (
 	// OperationAttachScopeAddon is an addon that is being removed or upgraded. It goes with hook.remove or hook.upgrade, which
 	// name the addon.
 	OperationAttachScopeAddon OperationAttachScope = "Addon"
+	// OperationAttachScopeCluster is one SpokeCluster, which the template runs in and reads in context.spokeCluster.
+	OperationAttachScopeCluster OperationAttachScope = "Cluster"
 )
 
 // LabelOperationScope carries an OperationTemplate's attach.scope, so that templates can be listed by it. The webhook
@@ -65,7 +67,7 @@ const LabelOperationScope = "operation.oam.dev/scope"
 // +kubebuilder:validation:XValidation:rule="!has(self.hook) || !has(self.hook.remove) || (self.scope == 'Addon') == has(self.hook.remove.addon)",message="hook.remove.addon goes with scope Addon, and is required there"
 type OperationAttach struct {
 	// Scope is the kind of target this template attaches to.
-	// +kubebuilder:validation:Enum=Component;Application;None;Tenant;Project;Addon
+	// +kubebuilder:validation:Enum=Component;Application;None;Tenant;Project;Addon;Cluster
 	// +kubebuilder:default=Component
 	Scope OperationAttachScope `json:"scope,omitempty"`
 
