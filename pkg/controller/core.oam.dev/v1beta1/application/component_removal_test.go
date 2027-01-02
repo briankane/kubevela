@@ -26,6 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -35,6 +36,7 @@ import (
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/features"
@@ -169,6 +171,39 @@ var _ = Describe("Test the removal of a component", Serial, func() {
 			g.Expect(app.Status.Leaving).Should(BeEmpty())
 			g.Expect(app.Status.GetCondition(tenancy.ConditionComponentRemovalHeld).Status).Should(Equal(corev1.ConditionFalse))
 		}, "10s", "200ms").Should(Succeed())
+	})
+
+	It("waits for its Operation when placement moves it to another cluster", func() {
+		app := ran("moving", "moves", "moving-stays")
+		app.Spec.Policies = []v1beta1.AppPolicy{{Name: "where", Type: v1alpha1.TopologyPolicyType, Properties: &runtime.RawExtension{Raw: []byte(`{"clusters":["local"]}`)}}}
+		app.Spec.Workflow = &v1beta1.Workflow{}
+		for _, n := range []string{"moves", "moving-stays"} {
+			app.Spec.Workflow.Steps = append(app.Spec.Workflow.Steps, wfv1alpha1.WorkflowStep{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: n, Type: "apply-component",
+				Properties: &runtime.RawExtension{Raw: []byte(`{"component":"` + n + `"}`)}}})
+		}
+		has(app, "moves", "moving-stays")
+		Expect(app.Status.Phase).Should(Equal(common.ApplicationRunning))
+		app.Status.Placements = []common.ComponentPlacement{{Component: "moves", Topology: "where", Clusters: []string{"elsewhere"}, Leaving: []string{"local"}}}
+		app.Status.Services = nil
+		Expect(k8sClient.Status().Update(ctx, app)).Should(Succeed())
+		reconcile(app)
+		Expect(app.Status.Placements[0].LeavingSince).Should(HaveKey("local"))
+		Expect(there("moves")).Should(BeTrue(), "nobody was asked about it yet")
+		for range 3 {
+			reconcile(app)
+			Expect(there("moves")).Should(BeTrue())
+		}
+		op := operationOf(app)
+		Expect(op.Spec.Target.Name).Should(Equal("moves"))
+		Expect(there("moving-stays")).Should(BeTrue())
+
+		is(op, v2alpha1.OperationPhaseSucceeded)
+		Eventually(func(g Gomega) {
+			reconcile(app)
+			g.Expect(there("moves")).Should(BeFalse())
+			g.Expect(app.Status.Placements[0].Leaving).Should(BeEmpty())
+		}, "20s", "200ms").Should(Succeed())
+		Expect(there("moving-stays")).Should(BeTrue())
 	})
 
 	It("stays when it is put back, and its Operation ends", func() {

@@ -298,8 +298,8 @@ func TestLeavingAClusterThatDoesntAnswerWaits(t *testing.T) {
 	require.Equal(t, []string{"a"}, status.Placements[0].Leaving)
 }
 
-// leaver is an Application whose db is on b, and has something left on a, which is recorded there.
-func leaver(t *testing.T, objects ...client.Object) (*AppHandler, *leavingKeeper, *appfile.Appfile) {
+// leftOnA is an Application whose db is on b, and has something left on a, which is recorded there.
+func leftOnA(t *testing.T, objects ...client.Object) (*AppHandler, *leavingKeeper, *appfile.Appfile) {
 	t.Helper()
 	multicluster.ClusterGatewaySecretNamespace = "vela-system"
 	keeper := &leavingKeeper{managed: map[string][]v1beta1.ManagedResource{}}
@@ -317,7 +317,7 @@ func leaver(t *testing.T, objects ...client.Object) (*AppHandler, *leavingKeeper
 }
 
 func TestWhatWaitsIsNotTakenOffACluster(t *testing.T) {
-	h, keeper, af := leaver(t)
+	h, keeper, af := leftOnA(t)
 	waits := map[string]bool{"one": true, "two": true}
 	h.frees = func(mr v1beta1.ManagedResource) bool { return !waits[mr.Name] }
 	leave := func() bool {
@@ -342,7 +342,7 @@ func TestWhatWaitsIsNotTakenOffACluster(t *testing.T) {
 }
 
 func TestSinceWhenAComponentLeavesACluster(t *testing.T) {
-	h, _, af := leaver(t)
+	h, _, af := leftOnA(t)
 	h.frees = func(v1beta1.ManagedResource) bool { return false }
 	status := &h.app.Status
 	pass := func(clusters ...string) *common.ComponentPlacement {
@@ -390,7 +390,7 @@ func TestAClusterIsNotLeftWhereItIsNotSettled(t *testing.T) {
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h, keeper, af := leaver(t, tc.objects...)
+			h, keeper, af := leftOnA(t, tc.objects...)
 			if tc.change != nil {
 				tc.change(h, af)
 			}
