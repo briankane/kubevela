@@ -100,14 +100,17 @@ spec:
                       description: RequiredDefinition is a definition a template uses.
                       properties:
                         kind:
-                          description: DefinitionKind is a kind of X-Definition, as
-                            a template names it.
+                          description: |-
+                            DefinitionKind is a kind of definition, as a template names it. trigger is a TriggerDefinition and action an
+                            ActionDefinition, which have no versions.
                           enum:
                           - component
                           - trait
                           - policy
                           - workflowstep
                           - source
+                          - trigger
+                          - action
                           type: string
                         name:
                           description: Name is the type as the template writes it.

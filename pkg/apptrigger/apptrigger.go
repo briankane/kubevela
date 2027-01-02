@@ -492,6 +492,9 @@ func SetSuspended(ctx context.Context, c client.Client, key types.NamespacedName
 			return err
 		}
 		i := slices.IndexFunc(app.Spec.Triggers, func(t v1beta1.ApplicationTrigger) bool { return t.Name == trigger })
+		if i < 0 && app.Spec.Template != nil && recordedStatus(app, trigger) != nil {
+			return fmt.Errorf("trigger %q of application %s is made by its template, %s: only a parameter of the template can change it", trigger, key, app.Spec.Template.Name)
+		}
 		if i < 0 {
 			return fmt.Errorf("application %s has no trigger %q", key, trigger)
 		}

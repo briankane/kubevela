@@ -30,6 +30,7 @@ import (
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -96,6 +97,12 @@ func TestTemplateShape(t *testing.T) {
 		at = append(at, e.Field)
 	}
 	require.Equal(t, []string{"spec.components", "spec.sources", "spec.workflow", "spec.policies[1].type"}, at)
+	for _, app := range []*v1beta1.Application{fromTemplate("1.0.0", `{}`), {}} {
+		app.Spec.Triggers = []v1beta1.ApplicationTrigger{{Name: "ours"}}
+		require.Empty(t, templateShape(app))
+		app.Spec.Triggers[0].FromTemplate = true
+		require.Equal(t, "spec.triggers[0].fromTemplate", templateShape(app)[0].Field)
+	}
 	app.Spec = v1beta1.ApplicationSpec{Parameters: &runtime.RawExtension{Raw: []byte(`{}`)}}
 	require.Len(t, templateShape(app), 1, "parameters with no template")
 }
@@ -143,6 +150,20 @@ func TestAProjectNeedsTheTemplateAndNotWhatIsInIt(t *testing.T) {
 	lost, err = WithdrawnAccess(ctx, hub, nil, app)
 	require.NoError(t, err)
 	require.Equal(t, []string{"template type store"}, lost)
+}
+
+// Whoever installs a template needs no access to what its triggers do, and does to what the ones they add do.
+func TestTriggerPermissionsAreForTheTriggersAdded(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.ValidateDefinitionPermissions, true)
+	app := fromTemplate("1.0.0", `{}`)
+	app.Spec.Triggers = []v1beta1.ApplicationTrigger{
+		{Name: "theirs", FromTemplate: true, Source: v1beta1.ApplicationTriggerSource{Type: "queue"}, Action: v1beta1.ApplicationTriggerAction{Type: "page"}},
+		{Name: "ours", Source: v1beta1.ApplicationTriggerSource{Type: "queue"}, Action: v1beta1.ApplicationTriggerAction{Type: "deploy"}}}
+	cli := interceptor.NewClient(fake.NewClientBuilder().WithScheme(utilcommon.Scheme).Build(), interceptor.Funcs{
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error { return nil }}) // every review is refused
+	errs := (&ValidatingHandler{Client: cli}).ValidateDefinitionPermissions(context.Background(), app, admission.Request{})
+	require.Len(t, errs, 2)
+	require.Equal(t, []string{"spec.triggers[1].action.type", "spec.triggers[1].source.type"}, []string{errs[0].Field, errs[1].Field})
 }
 
 func TestAnUnchangedInstallIsNotHeldToALostTemplate(t *testing.T) {
