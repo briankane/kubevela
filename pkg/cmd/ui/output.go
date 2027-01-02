@@ -36,6 +36,7 @@ const (
 
 // Table is an answer as rows.
 type Table struct {
+	// Columns head the table; one with none has no heading.
 	Columns []string
 	Rows    [][]string
 	// Empty is said, on stderr, where there are no rows.
@@ -67,7 +68,11 @@ func (u *UI) Print(format string, data any, table Table) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(u.Out, 0, 4, 3, ' ', 0)
-	for _, row := range append([][]string{table.Columns}, table.Rows...) {
+	rows := table.Rows
+	if len(table.Columns) > 0 {
+		rows = append([][]string{table.Columns}, rows...)
+	}
+	for _, row := range rows {
 		cells := make([]string, len(row))
 		for i, c := range row {
 			if cells[i] = util.SanitizeTerminalLine(c); cells[i] == "" {

@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -45,6 +46,8 @@ func TestSomebodyWhoMayNotReadProjectsIsToldWhatToWrite(t *testing.T) {
 type oneClient struct{ c client.Client }
 
 func (o oneClient) Client() client.Client { return o.c }
+
+func (o oneClient) Config() *rest.Config { return &rest.Config{} }
 
 func TestAProjectsMemberIsToldNoAndNothingElse(t *testing.T) {
 	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{

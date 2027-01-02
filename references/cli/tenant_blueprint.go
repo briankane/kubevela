@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/controller/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
 )
@@ -36,9 +37,9 @@ import (
 // ErrBlueprintProblems is a check that found something that would stop a plane, so vela exits 1 after printing it.
 var ErrBlueprintProblems = errors.New("the blueprint has problems")
 
-func newTenantBlueprintCommand(f clientFactory, streams util.IOStreams) *cobra.Command {
+func newTenantBlueprintCommand(f velacmd.Factory, streams util.IOStreams) *cobra.Command {
 	cmd := &cobra.Command{Use: "blueprint", Short: "Work with what the Platform sets up for each Tenant."}
-	cmd.AddCommand(newBlueprintCheckCommand(f, streams))
+	cmd.AddCommand(newBlueprintUseCommand(f, streams), newBlueprintCheckCommand(f, streams))
 	return cmd
 }
 

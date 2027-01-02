@@ -193,17 +193,28 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			c := f.Client()
+			c, project := f.Client(), sf.project
 			req, err := sf.request(ctx, c, args[0], args[1])
-			if err != nil {
-				return err
+			var ok bool
+			var reason, why string
+			asked := strings.Join(args, " ") + " in " + project
+			if err == nil {
+				asked = req.String()
+				ok, reason, err = decide(ctx, c, req)
 			}
-			ok, reason, err := decide(ctx, c, req)
-			if err != nil {
+			if project != "" && apierrors.IsForbidden(err) {
+				t, err := askAsMember(ctx, c, args[0], args[1], project)
+				if err != nil {
+					return err
+				}
+				if ok = t.allowed; ok {
+					reason = t.why
+				} else {
+					why = t.why
+				}
+			} else if err != nil {
 				return err
-			}
-			why := ""
-			if !ok && req.Verb == access.VerbUse {
+			} else if !ok && req.Verb == access.VerbUse {
 				// Why is for somebody who may read the hub's roles. A project's member is told no, and nothing else.
 				if why, err = explain(ctx, c, req); err != nil && !apierrors.IsForbidden(err) {
 					return err
@@ -211,7 +222,7 @@ func newAccessCanICommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			}
 			switch {
 			case sf.jsonOut:
-				b, _ := json.Marshal(map[string]interface{}{"allowed": ok, "reason": reason, "explanation": why, "request": req.String()})
+				b, _ := json.Marshal(map[string]interface{}{"allowed": ok, "reason": reason, "explanation": why, "request": asked})
 				streams.Info(string(b))
 			case ok:
 				streams.Info("yes")
@@ -244,11 +255,27 @@ func newAccessWhyCommand(f clientFactory, streams util.IOStreams) *cobra.Command
 			if sf.project == "" && sf.as == "" {
 				return fmt.Errorf("why needs --project or --as")
 			}
+			project := sf.project
 			req, err := sf.request(ctx, c, args[0], args[1])
-			if err != nil {
-				return err
+			var api bool
+			if err == nil {
+				api, _, err = decide(ctx, c, req)
 			}
-			api, _, err := decide(ctx, c, req)
+			if project != "" && apierrors.IsForbidden(err) {
+				t, err := askAsMember(ctx, c, args[0], args[1], project)
+				switch {
+				case err != nil:
+					return err
+				case sf.jsonOut:
+					b, _ := json.Marshal(map[string]interface{}{"allowed": t.allowed, "role": t.role, "from": t.from, "explanation": t.why})
+					streams.Info(string(b))
+				case t.allowed:
+					streams.Infof("yes: %s\n", t.why)
+				default:
+					streams.Infof("no: %s\n", t.why)
+				}
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -319,7 +346,9 @@ func newAccessListCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			case wildcards:
 				out, err = listWildcards(ctx, c)
 			case project != "":
-				out, err = listProject(ctx, c, project)
+				if out, err = listProject(ctx, c, project); apierrors.IsForbidden(err) {
+					out, err = listAsMember(ctx, c, project)
+				}
 			case user != "" || group != "" || sa != "":
 				s := rbacv1.Subject{Kind: rbacv1.UserKind, Name: user}
 				if group != "" {
@@ -401,22 +430,19 @@ func listProject(ctx context.Context, c client.Client, project string) (map[stri
 		}
 		out[tier] = append(out[tier], line)
 	}
-	people := map[string][]string{}
 	var rbs rbacv1.RoleBindingList
 	if err := c.List(ctx, &rbs, client.InNamespace(project)); err != nil {
 		return nil, err
 	}
 	for _, b := range rbs.Items {
-		tier := tierOf(b.RoleRef.Name)
 		for _, s := range b.Subjects {
-			switch {
-			case s.Kind == rbacv1.ServiceAccountKind && s.Name == "vela-project" && s.Namespace == project:
-				add(tier, b.RoleRef.Name)
-			case tier == "people" || strings.HasPrefix(b.Name, "vela-ops:") || strings.HasPrefix(b.Name, "vela-operate:") || strings.HasPrefix(b.Name, "vela-role-") || strings.HasPrefix(b.Name, "vela-assume-"):
-				who := strings.ToLower(s.Kind) + " " + subjectName(s)
-				people[who] = append(people[who], shortRole(b.RoleRef.Name))
+			if isProject(s, project) {
+				add(tierOf(b.RoleRef.Name), b.RoleRef.Name)
 			}
 		}
+	}
+	if people := peopleIn(rbs.Items, project); len(people) > 0 {
+		out["people"] = append(out["people"], people...)
 	}
 	var crbs rbacv1.ClusterRoleBindingList
 	if err := c.List(ctx, &crbs); err != nil {
@@ -432,14 +458,43 @@ func listProject(ctx context.Context, c client.Client, project string) (map[stri
 			}
 		}
 	}
-	for who, rs := range people {
-		add("people", who+": "+strings.Join(foldImpacts(rs), ", "))
-	}
-	sort.Strings(out["people"])
 	for _, t := range m.Project.Status.Destinations {
 		add("destinations now", t)
 	}
 	return out, nil
+}
+
+// isProject reports whether s is what the project in namespace acts as.
+func isProject(s rbacv1.Subject, namespace string) bool {
+	return s.Kind == rbacv1.ServiceAccountKind && s.Name == "vela-project" && s.Namespace == namespace
+}
+
+// projectPeople are who may do what in a project, for whoever may read its bindings.
+func projectPeople(ctx context.Context, c client.Client, namespace string) ([]string, error) {
+	var rbs rbacv1.RoleBindingList
+	if err := c.List(ctx, &rbs, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	return peopleIn(rbs.Items, namespace), nil
+}
+
+func peopleIn(bindings []rbacv1.RoleBinding, namespace string) []string {
+	people := map[string][]string{}
+	for _, b := range bindings {
+		tier := tierOf(b.RoleRef.Name)
+		for _, s := range b.Subjects {
+			if !isProject(s, namespace) && (tier == "people" || strings.HasPrefix(b.Name, "vela-ops:") || strings.HasPrefix(b.Name, "vela-operate:") || strings.HasPrefix(b.Name, "vela-role-") || strings.HasPrefix(b.Name, "vela-assume-")) {
+				who := strings.ToLower(s.Kind) + " " + subjectName(s)
+				people[who] = append(people[who], shortRole(b.RoleRef.Name))
+			}
+		}
+	}
+	out := make([]string, 0, len(people))
+	for who, rs := range people {
+		out = append(out, who+": "+strings.Join(foldImpacts(rs), ", "))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // foldImpacts writes a level's impact roles as one entry, "invoke module:postgres (safe, disruptive)".

@@ -789,9 +789,21 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"labels":{"tier":"silver"}}}`)))).Should(Succeed())
 		Eventually(func() bool { return bound("e2e-ux", gold) }, time.Minute).Should(BeFalse())
 
-		By("vela access grant --spoke-rbac is grant-privileges, and says what it is")
-		_, err = vela("access", "grant", "--user", "e2e-carol", "--for-cluster", spokeName)
-		Expect(err).Should(MatchError(ContainSubstring("pass --spoke-rbac to say so")))
+		By("vela access grant-privileges writes a person's RBAC into a cluster, outside any project")
+		out, err := vela("access", "grant-privileges", "--user", "e2e-carol", "--for-cluster", spokeName, "--for-namespace", "default", "--readonly")
+		Expect(err).ShouldNot(HaveOccurred(), out)
+		var written rbacv1.RoleBindingList
+		Expect(spoke.List(ctx, &written, client.InNamespace("default"))).Should(Succeed())
+		var carols []string
+		for i := range written.Items {
+			for _, who := range written.Items[i].Subjects {
+				if who.Name == "e2e-carol" {
+					carols = append(carols, written.Items[i].Name)
+					Expect(spoke.Delete(ctx, &written.Items[i])).Should(Succeed())
+				}
+			}
+		}
+		Expect(carols).Should(HaveLen(1), out)
 	})
 
 	It("checks an Operation as its invoker: the template, the Application, the clusters", func() {
