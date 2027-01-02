@@ -44,9 +44,9 @@ func NewComponentsCommand(c common2.Args, order string, ioStreams cmdutil.IOStre
 	cmd := &cobra.Command{
 		Use:     "component",
 		Aliases: []string{"comp", "components"},
-		Short:   "List/get components.",
-		Long:    "List component types installed and discover more in registry.",
-		Example: `vela comp`,
+		Short:   "Change an application's components, and list component types.",
+		Long:    "Add, change and delete the components of an application. On its own it lists the component types installed, or those in a registry with --discover.",
+		Example: "vela comp\nvela component add shop api --type webservice\nvela component edit shop api",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// parse label filter
 			if label != "" {
@@ -86,6 +86,7 @@ func NewComponentsCommand(c common2.Args, order string, ioStreams cmdutil.IOStre
 	cmd.AddCommand(
 		NewCompGetCommand(c, ioStreams),
 	)
+	cmd.AddCommand(componentEdits(c, ioStreams)...)
 	cmd.Flags().BoolVar(&isDiscover, "discover", false, "discover traits in registries")
 	cmd.PersistentFlags().StringVar(&regURL, "url", "", "specify the registry URL")
 	cmd.PersistentFlags().StringVar(&regName, "registry", DefaultRegistry, "specify the registry name")

@@ -47,6 +47,9 @@ type Form struct {
 	Deployed *bool
 	// Enabled reports whether an addon is; nil takes every addon as enabled.
 	Enabled func(addon string) bool
+	// Hidden keeps what is stored from being shown. A field that holds some of it opens empty, and left empty keeps it.
+	// Switches and choices are shown, since they can only be picked from what is there.
+	Hidden bool
 	// Choices looks up what a parameter takes where its schema only says where to look (+ui:optionsFrom, or a widget such as
 	// ClusterSelect). None, or an error, leaves it to be typed.
 	Choices func(ctx context.Context, p *schema.UIParameter) ([]ui.Option, error)

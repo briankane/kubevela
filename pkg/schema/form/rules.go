@@ -68,8 +68,8 @@ func valueAt(key string, value any) any {
 }
 
 // ConditionsHold reports whether a parameter is shown: every enable condition
-// holds and no disable condition does. A parameter whose conditions are all
-// disable ones is never shown.
+// holds and no disable condition does, so one with only disable conditions
+// shows unless one of them matches.
 func ConditionsHold(conditions []schema.Condition, read func(jsonKey string) any) bool {
 	if len(conditions) == 0 {
 		return true
@@ -92,7 +92,7 @@ func ConditionsHold(conditions []schema.Condition, read func(jsonKey string) any
 	if disabled > 0 {
 		return false
 	}
-	return enabled > 0 && enabled == enables
+	return enabled == enables
 }
 
 func conditionMatches(c schema.Condition, value any) bool {

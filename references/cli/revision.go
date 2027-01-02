@@ -56,6 +56,7 @@ func RevisionCommandGroup(c common.Args, order string) *cobra.Command {
 	cmd.AddCommand(
 		NewRevisionListCommand(c),
 		NewRevisionGetCommand(c),
+		NewRevisionDiffCommand(c),
 	)
 	return cmd
 }

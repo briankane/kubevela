@@ -119,7 +119,7 @@ func (l *level) field(ctx context.Context, p *schema.UIParameter) ui.Field {
 	kind, items := kindOf(p)
 	f := ui.Field{
 		Name: l.path + p.JSONKey, Title: label(p), Description: p.Description, Kind: kind, Items: items,
-		Required: required(p), Secret: p.UIType == "Password", Current: l.values[p.JSONKey], Options: choices(p),
+		Required: required(p), Secret: p.UIType == "Password" || l.Hidden, Current: l.values[p.JSONKey], Options: choices(p),
 		Check: func(v any) error { return l.check(p, v) },
 	}
 	if l.path != "" {
@@ -143,7 +143,16 @@ func (l *level) field(ctx context.Context, p *schema.UIParameter) ui.Field {
 			}
 		}
 	}
+	if l.keeps(p, f) {
+		f.Required, f.Current, f.Default = false, nil, nil
+		f.Title += " (set, leave empty to keep it)"
+	}
 	return f
+}
+
+// keeps reports whether f holds a value that is not to be shown.
+func (l *level) keeps(p *schema.UIParameter, f ui.Field) bool {
+	return l.Hidden && f.Current != nil && f.Kind != ui.KindBool && len(f.Options) == 0 && same(l.values[p.JSONKey], l.stored[p.JSONKey])
 }
 
 // keeping adds the values a list that was looked up has to hold, such as one set before it changed.
@@ -171,7 +180,7 @@ func keeping(of []ui.Option, values ...any) []ui.Option {
 func (l *level) now(p *schema.UIParameter) string {
 	v, set := l.values[p.JSONKey]
 	switch {
-	case set && p.UIType == "Password":
+	case set && (p.UIType == "Password" || l.Hidden):
 		return "Set"
 	case set && (isMap(v) || isItems(p)):
 		return "Set"

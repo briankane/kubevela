@@ -26,7 +26,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/Netflix/go-expect"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -72,7 +71,7 @@ var _ = ginkgo.Describe("Test Vela Application", ginkgo.Ordered, func() {
 	ApplicationStatusDeeplyContext("status", applicationName, workloadType, envName)
 	e2e.WorkloadDeleteContext("delete", applicationName)
 
-	ApplicationInitIntercativeCliContext("test vela init app", appNameForInit, workloadType)
+	ApplicationInitCliContext("test vela init app", appNameForInit, workloadType)
 	e2e.WorkloadDeleteContext("delete", appNameForInit)
 
 	e2e.JsonAppFileContext("json appfile apply", testDeleteJsonAppFile)
@@ -147,50 +146,10 @@ var ApplicationPortForwardContext = func(context string, appName string) bool {
 	})
 }
 
-var ApplicationInitIntercativeCliContext = func(context string, appName string, workloadType string) bool {
-	return ginkgo.It(context+": should init app through interactive questions", func() {
-		cli := "vela init"
-		output, err := e2e.InteractiveExec(cli, func(c *expect.Console) {
-			data := []struct {
-				q, a string
-			}{
-				{
-					q: "What would you like to name your application (required): ",
-					a: appName,
-				},
-				{
-					q: "webservice",
-					a: workloadType,
-				},
-				{
-					q: "What would you like to name this webservice (required): ",
-					a: "mysvc",
-				},
-				{
-					q: "Which image would you like to use for your service ",
-					a: "nginx:latest",
-				},
-				{
-					q: "Specify image pull policy for your service ",
-					a: "Always",
-				},
-				{
-					q: "Number of CPU units for the service, like `0.5` (0.5 CPU core), `1` (1 CPU core) (optional):",
-					a: "0.5",
-				},
-				{
-					q: "Specifies the attributes of the memory resource required for the container. (optional):",
-					a: "200M",
-				},
-			}
-			for _, qa := range data {
-				_, err := c.ExpectString(qa.q)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				_, err = c.SendLine(qa.a)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			}
-			c.ExpectEOF()
-		})
+var ApplicationInitCliContext = func(context string, appName string, workloadType string) bool {
+	return ginkgo.It(context+": should create an application and wait until it is deployed", func() {
+		cli := fmt.Sprintf("vela init %s --type %s --component mysvc --set image=nginx:latest --set imagePullPolicy=Always --set cpu=0.5 --set memory=200M --wait --yes", appName, workloadType)
+		output, err := e2e.LongTimeExec(cli, 5*time.Minute)
 		gomega.Expect(err).NotTo(gomega.HaveOccurred())
 		gomega.Expect(output).To(gomega.ContainSubstring("Application Deployed"))
 	})

@@ -30,10 +30,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
-	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	kubevelaapp "github.com/oam-dev/kubevela/pkg/utils/app"
+	"github.com/oam-dev/kubevela/pkg/utils/velaux"
 )
 
 // RollbackPlan is what a rollback of an Application's workflow would do.
@@ -119,14 +119,7 @@ var ErrAtRevision = errors.New("nothing to roll back")
 // CheckRollbackTo is an error where app may not be put back to a revision that is named: VelaUX deploys the ones it
 // manages from its own copy, and would undo it.
 func CheckRollbackTo(app *v1beta1.Application) error {
-	if app.Labels[velatypes.LabelSourceOfTruth] != velatypes.FromUX {
-		return nil
-	}
-	name := app.Annotations[oam.AnnotationAppName]
-	if name == "" {
-		name = app.Name
-	}
-	return fmt.Errorf("%s is managed in VelaUX, which would undo this the next time it deploys: roll it back on its page there, /applications/%s/revisions", app.Name, name)
+	return velaux.RefuseOwned(app, "revisions")
 }
 
 // RollbackTo puts app back to revision, and gives its name in full. An Application with a publish version gets
