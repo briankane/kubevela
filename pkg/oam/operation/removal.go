@@ -57,6 +57,8 @@ func removalOf(scope v2alpha1.OperationAttachScope, addon string) string {
 		return "addon " + addon
 	case v2alpha1.OperationAttachScopeApplication:
 		return "an Application it matches"
+	case v2alpha1.OperationAttachScopeCluster:
+		return "a cluster it matches"
 	}
 	return "a " + string(scope)
 }
@@ -88,8 +90,8 @@ func checkRemoval(tmpl *v2alpha1.OperationTemplate) field.ErrorList {
 	var errs field.ErrorList
 	ofComponent := scope == v2alpha1.OperationAttachScopeComponent
 	ofApplication := scope == v2alpha1.OperationAttachScopeApplication || ofComponent
-	if !HookOnly(scope) && !ofApplication {
-		errs = append(errs, field.Forbidden(at, "attach.hook.remove is for scope Component, Application, Tenant, Project or Addon"))
+	if !HookOnly(scope) && !ofApplication && scope != v2alpha1.OperationAttachScopeCluster {
+		errs = append(errs, field.Forbidden(at, "attach.hook.remove is for scope Component, Application, Cluster, Tenant, Project or Addon"))
 	} else if named := tmpl.Spec.Attach.Hook.Remove.Addon != ""; named != (scope == v2alpha1.OperationAttachScopeAddon) {
 		addon := spec.Child("attach", "hook", "remove", "addon")
 		if named {
@@ -156,6 +158,31 @@ func ApplicationRemovals(ctx context.Context, cli client.Reader, app *v1beta1.Ap
 	return slices.DeleteFunc(found, func(t *v2alpha1.OperationTemplate) bool { return MatchesApplication(app, &t.Spec.Attach) != nil }), nil
 }
 
+// FindClusterRemoval is the template that runs when sc is removed, or nil.
+func FindClusterRemoval(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) (*v2alpha1.OperationTemplate, error) {
+	found, err := removals(ctx, cli, v2alpha1.OperationAttachScopeCluster, "")
+	if err != nil {
+		return nil, err
+	}
+	var matches []*v2alpha1.OperationTemplate
+	for _, t := range found {
+		ok, err := MatchesCluster(sc, &t.Spec.Attach)
+		if err != nil {
+			return nil, fmt.Errorf("OperationTemplate %s: %w", t.Name, err)
+		}
+		if ok {
+			matches = append(matches, t)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, nil
+	case 1:
+		return matches[0], nil
+	}
+	return nil, severalFor(matches, "cluster "+sc.Name)
+}
+
 func severalFor(found []*v2alpha1.OperationTemplate, what string) error {
 	names := make([]string, 0, len(found))
 	for _, t := range found {
@@ -181,30 +208,37 @@ func FindRemoval(ctx context.Context, cli client.Reader, target *v2alpha1.Operat
 	return found[0], nil
 }
 
-// Removes reports whether a template with attach is for the removal of target.
+// Removes reports whether a template with attach is for the removal of target. Of an Application or a cluster it says nothing
+// of whether attach selects it.
 func Removes(attach *v2alpha1.OperationAttach, target *v2alpha1.OperationTarget) bool {
 	return attach.Removal() && CheckTargetKind(Scope(attach), target) == nil &&
 		(target.Kind != v2alpha1.OperationTargetAddon || attach.Hook.Remove.Addon == target.Name)
 }
 
-// RemovesAlso is the name of another template for the removal tmpl is for, or "". Of two that are for Applications, both may
+// RemovesAlso is the name of another template for the removal tmpl is for, or "". Of two that are for Applications, or for clusters, both may
 // match only some, so that is for whoever deletes one to be told: see RemovesAnyAlso.
 func RemovesAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
 	if tmpl.Spec.Attach.Removal() && Scope(&tmpl.Spec.Attach) == v2alpha1.OperationAttachScopeComponent {
 		return leavesAlso(ctx, cli, tmpl)
 	}
-	if !tmpl.Spec.Attach.Removal() || Scope(&tmpl.Spec.Attach) == v2alpha1.OperationAttachScopeApplication {
+	if !tmpl.Spec.Attach.Removal() || selects(Scope(&tmpl.Spec.Attach)) {
 		return "", nil
 	}
 	return alsoFor(ctx, cli, tmpl, func(*v2alpha1.OperationAttach) bool { return true })
 }
 
-// RemovesAnyAlso is the name of another template that, as tmpl is, is for the removal of every Application, or "".
+// selects reports whether a template for the removal of what scope is may be for only some of them.
+func selects(scope v2alpha1.OperationAttachScope) bool {
+	return scope == v2alpha1.OperationAttachScopeApplication || scope == v2alpha1.OperationAttachScopeCluster
+}
+
+// RemovesAnyAlso is the name of another template that, as tmpl is, is for the removal of every Application, or of every
+// cluster, or "".
 func RemovesAnyAlso(ctx context.Context, cli client.Reader, tmpl *v2alpha1.OperationTemplate) (string, error) {
 	any := func(a *v2alpha1.OperationAttach) bool {
-		return a.Selector == nil && len(a.Annotations) == 0 && len(a.RequiredComponentTypes) == 0
+		return a.Selector == nil && len(a.Annotations) == 0 && len(a.RequiredComponentTypes) == 0 && a.ClusterSelector == nil
 	}
-	if a := &tmpl.Spec.Attach; !a.Removal() || Scope(a) != v2alpha1.OperationAttachScopeApplication || !any(a) {
+	if a := &tmpl.Spec.Attach; !a.Removal() || !selects(Scope(a)) || !any(a) {
 		return "", nil
 	}
 	return alsoFor(ctx, cli, tmpl, any)
@@ -238,23 +272,26 @@ func removals(ctx context.Context, cli client.Reader, scope v2alpha1.OperationAt
 }
 
 // NewRemoval is the Operation that removes target, which removed says more of, with the OperationTemplate called template.
-// It is in vela-system, which outlives the target, or in the Application's own namespace, whose people it is for. Another
-// target of the same name has another Operation.
+// It is in vela-system, which outlives the target, or in the Application's or the SpokeCluster's own namespace, whose people it
+// is for. Another target of the same name has another Operation.
 func NewRemoval(template string, target v2alpha1.OperationTarget, removed v2alpha1.OperationRemoved) *v2alpha1.Operation {
 	on := target.Name
 	if target.Tenant != "" {
 		on = target.Tenant + "-" + target.Name
 	}
-	namespace := oam.SystemDefinitionNamespace
-	if target.Kind == v2alpha1.OperationTargetApplication {
+	namespace, in := oam.SystemDefinitionNamespace, multicluster.Local
+	if target.Kind == v2alpha1.OperationTargetApplication || target.Kind == v2alpha1.OperationTargetCluster {
 		namespace = removed.Namespace
+	}
+	if target.Kind == v2alpha1.OperationTargetCluster {
+		in = target.Name
 	}
 	return &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: shorten("remove-"+on, string(target.Kind)+"/"+string(removed.UID))},
 		Spec: v2alpha1.OperationSpec{
 			Template: template,
 			Target:   &target,
-			Clusters: []string{multicluster.Local},
+			Clusters: []string{in},
 			Removal:  &removed,
 			// That it Succeeded is why the target may go, so it is not collected before KubeVela has seen it.
 			Retention: &v2alpha1.OperationRetention{TTLSecondsAfterFinished: ptr.To[int32](0)},
@@ -262,7 +299,7 @@ func NewRemoval(template string, target v2alpha1.OperationTarget, removed v2alph
 	}
 }
 
-// TargetKey is where the Tenant, the Project, the Application or the addon's that target, of an Operation in namespace,
+// TargetKey is where the Tenant, the Project, the Application, the SpokeCluster or the addon's that target, of an Operation in namespace,
 // names is.
 func TargetKey(namespace string, target *v2alpha1.OperationTarget) client.ObjectKey {
 	switch target.Kind { //nolint:exhaustive // the rest are removed by nobody
@@ -270,19 +307,21 @@ func TargetKey(namespace string, target *v2alpha1.OperationTarget) client.Object
 		return client.ObjectKey{Namespace: tenancy.TenantNamespace(target.Tenant), Name: target.Name}
 	case v2alpha1.OperationTargetAddon:
 		return client.ObjectKey{Namespace: oam.SystemDefinitionNamespace, Name: addonutil.Addon2AppName(target.Name)}
-	case v2alpha1.OperationTargetApplication:
+	case v2alpha1.OperationTargetApplication, v2alpha1.OperationTargetCluster:
 		return client.ObjectKey{Namespace: namespace, Name: target.Name}
 	}
 	return client.ObjectKey{Name: target.Name}
 }
 
-// TargetResource is the resource that the Tenant, the Project, the Application or the addon's that target names is one of.
+// TargetResource is the resource that the Tenant, the Project, the Application, the SpokeCluster or the addon's that target names is one of.
 func TargetResource(target *v2alpha1.OperationTarget) schema.GroupVersionResource {
 	switch target.Kind { //nolint:exhaustive // the rest are removed by nobody
 	case v2alpha1.OperationTargetProject:
 		return v1alpha1.SchemeGroupVersion.WithResource("projects")
 	case v2alpha1.OperationTargetAddon, v2alpha1.OperationTargetApplication:
 		return v1beta1.SchemeGroupVersion.WithResource("applications")
+	case v2alpha1.OperationTargetCluster:
+		return v1beta1.SchemeGroupVersion.WithResource("spokeclusters")
 	}
 	return v1alpha1.SchemeGroupVersion.WithResource("tenants")
 }
@@ -293,6 +332,9 @@ func ReadTarget(ctx context.Context, cli client.Reader, namespace string, target
 	live.SetGroupVersionKind(v1alpha1.SchemeGroupVersion.WithKind(string(target.Kind)))
 	if target.Kind == v2alpha1.OperationTargetAddon || target.Kind == v2alpha1.OperationTargetApplication {
 		live.SetGroupVersionKind(v1beta1.ApplicationKindVersionKind)
+	}
+	if target.Kind == v2alpha1.OperationTargetCluster {
+		live.SetGroupVersionKind(v1beta1.SchemeGroupVersion.WithKind("SpokeCluster"))
 	}
 	if err := cli.Get(ctx, TargetKey(namespace, target), live); err != nil {
 		return nil, client.IgnoreNotFound(err)
@@ -383,6 +425,9 @@ func RemovalContextSchema(scope v2alpha1.OperationAttachScope) string {
 	if scope == v2alpha1.OperationAttachScopeApplication {
 		return `close({namespace: string, components: [...close({name: string, type: string})], clusters: [...string]})`
 	}
+	if scope == v2alpha1.OperationAttachScopeCluster {
+		return `close({namespace: string, destroyed: bool})`
+	}
 	return tenancyRemovalSchema
 }
 
@@ -426,6 +471,9 @@ func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemov
 	}
 	if r.Component != nil {
 		return map[string]interface{}{"namespace": r.Namespace, "component": target.Name, "type": r.Component.Type}
+	}
+	if r.Cluster != nil {
+		return map[string]interface{}{"namespace": r.Namespace, "destroyed": r.Cluster.Destroyed}
 	}
 	if r.Application != nil {
 		components := make([]interface{}, 0, len(r.Application.Components))

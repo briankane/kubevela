@@ -274,6 +274,10 @@ func buildProcessContext(ctx context.Context, op *v2alpha1.Operation, ws *v2alph
 	}
 	if removed := op.Spec.Removal; removed != nil {
 		pCtx.PushData(velaprocess.ContextRemoval, opoperation.RemovalContext(op.Spec.Target, removed))
+		if removed.Cluster != nil {
+			// Its steps read the same before the cluster goes as after.
+			pCtx.PushData(velaprocess.ContextSpokeCluster, opoperation.SpokeClusterContext(op.Spec.Target.Name, removed.Namespace, &removed.Cluster.OperationCluster))
+		}
 	}
 	if up := op.Spec.Upgrade; up != nil {
 		pCtx.PushData(velaprocess.ContextUpgrade, opoperation.UpgradeContext(op.Spec.Target, up))
@@ -287,11 +291,11 @@ func (t *resolvedTarget) fillCluster(ctx context.Context, pCtx process.Context) 
 	if err != nil {
 		return err
 	}
-	of, err := fleet.SpokeClusterContext(ctx, t.client, sc)
+	of, err := fleet.Describe(ctx, t.client, sc)
 	if err != nil {
 		return err
 	}
-	pCtx.PushData(velaprocess.ContextSpokeCluster, of)
+	pCtx.PushData(velaprocess.ContextSpokeCluster, opoperation.SpokeClusterContext(sc.Name, sc.Namespace, of))
 	return nil
 }
 
