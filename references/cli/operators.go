@@ -71,7 +71,11 @@ func operatorsOf(ctx context.Context, c client.Client, tenant string) ([]tenancy
 	if by[tenant] == nil {
 		return nil, fmt.Errorf("there is no Tenant %s", tenant)
 	}
-	return tenancy.Operators(roles.Chain(tenant, by), grants.Config(ctx, c)), nil
+	config, err := grants.Config(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return tenancy.Operators(roles.Chain(tenant, by), config), nil
 }
 
 type operatorView struct {

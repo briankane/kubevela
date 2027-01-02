@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -368,10 +369,15 @@ func (v *Views) clusters(ctx context.Context) map[string]clusterInfo {
 	if err := v.Client.List(hub(ctx), &secrets, client.InNamespace(multicluster.ClusterGatewaySecretNamespace)); err != nil {
 		return out
 	}
-	shown := (&velaaccess.ConfigSource{Client: v.Client, SystemNamespace: oam.SystemDefinitionNamespace}).Get(hub(ctx)).VisibleClusterLabels
+	// Settings that cannot be read show no labels, as which ones the platform shows is then not known.
+	settings, err := (&velaaccess.ConfigSource{Client: v.Client}).Get(hub(ctx))
+	if err != nil {
+		klog.ErrorS(err, "clusters are listed without their labels")
+		settings.VisibleClusterLabels = nil
+	}
 	for _, s := range secrets.Items {
 		c := clusterInfo{alias: s.Annotations["cluster.core.oam.dev/cluster-alias"]}
-		for _, k := range shown {
+		for _, k := range settings.VisibleClusterLabels {
 			if l, ok := s.Labels[k]; ok {
 				if c.labels == nil {
 					c.labels = map[string]string{}
