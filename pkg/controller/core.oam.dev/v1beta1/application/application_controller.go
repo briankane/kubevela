@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +75,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	common2 "github.com/oam-dev/kubevela/pkg/controller/common"
 	core "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
@@ -497,6 +499,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		postDispatchApplied = true
 		return nil
 	}
+	// Reported whatever state the workflow is left in: a conflict holds it.
+	recordConflicts(app, handler.compRuns)
+	recordDrift(app, handler.compRuns)
 	switch workflowState {
 	case workflowv1alpha1.WorkflowStateSuspending:
 		if err := applyPostDispatchTraits(); err != nil {
@@ -567,6 +572,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	// so the earlier call above saw an empty accumulator and reported every
 	// binding Unused.
 	app.Status.Sources = handler.sourceStatusList()
+	// On a succeeded workflow the health check is where compositions run.
+	recordConflicts(app, handler.compRuns)
+	recordDrift(app, handler.compRuns)
 	if !isHealthy {
 		phase = common.ApplicationUnhealthy
 	}
@@ -596,6 +604,18 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 
 	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
+	// A composition the Application no longer asks for runs its #delete
+	// before anything else is collected.
+	pruned, err := handler.pruneCompositions(logCtx, false)
+	if err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
+	}
+	if len(pruned.Held) > 0 {
+		phase = common.ApplicationUnhealthy
+	}
+	recordOrphaned(app, pruned)
+	app.Status.Services = handler.services
+
 	if _, _, err := handler.resourceKeeper.GarbageCollect(logCtx, r.gcOptions(logCtx, handler)...); err != nil {
 		logCtx.Error(err, "Failed to run garbage collection")
 		r.Recorder.Event(app, event.Warning(velatypes.ReasonFailedGC, err))
@@ -618,7 +638,23 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 			result.RequeueAfter = wait
 		}
 	}
+
+	if gcErr == nil {
+		result = compositionRequeueAfter(result, handler)
+	}
 	return result, gcErr
+}
+
+// compositionRequeueAfter brings result forward to when a composition next
+// wants to run: the next read due, or soon while one is settling.
+func compositionRequeueAfter(result ctrl.Result, handler *AppHandler) ctrl.Result {
+	if handler.compRuns == nil || handler.compRuns.next <= 0 {
+		return result
+	}
+	if result.RequeueAfter == 0 || handler.compRuns.next < result.RequeueAfter {
+		result.RequeueAfter = handler.compRuns.next
+	}
+	return result
 }
 
 // refreshSourceDrivenComponents re-resolves source values and re-dispatches
@@ -1205,6 +1241,20 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 			if err != nil {
 				return r.result(err).end(true)
 			}
+			// Compositions run their #delete first; one that keeps failing
+			// holds the finalizer and its service names the failing call.
+			pruned, err := handler.pruneCompositions(ctx, true)
+			if err != nil {
+				return r.result(err).end(true)
+			}
+			recordOrphaned(app, pruned)
+			if len(pruned.Held) > 0 {
+				cond := condition.Deleting()
+				cond.Message = pruned.Held[0].Message()
+				app.Status.SetConditions(cond)
+				app.Status.Services = handler.services
+				return r.result(r.patchStatus(ctx, app, common.ApplicationDeleting)).requeue(composition.DefaultRecheck).end(true)
+			}
 			result, err := r.gcResourceTrackers(ctx, handler, common.ApplicationDeleting, true, true)
 			if err != nil {
 				return true, result, err
@@ -1608,10 +1658,13 @@ func (r *Reconciler) recordRedirectedTypes(app *v1beta1.Application, redirects [
 }
 
 // keptOnRestart reports whether a workflow restart keeps cond: the conditions
-// of rendering, which it does not redo, and Redirected, DefinitionsActive and
-// NamespaceHeld, which the reconcile set before it.
+// of rendering, which it does not redo, Redirected, DefinitionsActive and
+// NamespaceHeld, which the reconcile set before it, and CompositionConflict,
+// which is about objects outside the revision and goes False only once
+// placements agree.
 func keptOnRestart(cond condition.Condition) bool {
-	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == namespaceHeldCondition {
+	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == namespaceHeldCondition ||
+		cond.Type == ConditionCompositionConflict || cond.Type == ConditionCompositionDrift {
 		return true
 	}
 	condType, err := common.ParseApplicationConditionType(string(cond.Type))
@@ -2083,7 +2136,9 @@ func filterRemovedComponentsFromStatus(
 
 	filteredServices = make([]common.ApplicationComponentStatus, 0, len(services))
 	for _, svc := range services {
-		if _, found := componentMap[svc.Name]; found {
+		// A composition's parts are <component>/<inner>, kept with their component.
+		root, _, _ := strings.Cut(svc.Name, "/")
+		if _, found := componentMap[root]; found {
 			filteredServices = append(filteredServices, svc)
 		} else {
 			removed = true
@@ -2111,29 +2166,45 @@ func evalStatus(ctx monitorContext.Context, handler *AppHandler, appFile *appfil
 
 // applyComponentHealthToServices updates each service's health status by matching it to its corresponding component.
 // Components are matched to services by name using the provided map for O(1) lookup performance.
+// A health check may rewrite the services (a composition replaces its parts' entries), so each
+// status is written to the entry it names, found again after the check.
 func applyComponentHealthToServices(ctx monitorContext.Context, handler *AppHandler, componentMap map[string]common.ApplicationComponent, healthCheck oamprovidertypes.ComponentHealthCheck) {
-	// Iterate services and lookup matching component from the map
-	for idx, svc := range handler.services {
-		if component, exists := componentMap[svc.Name]; exists {
-			// The check starts from what is kept, and a definition with no message leaves that one, so a lost place's goes first.
-			lost := svc.Message == appvalidation.LostClusterMessage || svc.Message == appvalidation.LostNamespaceMessage
-			if lost {
-				handler.services[idx].Message = ""
-			}
-			_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
-			if lost && (err != nil || status == nil) {
-				handler.services[idx].Message = svc.Message
-			}
-			if err != nil {
-				ctx.Error(err, "Failed to collect health status")
-				handler.markLostPlace(ctx, idx, err)
-			} else if status != nil {
-				handler.services[idx].Healthy = status.Healthy
-				handler.services[idx].Message = status.Message
-				handler.services[idx].Details = status.Details
-				handler.services[idx].Traits = status.Traits
-			}
+	// entry is where svc is in the services now, or -1.
+	entry := func(svc common.ApplicationComponentStatus) int {
+		return slices.IndexFunc(handler.services, svc.Equal)
+	}
+	for _, svc := range append([]common.ApplicationComponentStatus(nil), handler.services...) {
+		component, exists := componentMap[svc.Name]
+		if !exists {
+			continue
 		}
+		// The check starts from what is kept, and a definition with no message leaves that one, so a lost place's goes first.
+		lost := svc.Message == appvalidation.LostClusterMessage || svc.Message == appvalidation.LostNamespaceMessage
+		if idx := entry(svc); lost && idx >= 0 {
+			handler.services[idx].Message = ""
+		}
+		_, status, _, _, err := healthCheck(ctx, component, nil, svc.Cluster, svc.Namespace)
+		if err != nil {
+			ctx.Error(err, "Failed to collect health status")
+		}
+		idx := entry(svc)
+		if idx < 0 {
+			continue
+		}
+		if lost && (err != nil || status == nil) {
+			handler.services[idx].Message = svc.Message
+		}
+		if err != nil {
+			handler.markLostPlace(ctx, idx, err)
+			continue
+		}
+		if status == nil {
+			continue
+		}
+		handler.services[idx].Healthy = status.Healthy
+		handler.services[idx].Message = status.Message
+		handler.services[idx].Details = status.Details
+		handler.services[idx].Traits = status.Traits
 	}
 }
 

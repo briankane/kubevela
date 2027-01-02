@@ -63,6 +63,27 @@ type ResourceKeeper interface {
 
 	// GetAppliedResources returns the current applied resources from the ResourceTracker.
 	GetAppliedResources() []common.ClusterObjectReference
+
+	// Compositions is the composition engine's state, kept on the root
+	// tracker.
+	Compositions() CompositionStore
+}
+
+// CompositionStore keeps composition entries, one per path and cluster. Get
+// and List return copies.
+type CompositionStore interface {
+	Get(path, cluster string) *v1beta1.CompositionEntry
+	List() []v1beta1.CompositionEntry
+	Save(ctx context.Context, entry *v1beta1.CompositionEntry) error
+	Remove(ctx context.Context, path, cluster string) error
+}
+
+// CompositionDefinitionStore keeps the definitions composition runs use, one
+// copy of each by Definition and Revision. Definitions returns copies.
+type CompositionDefinitionStore interface {
+	Definitions() []v1beta1.CompositionDefinition
+	SaveDefinition(ctx context.Context, d *v1beta1.CompositionDefinition) error
+	PruneDefinitions(ctx context.Context, keep func(v1beta1.CompositionDefinition) bool) error
 }
 
 type resourceKeeper struct {
