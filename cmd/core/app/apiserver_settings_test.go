@@ -49,6 +49,7 @@ var controllerOnly = map[string]string{
 	"concurrent-reconciles": "it reconciles nothing", "kube-api-qps": "its client has its own limits", "kube-api-burst": "its client has its own limits",
 	"optimize-disable-component-revision": "it writes no revisions", "optimize-enable-resource-tracker-delete-only-trigger": "it reconciles nothing",
 	"optimize-mark-with-prob": "it reconciles nothing", "optimize-cached-gvks": "it reconciles nothing", "dev-logs": "how the controller logs",
+	"agent-only": "it runs no agent", "agent-cluster-name": "it runs no agent", "component-producers": "it admits no Component",
 }
 
 func deploymentArgs(t *testing.T, values map[string]interface{}) (controller, server []string) {
