@@ -36,6 +36,11 @@ func (in ApplicationResourceTrackerSpec) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in CompositionPlan) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.CompositionPlan"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in Config) OpenAPIModelName() string {
 	return "dev.oam.vela.v1alpha1.Config"
 }
@@ -131,6 +136,61 @@ func (in MembershipStatus) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationParameter) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationParameter"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationReview) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationReview"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationReviewAction) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationReviewAction"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationReviewCause) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationReviewCause"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationReviewRequest) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationReviewRequest"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationReviewSpec) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationReviewSpec"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationReviewStatus) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationReviewStatus"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationTemplate) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationTemplate"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationTemplateList) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationTemplateList"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationTemplateSpec) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationTemplateSpec"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in OperationTemplateStep) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.OperationTemplateStep"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in Package) OpenAPIModelName() string {
 	return "dev.oam.vela.v1alpha1.Package"
 }
@@ -143,6 +203,26 @@ func (in PackageList) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in PackageSpec) OpenAPIModelName() string {
 	return "dev.oam.vela.v1alpha1.PackageSpec"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in PlannedCall) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.PlannedCall"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in PlannedChange) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.PlannedChange"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in PlannedMigration) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.PlannedMigration"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in PlannedRemoval) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.PlannedRemoval"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
@@ -211,6 +291,21 @@ func (in RoleOptionsStatus) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in Template) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.Template"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TemplateList) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TemplateList"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TemplateSpec) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TemplateSpec"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in TenantConnection) OpenAPIModelName() string {
 	return "dev.oam.vela.v1alpha1.TenantConnection"
 }
@@ -228,6 +323,36 @@ func (in TenantMembership) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in TenantOperator) OpenAPIModelName() string {
 	return "dev.oam.vela.v1alpha1.TenantOperator"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TrackedChild) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TrackedChild"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TrackedDriftHold) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TrackedDriftHold"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TrackedObject) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TrackedObject"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TrackedObservation) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TrackedObservation"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TrackedPart) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TrackedPart"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
+func (in TrackedRecord) OpenAPIModelName() string {
+	return "dev.oam.vela.v1alpha1.TrackedRecord"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
