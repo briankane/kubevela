@@ -60,8 +60,8 @@ func (p *placements) Record(_, components []string, at []common.ComponentPlaceme
 func (p *placements) Came([]common.TopologyPlaces)                     {}
 func (p *placements) Going(at map[string][]v1alpha1.PlacementDecision) { p.going = at }
 
-// step is what a step in the workflow of an Application calls with.
-func step(t *testing.T, p *placements) oamprovidertypes.RuntimeParams {
+// stepCall is what a step in the workflow of an Application calls with.
+func stepCall(t *testing.T, p *placements) oamprovidertypes.RuntimeParams {
 	multicluster.ClusterGatewaySecretNamespace = types.DefaultKubeVelaNS
 	b := fake.NewClientBuilder().WithScheme(commontypes.Scheme)
 	for _, name := range []string{"eu-1", "eu-2", "eu-3"} {
@@ -82,7 +82,7 @@ func step(t *testing.T, p *placements) oamprovidertypes.RuntimeParams {
 
 func TestPlaceComponents(t *testing.T) {
 	ctx, p := context.Background(), &placements{}
-	params := &oamprovidertypes.Params[PlaceVars]{RuntimeParams: step(t, p), Params: PlaceVars{Policies: []string{"eu-clusters"}}}
+	params := &oamprovidertypes.Params[PlaceVars]{RuntimeParams: stepCall(t, p), Params: PlaceVars{Policies: []string{"eu-clusters"}}}
 	at := func() map[string][]string {
 		got, err := PlaceComponents(ctx, params)
 		require.NoError(t, err)
@@ -122,7 +122,7 @@ func TestComponentPlacements(t *testing.T) {
 	ctx := context.Background()
 	p := &placements{runs: map[string][]string{"db": {"eu-2", "eu-1"}}, was: []common.ComponentPlacement{{Component: "db", Topology: "eu-clusters",
 		Clusters: []string{"eu-2"}, MinClusters: 1, Suitable: []string{"eu-1", "eu-2"}, Leaving: []string{"eu-1"}, WithoutData: []string{"eu-2"}}}}
-	params := &oamprovidertypes.Params[ComponentVars]{RuntimeParams: step(t, p)}
+	params := &oamprovidertypes.Params[ComponentVars]{RuntimeParams: stepCall(t, p)}
 	got, err := ComponentPlacements(ctx, params)
 	require.NoError(t, err)
 	db := ComponentPlaced{Name: "db", On: []string{"eu-1", "eu-2"}, Topologies: []TopologyPlace{{Name: "eu-clusters", Clusters: []string{"eu-2"}, MinClusters: 1,
@@ -170,7 +170,7 @@ func TestPlacementExamples(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("examples", name+".cue"))
 			require.NoError(t, err)
 			p := &placements{runs: map[string][]string{"db": {"eu-1"}}, was: []common.ComponentPlacement{{Component: "db", Topology: "eu-clusters", Clusters: []string{"eu-1"}, Suitable: []string{"eu-1", "eu-2"}}}}
-			ctx := oamprovidertypes.WithRuntimeParams(context.Background(), step(t, p))
+			ctx := oamprovidertypes.WithRuntimeParams(context.Background(), stepCall(t, p))
 			v, err := cuex.NewCompilerWithInternalPackages(multi, oam).CompileStringWithOptions(ctx, string(src))
 			require.NoError(t, err)
 			require.NoError(t, v.Validate(cue.Concrete(true)))
