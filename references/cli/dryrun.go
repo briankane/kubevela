@@ -43,6 +43,7 @@ import (
 	corev1beta1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
@@ -291,8 +292,7 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 			}
 		}
 	}
-	err = dryRunOpt.ExecuteDryRunWithPolicies(ctx, app, &buff)
-	if err != nil {
+	if err := dryRunHere(ctx, dryRunOpt, newClient, app, &buff); err != nil {
 		return buff, err
 	}
 	if changesOut == nil {
@@ -306,6 +306,14 @@ func DryRunApplication(cmdOption *DryRunCmdOptions, c common.Args, namespace str
 		changesOut.Write(append(b, '\n'))
 	}
 	return *changesOut, incomplete
+}
+
+// dryRunHere renders app with the person's own access.
+func dryRunHere(ctx context.Context, option *dryrun.Option, cli client.Client, app *corev1beta1.Application, buff *bytes.Buffer) error {
+	if err := apptemplate.Preview(ctx, cli, app); err != nil {
+		return err
+	}
+	return option.ExecuteDryRunWithPolicies(ctx, app, buff)
 }
 
 // defaultDefinitionNamespace gives each definition in objs that names no

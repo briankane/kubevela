@@ -549,6 +549,7 @@ func confirmationText(app *v1beta1.Application, rec diffRecord) string {
 		{cs.WorkflowChanged, "the workflow changes"},
 		{cs.GateRemoved, "an approval step is removed"},
 		{cs.SourcesChanged, "the sources change"},
+		{cs.TemplateChanged, "the template, its version or its parameters change"},
 	} {
 		if flag.set {
 			fmt.Fprintf(&b, "  %s\n", flag.what)
@@ -897,7 +898,7 @@ func kubectlAppliedConfig(app *v1beta1.Application) (string, error) {
 // every label and annotation it sets already present on the live object.
 func isNoop(cs ChangeSet, app, live *v1beta1.Application) bool {
 	if len(cs.Resources) > 0 || len(cs.ComponentsAdded) > 0 || len(cs.ComponentsRemoved) > 0 || len(cs.ComponentsChanged) > 0 ||
-		len(cs.PoliciesChanged) > 0 || cs.PlacementChanged || cs.GateRemoved || cs.WorkflowChanged || cs.SourcesChanged {
+		len(cs.PoliciesChanged) > 0 || cs.PlacementChanged || cs.GateRemoved || cs.WorkflowChanged || cs.SourcesChanged || cs.TemplateChanged {
 		return false
 	}
 	for k, v := range app.Labels {

@@ -33,6 +33,7 @@ import (
 
 	corev1beta1 "github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils"
@@ -40,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	querytypes "github.com/oam-dev/kubevela/pkg/utils/types"
 	cmdutil "github.com/oam-dev/kubevela/pkg/utils/util"
+	"github.com/oam-dev/kubevela/pkg/utils/velaux"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/legacy/query"
 	"github.com/oam-dev/kubevela/references/appfile"
 	"github.com/oam-dev/kubevela/references/appfile/api"
@@ -73,6 +75,9 @@ func PrepareToForceDeleteTerraformComponents(ctx context.Context, k8sClient clie
 			return fmt.Errorf("app %s already deleted or not exist", name)
 		}
 		return fmt.Errorf("delete application err: %w", err)
+	}
+	if err := apptemplate.Running(ctx, k8sClient, app); err != nil {
+		return err
 	}
 	for _, c := range app.Spec.Components {
 		var def corev1beta1.ComponentDefinition
@@ -190,6 +195,13 @@ func (o *AppfileOptions) Run(filePath, namespace string, c common.Args) error {
 
 // BaseAppFileRun starts an application according to Appfile
 func (o *AppfileOptions) BaseAppFileRun(result *BuildResult, args common.Args) error {
+	namespace := result.application.Namespace
+	if namespace == "" {
+		namespace = o.Namespace
+	}
+	if err := velaux.CheckEditable(context.Background(), o.Kubecli, namespace, result.application.Name, "config"); err != nil {
+		return err
+	}
 
 	kubernetesComponent, err := appfile.ApplyTerraform(result.application, o.Kubecli, o.IO, o.Namespace, args)
 	if err != nil {

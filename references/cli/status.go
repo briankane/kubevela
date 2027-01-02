@@ -50,6 +50,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	pkgappfile "github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/componentdispatch"
 	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -380,6 +381,9 @@ func printWorkflowStatus(c client.Client, ioStreams cmdutil.IOStreams, appName s
 	outputs := make(map[string]wfTypesv1alpha1.StepOutputs)
 	var v cue.Value
 	if detail {
+		if err := apptemplate.Running(context.Background(), c, remoteApp); err != nil {
+			return err
+		}
 		for _, c := range remoteApp.Spec.Components {
 			if c.Outputs != nil {
 				outputs[c.Name] = c.Outputs
@@ -739,7 +743,10 @@ func printApplicationTree(c common.Args, cmd *cobra.Command, appName string, app
 	}
 
 	var placements []v1alpha1.PlacementDecision
-	af, err := pkgappfile.NewApplicationParser(cli).GenerateAppFile(context.Background(), app)
+	var af *pkgappfile.Appfile
+	if err = apptemplate.Running(ctx, cli, app); err == nil {
+		af, err = pkgappfile.NewApplicationParser(cli).GenerateAppFile(ctx, app)
+	}
 	if err == nil {
 		placements, _ = policy.GetPlacementsFromTopologyPolicies(context.Background(), cli, app.GetNamespace(), af.Policies, true)
 	}

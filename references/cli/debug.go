@@ -40,6 +40,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/legacy/legacyflags"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
@@ -102,9 +103,12 @@ func NewDebugCommand(c common.Args, order string, ioStreams cmdutil.IOStreams) *
 }
 
 func (d *debugOpts) debugApplication(ctx context.Context, wargs *WorkflowArgs, c common.Args, ioStreams cmdutil.IOStreams) error {
-	app := wargs.App
 	cli, err := c.GetClient()
 	if err != nil {
+		return err
+	}
+	app := wargs.App.DeepCopy()
+	if err := apptemplate.Running(ctx, cli, app); err != nil {
 		return err
 	}
 	config, err := c.GetConfig()

@@ -66,6 +66,8 @@ const (
 	KindApplicationPolicy Kind = "application-policy"
 	// KindTrigger is one of an Application's triggers, fired over one event.
 	KindTrigger Kind = "trigger"
+	// KindTemplate is an Application template, rendered as installing it would.
+	KindTemplate Kind = "template"
 )
 
 // Subject is the definition under test.

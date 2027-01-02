@@ -40,6 +40,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/cmd/ui"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	querytypes "github.com/oam-dev/kubevela/pkg/utils/types"
@@ -258,8 +259,12 @@ func (w *WorkflowArgs) generateWorkflowInstance(ctx context.Context, cli client.
 				EndTime:        status.EndTime,
 			},
 		}
-		if w.App.Spec.Workflow != nil {
-			w.WorkflowInstance.Steps = w.App.Spec.Workflow.Steps
+		running := w.App.DeepCopy()
+		if err := apptemplate.Running(ctx, newRevisionReader(w.Args, cli), running); err != nil {
+			return err
+		}
+		if running.Spec.Workflow != nil {
+			w.WorkflowInstance.Steps = running.Spec.Workflow.Steps
 		}
 		w.Operator = operation.NewApplicationWorkflowOperator(newRevisionReader(w.Args, cli), w.Writer, w.App)
 		w.StepOperator = operation.NewApplicationWorkflowStepOperator(cli, w.Writer, w.App)

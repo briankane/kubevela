@@ -36,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/controller/utils"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -251,7 +252,7 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 	if oam.GetPublishVersion(app) == "" {
 		// Triggers are not part of a revision, so the Application's own stay.
 		triggers := app.Spec.Triggers
-		app.Spec = rev.Spec.Application.Spec
+		app.Spec = rev.Spec.Application.Spec.AsWritten()
 		app.Spec.Triggers = triggers
 		if err := wo.cli.Update(ctx, app); err != nil {
 			return err
@@ -294,7 +295,7 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 	controllerRequirement, err := kubevelaapp.FreezeApplication(ctx, wo.cli, app, func() {
 		// Triggers are not part of a revision, so the Application's own stay.
 		triggers := app.Spec.Triggers
-		app.Spec = rev.Spec.Application.Spec
+		app.Spec = rev.Spec.Application.Spec.AsWritten()
 		app.Spec.Triggers = triggers
 		oam.SetPublishVersion(app, publishVersion)
 	})
@@ -418,7 +419,11 @@ func (wo appWorkflowStepOperator) Restart(ctx context.Context, step string) erro
 		}
 	}
 	appParser := appfile.NewApplicationParser(wo.cli)
-	appFile, err := appParser.GenerateAppFile(ctx, app)
+	running := app.DeepCopy()
+	if err := apptemplate.Running(ctx, wo.cli, running); err != nil {
+		return err
+	}
+	appFile, err := appParser.GenerateAppFile(ctx, running)
 	if err != nil {
 		return fmt.Errorf("failed to parse appfile: %w", err)
 	}

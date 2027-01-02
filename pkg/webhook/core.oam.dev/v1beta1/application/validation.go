@@ -488,6 +488,9 @@ func (h *ValidatingHandler) ValidateDefinitionPermissions(ctx context.Context, a
 		return nil
 	}
 
+	if app.Spec.Template != nil {
+		return nil // the template is what the user needs, checked before it is rendered
+	}
 	var errs field.ErrorList
 	// Only the types the Application names are checked, never what they extend.
 	// Granting a team an abstraction and not the expressive definition under it
@@ -1027,7 +1030,13 @@ func traitConflictRuleMatches(rule string, target *v1beta1.TraitDefinition) bool
 // The cost is that a soundness failure hides any rendering failure until it is
 // fixed - the usual compiler trade, fewer and more precise errors per round, and
 // the reason the phases are named in the errors they produce.
-func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.Application, req admission.Request) (field.ErrorList, []string) {
+func (h *ValidatingHandler) ValidateCreate(ctx context.Context, app *v1beta1.Application, req admission.Request) (refusals field.ErrorList, notes []string) {
+	app, _, _, errs := h.expandTemplate(ctx, app, nil, req)
+	if len(errs) > 0 {
+		return errs, nil
+	}
+	defer func() { refusals, notes = atWritten(app, refusals, notes) }()
+	ctx = oamutil.WithRevisionPins(ctx, app.Spec.Template != nil)
 	// First, before anything reads or compiles the Application's CUE.
 	if errs := validateTraitCounts(app, nil); len(errs) > 0 {
 		return errs, nil
@@ -1261,7 +1270,13 @@ func (h *ValidatingHandler) validateRendering(ctx context.Context, app *v1beta1.
 // later label, annotation or publishVersion change, and only deletion would get past it. Such a
 // problem is returned as a warning. The checks on who is asking, and any spec change, are
 // enforced in full.
-func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *v1beta1.Application, req admission.Request) (field.ErrorList, []string) {
+func (h *ValidatingHandler) ValidateUpdate(ctx context.Context, newApp, oldApp *v1beta1.Application, req admission.Request) (refusals field.ErrorList, notes []string) {
+	newApp, oldApp, done, errs := h.expandTemplate(ctx, newApp, oldApp, req)
+	if done || len(errs) > 0 {
+		return errs, nil
+	}
+	defer func() { refusals, notes = atWritten(newApp, refusals, notes) }()
+	ctx = oamutil.WithRevisionPins(ctx, newApp.Spec.Template != nil)
 	// First, with the allowance validateTraitCounts makes for a stored component.
 	if errs := validateTraitCounts(newApp, oldApp); len(errs) > 0 {
 		return errs, nil

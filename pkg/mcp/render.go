@@ -39,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/legacy"
@@ -352,6 +353,9 @@ func (d *deps) dryRunApplication(ctx context.Context, _ *sdk.CallToolRequest, in
 	if err != nil {
 		return nil, out, err
 	}
+	if app, err = d.asMade(ctx, app); err != nil {
+		return nil, out, err
+	}
 	out.Application, out.Namespace = app.Name, app.Namespace
 	for _, c := range app.Spec.Components {
 		out.Components = append(out.Components, ComponentRef{Name: c.Name, Type: c.Type})
@@ -385,6 +389,19 @@ func (d *deps) dryRunApplication(ctx context.Context, _ *sdk.CallToolRequest, in
 		out.Meta.Warnings = append(out.Meta.Warnings, fmt.Sprintf("rendered objects exceed %d bytes; objects that did not fit the budget are listed without content", maxRenderedBytes))
 	}
 	return nil, out, nil
+}
+
+// asMade is app with what its template makes, on a copy, so that app stays the document submitted.
+func (d *deps) asMade(ctx context.Context, app *v1beta1.Application) (*v1beta1.Application, error) {
+	cli := d.f.Client()
+	if app.Spec.Template == nil || cli == nil {
+		return app, nil
+	}
+	made := app.DeepCopy()
+	if err := apptemplate.Preview(ctx, cli, made); err != nil {
+		return nil, fmt.Errorf("template of %s/%s: %w", app.Namespace, app.Name, err)
+	}
+	return made, nil
 }
 
 // serverCheck sends every rendered object to the API server with dryRun=All

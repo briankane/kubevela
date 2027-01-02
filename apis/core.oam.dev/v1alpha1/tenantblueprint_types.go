@@ -118,7 +118,7 @@ func (s TenantPlaneSpec) Shows(scope PlaneScopeName) bool {
 
 // PublishedStatus is what is published of a plane or a blueprint.
 type PublishedStatus struct {
-	// LatestRevision is the newest published by semver.
+	// LatestRevision is the newest published by semver, and for an Application template the newest release where it has one.
 	// +optional
 	LatestRevision string `json:"latestRevision,omitempty"`
 	// +optional

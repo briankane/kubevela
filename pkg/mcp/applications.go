@@ -25,10 +25,12 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	oamcommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 	"github.com/oam-dev/kubevela/pkg/oam/appstatus"
 )
 
@@ -145,9 +147,17 @@ type WorkflowSpec struct {
 
 // ApplicationSpecView is the declared Application after redaction.
 type ApplicationSpecView struct {
+	Template   *TemplateSpec   `json:"template,omitempty" jsonschema:"The template the Application is written as. The rest is what it makes."`
 	Components []ComponentSpec `json:"components"`
 	Policies   []PolicySpec    `json:"policies,omitempty"`
 	Workflow   *WorkflowSpec   `json:"workflow,omitempty"`
+}
+
+// TemplateSpec is the template an Application is made from, with secret-like parameters removed.
+type TemplateSpec struct {
+	Name       string         `json:"name"`
+	Version    string         `json:"version"`
+	Parameters map[string]any `json:"parameters"`
 }
 
 // TraitStatus is the controller's view of one trait on one component.
@@ -280,6 +290,7 @@ func (d *deps) listApplications(ctx context.Context, _ *sdk.CallToolRequest, in 
 		return nil, out, err
 	}
 	paged := false
+	var unread []string
 	for _, ns := range namespaces {
 		var list v1beta1.ApplicationList
 		opts := []client.ListOption{client.Limit(int64(maxListItems) + 1)}
@@ -291,7 +302,11 @@ func (d *deps) listApplications(ctx context.Context, _ *sdk.CallToolRequest, in 
 		}
 		paged = paged || list.Continue != ""
 		for i := range list.Items {
-			out.Applications = append(out.Applications, summarizeApplication(&list.Items[i]))
+			app := &list.Items[i]
+			if err := apptemplate.Running(ctx, cli, app); err != nil {
+				unread = append(unread, app.Namespace+"/"+app.Name)
+			}
+			out.Applications = append(out.Applications, summarizeApplication(app))
 		}
 	}
 	sort.SliceStable(out.Applications, func(i, j int) bool {
@@ -309,6 +324,9 @@ func (d *deps) listApplications(ctx context.Context, _ *sdk.CallToolRequest, in 
 		out.Meta.Truncated = true
 		out.Meta.Warnings = append(out.Meta.Warnings, fmt.Sprintf("more than %d applications; narrow by namespace", maxListItems))
 	}
+	if len(unread) > 0 {
+		out.Meta.Warnings = append(out.Meta.Warnings, "what the template makes could not be read, so no components are shown, for "+strings.Join(unread, ", "))
+	}
 	return nil, out, nil
 }
 
@@ -325,6 +343,9 @@ func (d *deps) getApplication(ctx context.Context, _ *sdk.CallToolRequest, in Ge
 	out.Status = viewApplicationStatus(app)
 	out.Evidence = []string{applicationEvidence(app)}
 	out.Endpoints, out.Unknowns = []Endpoint{}, []string{}
+	if app.Spec.Template != nil && len(app.Spec.Components) == 0 {
+		out.Unknowns = append(out.Unknowns, "components, policies and workflow: what the template makes could not be read")
+	}
 	out.Meta = d.meta(ctx)
 
 	// The live part degrades to unknowns: the recorded status above is still
@@ -377,7 +398,7 @@ func (d *deps) getWorkflow(ctx context.Context, _ *sdk.CallToolRequest, in GetWo
 	return nil, out, nil
 }
 
-// loadApplication reads one Application after checking the namespace is
+// loadApplication reads, as it runs, one Application after checking the namespace is
 // allowed. The policy check comes first so a restricted server does not
 // reveal whether an application exists elsewhere.
 func (d *deps) loadApplication(ctx context.Context, ref ApplicationRef) (*v1beta1.Application, error) {
@@ -394,6 +415,10 @@ func (d *deps) loadApplication(ctx context.Context, ref ApplicationRef) (*v1beta
 	app := &v1beta1.Application{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, app); err != nil {
 		return nil, fmt.Errorf("get application %s/%s: %w", ref.Namespace, ref.Name, err)
+	}
+	// One whose template cannot be read is still worth its status, so it is given as it is written.
+	if err := apptemplate.Running(ctx, cli, app); err != nil {
+		klog.V(1).InfoS("cannot read what an Application's template makes", "app", klog.KObj(app), "err", err)
 	}
 	return app, nil
 }
@@ -465,6 +490,9 @@ func summarizeWorkflow(wf *oamcommon.WorkflowStatus) WorkflowSummary {
 
 func viewApplicationSpec(app *v1beta1.Application) ApplicationSpecView {
 	view := ApplicationSpecView{Components: make([]ComponentSpec, 0, len(app.Spec.Components))}
+	if t := app.Spec.Template; t != nil {
+		view.Template = &TemplateSpec{Name: ident(t.Name), Version: ident(t.Version), Parameters: rawToRedactedMap(app.Spec.Parameters)}
+	}
 	dn := componentDisplayNames(app)
 	for _, c := range app.Spec.Components {
 		cs := ComponentSpec{

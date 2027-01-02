@@ -59,6 +59,9 @@ const (
 	UsageTrait     = "trait"
 )
 
+// UsageFromTemplate is the index value for every Application made from a template, whose own spec does not say what it uses.
+const UsageFromTemplate = "template"
+
 // UsageKey is the index value for one definition of one kind.
 func UsageKey(kind, definitionType string) string {
 	return kind + "/" + BaseTypeName(definitionType)
@@ -153,8 +156,12 @@ func indexDefinitionUsage() bool {
 }
 
 // DefinitionUsageOf lists the distinct definitions an Application uses, inline or through its
-// override and env-binding policies, as kind prefixed keys. It backs DefinitionUsageIndex.
+// override and env-binding policies, as kind prefixed keys. One made from a template is under UsageFromTemplate alone.
+// It backs DefinitionUsageIndex.
 func DefinitionUsageOf(app *v1beta1.Application) []string {
+	if app.Spec.Template != nil {
+		return []string{UsageFromTemplate}
+	}
 	seen := map[string]struct{}{}
 	keys := make([]string, 0, len(app.Spec.Components))
 	add := func(kind, definitionType string) {

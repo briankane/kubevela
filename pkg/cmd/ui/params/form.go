@@ -391,8 +391,8 @@ func (l *level) submit(found *problems) form.Values {
 	for _, key := range slices.Sorted(maps.Keys(l.values)) {
 		if _, kept := res.Values[key]; !kept {
 			found.notes = append(found.notes, l.path+key+" does not apply with the other values, so it is left out")
-		} else if l.param(key) == nil && len(l.schema) > 0 {
-			found.notes = append(found.notes, l.path+key+" is not a parameter this definition describes")
+		} else if l.param(key) == nil && len(l.schema) > 0 && l.values[key] != nil {
+			found.notes = append(found.notes, l.path+key+" is not one of its parameters")
 		}
 	}
 	for _, fd := range res.Fields {

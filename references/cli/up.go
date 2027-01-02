@@ -43,6 +43,7 @@ import (
 	utilapp "github.com/oam-dev/kubevela/pkg/utils/app"
 	utilcommon "github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
+	"github.com/oam-dev/kubevela/pkg/utils/velaux"
 	"github.com/oam-dev/kubevela/references/common"
 )
 
@@ -103,6 +104,9 @@ func (opt *UpCommandOptions) Run(f velacmd.Factory, cmd *cobra.Command) error {
 
 func (opt *UpCommandOptions) deployExistingAppUsingRevision(f velacmd.Factory, cmd *cobra.Command) error {
 	ctx, cli := cmd.Context(), f.Client()
+	if err := velaux.CheckEditable(ctx, cli, opt.Namespace, opt.AppName, "revisions"); err != nil {
+		return err
+	}
 	_, _, err := utilapp.RollbackApplicationWithRevision(ctx, cli, opt.AppName, opt.Namespace, opt.RevisionName, opt.PublishVersion)
 	if err != nil {
 		return err
@@ -117,6 +121,12 @@ func (opt *UpCommandOptions) deployExistingApp(f velacmd.Factory, cmd *cobra.Com
 	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		if err := cli.Get(ctx, apitypes.NamespacedName{Name: opt.AppName, Namespace: opt.Namespace}, app); err != nil {
 			return err
+		}
+		// Republishing or rescheduling leaves the spec as VelaUX wrote it; adding a policy does not.
+		if opt.Debug {
+			if err := velaux.RefuseOwned(app, "config"); err != nil {
+				return err
+			}
 		}
 		if publishVersion := oam.GetPublishVersion(app); publishVersion == opt.PublishVersion && opt.ShardID == "" {
 			return errors.Errorf("current PublishVersion is %s", publishVersion)
@@ -243,6 +253,13 @@ func (opt *UpCommandOptions) deployApplicationFromFile(f velacmd.Factory, cmd *c
 		opt.AppName = app.Name
 		if opt.Debug {
 			addDebugPolicy(&app)
+		}
+		namespace := app.Namespace
+		if namespace == "" {
+			namespace = types.DefaultAppNamespace
+		}
+		if err = velaux.CheckEditable(cmd.Context(), cli, namespace, app.Name, "config"); err != nil {
+			return err
 		}
 		if err = reschedule(cmd.Context(), cli, &app, opt.ShardID); err != nil {
 			return err

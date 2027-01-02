@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/apptemplate"
 )
 
 // maxImpactApps bounds how many consumers one impact call re-renders. A var
@@ -293,6 +294,9 @@ namespaceLoop:
 			}
 			for i := range list.Items {
 				app := &list.Items[i]
+				if err := apptemplate.Running(ctx, cli, app); err != nil {
+					problems = append(problems, redactLine(fmt.Sprintf("read what the template of %s/%s makes: %v", app.Namespace, app.Name, err)))
+				}
 				if !usesDefinition(app, defType, name) {
 					continue
 				}

@@ -66,7 +66,8 @@ func countUsage(ctx context.Context, c client.Reader, indexed bool, namespace, k
 	if err != nil {
 		return 0, err
 	}
-	return countUsageWith(ctx, c, c, indexed, set[velacache.UsageKey(kind, name)], namespace, kind, name, excluding)
+	cli, _ := c.(client.Client)
+	return countUsageWith(ctx, c, c, &installs{cli: cli, revisions: c}, indexed, set[velacache.UsageKey(kind, name)], namespace, kind, name, excluding)
 }
 
 // quotaClient registers ComponentTypeIndex, so the indexed path is exercised.
@@ -80,6 +81,38 @@ func quotaClient(t *testing.T, objs ...client.Object) client.Client {
 			return velacache.DefinitionUsageOf(obj.(*v1beta1.Application))
 		}).
 		WithObjects(objs...).Build()
+}
+
+// A quota counts what a template makes, as admission does for the Application asking.
+func TestQuotaCountsWhatATemplateMakes(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableApplicationTemplates, true)
+	ctx := context.Background()
+	install := func(name, version string) *v1beta1.Application {
+		app := fromTemplate(version, `{"size":1}`)
+		app.Name = name
+		return app
+	}
+	old := install("held", "9.0.0")
+	old.Status.LatestRevision = &common.Revision{Name: "held-v1"}
+	ran := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "held-v1", Namespace: "payments-api"}}
+	ran.Spec.Application = *appWith("payments-api", "held", "k8s-objects", "k8s-objects")
+	objs := []client.Object{
+		&v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "k8s-objects", Namespace: "vela-system"}},
+		storeRevision(), appWith("payments-api", "plain", "k8s-objects"),
+		install("one", "1.0.0"), install("two", "1.0.0"),
+		old, ran, install("never-ran", "9.0.0"),
+	}
+	for _, indexed := range []bool{false, true} {
+		c := quotaClient(t, objs...)
+		count := func(name, excluding string) int {
+			got, err := countUsage(ctx, c, indexed, "payments-api", velacache.UsageComponent, name, excluding)
+			require.NoError(t, err)
+			return got
+		}
+		assert.Equal(t, 5, count("k8s-objects", ""), "one each of the installs, and two in what held last ran, indexed=%v", indexed)
+		assert.Equal(t, 4, count("k8s-objects", "one"), "indexed=%v", indexed)
+		assert.Zero(t, count("webservice", ""), "indexed=%v", indexed)
+	}
 }
 
 // withIndex runs fn as the controller has it when the feature is on.

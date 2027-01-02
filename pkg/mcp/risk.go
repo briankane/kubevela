@@ -106,6 +106,9 @@ func classify(cs ChangeSet) Risk {
 		if cs.SourcesChanged {
 			fire("sources-changed", RiskMedium, "the Application's sources differ from the running revision")
 		}
+		if cs.TemplateChanged {
+			fire("template-changed", RiskMedium, "the template, its version or its parameters differ from the running revision")
+		}
 		rendersChanged := map[string]bool{}
 		for _, rc := range cs.Resources {
 			if !rc.byPolicy {

@@ -471,9 +471,10 @@ func clusterTraitFetcher(cli client.Client, namespace string, annotations map[st
 	}
 }
 
-// inNamespace points a capability lookup at one namespace first.
+// inNamespace points the lookup of a parent at one namespace first. Its pin is the child's own, so it is never read as the
+// Application's are.
 func inNamespace(ctx context.Context, namespace string) context.Context {
-	return oamutil.SetNamespaceInCtx(ctx, namespace)
+	return oamutil.SetNamespaceInCtx(oamutil.WithRevisionPins(ctx, false), namespace)
 }
 
 // sameNamespace refuses a parent that came from anywhere but the child's own

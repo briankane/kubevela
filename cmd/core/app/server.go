@@ -60,6 +60,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	ctrlwebhook "sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -80,6 +81,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/controller/clusterblueprint"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterpool"
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
+	apptemplatectrl "github.com/oam-dev/kubevela/pkg/controller/apptemplate"
 	commonconfig "github.com/oam-dev/kubevela/pkg/controller/common"
 	configv1alpha1 "github.com/oam-dev/kubevela/pkg/controller/config.oam.dev/v1alpha1"
 	oamv1beta1 "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1"
@@ -1233,12 +1235,25 @@ func prepareRun(ctx context.Context, manager manager.Manager, coreOptions *optio
 	}
 	klog.InfoS("OAM controllers setup completed successfully")
 
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableApplicationTemplates) {
+		if err := (&apptemplatectrl.Publisher{Client: manager.GetClient()}).SetupWithManager(manager); err != nil {
+			klog.ErrorS(err, "Unable to setup the controller publishing Application templates")
+			return err
+		}
+	}
+
 	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
 		klog.InfoS("Setting up vela-access")
 		_, opsErr := manager.GetRESTMapper().RESTMapping(velaaccess.OperationTemplateGVK.GroupKind(), velaaccess.OperationTemplateGVK.Version)
-		_, templatesErr := manager.GetRESTMapper().RESTMapping(velaaccess.ApplicationTemplateGVK.GroupKind(), velaaccess.ApplicationTemplateGVK.Version)
+		withTemplates := true
+		for _, kind := range []string{"ApplicationTemplate", "ApplicationTemplateRevision"} {
+			gvk := v1alpha1.SchemeGroupVersion.WithKind(kind)
+			if _, err := manager.GetRESTMapper().RESTMapping(gvk.GroupKind(), gvk.Version); err != nil {
+				withTemplates = false
+			}
+		}
 		rolesConfig := &velaaccess.ConfigSource{Client: manager.GetClient()}
-		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, WithTemplates: templatesErr == nil, Config: rolesConfig}
+		gen := &velaaccess.Generator{Client: manager.GetClient(), SystemNamespace: oam.SystemDefinitionNamespace, WithPackages: true, WithOperations: opsErr == nil, WithTemplates: withTemplates, Config: rolesConfig}
 		if err := gen.SetupWithManager(manager); err != nil {
 			klog.ErrorS(err, "Unable to setup vela-access")
 			return err

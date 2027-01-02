@@ -98,6 +98,9 @@ type ChangeSet struct {
 	// ComponentsChanged lists components declared on both sides whose
 	// declaration differs, whether or not their rendered objects do.
 	ComponentsChanged []string `json:"componentsChanged,omitempty" jsonschema:"Components declared on both sides whose declaration differs, whether or not they render different objects."`
+	// TemplateChanged is true when the template, its version or its
+	// parameters differ, whether or not what it makes does.
+	TemplateChanged bool `json:"templateChanged,omitempty" jsonschema:"True when the template the Application is made from, its version or its parameters changed, whether or not they render different objects."`
 	// SourcesChanged is true when spec.sources differs.
 	SourcesChanged bool `json:"sourcesChanged,omitempty" jsonschema:"True when the Application's sources differ."`
 	// RuntimeInputs lists the parameters the workflow fills in when it
@@ -238,6 +241,8 @@ func buildChangeSet(base, target *rendered) ChangeSet {
 		cs.PoliciesChanged = policiesChanged(base.app, target.app)
 		cs.WorkflowChanged = !reflect.DeepEqual(base.app.Spec.Workflow, target.app.Spec.Workflow)
 		cs.ComponentsChanged = componentsChanged(base.app, target.app)
+		cs.TemplateChanged = !reflect.DeepEqual(base.app.Spec.Template, target.app.Spec.Template) ||
+			!sameValues(base.app.Spec.Parameters, target.app.Spec.Parameters)
 		cs.SourcesChanged = !reflect.DeepEqual(base.app.Spec.Sources, target.app.Spec.Sources)
 		cs.GateRemoved = hasGate(base.app) && !hasGate(target.app)
 	}
@@ -258,6 +263,21 @@ func buildChangeSet(base, target *rendered) ChangeSet {
 		cs.Resources[i].Component = displayEach(names, []string{cs.Resources[i].Component})[0]
 	}
 	return cs
+}
+
+// sameValues compares two raw objects by their values, before any redaction, so a changed secret counts.
+func sameValues(a, b *runtime.RawExtension) bool {
+	decode := func(raw *runtime.RawExtension) any {
+		if raw == nil || len(raw.Raw) == 0 {
+			return map[string]any{}
+		}
+		var v any
+		if err := json.Unmarshal(raw.Raw, &v); err != nil {
+			return string(raw.Raw)
+		}
+		return v
+	}
+	return reflect.DeepEqual(decode(a), decode(b))
 }
 
 // compareObjects returns nil when the objects are equal after ignoring
