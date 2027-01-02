@@ -1103,6 +1103,58 @@ spec:
                               - name
                               - revision
                               type: object
+                            leaving:
+                              description: |-
+                                Leaving are the components that a cluster still has only because an Operation has yet to let them go: they are no longer
+                                placed there, or the Application is being deleted.
+                              items:
+                                description: LeavingComponent is a component that
+                                  a cluster has until an Operation lets it go.
+                                properties:
+                                  cluster:
+                                    type: string
+                                  component:
+                                    type: string
+                                  message:
+                                    description: Message is what it waits for.
+                                    type: string
+                                  namespace:
+                                    description: Namespace it is in there.
+                                    type: string
+                                  operation:
+                                    description: Operation is the name of the Operation,
+                                      in the Application's namespace. It is empty
+                                      if there is none yet.
+                                    type: string
+                                  part:
+                                    description: Part is the path of the part of Component
+                                      that leaves, as in shop/store. It is empty where
+                                      all of Component does.
+                                    type: string
+                                  revision:
+                                    description: Revision is the ApplicationRevision
+                                      that dispatched it there last. It is kept for
+                                      as long as this is.
+                                    type: string
+                                  state:
+                                    description: LeavingState is how the Operation
+                                      of a component that leaves a cluster stands.
+                                    enum:
+                                    - Waiting
+                                    - Failed
+                                    - Refused
+                                    type: string
+                                  type:
+                                    description: Type it was there.
+                                    type: string
+                                required:
+                                - cluster
+                                - component
+                                - revision
+                                - state
+                                - type
+                                type: object
+                              type: array
                             observedGeneration:
                               description: The generation observed by the application
                                 controller.
@@ -1586,6 +1638,26 @@ spec:
                               description: ApplicationPhase is a label for the condition
                                 of an application at the current time
                               type: string
+                            template:
+                              description: Template is the template the Application
+                                was made from.
+                              properties:
+                                available:
+                                  description: Available is the newest version published,
+                                    where it is newer than the one running.
+                                  type: string
+                                name:
+                                  type: string
+                                revision:
+                                  description: Revision is the ApplicationTemplateRevision.
+                                  type: string
+                                version:
+                                  type: string
+                              required:
+                              - name
+                              - revision
+                              - version
+                              type: object
                             topologies:
                               description: |-
                                 Topologies are where the topology policies that find clusters by themselves came to when a step last deployed by them.
@@ -1603,6 +1675,66 @@ spec:
                                     items:
                                       type: string
                                     type: array
+                                required:
+                                - name
+                                type: object
+                              type: array
+                            triggers:
+                              description: Triggers is what the controller knows about
+                                each of spec.triggers.
+                              items:
+                                description: ApplicationTriggerStatus is one trigger's
+                                  state.
+                                properties:
+                                  history:
+                                    description: |-
+                                      History is the trigger's last five firings, newest first, those
+                                      dropped included.
+                                    items:
+                                      description: ApplicationTriggerFiring is one
+                                        event that passed a trigger's filter.
+                                      properties:
+                                        message:
+                                          type: string
+                                        result:
+                                          description: Result is Succeeded, Failed
+                                            or Dropped.
+                                          type: string
+                                        time:
+                                          description: Time the event was handed to
+                                            the action, or dropped.
+                                          format: date-time
+                                          type: string
+                                      required:
+                                      - result
+                                      - time
+                                      type: object
+                                    type: array
+                                  lastFired:
+                                    format: date-time
+                                    type: string
+                                  lastResult:
+                                    description: |-
+                                      LastResult is Succeeded, Failed, or Dropped for an event refused while
+                                      the last action ran.
+                                    type: string
+                                  message:
+                                    type: string
+                                  name:
+                                    type: string
+                                  nextFire:
+                                    format: date-time
+                                    type: string
+                                  observed:
+                                    description: |-
+                                      Observed is the last output of the trigger's TriggerDefinition, such as
+                                      a version, tag, digest or commit, or a list of the components that turned.
+                                    type: object
+                                    x-kubernetes-preserve-unknown-fields: true
+                                  suspended:
+                                    description: Suspended is true while spec.triggers[].suspend
+                                      is.
+                                    type: boolean
                                 required:
                                 - name
                                 type: object

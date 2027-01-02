@@ -640,7 +640,8 @@ spec:
                   type: object
                 type: array
               latestRevision:
-                description: LatestRevision is the newest published by semver.
+                description: LatestRevision is the newest published by semver, and
+                  for an Application template the newest release where it has one.
                 type: string
             type: object
         type: object
