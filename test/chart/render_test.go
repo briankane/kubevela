@@ -449,3 +449,27 @@ var _ = Describe("ClusterRollouts", func() {
 		}
 	})
 })
+
+var _ = Describe("vela-core's API server", func() {
+	args := func(sets ...string) []string {
+		GinkgoHelper()
+		var d struct {
+			Spec struct {
+				Template struct {
+					Spec struct {
+						Containers []struct {
+							Args []string `json:"args"`
+						} `json:"containers"`
+					} `json:"spec"`
+				} `json:"template"`
+			} `json:"spec"`
+		}
+		convert(get(objects("kubevela", append(sets, "tenancy.enabled=true")...), "Deployment", ns, "kubevela-vela-core-apiserver"), &d)
+		return d.Spec.Template.Spec.Containers[0].Args
+	}
+
+	It("says what somebody may ask of an Operation only where Operations are on", func() {
+		Expect(args("operations.enabled=true")).To(ContainElement("--feature-gates=EnableOperations=true"))
+		Expect(args()).To(ContainElement("--feature-gates=EnableOperations=false"))
+	})
+})

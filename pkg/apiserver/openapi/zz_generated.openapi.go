@@ -54,6 +54,12 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Membership":                     schema_pkg_apiserver_apis_v1alpha1_Membership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus":               schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationParameter":             schema_pkg_apiserver_apis_v1alpha1_OperationParameter(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReview":                schema_pkg_apiserver_apis_v1alpha1_OperationReview(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewAction":          schema_pkg_apiserver_apis_v1alpha1_OperationReviewAction(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewCause":           schema_pkg_apiserver_apis_v1alpha1_OperationReviewCause(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewRequest":         schema_pkg_apiserver_apis_v1alpha1_OperationReviewRequest(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewSpec":            schema_pkg_apiserver_apis_v1alpha1_OperationReviewSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewStatus":          schema_pkg_apiserver_apis_v1alpha1_OperationReviewStatus(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplate":              schema_pkg_apiserver_apis_v1alpha1_OperationTemplate(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateList":          schema_pkg_apiserver_apis_v1alpha1_OperationTemplateList(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationTemplateSpec":          schema_pkg_apiserver_apis_v1alpha1_OperationTemplateSpec(ref),
@@ -1433,6 +1439,273 @@ func schema_pkg_apiserver_apis_v1alpha1_OperationParameter(ref common.ReferenceC
 				Required: []string{"name", "type"},
 			},
 		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationReview(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationReview asks what the caller may ask of an Operation as it stands. Nothing is asked of it and nothing is written, and the answer lets nobody do anything: admission decides on a request when it is made.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(v1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewSpec"),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewStatus"),
+						},
+					},
+				},
+				Required: []string{"spec"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewSpec", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewStatus", v1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationReviewAction(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationReviewAction is whether the caller may ask for an action now.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"action": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"allowed": {
+						SchemaProps: spec.SchemaProps{
+							Default: false,
+							Type:    []string{"boolean"},
+							Format:  "",
+						},
+					},
+					"needsForce": {
+						SchemaProps: spec.SchemaProps{
+							Description: "NeedsForce is set on a restart that is allowed only with force.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"reason": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Reason is why it is not allowed, or why it takes force.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"causes": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Causes are what Reason comes down to, where that is more than one thing.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewCause"),
+									},
+								},
+							},
+						},
+					},
+					"warnings": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Warnings are what KubeVela would say while allowing it.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"action", "allowed"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewCause"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationReviewCause(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationReviewCause is one thing in the way of a request, and the step or cluster it is about, if it is about one.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"step": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"message": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"message"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationReviewRequest(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationReviewRequest is a request of an Operation, as its status.request would have it. Force is left out: the answer says whether a restart takes it.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"action": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Action is approve, skip, restart, resume, suspend or terminate.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"step": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"failedOnly": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"only": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"refreshInputs": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+				},
+				Required: []string{"action"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationReviewSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationReviewSpec is what to ask about.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"operation": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Operation is its name.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"request": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Request is one to ask about by itself. Without it every action is asked about, each of the whole Operation.",
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewRequest"),
+						},
+					},
+				},
+				Required: []string{"operation"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewRequest"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_OperationReviewStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "OperationReviewStatus is the answer. It can't say what an admission policy of the hub's own would.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"actions": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewAction"),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.OperationReviewAction"},
 	}
 }
 

@@ -167,6 +167,17 @@ func askOperation(ctx context.Context, k8sClient client.Client, op *v2alpha1.Ope
 // confirmForcedRestart asks whether to go on when KubeVela would refuse the restart but for its force, with KubeVela's
 // own reason, which names the steps that would run again.
 func confirmForcedRestart(ctx context.Context, k8sClient client.Client, op *v2alpha1.Operation, restart v2alpha1.OperationRequest, in *UserInput, assumeYes bool) (bool, error) {
+	yes := func(why string) bool {
+		return in.AskBool(why+"\nRestart it all the same?", &UserInputOptions{AssumeYes: assumeYes})
+	}
+	if said, answered, err := veloperation.Review(ctx, k8sClient, op, &restart); err != nil {
+		return false, err
+	} else if answered && len(said) == 1 {
+		if !said[0].Allowed {
+			return false, errors.New(said[0].Reason)
+		}
+		return !said[0].NeedsForce || yes(said[0].Reason), nil
+	}
 	try := func(force bool) error {
 		restart.Force = force
 		return veloperation.Ask(ctx, k8sClient, op.DeepCopy(), restart, client.DryRunAll)
@@ -178,7 +189,7 @@ func confirmForcedRestart(ctx context.Context, k8sClient client.Client, op *v2al
 	if why == nil {
 		return true, nil
 	}
-	return in.AskBool(why.Error()+"\nRestart it all the same?", &UserInputOptions{AssumeYes: assumeYes}), nil
+	return yes(why.Error()), nil
 }
 
 // NewOperationTerminateCommand creates the `vela operation terminate` command.

@@ -399,3 +399,43 @@ func (r *GrantOptions) Create(ctx context.Context, obj runtime.Object, _ rest.Va
 	}
 	return r.Find(ctx, ns, in, user)
 }
+
+// OperationReviews is create-only: the body names an Operation, the result is what whoever creates it may ask of it.
+type OperationReviews struct {
+	Answer func(ctx context.Context, ns string, o *views.OperationReview, user authenticationv1.UserInfo) (*views.OperationReview, error)
+}
+
+var (
+	_ rest.Creater              = &OperationReviews{} //nolint:misspell // the interface's name
+	_ rest.Scoper               = &OperationReviews{}
+	_ rest.SingularNameProvider = &OperationReviews{}
+)
+
+// New implements rest.Storage.
+func (r *OperationReviews) New() runtime.Object { return &views.OperationReview{} }
+
+// Destroy implements rest.Storage.
+func (r *OperationReviews) Destroy() {}
+
+// NamespaceScoped implements rest.Scoper.
+func (r *OperationReviews) NamespaceScoped() bool { return true }
+
+// GetSingularName implements rest.SingularNameProvider.
+func (r *OperationReviews) GetSingularName() string { return "operationreview" }
+
+// Create implements the interface. Nothing is stored, so dry run and a real create are the same.
+func (r *OperationReviews) Create(ctx context.Context, obj runtime.Object, _ rest.ValidateObjectFunc, _ *metav1.CreateOptions) (runtime.Object, error) {
+	ns, err := namespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in, ok := obj.(*views.OperationReview)
+	if !ok {
+		return nil, apierrors.NewBadRequest(fmt.Sprintf("not an OperationReview: %T", obj))
+	}
+	user, err := caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Answer(ctx, ns, in, user)
+}
