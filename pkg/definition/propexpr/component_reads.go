@@ -23,4 +23,7 @@ const (
 	// PlaceNamespace names a namespace, in the reader's cluster unless a cluster
 	// call precedes it: component.db.namespace("orders").
 	PlaceNamespace = "namespace"
+	// PlaceAll is every place the component is in, as a list of cluster, namespace, output and outputs:
+	// component.db.placements()[0].output.
+	PlaceAll = "placements"
 )

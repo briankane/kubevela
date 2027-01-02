@@ -1,6 +1,6 @@
 import "vela/test"
 
-// Loading components and resolving topology policies need the Application,
+// Loading components and placing them need the Application,
 // which a step test does not have, so both are mocked.
 _app: mocks: {
 	"vela/oam": {
@@ -10,10 +10,10 @@ _app: mocks: {
 		}
 		"#ApplyComponent": $returns: {}
 	}
-	"vela/multicluster": "#GetPlacementsFromTopologyPolicies": [
-		{$params: policies: ["topology-eu"], $returns: placements: [{cluster: "eu-1", namespace: "shop"}]},
-		{$params: policies: ["topology-multi"], $returns: placements: [{cluster: "eu-1", namespace: "shop"}, {cluster: "us-1", namespace: "shop-us"}]},
-		{$returns: placements: [{cluster: "local", namespace: ""}]},
+	"vela/multicluster": "#PlaceComponents": [
+		{$params: policies: ["topology-eu"], $returns: components: [{name: "web", placements: [{cluster: "eu-1", namespace: "shop"}]}]},
+		{$params: policies: ["topology-multi"], $returns: components: [{name: "web", placements: [{cluster: "eu-1", namespace: "shop"}, {cluster: "us-1", namespace: "shop-us"}]}]},
+		{$returns: components: [{name: "db", placements: [{cluster: "local", namespace: ""}]}]},
 	]
 }
 
@@ -23,7 +23,7 @@ _app: mocks: {
 	expect: {
 		phase: "succeeded"
 		calls: {
-			"vela/multicluster": "#GetPlacementsFromTopologyPolicies": [{$params: policies: ["topology-eu"]}]
+			"vela/multicluster": "#PlaceComponents": [{$params: {policies: ["topology-eu"], components: ["web"]}}]
 			"vela/oam": "#ApplyComponent": [{$params: {
 				cluster:   "eu-1"
 				namespace: "shop"
@@ -57,9 +57,9 @@ _app: mocks: {
 		phase: "succeeded"
 		calls: {
 			"vela/multicluster": {
-				"#GetPlacementsFromTopologyPolicies": [
-					{$params: policies: ["topology-eu"]},
-					{$params: policies: []},
+				"#PlaceComponents": [
+					{$params: {policies: ["topology-eu"], components: ["web"]}},
+					{$params: {policies: [], components: ["db"]}},
 				] @contains()
 			}
 			"vela/oam": {

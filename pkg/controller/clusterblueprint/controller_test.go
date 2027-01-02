@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -152,6 +154,9 @@ type env struct {
 	hub *Reconciler
 	// making are the planes that make the cluster, on the hub.
 	making map[string]bool
+	// claims are the volume claims on the cluster, which can't be read where away says why.
+	claims []corev1.PersistentVolumeClaim
+	away   error
 }
 
 // deployer looks at every plane each time, as if its time had come, until it is patient.
@@ -197,6 +202,13 @@ func start(t *testing.T) *env {
 		}
 	}
 	e.Client = interceptor.NewClient(admin, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			if claims, ok := l.(*corev1.PersistentVolumeClaimList); ok {
+				claims.Items = e.claims
+				return e.away
+			}
+			return c.List(ctx, l, opts...)
+		},
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			check(ctx, o)
 			return c.Create(ctx, o, opts...)
@@ -211,7 +223,7 @@ func start(t *testing.T) *env {
 		},
 	})
 	e.r = &Reconciler{Client: e.Client, Deliverer: deployer(e.Client)}
-	e.publish = &Publisher{Client: e.Client}
+	e.publish = &Publisher{Client: e.Client, Live: e.Client}
 	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: e.ns}})
 	e.define("cm", "configmaps", cmTemplate, cmHealth)
 	e.define("secret", "secrets", secretTemplate, "")
@@ -813,7 +825,7 @@ func TestPublishedWithItsPlane(t *testing.T) {
 	bp := e.blueprint("1.0.0", in("net", ""))
 	e.create(net, bp)
 	e.published()
-	pass := &Publisher{Client: &afterList{Client: e.Client, then: func() {
+	pass := &Publisher{Live: e.Client, Client: &afterList{Client: e.Client, then: func() {
 		e.republish(net, v1alpha1.AnnotationPlaneVersion, "1.1.0", func() { net.Spec.Components[0] = cm("cni", `{"data":{"a":"b"}}`) })
 		e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Description = "next" })
 	}}}
@@ -823,6 +835,93 @@ func TestPublishedWithItsPlane(t *testing.T) {
 	rev := &v1beta1.ClusterBlueprintRevision{}
 	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std-v1.1.0"}, rev))
 	require.Equal(t, "net-v1.1.0", rev.Spec.Blueprint.Planes[0].Ref.Revision)
+}
+
+// behind lists as a cache that is not up to date does.
+type behind struct {
+	client.Client
+	change func(client.ObjectList)
+}
+
+func (c *behind) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	err := c.Client.List(ctx, list, opts...)
+	c.change(list)
+	return err
+}
+
+// A published blueprint never changes, so it does not take an older version of a plane because a cache is behind.
+func TestPublishedFromCacheBehind(t *testing.T) {
+	for _, which := range []string{"revisions", "planes"} {
+		t.Run(which, func(t *testing.T) {
+			e := start(t)
+			net, bp := e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.blueprint("1.0.0", in("net", ""))
+			e.create(net, bp)
+			e.published()
+			require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(net), net))
+			old := net.DeepCopy()
+			e.republish(net, v1alpha1.AnnotationPlaneVersion, "1.1.0", func() { net.Spec.Components[0] = cm("cni", `{"data":{"a":"b"}}`) })
+			if which == "revisions" {
+				e.published()
+			}
+			e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Description = "next" })
+			cached := &behind{Client: e.Client, change: func(list client.ObjectList) {
+				switch l := list.(type) {
+				case *v1beta1.ClusterPlaneRevisionList:
+					l.Items = slices.DeleteFunc(l.Items, func(r v1beta1.ClusterPlaneRevision) bool {
+						return which == "revisions" && r.Namespace == e.ns && r.Name == "net-v1.1.0"
+					})
+				case *v1beta1.ClusterPlaneList:
+					for i := range l.Items {
+						if which == "planes" && l.Items[i].Namespace == e.ns {
+							l.Items[i] = *old
+						}
+					}
+				}
+			}}
+			_, err := (&Publisher{Client: cached, Live: e.Client}).Reconcile(context.Background(), everything)
+			require.True(t, err == nil || apierrors.IsConflict(err) || apierrors.IsNotFound(err), "%v", err)
+			e.published()
+			rev := &v1beta1.ClusterBlueprintRevision{}
+			require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std-v1.1.0"}, rev))
+			require.Equal(t, "net-v1.1.0", rev.Spec.Blueprint.Planes[0].Ref.Revision)
+		})
+	}
+}
+
+// A blueprint waits for a plane's version that is to be published, and not for one that can't be.
+func TestPublishedWithoutItsPlane(t *testing.T) {
+	for name, tc := range map[string]struct {
+		version string
+		change  func(p *v1beta1.ClusterPlane)
+		waits   bool
+	}{
+		"draft":         {"", func(p *v1beta1.ClusterPlane) { p.Spec.Description = "next" }, false},
+		"refused":       {"1.1.0", func(p *v1beta1.ClusterPlane) { p.Spec.Components = append(p.Spec.Components, cm("cni", `{}`)) }, false},
+		"not-a-version": {"next", func(p *v1beta1.ClusterPlane) {}, false},
+		"waiting": {"1.1.0", func(p *v1beta1.ClusterPlane) {
+			p.Spec.Sources = []v1beta1.ClusterPlaneSource{{Name: "x", Type: "not-there"}}
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := start(t)
+			net, bp := e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.blueprint("1.0.0", in("net", ""))
+			e.create(net, bp)
+			e.published()
+			e.republish(net, v1alpha1.AnnotationPlaneVersion, tc.version, func() { tc.change(net) })
+			e.republish(bp, v1alpha1.AnnotationBlueprintVersion, "1.1.0", func() { bp.Spec.Description = "next" })
+			e.published()
+			rev := &v1beta1.ClusterBlueprintRevision{}
+			err := e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std-v1.1.0"}, rev)
+			if !tc.waits {
+				require.NoError(t, err)
+				require.Equal(t, "net-v1.0.0", rev.Spec.Blueprint.Planes[0].Ref.Revision)
+				return
+			}
+			require.True(t, apierrors.IsNotFound(err), "%v", err)
+			require.NoError(t, e.Get(context.Background(), client.ObjectKeyFromObject(bp), bp))
+			require.Contains(t, meta.FindStatusCondition(bp.Status.Conditions, "Published").Message, "version 1.1.0 of ClusterPlane net is not published yet")
+		})
+	}
 }
 
 // A revision that turns up between the read and the create is the latest one, and is read again.
@@ -1039,7 +1138,7 @@ type betweenReads struct {
 func (c *betweenReads) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	if _, ok := list.(*v1beta1.ClusterPlaneList); ok && !c.done {
 		c.done = true
-		_, _ = (&Publisher{Client: planesAlone{c.Client}}).Reconcile(ctx, everything)
+		_, _ = (&Publisher{Client: planesAlone{c.Client}, Live: c.Client}).Reconcile(ctx, everything)
 	}
 	return c.Client.List(ctx, list, opts...)
 }
@@ -1058,7 +1157,7 @@ func (c planesAlone) List(ctx context.Context, list client.ObjectList, opts ...c
 func TestPublishedBesideAnotherPublisher(t *testing.T) {
 	e := start(t)
 	e.create(e.plane("net", "1.0.0", "", cm("cni", `{}`)), e.blueprint("1.0.0", in("net", "")))
-	e.publish = &Publisher{Client: &betweenReads{Client: e.Client}}
+	e.publish = &Publisher{Client: &betweenReads{Client: e.Client}, Live: e.Client}
 	e.published()
 	require.NoError(t, e.Get(context.Background(), client.ObjectKey{Namespace: e.ns, Name: "std-v1.0.0"}, &v1beta1.ClusterBlueprintRevision{}))
 }

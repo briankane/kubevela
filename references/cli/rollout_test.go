@@ -754,7 +754,7 @@ func TestAPreviewSaysWhatIsLost(t *testing.T) {
 	r := &fleetRun{UI: NewUI(util.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}), ns: "vela-system"}
 	var out bytes.Buffer
 	require.NoError(t, r.showPreview(&out, &fleet.Preview{Targets: []v1beta1.ClusterRolloutTarget{{Name: "gpu", Revision: "gpu-v2.0.0"}, {Name: "llm", Revision: "llm-v1.0.0"}},
-		Changes: []fleet.Change{{Name: "eu", Kind: fleet.PoolKind, Blueprint: "gpu", Clusters: 2, From: "1.0.0", What: fleet.Replaces, Why: "the region changes"},
+		Changes: []fleet.Change{{Name: "eu", Kind: fleet.PoolKind, Blueprint: "gpu", Clusters: 2, From: "1.0.0", What: fleet.Replaces, Why: "the region changes", DeletesData: true},
 			{Name: "us", Blueprint: "llm", Clusters: 1, What: fleet.Waits, Why: "net is not ready"}},
 		Breaks: []fleet.Break{{Cluster: "web", Blueprint: "site", Requires: "gpu", Version: ">=1.0.0 <2.0.0"}}, Losses: []fleet.Loss{{Namespace: "shop", Name: "cart", Planes: []string{"serve"}, Clusters: []string{"eu-1"}}},
 		LossesUnknown: true}))
@@ -764,6 +764,25 @@ func TestAPreviewSaysWhatIsLost(t *testing.T) {
 	}
 	require.Contains(t, r.ErrOut.(*bytes.Buffer).String(), "are not shown")
 	require.Empty(t, r.Out.(*bytes.Buffer).String())
+}
+
+func TestAPreviewSaysWhichClustersStayForTheirData(t *testing.T) {
+	r := &fleetRun{UI: NewUI(util.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}), ns: "vela-system"}
+	shown := func(does fleet.Preview) string {
+		var out bytes.Buffer
+		require.NoError(t, r.showPreview(&out, &does))
+		return squeeze(out.String())
+	}
+	eu, us := fleet.Change{Name: "eu", Kind: fleet.PoolKind, Clusters: 2, What: fleet.Replaces}, fleet.Change{Name: "us", Kind: fleet.PoolKind, Clusters: 1, What: fleet.Replaces, DeletesData: true}
+	data := []fleet.ClusterData{{Cluster: "eu-1", Claims: []string{"shop/pg-1", "shop/pg-2"}}, {Cluster: "eu-2", Unknown: "no answer"}}
+
+	kept := shown(fleet.Preview{Changes: []fleet.Change{eu}, Data: data})
+	for _, says := range []string{"eu-1|shop/pg-1, shop/pg-2", "eu-2|can't tell: no answer", "Those with data on them stay until it is moved or deleted."} {
+		require.Contains(t, kept, says)
+	}
+	require.NotContains(t, kept, "lost")
+	require.Contains(t, shown(fleet.Preview{Changes: []fleet.Change{eu, us}, Data: data}), "Data on those whose pool deletes it will be lost.")
+	require.NotContains(t, strings.ToLower(shown(fleet.Preview{Changes: []fleet.Change{eu}})), "data", "there is none")
 }
 
 func TestManyClustersFitTheScreen(t *testing.T) {

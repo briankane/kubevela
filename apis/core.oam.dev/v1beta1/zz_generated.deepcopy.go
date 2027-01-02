@@ -1311,6 +1311,11 @@ func (in *ClusterPoolSpec) DeepCopyInto(out *ClusterPoolSpec) {
 		*out = new(v1.Duration)
 		**out = **in
 	}
+	if in.MaxHeldReplicas != nil {
+		in, out := &in.MaxHeldReplicas, &out.MaxHeldReplicas
+		*out = new(int32)
+		**out = **in
+	}
 	if in.UpdateStrategy != nil {
 		in, out := &in.UpdateStrategy, &out.UpdateStrategy
 		*out = new(ClusterPoolUpdateStrategy)
@@ -3556,6 +3561,10 @@ func (in *SpokeClusterStatus) DeepCopyInto(out *SpokeClusterStatus) {
 	}
 	if in.LastProbeTime != nil {
 		in, out := &in.LastProbeTime, &out.LastProbeTime
+		*out = (*in).DeepCopy()
+	}
+	if in.UnansweredSince != nil {
+		in, out := &in.UnansweredSince, &out.UnansweredSince
 		*out = (*in).DeepCopy()
 	}
 	if in.Cloud != nil {

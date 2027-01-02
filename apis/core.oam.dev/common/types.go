@@ -255,6 +255,9 @@ type ComponentDependency struct {
 	// Namespace is the namespace an expression reads the component in, when it names one.
 	// +optional
 	Namespace string `json:"namespace,omitempty"`
+	// EveryPlace is that an expression reads the component in every place it is in.
+	// +optional
+	EveryPlace bool `json:"everyPlace,omitempty"`
 }
 
 // ApplicationSourceStatus records source resolution status.
@@ -507,6 +510,19 @@ type AppStatus struct {
 	// +optional
 	Dependencies []ComponentDependency `json:"dependencies,omitempty"`
 
+	// Placements are the clusters of each component that a topology policy counts the clusters of, or finds by itself.
+	// +optional
+	Placements []ComponentPlacement `json:"placements,omitempty"`
+
+	// Topologies are where the topology policies that find clusters by themselves came to when a step last deployed by them.
+	// The Application is placed again once they come to others.
+	// +optional
+	Topologies []TopologyPlaces `json:"topologies,omitempty"`
+
+	// ReadPlaces are the places of each component that another reads in every place: those where it has been healthy.
+	// +optional
+	ReadPlaces []ComponentPlaces `json:"readPlaces,omitempty"`
+
 	// OperationStatus is what Operations recorded about the Application and its components with a
 	// write-status step, such as when each was last backed up. The Application controller never writes it.
 	// +optional
@@ -553,6 +569,59 @@ type LeavingComponent struct {
 	// Message is what it waits for.
 	// +optional
 	Message string `json:"message,omitempty"`
+}
+
+// ComponentPlaces are places of a component.
+type ComponentPlaces struct {
+	Component string `json:"component"`
+	// +optional
+	Places []ComponentPlace `json:"places,omitempty"`
+}
+
+// ComponentPlace is a cluster, the hub being "local", and a namespace in it.
+type ComponentPlace struct {
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace"`
+}
+
+// TopologyPlaces is where a topology policy comes to.
+type TopologyPlaces struct {
+	// Name is the policy's.
+	Name string `json:"name"`
+	// Places are clusters, or <cluster>/<namespace> where the policy finds the namespace as well.
+	// +optional
+	Places []string `json:"places,omitempty"`
+}
+
+// ComponentPlacement is where a topology policy last had a component go.
+type ComponentPlacement struct {
+	Component string `json:"component"`
+	// Topology is the name of the policy.
+	Topology string `json:"topology"`
+	// Clusters are those the component goes to, the hub being "local".
+	// +optional
+	Clusters []string `json:"clusters,omitempty"`
+	// MinClusters is how many clusters the component needs.
+	// +optional
+	MinClusters int `json:"minClusters,omitempty"`
+	// Suitable are all the clusters it could go to, where maxClusters has it on fewer.
+	// +optional
+	Suitable []string `json:"suitable,omitempty"`
+	// Staying are those of Clusters that lost a label the component asks for. It stays until it is allowed to move.
+	// +optional
+	Staying []string `json:"staying,omitempty"`
+	// Leaving are the clusters it was on and that still have something of it.
+	// +optional
+	Leaving []string `json:"leaving,omitempty"`
+	// LeavingSince is when each of Leaving came to be there. One that is not here may yet turn out to stay.
+	// +optional
+	LeavingSince map[string]metav1.Time `json:"leavingSince,omitempty"`
+	// WithoutData are those of Clusters that had no data beside the component when they were last looked at.
+	// +optional
+	WithoutData []string `json:"withoutData,omitempty"`
+	// Selection is a hash of what the topology asked of clusters, which tells a changed topology from a changed cluster.
+	// +optional
+	Selection string `json:"selection,omitempty"`
 }
 
 // ApplicationOperationStatus is what Operations recorded about a component, or the Application as a whole, in a cluster.

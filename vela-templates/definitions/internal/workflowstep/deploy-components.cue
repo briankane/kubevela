@@ -47,11 +47,14 @@ template: {
 			// nested in another, which the evaluator handles far faster at scale.
 			for name, x in _byName if x.loaded != _|_ && x.requests != _|_ for _, entry in x.requests {
 				"\(name)": {
-					placements: multicluster.#GetPlacementsFromTopologyPolicies & {
-						$params: policies: entry.policies
+					places: multicluster.#PlaceComponents & {
+						$params: {
+							policies: entry.policies
+							components: [name]
+						}
 					}
 					apply: {
-						for p in placements.$returns.placements {
+						for c in places.$returns.components for p in c.placements {
 							"\(p.cluster)-\(p.namespace)": oam.#ApplyComponent & {
 								$params: {
 									value:     x.loaded

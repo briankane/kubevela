@@ -236,6 +236,12 @@ func printAppStatus(_ context.Context, c client.Client, ioStreams cmdutil.IOStre
 	if ready := readyConditionText(app); ready != "" {
 		table.AddRow("  Ready:", cmdutil.SanitizeTerminalLine(ready))
 	}
+	if few := policy.BelowMinimum(app.Status.Placements); few != "" {
+		table.AddRow("  Too few:", cmdutil.SanitizeTerminalLine(few))
+	}
+	if staying := policy.Staying(app.Status.Placements); staying != "" {
+		table.AddRow("  Held in place:", cmdutil.SanitizeTerminalLine(staying))
+	}
 	if lost := app.Status.GetCondition("AccessWithdrawn"); lost.Status == corev1.ConditionTrue {
 		table.AddRow("  Access:", cmdutil.SanitizeTerminalLine(lost.Message))
 	}

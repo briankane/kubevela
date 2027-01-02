@@ -26,6 +26,7 @@ import (
 
 	"github.com/oam-dev/cluster-gateway/pkg/generated/clientset/versioned"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -137,6 +138,20 @@ func providerFailureCause(err error) (reason, message string, ok bool) {
 		message = st.Message
 	}
 	return reason, message, true
+}
+
+// unansweredSince is since when sc has not answered, a probe at now having failed with err, or nil where it has.
+func unansweredSince(sc *v1beta1.SpokeCluster, now metav1.Time, err error) *metav1.Time {
+	if _, _, refused := providerFailureCause(err); refused {
+		return nil
+	}
+	if !errors.Is(err, context.DeadlineExceeded) && !isGatewayServerError(err) && !isConnectionRefused(err) && !isNoSuchHost(err) {
+		return nil
+	}
+	if sc.Status.UnansweredSince != nil {
+		return sc.Status.UnansweredSince
+	}
+	return &now
 }
 
 // describeProbeFailure renders a probe error for status.conditions.

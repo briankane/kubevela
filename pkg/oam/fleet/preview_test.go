@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -101,6 +102,26 @@ func TestWhatARolloutWouldDo(t *testing.T) {
 		rows(replaces, err), "only a pool can replace one")
 	require.Equal(t, 3, replaces.Moves(Replaces, Updates))
 
+	placed := func(sc *v1beta1.SpokeCluster) {
+		in("llm")(sc)
+		sc.Annotations = map[string]string{v1beta1.AnnotationPoolMemberPlaced: "2026-12-27T00:00:00Z"}
+	}
+	claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "pg-1"}, Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound}}
+	for _, deletes := range []bool{false, true} {
+		llm := pool("llm", v1beta1.PoolRollingUpdate)
+		llm.Spec.DeleteData = deletes
+		got, err := preview(t, hub(nil, nodes("1.0.0"), nodes("2.0.0"), version("gpu", "1.0.0", nil, planeAt("nodes", "1.0.0")), version("gpu", "3.0.0", nil, planeAt("nodes", "2.0.0")),
+			llm, made("llm-1", "gpu-v1.0.0", placed), claim), v1beta1.ClusterRolloutTarget{Name: "gpu"})
+		require.NoError(t, err)
+		require.Equal(t, Replaces, got.Changes[0].What)
+		require.Equal(t, deletes, got.Changes[0].DeletesData)
+		if deletes {
+			require.Empty(t, got.Data)
+		} else {
+			require.Equal(t, []ClusterData{{Cluster: "llm-1", Claims: []string{"shop/pg-1"}}}, got.Data, "it stays until its data is gone")
+		}
+	}
+
 	newest, err := preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "gpu"})
 	require.NoError(t, err)
 	require.Equal(t, []v1beta1.ClusterRolloutTarget{{Name: "gpu", Revision: "gpu-v4.0.0"}}, newest.Targets, "it says which version was looked at")
@@ -167,6 +188,51 @@ func TestARolloutThatBreaksWhatAnotherRequires(t *testing.T) {
 	got, err = preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "data", Revision: "data-v1.1.0"})
 	require.NoError(t, err)
 	require.Empty(t, got.Breaks)
+}
+
+func TestARolloutOfWhatRequiresAnotherCluster(t *testing.T) {
+	needs := []v1beta1.ClusterBlueprintRequirement{{Name: "db", Blueprint: "data", Version: ">=2.0.0", Use: v1beta1.RequireOne}}
+	for name, tc := range map[string]struct {
+		change func(data *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout)
+		what   Outcome
+		why    string
+	}{
+		"one that does":           {what: Updates},
+		"one that isn't healthy":  {change: func(sc *v1beta1.SpokeCluster, _ *v1beta1.ClusterRollout) { sc.Status.Health = nil }, what: Waits, why: "data-eu is not healthy"},
+		"one that is being moved": {change: inRollout, what: Waits, why: "data-eu is in rollout data-2"},
+		"one that was moved": {change: func(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+			inRollout(sc, ro)
+			ro.Status.Phase = v1beta1.RolloutSucceeded
+		}, what: Updates},
+		"one whose rollout is being deleted": {change: func(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+			inRollout(sc, ro)
+			ro.DeletionTimestamp, ro.Finalizers = ptr.To(metav1.Now()), []string{"test/stays"}
+		}, what: Updates},
+		"one whose rollout is gone, with another of its name": {change: func(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+			inRollout(sc, ro)
+			ro.UID = "another"
+		}, what: Updates},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := cluster("data-eu", "data", "data-v2.0.0")
+			data.Status.Connection = v1beta1.ConnectionStateConnected
+			data.Status.Health = &v1beta1.SpokeClusterHealth{Status: v1beta1.SpokeHealthy}
+			ro := rollout("data-2", nil)
+			if tc.change != nil {
+				tc.change(data, ro)
+			}
+			cli := hub(nil, data, ro, cluster("web-eu", "web", "web-v1.0.0"), version("data", "2.0.0", nil), version("web", "1.0.0", nil), version("web", "2.0.0", needs))
+			got, err := preview(t, cli, v1beta1.ClusterRolloutTarget{Name: "web"})
+			require.NoError(t, err)
+			require.Len(t, got.Changes, 1)
+			require.Equal(t, tc.what, got.Changes[0].What, got.Changes[0].Why)
+			require.Contains(t, got.Changes[0].Why, tc.why)
+		})
+	}
+}
+
+func inRollout(sc *v1beta1.SpokeCluster, ro *v1beta1.ClusterRollout) {
+	sc.Status.Rollout = &v1beta1.SpokeClusterRollout{Name: ro.Name, UID: ro.UID}
 }
 
 func TestWhichRolloutsOneWouldWaitFor(t *testing.T) {

@@ -97,10 +97,14 @@ func (r *Reconciler) takeDown(ctx context.Context, sc *v1beta1.SpokeCluster) (bo
 func (r *Reconciler) wanted(ctx context.Context, sc *v1beta1.SpokeCluster, fleet clusterrequires.Fleet) (string, error) {
 	if !clusterrequires.IsShared(sc) {
 		if why := r.inUse(sc, fleet, "", ""); why != "" || !sc.TakesDown() || sc.Annotations[v1beta1.AnnotationPoolMemberDrained] != "" {
-			// A pool has had Applications leave its member, or has waited for them long enough.
+			// A pool has had Applications leave its member, or has waited for them long enough, and has looked for data.
 			return why, nil
 		}
-		return r.occupied(ctx, sc)
+		why, err := r.occupied(ctx, sc)
+		if why != "" || err != nil {
+			return why, err
+		}
+		return r.holdsData(ctx, sc), nil
 	}
 	// A pool may have named it a moment ago.
 	fleet, err := clusterrequires.Load(ctx, r.uncached(), sc.Namespace)

@@ -55,9 +55,15 @@ oam: {
 		...
 	}
 }
-multicluster: #GetPlacementsFromTopologyPolicies: {
-	$params: policies: [...string]
-	$returns: placements: [for p in $params.policies {cluster: p, namespace: "ns-\(p)"}]
+multicluster: #PlaceComponents: {
+	$params: {
+		policies: [...string]
+		components: [...string]
+	}
+	$returns: components: [for c in $params.components {
+		name: c
+		placements: [for p in $params.policies {cluster: p, namespace: "ns-\(p)"}]
+	}]
 	...
 }
 builtin: #Fail: {

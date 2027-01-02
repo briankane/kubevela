@@ -28,6 +28,7 @@ import (
 
 	clustercommon "github.com/oam-dev/cluster-gateway/pkg/common"
 
+	apicommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
@@ -35,7 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
-func TestWithPlanes(t *testing.T) {
+func TestAComponentGoesWhereItsPlanesAre(t *testing.T) {
 	multicluster.ClusterGatewaySecretNamespace = types.DefaultKubeVelaNS
 	cluster := func(name string) *corev1.Secret {
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: types.DefaultKubeVelaNS,
@@ -59,12 +60,13 @@ func TestWithPlanes(t *testing.T) {
 	}{
 		"by labels, those without it are left out": {topologies: []string{`{"clusterLabelSelector":{"region":"eu"}}`}, needs: needs, want: []string{"llm", "sick"}},
 		"nothing needed":           {topologies: []string{`{"clusterLabelSelector":{"region":"eu"}}`}, want: []string{"llm", "plain", "sick", "web"}},
-		"none left":                {topologies: []string{`{"clusterLabelSelector":{"is":"web"}}`}, needs: needs, err: "llm-service needs the plane serving, which no cluster the topology picks has"},
+		"none left":                {topologies: []string{`{"clusterLabelSelector":{"is":"web"}}`}, needs: needs, err: "llm-service needs the plane serving, which no cluster the topology picks for component llm has"},
 		"none left, which is fine": {topologies: []string{`{"clusterLabelSelector":{"is":"web"},"allowEmpty":true}`}, needs: needs, want: []string{}},
 		"named":                    {topologies: []string{`{"clusters":["llm"]}`}, needs: needs, want: []string{"llm"}},
 		"named, without it":        {topologies: []string{`{"clusters":["llm","web"]}`}, needs: needs, err: "llm-service needs the plane serving, which cluster web doesn't have", admitted: "cluster web doesn't have"},
-		"named by one topology, picked by another": {topologies: []string{`{"clusterLabelSelector":{"region":"eu"}}`, `{"clusters":["web"]}`}, needs: needs, err: "which cluster web doesn't have", admitted: "cluster web doesn't have"},
-		"the hub": {needs: needs, err: "which cluster local doesn't have", admitted: "cluster local doesn't have"},
+		"named by one topology, picked by another":  {topologies: []string{`{"clusterLabelSelector":{"region":"eu"}}`, `{"clusters":["web"]}`}, needs: needs, err: "which cluster web doesn't have", admitted: "cluster web doesn't have"},
+		"narrowed by its own labels":                {topologies: []string{`{"clusterLabelSelector":{"region":"eu"},"components":[{"name":"llm","clusterLabelSelector":{"is":"llm"}}]}`}, needs: needs, want: []string{"llm"}},
+		"the hub":                                   {needs: needs, err: "which cluster local doesn't have", admitted: "cluster local doesn't have"},
 		"the hub, named by a topology of namespace": {topologies: []string{`{"namespace":"x"}`}, needs: needs, err: "which cluster local doesn't have", admitted: "cluster local doesn't have"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -73,10 +75,9 @@ func TestWithPlanes(t *testing.T) {
 			for _, p := range tc.topologies {
 				policies = append(policies, v1beta1.AppPolicy{Name: "t", Type: "topology", Properties: &runtime.RawExtension{Raw: []byte(p)}})
 			}
-			all, err := GetPlacementsFromTopologyPolicies(ctx, cli, "shop", policies, true)
-			require.NoError(t, err)
-			got, err := WithPlanes(ctx, cli, "shop", policies, all, tc.needs)
-			admitted := NamedWithoutPlanes(ctx, cli, "shop", policies, tc.needs)
+			got, err := PlaceComponents(ctx, cli, "shop", true, Step{Policies: policies,
+				Components: []apicommon.ApplicationComponent{{Name: "llm"}}, Needs: map[string][]planeneeds.Need{"llm": tc.needs}})
+			admitted := NamedWithoutPlanes(ctx, cli, "shop", policies, "llm", tc.needs)
 			if tc.admitted == "" {
 				require.NoError(t, admitted)
 			} else {
@@ -88,7 +89,7 @@ func TestWithPlanes(t *testing.T) {
 			}
 			require.NoError(t, err)
 			names := []string{}
-			for _, p := range got {
+			for _, p := range got.At["llm"] {
 				names = append(names, p.Cluster)
 			}
 			require.ElementsMatch(t, tc.want, names)

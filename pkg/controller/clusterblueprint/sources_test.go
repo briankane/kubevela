@@ -26,6 +26,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -303,6 +305,59 @@ func TestSourceSensitive(t *testing.T) {
 	require.NotContains(t, string(said), "hunter2")
 }
 
+// An output shows nothing that was read of a sensitive field, however it was read.
+func TestSourceSensitiveRoundabout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		web  string
+		more func(s *v1beta1.ClusterPlaneSpec)
+		want string
+	}{
+		"a-parameter-in-it":    {web: "$(string($(parameter.of)))"},
+		"a-parameter-is-it":    {web: "$($(parameter.of))"},
+		"a-parameter-names-it": {web: "$(component['$(parameter.name)'].output.data.t)"},
+		"through-a-component":  {web: "$(component.first.output.data.t)"},
+		"through-two":          {web: "$(string(component.second.output.data.t))"},
+		"by-an-input": {web: "y", more: func(s *v1beta1.ClusterPlaneSpec) {
+			s.Components[1].Outputs = wfv1alpha1.StepOutputs{{Name: "t", ValueFrom: "output.data.t"}}
+			s.Components[0].Inputs = wfv1alpha1.StepInputs{{From: "t", ParameterKey: "data.x"}}
+		}},
+		"of-a-component-without-it": {web: "$(component.plain.output.data.t)", want: "one.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := start(t)
+			e.facts(map[string]string{"host": "one.example", "token": "hunter2hunter2"})
+			p, bp := e.reader(func(p *v1beta1.ClusterPlane) {
+				p.Spec.Parameter = "of: *\"source.registry.token\" | string\nname: *\"first\" | string"
+				p.Spec.Components = []common.ApplicationComponent{
+					cm("web", `{"data":{"x":"`+tc.web+`"}}`),
+					cm("first", `{"data":{"t":"$(source.registry.token)"}}`),
+					cm("second", `{"data":{"t":"$(component.first.output.data.t)"}}`),
+					cm("plain", `{"data":{"t":"$(source.registry.data.host)"}}`)}
+				p.Spec.Outputs = []v1beta1.ClusterPlaneOutput{{Name: "x", ValueFrom: v1beta1.ClusterPlaneOutputFrom{Component: "web", FieldPath: "data.x"}}}
+				if tc.more != nil {
+					tc.more(&p.Spec)
+				}
+			})
+			e.create(p, bp)
+			e.follow("")
+			e.pass()
+			e.pass()
+			require.NotNil(t, e.cm("web"), e.spoke().Status.Planes)
+			st := e.spoke().Status.Planes[0]
+			if tc.want != "" {
+				require.Equal(t, map[string]string{"x": tc.want}, st.Outputs, st.Message)
+				return
+			}
+			require.Equal(t, "hunter2hunter2", e.cm("web").Data["x"])
+			require.Empty(t, st.Outputs)
+			require.Contains(t, st.Message, "output x: it would show a sensitive value")
+			said, err := json.Marshal(e.spoke())
+			require.NoError(t, err)
+			require.NotContains(t, string(said), "hunter2")
+		})
+	}
+}
+
 // Shared infrastructure reads sources as a cluster does.
 func TestSourceOfSharedInfrastructure(t *testing.T) {
 	e := start(t).onHub()
@@ -329,16 +384,27 @@ func TestSourcesProblem(t *testing.T) {
 		components []common.ApplicationComponent
 		want       string
 	}{
-		"fine":        {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one.data.a)"), ""},
-		"shell":       {nil, read("$(source ./env.sh)"), ""},
-		"not there":   {[]v1beta1.ClusterPlaneSource{one}, read("$(source.two.data.a)"), "the plane has no source two"},
-		"no sources":  {nil, read("$(source.two.data.a)"), "the plane has no source two"},
-		"whole":       {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one)"), "$(source.<name>.<field>)"},
-		"brackets":    {[]v1beta1.ClusterPlaneSource{one}, read("$(source['one'].a)"), "can't be read"},
-		"CEL":         {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one.a + 'b')"), "can't be read"},
-		"twice":       {[]v1beta1.ClusterPlaneSource{one, one}, read("x"), "declared twice"},
-		"reads none":  {[]v1beta1.ClusterPlaneSource{from("a", `{"name":"$(source.b.x)"}`)}, read("x"), "source a depends on b, which is not there"},
-		"reads round": {[]v1beta1.ClusterPlaneSource{from("a", `{"name":"$(source.b.x)"}`), from("b", `{"name":"$(source.a.x)"}`)}, read("x"), "depends on itself"},
+		"fine":         {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one.data.a)"), ""},
+		"shell":        {nil, read("$(source ./env.sh)"), ""},
+		"not there":    {[]v1beta1.ClusterPlaneSource{one}, read("$(source.two.data.a)"), "the plane has no source two"},
+		"no sources":   {nil, read("$(source.two.data.a)"), "the plane has no source two"},
+		"whole":        {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one)"), "$(source.<name>.<field>)"},
+		"brackets":     {[]v1beta1.ClusterPlaneSource{one}, read("$(source['one'].a)"), "can't be read"},
+		"CEL":          {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one.a + 'b')"), "can't be read"},
+		"in a call":    {[]v1beta1.ClusterPlaneSource{one}, read("$(string(source.one.a))"), "$(string(source.one.a)) can't be read: write $(source.<name>.<field>)"},
+		"guarded":      {[]v1beta1.ClusterPlaneSource{one}, read("$(has(source.one.a) ? 'y' : 'n')"), "can't be read"},
+		"in a list":    {[]v1beta1.ClusterPlaneSource{one}, read("$([source.one][0].a)"), "can't be read"},
+		"all of them":  {[]v1beta1.ClusterPlaneSource{one}, read("$({'a': source}.a)"), "can't be read"},
+		"by another":   {[]v1beta1.ClusterPlaneSource{one, from("two", `{"name":"$(string(source.one.a))"}`)}, read("x"), "can't be read"},
+		"beside one":   {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one.a) $(string(source.one.a))"), "$(string(source.one.a)) can't be read"},
+		"on two lines": {[]v1beta1.ClusterPlaneSource{one}, read(`$(source\n.one.a)`), "can't be read"},
+		"text":         {nil, read("$(string(source.one.a))"), ""},
+		"a file":       {[]v1beta1.ClusterPlaneSource{one}, read("$(cat source.txt)"), ""},
+		"escaped":      {[]v1beta1.ClusterPlaneSource{one}, read("$$(string(source.one.a))"), ""},
+		"a hyphen":     {[]v1beta1.ClusterPlaneSource{one}, read("$(source.one.with-hyphen)"), ""},
+		"twice":        {[]v1beta1.ClusterPlaneSource{one, one}, read("x"), "declared twice"},
+		"reads none":   {[]v1beta1.ClusterPlaneSource{from("a", `{"name":"$(source.b.x)"}`)}, read("x"), "source a depends on b, which is not there"},
+		"reads round":  {[]v1beta1.ClusterPlaneSource{from("a", `{"name":"$(source.b.x)"}`), from("b", `{"name":"$(source.a.x)"}`)}, read("x"), "depends on itself"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := sourcesProblem(v1beta1.ClusterPlaneSpec{Sources: tc.sources, Components: tc.components})
@@ -349,4 +415,52 @@ func TestSourcesProblem(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func TestSensitiveComponents(t *testing.T) {
+	masks := map[string]map[string]struct{}{"one": {"token": {}, "members.key": {}}}
+	for name, tc := range map[string]struct {
+		reads string
+		want  bool
+	}{
+		"the field":            {"source.one.token", true},
+		"in brackets":          {"source['one']['token']", true},
+		"under it":             {"source.one.token.part", true},
+		"beside it":            {"source.one.tokens", false},
+		"in a list":            {"source.one.members[0].key", true},
+		"beside it in a list":  {"source.one.members[0].name", false},
+		"one of a list":        {"source.one.members[0]", true},
+		"the list":             {"source.one.members", true},
+		"all of the source":    {"source.one", true},
+		"every source":         {"source", true},
+		"a field worked out":   {"source.one[context.name]", true},
+		"another source":       {"source.two.token", false},
+		"a source worked out":  {"source[context.name].token", true},
+		"every component":      {"component", true},
+		"what doesn't compile": {"nothing(source.two.token)", true},
+		"what doesn't parse":   {"source.one.name", true},
+		"nothing of a source":  {"context.name", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			at := `{"x":"$(` + tc.reads + `)"}`
+			if name == "what doesn't parse" {
+				at = `{"x":"$(` + tc.reads + `"}`
+			}
+			got := sensitiveComponents([]common.ApplicationComponent{cm("web", at)}, masks)
+			require.Equal(t, tc.want, got["web"])
+			require.Empty(t, sensitiveComponents([]common.ApplicationComponent{cm("web", at)}, nil))
+		})
+	}
+
+	trait := cm("web", `{}`)
+	trait.Traits = []common.ApplicationTrait{{Type: "x", Properties: raw(`{"x":"$(source.one.token)"}`)}}
+	require.True(t, sensitiveComponents([]common.ApplicationComponent{trait}, masks)["web"])
+
+	// A step's output may be anything the step read.
+	step := cm("web", `{}`)
+	step.Inputs = wfv1alpha1.StepInputs{{From: "t", ParameterKey: "x"}}
+	require.True(t, sensitiveComponents([]common.ApplicationComponent{step}, masks)["web"])
+	gives := cm("plain", `{}`)
+	gives.Outputs = wfv1alpha1.StepOutputs{{Name: "t", ValueFrom: "output.data.t"}}
+	require.False(t, sensitiveComponents([]common.ApplicationComponent{step, gives}, masks)["web"])
 }

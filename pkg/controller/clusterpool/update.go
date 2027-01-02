@@ -114,8 +114,8 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 	if err != nil {
 		return update{add: max(short, 0)}, err
 	}
-	// One that has its replacement goes before one that waits for it.
-	var replaced, up, down []*member
+	// One that has its replacement goes before one that waits for it, unless data keeps it.
+	var replaced, kept, up, down []*member
 	var says []string
 	available, current := 0, 0
 	for _, m := range staying {
@@ -131,7 +131,11 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 				says = append(says, m.name+": "+why)
 			}
 		case is && slices.ContainsFunc(staying, func(o *member) bool { return o.spoke.Annotations[v1beta1.AnnotationPoolMemberReplaces] == m.name }):
-			replaced = append(replaced, m)
+			if len(r.kept(ctx, pool, m.spoke)) > 0 {
+				kept = append(kept, m)
+			} else {
+				replaced = append(replaced, m)
+			}
 		case is:
 			up = append(up, m)
 		default:
@@ -141,7 +145,7 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 			available++
 		}
 	}
-	old := len(replaced) + len(up)
+	old := len(replaced) + len(kept) + len(up)
 	if old+len(down) == 0 {
 		// The last of them are on their way out.
 		return update{add: min(short, max(size+surge-len(members), 0))}, nil
@@ -152,11 +156,11 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 	for _, from := range []struct {
 		members []*member
 		most    int
-	}{{down, len(staying) - floor - notYet}, {replaced, available - floor}, {up, available - floor - len(replaced)}} {
+	}{{down, len(staying) - floor - notYet}, {append(replaced, kept...), available - floor}, {up, available - floor - len(replaced)}} {
 		if from.most <= 0 {
 			continue
 		}
-		picked, held, err := r.pick(ctx, pool, from.members, min(from.most, len(from.members)), false)
+		picked, held, err := r.pick(ctx, pool, from.members, len(stay(members)), min(from.most, len(from.members)), false)
 		if err != nil {
 			return update{says: says}, err
 		}
@@ -172,6 +176,9 @@ func (r *Reconciler) replace(ctx context.Context, pool *v1beta1.ClusterPool, mem
 	}
 	return update{add: max(min(size-current, size+surge-len(members)), 0), says: says}, nil
 }
+
+// projectsFollow is how long projects have to take in a cluster that was opened to Applications.
+const projectsFollow = 15 * time.Second
 
 // available says whether m may take the place of another: it is ready, and the Applications that select it have been healthy
 // on it.
@@ -197,7 +204,10 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 	var waits []string
 	for i := range apps.Items {
 		app := &apps.Items[i]
-		if app.DeletionTimestamp != nil || !placeagain.Selects(app, record.Labels) {
+		if app.DeletionTimestamp != nil || !placeagain.Selects(ctx, r.Client, app, record) {
+			if app.DeletionTimestamp == nil && placeagain.AsksProject(app) && time.Since(opened) < projectsFollow {
+				waits = append(waits, "Application "+app.Namespace+"/"+app.Name+" may be scheduled yet, once its project has the cluster")
+			}
 			continue
 		}
 		if why := healthyOn(app, m.name, opened); why != "" {
@@ -208,7 +218,7 @@ func (r *Reconciler) available(ctx context.Context, m *member) (bool, string, er
 		slices.Sort(waits)
 		// A run from the second in which m was opened may not have found it.
 		return false, strings.Join(waits, ", "), placeagain.Run(ctx, r.Client, opened, func(app *v1beta1.Application) bool {
-			return placeagain.Selects(app, record.Labels) && !on(app, m.name)
+			return placeagain.Selects(ctx, r.Client, app, record) && !on(app, m.name)
 		})
 	}
 	_, err = r.stamp(ctx, m, annotationAvailable)

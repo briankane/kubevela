@@ -166,7 +166,7 @@ func NewVirtualClusterFromManagedCluster(managedCluster *clusterv1.ManagedCluste
 }
 
 // GetVirtualCluster returns virtual cluster with given clusterName
-func GetVirtualCluster(ctx context.Context, c client.Client, clusterName string) (vc *VirtualCluster, err error) {
+func GetVirtualCluster(ctx context.Context, c client.Reader, clusterName string) (vc *VirtualCluster, err error) {
 	if clusterName == ClusterLocalName {
 		return NewVirtualClusterFromLocal(), nil
 	}

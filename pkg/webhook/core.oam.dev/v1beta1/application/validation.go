@@ -1155,6 +1155,7 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	warnings = append(warnings, h.ValidateReplacedTypes(ctx, app)...)
 	errs = append(errs, h.ValidateWorkflow(ctx, app)...)
 	errs = append(errs, h.ValidateComponentNames(ctx, app)...)
+	errs = append(errs, validateClusterCounts(app)...)
 	errs = append(errs, h.ValidateTraitConflicts(ctx, app)...)
 	appliesToErrs, appliesToWarnings := h.ValidateTraitAppliesTo(ctx, app, oldApp)
 	errs = append(errs, appliesToErrs...)
@@ -1162,7 +1163,7 @@ func (h *ValidatingHandler) validateContent(ctx context.Context, app, oldApp *v1
 	triggerErrs, triggerWarnings := h.ValidateTriggers(ctx, app)
 	errs = append(errs, triggerErrs...)
 	warnings = append(warnings, triggerWarnings...)
-	return errs, warnings
+	return errs, append(warnings, onePlaceWarnings(app)...)
 }
 
 // ValidateTriggers refuses a trigger the controller would not run, so it does not sit in the spec
