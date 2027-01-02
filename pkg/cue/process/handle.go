@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 )
 
 // ContextData is the core data of process context
@@ -53,6 +54,8 @@ type ContextData struct {
 	Sources         map[string]map[string]interface{}
 	SourceTypes     map[string]string
 	SourceTemplates map[string]string
+	// SourceNamespaces maps source definition type to the namespace it is installed in.
+	SourceNamespaces map[string]string
 	// SourceSensitivePaths maps source definition type to non-overridable sensitive field paths.
 	SourceSensitivePaths map[string][]string
 	// SourceCacheStore is used for persistent source cache read/write operations.
@@ -63,6 +66,26 @@ type ContextData struct {
 
 	ClusterVersion types.ClusterVersion
 	Output         interface{}
+	// Outputs holds context.outputs: a component's auxiliary resources,
+	// keyed by output name. These can come from the component's own
+	// template (e.g. a Service declared alongside its Deployment) as well
+	// as from traits -- not trait-only, despite the name of the label
+	// (trait.oam.dev/resource) this key is usually read from.
+	Outputs map[string]interface{}
+
+	// The fields below are populated for an Operation-driven workflow (see
+	// KEP 2.15, "Operations"); they are left zero-valued for an
+	// Application-driven workflow.
+
+	// OperationName is the name of the currently executing Operation.
+	OperationName string
+	// OperationParams is the resolved spec.parameters of the currently
+	// executing Operation.
+	OperationParams map[string]interface{}
+	// OperationScope is the attach.scope of the invoked OperationTemplate.
+	OperationScope string
+	// StartTime is the Operation's start time, RFC3339-formatted.
+	StartTime string
 }
 
 // SourceCacheWriteMeta carries identity and lifetime metadata stamped onto a
@@ -132,6 +155,19 @@ type SourceCacheToucher interface {
 // policyAdditionalContextKey is the shared Go context key for policy output.ctx data
 const policyAdditionalContextKey = oam.PolicyAdditionalContextKey
 
+// plainEnvironments are a project's environments as maps, since an expression reads no Go struct.
+func plainEnvironments(in map[string]tenancyctx.Environment) map[string]interface{} {
+	out := make(map[string]interface{}, len(in))
+	for name, e := range in {
+		clusters := e.Clusters
+		if clusters == nil {
+			clusters = []string{}
+		}
+		out[name] = map[string]interface{}{"namespace": e.Namespace, "clusters": clusters}
+	}
+	return out
+}
+
 // NewContext creates a new process context
 func NewContext(data ContextData) process.Context {
 	// Extract policy additionalContextif it exists
@@ -174,6 +210,11 @@ func NewContext(data ContextData) process.Context {
 		CustomData:     customData,
 	})
 	ctx.PushData(ContextAppName, data.AppName)
+	// Always set, empty outside a project, so a definition never tests whether they exist.
+	whose := tenancyctx.From(data.Ctx)
+	ctx.PushData(ContextTenant, map[string]interface{}{"name": whose.Tenant.Name, "path": whose.Tenant.Path, "attributes": whose.Tenant.Attributes})
+	ctx.PushData(ContextProject, map[string]interface{}{"name": whose.Project.Name, "attributes": whose.Project.Attributes, "environments": plainEnvironments(whose.Project.Environments)})
+	ctx.PushData(ContextDestination, map[string]interface{}{"cluster": whose.Destination.Cluster, "env": whose.Destination.Env})
 	ctx.PushData(ContextAppNamespace, appNamespace)
 	ctx.PushData(ContextAppRevision, data.AppRevisionName)
 	ctx.PushData(ContextCompRevisionName, data.CompRevision)
@@ -190,6 +231,9 @@ func NewContext(data ContextData) process.Context {
 		data.SourceTemplates = map[string]string{}
 	}
 	ctx.PushData(ContextAppSourceTemplates, data.SourceTemplates)
+	if data.SourceNamespaces != nil {
+		ctx.PushData(ContextAppSourceNamespaces, data.SourceNamespaces)
+	}
 	if data.SourceSensitivePaths == nil {
 		data.SourceSensitivePaths = map[string][]string{}
 	}
@@ -214,6 +258,23 @@ func NewContext(data ContextData) process.Context {
 	ctx.PushData(ContextClusterVersion, parseClusterVersion(data.ClusterVersion))
 	if data.Output != nil {
 		ctx.PushData(OutputFieldName, data.Output)
+	}
+	if len(data.Outputs) > 0 {
+		ctx.PushData(OutputsFieldName, data.Outputs)
+	}
+	if data.OperationName != "" {
+		ctx.PushData(ContextOperationName, data.OperationName)
+		params := data.OperationParams
+		if params == nil {
+			params = map[string]interface{}{}
+		}
+		ctx.PushData(ContextOperationParams, params)
+	}
+	if data.OperationScope != "" {
+		ctx.PushData(ContextOperationScope, data.OperationScope)
+	}
+	if data.StartTime != "" {
+		ctx.PushData(ContextStartTime, data.StartTime)
 	}
 	return ctx
 }

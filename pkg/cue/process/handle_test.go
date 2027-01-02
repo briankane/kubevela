@@ -270,3 +270,80 @@ func TestNewContextAppNamespace(t *testing.T) {
 	assert.Equal(t, "team-a", read(ContextData{AppName: "shop", CompName: "redis", Namespace: "team-a-prod", AppNamespace: "team-a"}))
 	assert.Equal(t, "team-a", read(ContextData{AppName: "shop", CompName: "redis", Namespace: "team-a"}))
 }
+
+func TestOperationContextFields(t *testing.T) {
+	ctx := NewContext(ContextData{
+		AppName:        "myapp",
+		CompName:       "mycomp",
+		Namespace:      "myns",
+		Cluster:        "local",
+		OperationName:  "restart-op",
+		OperationScope: "Component",
+		StartTime:      "2026-08-19T00:00:00Z",
+		OperationParams: map[string]interface{}{
+			"replicas": float64(3),
+		},
+		Output:  map[string]interface{}{"kind": "Deployment"},
+		Outputs: map[string]interface{}{"config": map[string]interface{}{"kind": "ConfigMap"}},
+	})
+
+	c, err := ctx.BaseContextFile()
+	assert.NoError(t, err)
+	v := cuecontext.New().CompileString(c)
+
+	name, err := v.LookupPath(value.FieldPath("context", ContextOperationName)).String()
+	assert.NoError(t, err)
+	assert.Equal(t, "restart-op", name)
+
+	scope, err := v.LookupPath(value.FieldPath("context", ContextOperationScope)).String()
+	assert.NoError(t, err)
+	assert.Equal(t, "Component", scope)
+
+	startTime, err := v.LookupPath(value.FieldPath("context", ContextStartTime)).String()
+	assert.NoError(t, err)
+	assert.Equal(t, "2026-08-19T00:00:00Z", startTime)
+
+	params, err := v.LookupPath(value.FieldPath("context", ContextOperationParams)).MarshalJSON()
+	assert.NoError(t, err)
+	assert.Equal(t, `{"replicas":3}`, string(params))
+
+	output, err := v.LookupPath(value.FieldPath("context", OutputFieldName)).MarshalJSON()
+	assert.NoError(t, err)
+	assert.Equal(t, `{"kind":"Deployment"}`, string(output))
+
+	outputs, err := v.LookupPath(value.FieldPath("context", OutputsFieldName, "config")).MarshalJSON()
+	assert.NoError(t, err)
+	assert.Equal(t, `{"kind":"ConfigMap"}`, string(outputs))
+}
+
+func TestOperationContextParamsDefaultEmpty(t *testing.T) {
+	ctx := NewContext(ContextData{
+		AppName:       "myapp",
+		CompName:      "mycomp",
+		OperationName: "restart-op",
+	})
+
+	c, err := ctx.BaseContextFile()
+	assert.NoError(t, err)
+	v := cuecontext.New().CompileString(c)
+
+	params, err := v.LookupPath(value.FieldPath("context", ContextOperationParams)).MarshalJSON()
+	assert.NoError(t, err)
+	assert.Equal(t, `{}`, string(params))
+}
+
+func TestOperationContextFieldsOmittedWhenUnset(t *testing.T) {
+	// A plain Application-driven workflow context must not gain
+	// Operation-only fields when ContextData leaves them zero-valued.
+	ctx := NewContext(ContextData{
+		AppName:  "myapp",
+		CompName: "mycomp",
+	})
+
+	c, err := ctx.BaseContextFile()
+	assert.NoError(t, err)
+	v := cuecontext.New().CompileString(c)
+
+	assert.False(t, v.LookupPath(value.FieldPath("context", ContextOperationName)).Exists())
+	assert.False(t, v.LookupPath(value.FieldPath("context", ContextStatus)).Exists())
+}

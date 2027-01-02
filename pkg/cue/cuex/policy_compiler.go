@@ -87,7 +87,7 @@ var PlatformPolicyCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex
 // newPlatformPolicyCompiler builds PlatformPolicyCompiler, listing Packages
 // with dyn (nil is the process's client).
 func newPlatformPolicyCompiler(dyn dynamic.Interface) *cuex.Compiler {
-	compiler := cuex.NewCompilerWithInternalPackages(PlatformPolicyPackages()...)
+	compiler := checked(cuex.NewCompilerWithInternalPackages(PlatformPolicyPackages()...))
 	loadExternalPackages(compiler, "platform policy compiler", dyn)
 	return compiler
 }
@@ -95,7 +95,7 @@ func newPlatformPolicyCompiler(dyn dynamic.Interface) *cuex.Compiler {
 // The sandboxed twin loads no Packages, as sandboxWorkloadCompiler does: a
 // Package's provider is an HTTP call to a server the platform runs.
 var sandboxPlatformPolicyCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	return cuex.NewCompilerWithInternalPackages(sandboxed(PlatformPolicyPackages())...)
+	return checked(cuex.NewCompilerWithInternalPackages(sandboxed(PlatformPolicyPackages())...))
 })
 
 // TenantPolicyPackages are what an Application-scoped PolicyDefinition
@@ -152,11 +152,11 @@ func CheckPolicyImports(src string) error {
 // TenantPolicyCompiler compiles Application-scoped policies installed
 // outside the system definition namespace.
 var TenantPolicyCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	return cuex.NewCompilerWithInternalPackages(TenantPolicyPackages()...)
+	return checked(cuex.NewCompilerWithInternalPackages(TenantPolicyPackages()...))
 })
 
 var sandboxTenantPolicyCompiler = singleton.NewSingleton[*cuex.Compiler](func() *cuex.Compiler {
-	return cuex.NewCompilerWithInternalPackages(sandboxed(TenantPolicyPackages())...)
+	return checked(cuex.NewCompilerWithInternalPackages(sandboxed(TenantPolicyPackages())...))
 })
 
 // ApplicationPolicyCompilerFor returns the compiler an Application-scoped

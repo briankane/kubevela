@@ -6,20 +6,24 @@ import (
 
 "apply-terraform-provider": {
 	alias: ""
-	attributes: {}
 	description: "Apply terraform provider config"
 	annotations: {
 		"category": "Terraform"
 	}
 	labels: {}
 	type: "workflow-step"
+	attributes: idempotent: true
 }
 
 template: {
+	// The Application's namespace. In a step of an Operation context.namespace is its target's, which
+	// can be another; a WorkflowRun has no context.appNamespace.
+	_appNamespace: [if context.appNamespace != _|_ {context.appNamespace}, context.namespace][0]
+
 	cfg: config.#CreateConfig & {
 		$params: {
 			name:      "\(context.name)-\(context.stepName)"
-			namespace: context.namespace
+			namespace: _appNamespace
 			template:  "terraform-\(parameter.type)"
 			config: {
 				name: parameter.name
@@ -74,7 +78,7 @@ template: {
 				kind:       "Provider"
 				metadata: {
 					name:      parameter.name
-					namespace: context.namespace
+					namespace: _appNamespace
 				}
 			}
 		}

@@ -31,14 +31,17 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"k8s.io/utils/strings/slices"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access/people"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/utils"
 )
 
@@ -46,6 +49,8 @@ import (
 type MutatingHandler struct {
 	skipUsers []string
 	Decoder   admission.Decoder
+	// Live reads who is behind a role somebody assumed.
+	Live client.Reader
 }
 
 var _ admission.Handler = &MutatingHandler{}
@@ -156,6 +161,28 @@ func keepIdentity(oldApp, app *v1beta1.Application) bool {
 	return modified
 }
 
+// recordTypeChanges has app say who last changed the type of each component, which decides who may approve a migration.
+// vela-core's own writes keep what they carry: it writes for others, and who that is stays on record. A new Application
+// has nothing to migrate, so it says nothing.
+func (h *MutatingHandler) recordTypeChanges(ctx context.Context, req admission.Request, oldApp, app *v1beta1.Application) (bool, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) || slices.Contains(h.skipUsers, req.UserInfo.Username) {
+		return false, nil
+	}
+	if req.Operation != admissionv1.Update {
+		_, claimed := app.Annotations[oam.AnnotationComponentTypeChangedBy]
+		delete(app.Annotations, oam.AnnotationComponentTypeChangedBy)
+		return claimed, nil
+	}
+	who, err := people.Behind(ctx, h.Live, req.UserInfo)
+	if err != nil {
+		return false, err
+	}
+	if who == "" {
+		who = req.UserInfo.Username
+	}
+	return operation.RecordTypeChanges(oldApp, app, who), nil
+}
+
 func (h *MutatingHandler) handleWorkflow(_ context.Context, _ admission.Request, _ *v1beta1.Application, app *v1beta1.Application) (modified bool, err error) {
 	return nameWorkflowSteps(app), nil
 }
@@ -206,7 +233,11 @@ func (h *MutatingHandler) Handle(ctx context.Context, req admission.Request) adm
 		}
 	}
 
-	modified := false
+	// Ahead of the identity, which an update that only leaves this record out does not change.
+	modified, err := h.recordTypeChanges(ctx, req, oldApp, newApp)
+	if err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
 	stamped := h.stampsIdentity(req, oldApp, newApp)
 	for _, handler := range []appMutator{h.handleIdentity, h.handleSharding, h.handleWorkflow} {
 		m, err := handler(ctx, req, oldApp, newApp)
@@ -238,6 +269,7 @@ func RegisterMutatingHandler(mgr manager.Manager) {
 	server := mgr.GetWebhookServer()
 	handler := &MutatingHandler{
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
+		Live:    mgr.GetAPIReader(),
 	}
 	if userInfo := utils.GetUserInfoFromConfig(mgr.GetConfig()); userInfo != nil {
 		klog.Infof("[ApplicationMutatingHandler] add skip user %s", userInfo.Username)

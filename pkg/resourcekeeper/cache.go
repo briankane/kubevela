@@ -101,7 +101,7 @@ func (cache *resourceCache) get(ctx context.Context, mr v1beta1.ManagedResource)
 	}
 	if !entry.loaded {
 		entry.err = nil
-		if err := cache.cli.Get(pkgmulticluster.WithCluster(ctx, mr.Cluster), mr.NamespacedName(), entry.obj); err != nil {
+		if err := cache.cli.Get(pkgmulticluster.WithCluster(LookUpContext(ctx), mr.Cluster), mr.NamespacedName(), entry.obj); err != nil {
 			if isResourceNotFound(err) {
 				entry.exists = false
 			} else {

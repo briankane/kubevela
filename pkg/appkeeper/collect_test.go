@@ -31,6 +31,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apiserver/pkg/authentication/user"
+	"k8s.io/apiserver/pkg/endpoints/request"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apicommon "github.com/oam-dev/kubevela/apis/core.oam.dev/common"
@@ -558,4 +560,72 @@ func TestComponentRevisionTrackerKeptAsItWasAfterAFailedWrite(t *testing.T) {
 	err := c.gcComponentRevisionTracker(context.Background(), resourcekeeper.CollectState{InUseComponents: func() map[string]bool { return nil }})
 	require.Error(t, err)
 	require.Equal(t, []string{resourcetracker.Finalizer}, rt.GetFinalizers())
+}
+
+// An Application whose project lost a cluster still finishes: what it applied there is looked up, and the component
+// revisions of its own collected, as KubeVela. Another Application's revision stays the requester's to delete.
+func TestComponentRevisionsAreCollectedOnAClusterItLost(t *testing.T) {
+	someone := func(ctx context.Context) bool { u, ok := request.UserFrom(ctx); return ok && u != nil }
+	resourcekeeper.SetDeletesAsSelf(someone)
+	t.Cleanup(func() { resourcekeeper.SetDeletesAsSelf(nil) })
+	forbidden := kerrors.NewForbidden(schema.GroupResource{Resource: "clustergateways"}, "lost", nil)
+	refuse := func(ctx context.Context) error {
+		if someone(ctx) {
+			return forbidden
+		}
+		return nil
+	}
+	for name, tc := range map[string]struct {
+		app     string
+		refused bool
+	}{"its own": {app: "a"}, "another's": {app: "b", refused: true}} {
+		t.Run(name, func(t *testing.T) {
+			app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "default"}}
+			app.Status.AppliedResources = []apicommon.ClusterObjectReference{{Cluster: "lost",
+				ObjectReference: corev1.ObjectReference{Namespace: "default", Name: "web", APIVersion: "apps/v1", Kind: "Deployment"}}}
+			rev := metav1.ObjectMeta{Name: "web-v1", Namespace: "default", ResourceVersion: "1",
+				Labels: map[string]string{oam.LabelAppName: tc.app, oam.LabelAppNamespace: "default"}}
+			var deleted []string
+			cli := &test.MockClient{
+				MockGet: func(ctx context.Context, key client.ObjectKey, obj client.Object) error {
+					if cr, ok := obj.(*appsv1.ControllerRevision); ok {
+						cr.ObjectMeta = rev
+					}
+					return refuse(ctx)
+				},
+				MockList: func(ctx context.Context, list client.ObjectList, _ ...client.ListOption) error {
+					list.(*appsv1.ControllerRevisionList).Items = []appsv1.ControllerRevision{{ObjectMeta: rev}}
+					return refuse(ctx)
+				},
+				MockDelete: func(ctx context.Context, obj client.Object, _ ...client.DeleteOption) error {
+					if err := refuse(ctx); err != nil {
+						return err
+					}
+					deleted = append(deleted, obj.GetName())
+					return nil
+				},
+				MockUpdate: test.NewMockUpdateFn(nil),
+			}
+			tracker := func() *v1beta1.ResourceTracker {
+				rt := &v1beta1.ResourceTracker{}
+				rt.Spec.ManagedResources = []v1beta1.ManagedResource{{ClusterObjectReference: apicommon.ClusterObjectReference{Cluster: "lost",
+					ObjectReference: corev1.ObjectReference{Namespace: "default", Name: "web-v1", APIVersion: "apps/v1", Kind: "ControllerRevision"}}}}
+				return rt
+			}
+			as := func(ctx context.Context) context.Context {
+				return request.WithUser(ctx, &user.DefaultInfo{Name: "project"})
+			}
+			c := &appCollector{cli: cli, app: app, tracked: NewAppResourceTracker(app), requester: as, crRT: tracker()}
+			for _, err := range []error{
+				c.cleanUpComponentRevision(context.Background(), resourcekeeper.CollectState{}),
+				func() error {
+					c.crRT = tracker()
+					return c.gcComponentRevisionTracker(context.Background(), resourcekeeper.CollectState{InUseComponents: func() map[string]bool { return nil }})
+				}(),
+			} {
+				require.Equal(t, tc.refused, kerrors.IsForbidden(errors.Cause(err)), "%v", err)
+			}
+			require.Equal(t, !tc.refused, len(deleted) == 2, "%v", deleted)
+		})
+	}
 }

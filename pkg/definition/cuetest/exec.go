@@ -118,12 +118,13 @@ func runStep(cl *TestCluster, ns string, s Subject, in Input, objs []map[string]
 	}
 	app := application(c)
 	app.Namespace = ns
-	goCtx := cl.runtimeContext(context.Background())
+	goCtx := c.withTenancy(cl.runtimeContext(context.Background()))
 	if c.Custom != nil {
 		goCtx = context.WithValue(goCtx, oam.PolicyAdditionalContextKey, c.Custom)
 	}
 	data := appfile.WorkflowContextData(goCtx, app, or(c.AppRevision, app.Name+"-v1"))
 	data.ClusterVersion = clusterVersion(c.ClusterVersion)
+	data.AppNamespace = c.AppNamespace
 	pCtx := process.NewContext(data)
 	if c.Each != nil {
 		wfprocess.NewStepRunTimeMeta().Fill(pCtx, []wfprocess.StepMetaKV{wfprocess.WithLoop(c.Each.Item, c.Each.Index, or(c.Each.Key, strconv.Itoa(c.Each.Index)))})

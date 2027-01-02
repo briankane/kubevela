@@ -378,6 +378,16 @@ spec:
             - "--optimize-enable-resource-tracker-delete-only-trigger=false"
             {{ end }}
             - "--health-addr=:{{ .Values.healthCheck.port }}"
+            {{- if .Values.tenancy.enabled }}
+            - "--project-mode={{ .Values.tenancy.projectMode }}"
+            - "--access-mode={{ .Values.tenancy.accessMode }}"
+            - "--spoke-enforcement={{ .Values.tenancy.spokeEnforcement }}"
+            - "--max-session-duration={{ .Values.tenancy.maxSessionDuration }}"
+            - "--session-minter=system:serviceaccount:{{ .Release.Namespace }}:vela-access-sessions"
+            {{- range .Values.tenancy.platform.adminMembers }}
+            - "--platform-admin-member={{ if .group }}group:{{ .group }}{{ else }}user:{{ .user }}{{ end }}"
+            {{- end }}
+            {{- end }}
             - "--system-definition-namespace={{ include "systemDefinitionNamespace" . }}"
             - "--application-revision-limit={{ .Values.applicationRevisionLimit }}"
             - "--definition-revision-limit={{ .Values.definitionRevisionLimit }}"
@@ -472,6 +482,23 @@ spec:
             - "--feature-gates=EnableSuspendOnFailure={{- .Values.workflow.enableSuspendOnFailure | toString -}}"
             - "--feature-gates=GzipResourceTracker={{- .Values.featureGates.gzipResourceTracker | toString -}}"
             - "--feature-gates=AuthenticateApplication={{- .Values.authentication.enabled | toString -}}"
+            - "--feature-gates=EnableTenants={{- .Values.tenancy.enabled | toString -}}"
+            {{- if (.Values.operations | default dict).enabled }}
+            {{- if not .Values.admissionWebhooks.enabled }}
+            {{- fail "operations.enabled needs admissionWebhooks.enabled: the webhook is what checks who may run an Operation, and against what" }}
+            {{- end }}
+            {{- if and (include "kubevela.webhookRuntimeCerts" .) (eq (toString .Values.admissionWebhooks.failurePolicy) "Ignore") }}
+            {{- fail "operations.enabled does not go with admissionWebhooks.failurePolicy=Ignore: an Operation is then admitted unchecked whenever the webhook cannot be reached. Set admissionWebhooks.failurePolicy to Fail" }}
+            {{- end }}
+            {{- end }}
+            - "--feature-gates=EnableOperations={{- (.Values.operations | default dict).enabled | default false | toString -}}"
+            {{- if (.Values.operations | default dict).enabled }}
+            - "--default-operation-service-account={{ .Values.operations.defaultServiceAccount }}"
+            - "--operation-max-depth={{ .Values.operations.maxDepth }}"
+            - "--operation-require-direct-grant={{ .Values.operations.requireDirectGrant | default false }}"
+            - "--feature-gates=AuthenticateOperation={{ .Values.operations.authenticate | default false }}"
+            - "--feature-gates=OperationsRunAsInvoker={{ .Values.operations.runAsInvoker | default false }}"
+            {{- end }}
             - "--feature-gates=ZstdResourceTracker={{- .Values.featureGates.zstdResourceTracker | toString -}}"
             - "--feature-gates=ApplyOnce={{- .Values.featureGates.applyOnce | toString -}}"
             - "--feature-gates=MultiStageComponentApply= {{- .Values.featureGates.multiStageComponentApply | toString -}}"
@@ -503,6 +530,9 @@ spec:
             - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
             - "--feature-gates=ValidateDefinitionPermissions={{ .Values.authorization.definitionValidationEnabled | toString -}}"
             {{ if .Values.authentication.enabled }}
+            {{- if .Values.tenancy.enabled }}
+            {{- fail "tenancy.enabled does not go with authentication.enabled yet: the Tenant controller writes namespaces, roles and admission policies, which authentication.enabled leaves vela-core no right to. A project's Applications act as the project without it" }}
+            {{- end }}
             {{- if not .Values.admissionWebhooks.enabled }}
             {{- fail "authentication.enabled needs admissionWebhooks.enabled: the mutating webhook records who wrote an Application, and without it anyone who can write an Application chooses the identity it runs as" }}
             {{- end }}

@@ -86,3 +86,23 @@ func TestAChildKindTheReaderMayNotListIsLeftOut(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, children)
 }
+
+// Any object's tree can be read, not only an Application's.
+func TestResourceTree(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "team-a", UID: "svc-uid"}},
+		&discoveryv1.EndpointSlice{ObjectMeta: metav1.ObjectMeta{Name: "web-abcde", Namespace: "team-a",
+			OwnerReferences: []metav1.OwnerReference{{APIVersion: "v1", Kind: "Service", Name: "web", UID: "svc-uid"}}}, AddressType: discoveryv1.AddressTypeIPv4},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "plain", Namespace: "team-a"}}).Build()
+	got, err := ResourceTree(context.Background(), cli, types.ResourceTreeNode{Cluster: "local", APIVersion: "v1", Kind: "Service", Namespace: "team-a", Name: "web"})
+	require.NoError(t, err)
+	require.NotNil(t, got.Object)
+	require.Len(t, got.LeafNodes, 1)
+	got, err = ResourceTree(context.Background(), cli, types.ResourceTreeNode{Cluster: "local", APIVersion: "v1", Kind: "ConfigMap", Namespace: "team-a", Name: "plain"})
+	require.NoError(t, err)
+	require.Equal(t, types.HealthStatusHealthy, got.HealthStatus.Status)
+	_, err = ResourceTree(context.Background(), cli, types.ResourceTreeNode{Cluster: "local", APIVersion: "v1", Kind: "ConfigMap", Namespace: "team-a", Name: "gone"})
+	require.True(t, kerrors.IsNotFound(err))
+}

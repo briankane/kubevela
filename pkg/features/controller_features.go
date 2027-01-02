@@ -151,6 +151,22 @@ const (
 	// both directions, and a publishVersion pin suppresses the refresh regardless.
 	EnableSourceAutoUpdate featuregate.Feature = "EnableSourceAutoUpdate"
 
+	// EnableTenants turns on the Tenant, Project, TenantPlane, TenantBlueprint, AccessRole and AccessSession
+	// controllers and their admission checks (KEP-2.36, KEP-2.37).
+	EnableTenants featuregate.Feature = "EnableTenants"
+
+	// EnableOperations runs Operations: OperationTemplates invoked against a Component, an Application or
+	// nothing (KEP-2.15).
+	EnableOperations featuregate.Feature = "EnableOperations"
+
+	// AuthenticateOperation has Operations act as the account they run as in joined clusters too, which must be granted
+	// what they need there. It also allows OperationTemplates that run as their invoker (runAs.mode Invoker), and lets one that
+	// names no account be refused at admission where no default is configured, rather than at controller start.
+	AuthenticateOperation featuregate.Feature = "AuthenticateOperation"
+
+	// OperationsRunAsInvoker runs every Operation as its invoker, whatever its template says. Needs AuthenticateOperation.
+	OperationsRunAsInvoker featuregate.Feature = "OperationsRunAsInvoker"
+
 	// ValidateUndeclaredParameters enables validation that rejects parameters not declared in the
 	// CUE definition schema. When enabled, any parameter field not present in the template's
 	// parameter stanza will cause a validation error at admission time.
@@ -250,6 +266,10 @@ var defaultFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	ValidateUndeclaredParameters:                  {Default: false, PreRelease: featuregate.Alpha},
 	EnableAddonComponent:                          {Default: false, PreRelease: featuregate.Alpha},
 	EnableSourceAutoUpdate:                        {Default: false, PreRelease: featuregate.Alpha},
+	EnableTenants:                                 {Default: false, PreRelease: featuregate.Alpha},
+	EnableOperations:                              {Default: false, PreRelease: featuregate.Alpha},
+	AuthenticateOperation:                         {Default: false, PreRelease: featuregate.Alpha},
+	OperationsRunAsInvoker:                        {Default: false, PreRelease: featuregate.Alpha},
 	EnableCelExpressions:                          {Default: false, PreRelease: featuregate.Alpha},
 	RequireCelExpressionOptIn:                     {Default: true, PreRelease: featuregate.Alpha},
 	EnableDefinitionInheritance:                   {Default: false, PreRelease: featuregate.Alpha},

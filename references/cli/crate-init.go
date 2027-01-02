@@ -311,6 +311,22 @@ The scaffolded example.cue has the smallest shape that satisfies both; fill
 in the output and parameter to match what your capability actually
 provisions.
 
+## What goes in v1/operations/
+
+An OperationTemplate per operation this line offers on what it provisions,
+such as a backup or a restore. The folder is optional. Each file is .yaml,
+.yml or .cue, as under auxiliary/, and holds OperationTemplates only. A
+template named backup installs as __CRATE__-v1-backup, after the line's
+definitions, always on the hub. In it, name the line's own steps and
+components as Applications do:
+
+  spec:
+    attach: {scope: Component, allowedComponentTypes: [__CRATE__/v1/example]}
+    workflow: {steps: [{name: dump, type: __CRATE__/v1/dump}]}
+
+It runs where the hub has Operations on (the EnableOperations feature gate).
+KubeVela before 1.13 leaves the folder out and installs the rest.
+
 ## A line from a definition module
 
 A line can install a published definition module as its own definitions,

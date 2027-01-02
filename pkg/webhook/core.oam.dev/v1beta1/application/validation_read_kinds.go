@@ -46,7 +46,7 @@ func (t *typing) readKinds(bp blobPlan) func(celengine.Read) (cue.Kind, bool) {
 		case propexpr.EachIdent:
 			return schema.EachReadKind(t.loopItems(bp.loopItems).Kind(ofRef), ref)
 		}
-		return t.compiled.Kind(ref)
+		return t.compiled.In(bp.ctxSchema).Kind(ref)
 	}
 	return func(r celengine.Read) (cue.Kind, bool) { return ofRef(r.Reference) }
 }
@@ -61,7 +61,7 @@ func (t *typing) mayBeAbsent(bp blobPlan) func(celengine.Read) bool {
 		if ref.Root == propexpr.EachIdent {
 			return schema.EachMayBeAbsent(t.loopItems(bp.loopItems).MayBeAbsent(ofRef), ref)
 		}
-		may, err := t.compiled.CanBeAbsent(ref)
+		may, err := t.compiled.In(bp.ctxSchema).CanBeAbsent(ref)
 		return err == nil && may
 	}
 	return func(r celengine.Read) bool { return ofRef(r.Reference) }

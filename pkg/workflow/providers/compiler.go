@@ -33,18 +33,21 @@ import (
 	"github.com/kubevela/workflow/pkg/providers/time"
 	"github.com/kubevela/workflow/pkg/providers/util"
 
+	"github.com/oam-dev/kubevela/pkg/auth"
 	addonprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/addon"
 	crateprovider "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/crate"
 	velaregistry "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/registry"
 	velaconfig "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/cue/externalpackages"
 	"github.com/oam-dev/kubevela/pkg/utils/kubeconfig"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers/access"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/config"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/legacy"
 	legacyquery "github.com/oam-dev/kubevela/pkg/workflow/providers/legacy/query"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/multicluster"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/oam"
+	"github.com/oam-dev/kubevela/pkg/workflow/providers/operation"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/query"
 	"github.com/oam-dev/kubevela/pkg/workflow/providers/terraform"
 )
@@ -60,12 +63,12 @@ const (
 func WorkflowPackages() []cuexruntime.Package {
 	return []cuexruntime.Package{
 		// legacy packages
-		runtime.Must(cuexruntime.NewInternalPackage(LegacyProviderName, legacy.GetLegacyTemplate(), confineKube(legacy.GetLegacyProviders(), true))),
+		runtime.Must(cuexruntime.NewInternalPackage(LegacyProviderName, legacy.GetLegacyTemplate(), confineKube(withAppSecrets(legacy.GetLegacyProviders()), true))),
 		runtime.Must(cuexruntime.NewInternalPackage(QLProviderName, legacyquery.GetTemplate(), confineQuery(legacyquery.GetProviders(), true))),
 
 		// workflow internal packages
 		runtime.Must(cuexruntime.NewInternalPackage("email", email.GetTemplate(), email.GetProviders())),
-		runtime.Must(cuexruntime.NewInternalPackage("http", http.GetTemplate(), http.GetProviders())),
+		runtime.Must(cuexruntime.NewInternalPackage("http", http.GetTemplate(), withAppSecrets(http.GetProviders()))),
 		// kube reads and writes are confined by the running step's definition:
 		// see stepscope.go.
 		runtime.Must(cuexruntime.NewInternalPackage("kube", kube.GetTemplate(), confineKube(kube.GetProviders(), false))),
@@ -75,10 +78,12 @@ func WorkflowPackages() []cuexruntime.Package {
 		runtime.Must(cuexruntime.NewInternalPackage("builtin", builtin.GetTemplate(), builtin.GetProviders())),
 
 		// kubevela internal packages
+		runtime.Must(cuexruntime.NewInternalPackage(access.ProviderName, access.GetTemplate(), access.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("multicluster", multicluster.GetTemplate(), multicluster.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("config", config.GetTemplate(), config.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("helm", helm.GetTemplate(), helm.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("oam", oam.GetTemplate(), oam.GetProviders())),
+		runtime.Must(cuexruntime.NewInternalPackage(operation.ProviderName, operation.GetTemplate(), operation.GetProviders())),
 		runtime.Must(cuexruntime.NewInternalPackage("query", query.GetTemplate(), confineQuery(query.GetProviders(), false))),
 		runtime.Must(cuexruntime.NewInternalPackage("terraform", terraform.GetTemplate(), terraform.GetProviders())),
 
@@ -99,7 +104,10 @@ func WorkflowPackages() []cuexruntime.Package {
 
 // compiler is the workflow default compiler
 var compiler = singleton.NewSingletonE[*cuex.Compiler](func() (*cuex.Compiler, error) {
-	return cuex.NewCompilerWithInternalPackages(WorkflowPackages()...), nil
+	c := cuex.NewCompilerWithInternalPackages(WorkflowPackages()...)
+	c.CallCheck = checkCall
+	c.CallContext = auth.ContextAsStepUser
+	return c, nil
 })
 
 // DefaultCompiler compiler for cuex to compile

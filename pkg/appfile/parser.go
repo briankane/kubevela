@@ -121,6 +121,26 @@ func (p *Parser) GenerateAppFile(ctx context.Context, app *v1beta1.Application) 
 	return p.GenerateAppFileFromApp(ctx, app)
 }
 
+// GenerateAppFileAsDeployed is the Appfile of app as its latest revision has it, whatever its definitions have come to be
+// since. It is parsed as it is while it has none that KubeVela made for it: its users can write status.latestRevision.
+func (p *Parser) GenerateAppFileAsDeployed(ctx context.Context, app *v1beta1.Application) (*Appfile, error) {
+	latest := app.Status.LatestRevision
+	if latest == nil {
+		return p.GenerateAppFile(ctx, app)
+	}
+	rev := &v1beta1.ApplicationRevision{}
+	if err := p.client.Get(ctx, ktypes.NamespacedName{Namespace: app.Namespace, Name: latest.Name}, rev); err != nil {
+		if kerrors.IsNotFound(err) {
+			return p.GenerateAppFile(ctx, app)
+		}
+		return nil, errors.Wrapf(err, "read ApplicationRevision %s", latest.Name)
+	}
+	if !controlledByApplication(rev, app) || rev.Labels[oam.LabelAppName] != app.Name {
+		return p.GenerateAppFile(ctx, app)
+	}
+	return p.GenerateAppFileFromRevisionAs(ctx, rev, app)
+}
+
 // GenerateAppFileFromApp converts an application to an Appfile
 func (p *Parser) GenerateAppFileFromApp(ctx context.Context, app *v1beta1.Application) (*Appfile, error) {
 	// Read from the spec alone, so it is judged before any definition is looked

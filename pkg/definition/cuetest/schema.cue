@@ -254,8 +254,9 @@ package test
 		// definitions are keyed by kind, then installed name, as in
 		// definitions: TraitDefinition: "kit-v1-gadget": {...}.
 		definitions?: [string]: [string]: {...}
-		// objects are the auxiliary objects, keyed by placement, hub or
-		// runtime, then kind, then name, as in
+		// objects are the auxiliary objects and the OperationTemplates, which
+		// are the hub's, keyed by placement, hub or runtime, then kind, then
+		// name, as in
 		// objects: runtime: ConfigMap: "kit-settings": {...}: the line that
 		// ships each (absent for the crate's own) and the object. A crate can
 		// ship an object of one kind and name to both placements; two in one
@@ -427,7 +428,9 @@ _#case: {
 	// allowed, and their types, are those the context registry
 	// (pkg/definition/propexpr/context.cue) offers the definition's surface,
 	// less those the case determines itself, such as a component's
-	// componentType.
+	// componentType. context.tenant and context.project say whose namespace
+	// the Application is in, such as
+	// project: environments: prod: {namespace: "shop-prod", clusters: ["eu"]}.
 	context?: {...}
 	parameter?: {...}
 	// mocks answer the calls templates make to side-effecting providers, by

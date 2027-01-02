@@ -176,12 +176,13 @@ func (r *sourceResolver) prefetch(properties interface{}) {
 // inputs reconstructs the resolver's inputs for a sub-resolver.
 func (r *sourceResolver) inputs() sourceInputs {
 	return sourceInputs{
-		Bindings:  r.sourceProps,
-		Types:     r.sourceTypes,
-		Templates: r.sourceTemplates,
-		Sensitive: r.sensitivePaths,
-		Store:     r.cacheStore,
-		Compiler:  r.compiler,
+		Bindings:   r.sourceProps,
+		Types:      r.sourceTypes,
+		Templates:  r.sourceTemplates,
+		Namespaces: r.sourceHomes,
+		Sensitive:  r.sensitivePaths,
+		Store:      r.cacheStore,
+		Compiler:   r.compiler,
 	}
 }
 

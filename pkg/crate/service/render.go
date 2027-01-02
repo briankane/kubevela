@@ -282,7 +282,29 @@ func RenderApplication(parsed *crate.Crate, definitionNamespace string, place *v
 			}
 			defs = append(defs, stamped)
 		}
-		comps = append(comps, objectsTier(fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion), defs, dep))
+		defsTier := fmt.Sprintf("%s-%s-defs", parsed.Name, apiVersion)
+		comps = append(comps, objectsTier(defsTier, defs, dep))
+	}
+
+	tiers, err := operationsTiers(parsed, enabledLines(parsed))
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tiers {
+		c, after := t.component(parsed.Name, definitionNamespace), []string{}
+		for _, v := range t.definitions {
+			after = append(after, fmt.Sprintf("%s-%s-defs", parsed.Name, v))
+		}
+		for _, below := range t.operations {
+			after = append(after, below.name(parsed.Name))
+		}
+		sort.Strings(after)
+		dependsOn := make([]interface{}, len(after))
+		for i, name := range after {
+			dependsOn[i] = name
+		}
+		c["dependsOn"] = dependsOn
+		comps = append(comps, c)
 	}
 
 	return ownedApplication(parsed, records, map[string]interface{}{
@@ -484,8 +506,9 @@ func anyTriggers(objs []map[string]interface{}, inherited ...string) (bool, erro
 // hub, under the same tier name a flat render would have used. The steps run
 // as a DAG: the crate's hub tier first, then its runtime tier; a line's hub
 // tier after the crate's hub tier; a line's runtime tier after the crate's
-// tiers and its own hub tier; a line's definitions last, after all of those.
-// One line never waits for another. A deploy step finishes only when its tier
+// tiers and its own hub tier; a line's definitions after all of those; and the
+// operations last, after the definitions and operations they name. One line
+// waits for another only where its operations name what is in it. A deploy step finishes only when its tier
 // is healthy on every cluster it targets, so definitions wait for their
 // runtime objects on every cluster.
 func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Placement, records crateRecords) (map[string]interface{}, error) {
@@ -546,6 +569,23 @@ func renderPartitioned(parsed *crate.Crate, namespace string, place *v1alpha1.Pl
 		defsStage := crateStage(apiVersion, "definitions", oam.PlacementHub, defName,
 			[]string{hubStage.Step, runtimeStage.Step, lineHubStage.Step, lineRuntimeStage.Step})
 		stages = append(stages, lineHubStage, lineRuntimeStage, defsStage)
+	}
+
+	tiers, err := operationsTiers(parsed, enabledLines(parsed))
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tiers {
+		comps = append(comps, t.component(parsed.Name, namespace))
+		var after []string
+		for _, v := range t.definitions {
+			after = append(after, crateStage(v, "definitions", oam.PlacementHub, "", nil).Step)
+		}
+		for _, below := range t.operations {
+			after = append(after, crateStage(below.line, below.numbered("operations"), oam.PlacementHub, "", nil).Step)
+		}
+		sort.Strings(after)
+		stages = append(stages, crateStage(t.line, t.numbered("operations"), oam.PlacementHub, t.name(parsed.Name), after))
 	}
 
 	extraPolicies, steps := placement.Assemble(stages, place, crateTopologies)
@@ -700,11 +740,31 @@ func objectsTier(name string, objects []interface{}, dependsOn string) map[strin
 // template is re-keyed for the derived name.
 func stampIdentity(def map[string]interface{}, crateName, apiVersion, namespace string) (map[string]interface{}, error) {
 	out := deepCopyMap(def)
+	meta := stampMetadata(out, crateName, apiVersion, namespace)
 
-	meta, _ := out["metadata"].(map[string]interface{})
+	spec, _ := out["spec"].(map[string]interface{})
+	if spec == nil {
+		spec = map[string]interface{}{}
+		out["spec"] = spec
+	}
+	spec["crate"] = crateName
+	spec["apiVersion"] = apiVersion
+
+	if out["kind"] == v1beta1.SourceDefinitionKind {
+		if err := rekeySource(out, meta["name"].(string), meta["annotations"].(map[string]interface{})); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// stampMetadata writes the crate identity of obj, a member of a crate's line
+// named by its short name, to its metadata, and returns that metadata.
+func stampMetadata(obj map[string]interface{}, crateName, apiVersion, namespace string) map[string]interface{} {
+	meta, _ := obj["metadata"].(map[string]interface{})
 	if meta == nil {
 		meta = map[string]interface{}{}
-		out["metadata"] = meta
+		obj["metadata"] = meta
 	}
 	shortName, _ := meta["name"].(string)
 
@@ -728,21 +788,7 @@ func stampIdentity(def map[string]interface{}, crateName, apiVersion, namespace 
 		meta["annotations"] = annos
 	}
 	annos[types.AnnoDefinitionCrateFullName] = fullName
-
-	spec, _ := out["spec"].(map[string]interface{})
-	if spec == nil {
-		spec = map[string]interface{}{}
-		out["spec"] = spec
-	}
-	spec["crate"] = crateName
-	spec["apiVersion"] = apiVersion
-
-	if out["kind"] == v1beta1.SourceDefinitionKind {
-		if err := rekeySource(out, meta["name"].(string), annos); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return meta
 }
 
 // rekeySource stamps a SourceDefinition's cache key for name and records the

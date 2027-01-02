@@ -61,6 +61,9 @@ type gcConfig struct {
 	order v1alpha1.GarbageCollectOrder
 
 	revisionLimit int
+
+	keep KeepGCOption
+	wait WaitGCOption
 }
 
 func newGCConfig(options ...GCOption) *gcConfig {
@@ -159,6 +162,11 @@ func (h *resourceKeeper) garbageCollect(ctx context.Context, cfg *gcConfig) (fin
 		}
 	}
 	// Finalize Stage
+	if cfg.wait != nil && !cfg.disableFinalize {
+		if err = gc.askWhatWaits(ctx); err != nil {
+			return false, waiting, errors.Wrapf(err, "failed to find what is to wait before it is deleted")
+		}
+	}
 	if !cfg.disableFinalize && !finished {
 		if err = gc.Finalize(ctx); err != nil {
 			return false, waiting, errors.Wrapf(err, "failed to finalize resourcetrackers to be deleted")
@@ -208,6 +216,8 @@ func (h *gcHandler) collectState() CollectState {
 type gcHandler struct {
 	*resourceKeeper
 	cfg *gcConfig
+	// waits is which resources this pass leaves as they are. Nil is none.
+	waits func(v1beta1.ManagedResource) bool
 }
 
 func (h *gcHandler) monitor(stage string) func() {
@@ -439,8 +449,18 @@ func (h *gcHandler) deleteManagedResource(ctx context.Context, mr v1beta1.Manage
 	if !entry.exists {
 		return nil
 	}
+	if h.waits != nil && h.waits(mr) {
+		return nil
+	}
+	if h.cfg.keep != nil && !mr.SkipGC {
+		keep, err := h.cfg.keep(rt, mr, entry.obj)
+		if err != nil {
+			return err
+		}
+		mr.SkipGC = keep
+	}
 	// a copy: a retry overwrites it
-	if err := deleteManagedResourceWithRetry(ctx, h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true); err != nil {
+	if err := deleteManagedResourceWithRetry(CollectContext(ctx, entry.obj, h.owner), h.Client, mr, entry.obj.DeepCopy(), h.owner, h.policies.GarbageCollect, true); err != nil {
 		return err
 	}
 	// Keep this pass's dependency snapshot stable. The next Sweep must read
@@ -514,6 +534,9 @@ func deleteManagedResource(ctx context.Context, cli client.Client, mr v1beta1.Ma
 		owner.Release(obj)
 		return errors.Wrapf(cli.Update(ctx, obj), "skipping deletion for resource")
 	}
+	if obj.GetNamespace() == "" {
+		ctx = CollectContext(ctx, obj, owner)
+	}
 
 	// guard against a replaced object, and a sharer joining the last one
 	preconditions := client.Preconditions{}
@@ -528,6 +551,55 @@ func deleteManagedResource(ctx context.Context, cli client.Client, mr v1beta1.Ma
 		return errors.Wrapf(err, "failed to delete resource %s", mr.ResourceKey())
 	}
 	return nil
+}
+
+// askWhatWaits asks which of what Finalize would delete is to wait.
+func (h *gcHandler) askWhatWaits(ctx context.Context) error {
+	ctx = h.asRequester(ctx)
+	var doomed []Doomed
+	for _, rt := range append(append([]*v1beta1.ResourceTracker{}, h._historyRTs...), h._currentRT, h._rootRT) {
+		if rt == nil || rt.GetDeletionTimestamp() == nil || !meta.FinalizerExists(rt, resourcetracker.Finalizer) {
+			continue
+		}
+		for _, mr := range rt.Spec.ManagedResources {
+			entry := h.cache.get(ctx, mr)
+			// One that cannot be read is not deleted either.
+			if entry.gcExecutorRT != rt || entry.err != nil || !entry.exists || entry.obj.GetDeletionTimestamp() != nil {
+				continue
+			}
+			deletes, err := h.deletes(rt, mr, entry.obj)
+			if err != nil {
+				return err
+			}
+			if deletes {
+				doomed = append(doomed, Doomed{Tracker: rt, Resource: mr, Object: entry.obj})
+			}
+		}
+	}
+	var err error
+	h.waits, err = h.cfg.wait(resourcetracker.Trackers{Root: h._rootRT, Current: h._currentRT, History: h._historyRTs, ComponentRevision: h._crRT}, doomed)
+	return err
+}
+
+// deletes reports whether collecting obj, which rt records as mr, deletes it, rather than leaves it to those who share it or
+// to nobody.
+func (h *gcHandler) deletes(rt *v1beta1.ResourceTracker, mr v1beta1.ManagedResource, obj *unstructured.Unstructured) (bool, error) {
+	if mr.SkipGC || h.owner.Orphaning() {
+		return false, nil
+	}
+	if by := obj.GetAnnotations()[oam.AnnotationAppSharedBy]; by != "" && apply.RemoveSharer(by, h.owner.Key()) != "" {
+		return false, nil
+	}
+	if h.policies.GarbageCollect != nil {
+		if orphan, _ := h.policies.GarbageCollect.FindDeleteOption(obj); orphan {
+			return false, nil
+		}
+	}
+	if h.cfg.keep == nil {
+		return true, nil
+	}
+	keep, err := h.cfg.keep(rt, mr, obj)
+	return !keep, err
 }
 
 func (h *gcHandler) Finalize(ctx context.Context) error {

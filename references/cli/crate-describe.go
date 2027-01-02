@@ -24,10 +24,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gosuri/uitable"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	pkgcrate "github.com/oam-dev/kubevela/pkg/crate"
 	"github.com/oam-dev/kubevela/pkg/crate/defkitcrate"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
@@ -102,15 +104,30 @@ func printInstalledCrate(out io.Writer, c *pkgcrate.InstalledCrate) {
 	lines.AddRow("LINE", "STATE", "SOURCE")
 	defs := newUITable()
 	defs.AddRow("DEFINITION", "TYPE", "NAMESPACE", "LIFECYCLE")
+	ops := newUITable()
+	ops.AddRow("OPERATION", "RUNS ON", "NAMESPACE")
 	for _, l := range c.Lines {
 		lines.AddRow(l.APIVersion, string(l.State), sourceRef(l.Source))
 		for _, d := range l.Definitions {
 			defs.AddRow(d.Name, d.Kind, d.Namespace, lifecycleText(d.Lifecycle()))
 		}
+		for _, o := range l.Operations {
+			ops.AddRow(o.Name, o.Scope, o.Namespace)
+		}
 	}
 	fmt.Fprintln(out, lines.String())
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, defs.String())
+	printOperations(out, ops)
+}
+
+// printOperations prints the table of a crate's operations, when it has any
+// under its header.
+func printOperations(out io.Writer, ops *uitable.Table) {
+	if len(ops.Rows) > 1 {
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, ops.String())
+	}
 }
 
 func printLocalCrate(out io.Writer, c *pkgcrate.Crate) {
@@ -123,6 +140,8 @@ func printLocalCrate(out io.Writer, c *pkgcrate.Crate) {
 	lines.AddRow("LINE", "STATE", "SOURCE", "REQUIRES")
 	defs := newUITable()
 	defs.AddRow("DEFINITION", "TYPE", "LIFECYCLE")
+	ops := newUITable()
+	ops.AddRow("OPERATION", "RUNS ON")
 	for _, v := range sortedLines(c.Lines) {
 		l := c.Lines[v]
 		lines.AddRow(v, string(pkgcrate.SourceLineState(c, l)), sourceRef(l.Source), requirementsText(l.Requirements))
@@ -130,10 +149,19 @@ func printLocalCrate(out io.Writer, c *pkgcrate.Crate) {
 			u := unstructured.Unstructured{Object: d}
 			defs.AddRow(naming.Reference(c.Name, v, u.GetName()), u.GetKind(), lifecycleOf(u))
 		}
+		for _, o := range l.Operations {
+			u := unstructured.Unstructured{Object: o}
+			scope, _, _ := unstructured.NestedString(o, "spec", "attach", "scope")
+			if scope == "" {
+				scope = string(v2alpha1.OperationAttachScopeComponent)
+			}
+			ops.AddRow(naming.Reference(c.Name, v, u.GetName()), scope)
+		}
 	}
 	fmt.Fprintln(out, lines.String())
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, defs.String())
+	printOperations(out, ops)
 }
 
 func printField(out io.Writer, name, value string) {

@@ -106,6 +106,9 @@ func (opt *DeleteOptions) getDeletingStatus(ctx context.Context, f velacmd.Facto
 	case app.Status.Phase != common.ApplicationDeleting:
 		return false, "application deletion is not handled by controller yet", nil
 	default:
+		if held := removalHeld(&app.Status); held != "" {
+			return false, held, nil
+		}
 		if cond := slices.Find(app.Status.Conditions, func(cond condition.Condition) bool { return cond.Reason == condition.ReasonDeleting }); cond != nil {
 			return false, cond.Message, nil
 		}
@@ -119,6 +122,11 @@ func (opt *DeleteOptions) DeleteApp(f velacmd.Factory, cmd *cobra.Command, app *
 
 	// delete the application interactively
 	if opt.Interactive {
+		if tmpl, err := removalTemplate(ctx, f.Client(), app); err != nil && !kerrors.IsForbidden(err) {
+			return err
+		} else if tmpl != nil {
+			return fmt.Errorf("OperationTemplate %s runs first when application %s/%s is deleted: delete it without --interactive", tl(tmpl.Name), app.Namespace, app.Name)
+		}
 		if err := opt.interactiveDelete(ctx, f, cmd, app); err != nil {
 			return err
 		}
@@ -148,8 +156,16 @@ func (opt *DeleteOptions) DeleteApp(f velacmd.Factory, cmd *cobra.Command, app *
 		}
 	}
 
+	held, err := removalWaits(ctx, f.Client(), app)
+	if err != nil {
+		return err
+	}
+
 	// force delete the application
 	if opt.Force {
+		if held != "" {
+			return fmt.Errorf("application %s/%s is not removed yet: %s\n--force would delete its resources first: to go on without the Operation, skip it with vela operation skip", app.Namespace, app.Name, tl(held))
+		}
 		if err := com.PrepareToForceDeleteTerraformComponents(ctx, f.Client(), app.Namespace, app.Name); err != nil {
 			return err
 		}
@@ -165,6 +181,10 @@ func (opt *DeleteOptions) DeleteApp(f velacmd.Factory, cmd *cobra.Command, app *
 		}
 	}
 
+	if held != "" && !opt.Wait {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Application %s/%s is not removed yet: %s\nTo see how it goes: vela operation status -n %s\n", app.Namespace, app.Name, tl(held), app.Namespace)
+		return nil
+	}
 	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Delete application %s/%s succeeded\n", app.Namespace, app.Name)
 	return nil
 }

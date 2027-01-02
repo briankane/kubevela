@@ -42,3 +42,10 @@ _stored: mocks: "vela/config": "#CreateConfig": {}
 		calls: "vela/config"?: _|_
 	}
 }
+
+"works in the Application's namespace where the step's target is in another": test.#WorkflowStepExec & _stored & {
+	definition: "create-config"
+	context: {namespace: "placed", appNamespace: "default"}
+	parameter: {name: "db", config: host: "db.local"}
+	expect: calls: "vela/config": "#CreateConfig": [{$params: namespace: "default"}]
+}

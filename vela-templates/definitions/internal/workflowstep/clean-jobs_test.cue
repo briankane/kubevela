@@ -90,3 +90,38 @@ _kept: {
 		resources: (_kept & {_name: "ours"}).objects
 	}
 }
+
+// An environment stands for its namespace, and its cluster where it has one.
+_project: context: project: environments: {prod: {namespace: "shop-web-prod", clusters: ["eu", "us"]}, dev: {namespace: "shop-web-dev", clusters: ["eu"]}}
+
+"uses the environment's namespace and only cluster": test.#WorkflowStepExec & _project & {
+	definition: "clean-jobs"
+	parameter: {labelselector: a: "b", environment: "dev"}
+	mocks: "vela/kube": "#Delete": $returns: {}
+	expect: calls: "vela/kube": "#Delete": [{$params: {cluster: "eu", filter: namespace: "shop-web-dev"}}, {$params: cluster: "eu"}]
+}
+
+"cluster picks one of the environment's": test.#WorkflowStepExec & _project & {
+	definition: "clean-jobs"
+	parameter: {labelselector: a: "b", environment: "prod", cluster: "us"}
+	mocks: "vela/kube": "#Delete": $returns: {}
+	expect: calls: "vela/kube": "#Delete": [{$params: {cluster: "us", filter: namespace: "shop-web-prod"}}, {$params: cluster: "us"}]
+}
+
+"an environment on several clusters needs one named": test.#WorkflowStepExec & _project & {
+	definition: "clean-jobs"
+	parameter: {labelselector: a: "b", environment: "prod"}
+	expect: {phase: "failed", message: =~"environment prod is on several clusters: set cluster"}
+}
+
+"a cluster the environment is not on is refused": test.#WorkflowStepExec & _project & {
+	definition: "clean-jobs"
+	parameter: {labelselector: a: "b", environment: "dev", cluster: "us"}
+	expect: {phase: "failed", message: =~"environment dev is not on cluster us"}
+}
+
+"an environment the project does not have is refused": test.#WorkflowStepExec & _project & {
+	definition: "clean-jobs"
+	parameter: {labelselector: a: "b", environment: "qa"}
+	expect: {phase: "failed", message: =~"the project has no environment qa"}
+}

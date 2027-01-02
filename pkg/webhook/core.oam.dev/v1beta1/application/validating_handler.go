@@ -38,6 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	controller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev"
 	"github.com/oam-dev/kubevela/pkg/logging"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -65,6 +66,9 @@ type ValidatingHandler struct {
 	Live client.Client
 	// Decoder decodes objects
 	Decoder admission.Decoder
+
+	// Decider answers whether somebody may let an Application go that waits for an Operation. Nil asks the API server.
+	Decider access.Decider
 
 	addonValidator componentValidator
 	crateValidator componentValidator
@@ -180,6 +184,17 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			logger.WithStep("validate-update").Info("Refusing a change to a terminating Application", "applicationName", app.Name, "deletionTimestamp", app.DeletionTimestamp)
 			return admission.Denied(fmt.Sprintf("application %s/%s is being deleted: its spec, labels and annotations can no longer change; "+
 				"to remove a finalizer, patch only metadata.finalizers (requestUID=%s)", app.Namespace, app.Name, req.UID))
+		case droppedFinalizer(oldApp, app):
+			refusal, err := h.mayNotLetGo(ctx, oldApp, req)
+			if err != nil {
+				return admission.Errored(http.StatusInternalServerError, fmt.Errorf("%w (requestUID=%s)", err, req.UID))
+			}
+			if refusal != "" && access.AccessMode != access.ModeAudit {
+				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", refusal, req.UID))
+			}
+			if refusal != "" {
+				warnings = append(warnings, "--access-mode=enforce would refuse this: "+refusal)
+			}
 		default:
 			logger.WithStep("skip-validation").Debug("Skipping Application validation - resource is being deleted and validation is not required", "reason", "deletion-in-progress", "deletionTimestamp", app.DeletionTimestamp)
 		}

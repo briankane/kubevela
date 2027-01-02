@@ -17,7 +17,12 @@ limitations under the License.
 package resourcekeeper
 
 import (
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 type rtConfig struct {
@@ -57,6 +62,27 @@ func (option UseRootOption) ApplyToDispatchConfig(cfg *dispatchConfig) { cfg.use
 
 // ApplyToDeleteConfig apply change to delete config
 func (option UseRootOption) ApplyToDeleteConfig(cfg *deleteConfig) { cfg.useRoot = true }
+
+// KeepGCOption has a resource that is no longer wanted, which rt records last as mr and is obj, let go of rather than
+// deleted where it says so. An error leaves the resource for another pass.
+type KeepGCOption func(rt *v1beta1.ResourceTracker, mr v1beta1.ManagedResource, obj client.Object) (bool, error)
+
+// ApplyToGCConfig apply change to gc config
+func (option KeepGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.keep = option }
+
+// Doomed is a resource that a pass of the garbage collection is about to delete: Object, which Tracker records as Resource.
+type Doomed struct {
+	Tracker  *v1beta1.ResourceTracker
+	Resource v1beta1.ManagedResource
+	Object   *unstructured.Unstructured
+}
+
+// WaitGCOption is asked, before a pass deletes anything, which of what it is about to delete is to wait. That is neither deleted
+// nor let go of, and its tracker stays. It is asked when there is nothing to delete too. With an error, nothing is deleted.
+type WaitGCOption func(trackers resourcetracker.Trackers, doomed []Doomed) (waits func(v1beta1.ManagedResource) bool, err error)
+
+// ApplyToGCConfig apply change to gc config
+func (option WaitGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.wait = option }
 
 // PassiveGCOption disable the active gc for outdated versions. Old versioned resourcetracker will not be recycled
 // except all of their managed resources have already been deleted or controlled by later resourcetrackers.

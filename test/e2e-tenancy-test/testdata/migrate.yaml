@@ -1,0 +1,37 @@
+# Before tenants: a VelaUX project shop with a dev env, in VelaUX's kubeapi datastore, and a definition restricted
+# by label. The namespaces exist already, as VelaUX made them.
+apiVersion: v1
+kind: Namespace
+metadata: {name: kubevela}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: e2e-ux-dev, labels: {tier: gold}}
+---
+apiVersion: core.oam.dev/v1beta1
+kind: ComponentDefinition
+metadata: {name: e2e-gold, namespace: vela-system}
+spec:
+  workload: {definition: {apiVersion: v1, kind: ConfigMap}}
+  restrictions: {namespaceSelector: {matchLabels: {tier: gold}}}
+  schematic: {cue: {template: "output: {apiVersion: \"v1\", kind: \"ConfigMap\", metadata: name: context.name}\nparameter: {}"}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: project-e2e-ux, namespace: kubevela, labels: {table: vela_project, primaryKey: e2e-ux}}
+binaryData: {data: eyJuYW1lIjoiZTJlLXV4Iiwib3duZXIiOiJlMmUtYW5uIiwibmFtZXNwYWNlIjoiZTJlLXV4In0=}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: env-e2e-ux-dev, namespace: kubevela, labels: {table: vela_env, primaryKey: e2e-ux-dev}}
+binaryData: {data: eyJuYW1lIjoiZGV2IiwicHJvamVjdCI6ImUyZS11eCIsIm5hbWVzcGFjZSI6ImUyZS11eC1kZXYiLCJ0YXJnZXRzIjpbImh1Yi1kZXYiXX0=}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: tg-hub-dev, namespace: kubevela, labels: {table: vela_target, primaryKey: hub-dev}}
+binaryData: {data: eyJuYW1lIjoiaHViLWRldiIsInByb2plY3QiOiJlMmUtdXgiLCJjbHVzdGVyIjp7ImNsdXN0ZXJOYW1lIjoibG9jYWwiLCJuYW1lc3BhY2UiOiJlMmUtdXgtZGV2In19}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: pusr-e2e-ann-e2e-ux, namespace: kubevela, labels: {table: vela_project_user, primaryKey: e2e-ann-e2e-ux}}
+binaryData: {data: eyJ1c2VybmFtZSI6ImUyZS1hbm4iLCJwcm9qZWN0TmFtZSI6ImUyZS11eCIsInVzZXJSb2xlcyI6WyJwcm9qZWN0LWFkbWluIl19}

@@ -22,11 +22,14 @@ import (
 	"fmt"
 	"sort"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	pkgdef "github.com/oam-dev/kubevela/pkg/definition"
@@ -107,6 +110,18 @@ type InstalledLine struct {
 	// Source is the module the line's definitions were read from.
 	Source      *Source               `json:"source,omitempty"`
 	Definitions []InstalledDefinition `json:"definitions,omitempty"`
+	// Operations are the line's OperationTemplates.
+	Operations []InstalledOperation `json:"operations,omitempty"`
+}
+
+// InstalledOperation is one OperationTemplate an installed crate's line holds.
+type InstalledOperation struct {
+	// Name is the crate/line/name it is run by.
+	Name       string `json:"name"`
+	ObjectName string `json:"objectName"`
+	Namespace  string `json:"namespace,omitempty"`
+	// Scope is what it is run on, its attach.scope.
+	Scope string `json:"scope,omitempty"`
 }
 
 // InstalledDefinition is one definition an installed crate's line holds.
@@ -214,6 +229,22 @@ func ListInstalled(ctx context.Context, cli client.Client) ([]InstalledCrate, er
 		l := get(name).line(v)
 		l.definitions = append(l.definitions, installedDefinition(d))
 	}
+	templates, err := installedOperations(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	for i := range templates {
+		t := &templates[i]
+		c := crates[t.GetLabels()[velatypes.LabelDefinitionCrate]]
+		v := t.GetLabels()[velatypes.LabelDefinitionCrateAPIVersion]
+		if c == nil || c.lines[v] == nil || (c.owned && !c.applied(t, v)) {
+			continue
+		}
+		if name, ok := naming.ReferenceOfMetadata(t.GetName(), t.GetLabels(), t.GetAnnotations()); ok {
+			scope, _, _ := unstructured.NestedString(t.Object, "spec", "attach", "scope")
+			c.lines[v].operations = append(c.lines[v].operations, InstalledOperation{Name: name, ObjectName: t.GetName(), Namespace: t.GetNamespace(), Scope: scope})
+		}
+	}
 
 	names := make([]string, 0, len(crates))
 	for name := range crates {
@@ -225,6 +256,21 @@ func ListInstalled(ctx context.Context, cli client.Client) ([]InstalledCrate, er
 		out = append(out, crates[name].build())
 	}
 	return out, nil
+}
+
+// installedOperations lists the OperationTemplates crates installed. A hub
+// without the CRD has none, and a reader who may not list them sees none.
+func installedOperations(ctx context.Context, cli client.Client) ([]unstructured.Unstructured, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(v2alpha1.SchemeGroupVersion.WithKind(v2alpha1.OperationTemplateKind + "List"))
+	err := cli.List(ctx, list, client.HasLabels{velatypes.LabelDefinitionCrate, velatypes.LabelDefinitionCrateAPIVersion})
+	if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list crate OperationTemplates: %w", err)
+	}
+	return list.Items, nil
 }
 
 // SourceLineState is a source line's state: off when the crate or the line
@@ -256,6 +302,7 @@ type installedLine struct {
 	recorded    *bool
 	source      *Source
 	definitions []InstalledDefinition
+	operations  []InstalledOperation
 }
 
 // applied reports a definition of a crate with an owned Application that
@@ -341,7 +388,8 @@ func (c *installedCrate) build() InstalledCrate {
 	for _, v := range versions {
 		l := c.lines[v]
 		sort.Slice(l.definitions, func(i, j int) bool { return l.definitions[i].Name < l.definitions[j].Name })
-		out.Lines = append(out.Lines, InstalledLine{APIVersion: v, State: l.state(), Source: l.source, Definitions: l.definitions})
+		sort.Slice(l.operations, func(i, j int) bool { return l.operations[i].Name < l.operations[j].Name })
+		out.Lines = append(out.Lines, InstalledLine{APIVersion: v, State: l.state(), Source: l.source, Definitions: l.definitions, Operations: l.operations})
 	}
 	return out
 }

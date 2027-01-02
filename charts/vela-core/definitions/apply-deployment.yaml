@@ -10,23 +10,46 @@ metadata:
   name: apply-deployment
   namespace: '{{ include "systemDefinitionNamespace" . }}'
 spec:
+  idempotent: true
   #{{ include "definitionRestrictions" (dict "name" "apply-deployment" "kind" "WorkflowStepDefinition" "root" $) }}
   schematic:
     cue:
       template: |
         import (
+        	"list"
         	"vela/kube"
         	"vela/builtin"
         )
+        // The environment's namespace and cluster, or those given.
+        _place: {
+        	if parameter.environment == _|_ {
+        		namespace: context.namespace
+        		cluster:   parameter.cluster
+        	}
+        	if parameter.environment != _|_ {
+        		let at = [
+        			if context.project.environments[parameter.environment] != _|_ {context.project.environments[parameter.environment]},
+        			error("the project has no environment \(parameter.environment)"),
+        		][0]
+        		namespace: at.namespace
+        		cluster: [
+        			if parameter.cluster == "" && len(at.clusters) == 1 {at.clusters[0]},
+        			if parameter.cluster == "" {error("environment \(parameter.environment) is on several clusters: set cluster")},
+        			if list.Contains(at.clusters, parameter.cluster) {parameter.cluster},
+        			error("environment \(parameter.environment) is not on cluster \(parameter.cluster)"),
+        		][0]
+        	}
+        }
+
         output: kube.#Apply & {
         	$params: {
-        		cluster: parameter.cluster
+        		cluster: _place.cluster
         		value: {
         			apiVersion: "apps/v1"
         			kind:       "Deployment"
         			metadata: {
         				name:      context.stepName
-        				namespace: context.namespace
+        				namespace: _place.namespace
         			}
         			spec: {
         				selector: matchLabels: "workflow.oam.dev/step-name": "\(context.name)-\(context.stepName)"
@@ -54,6 +77,8 @@ spec:
         	image:    string
         	replicas: *1 | int
         	cluster:  *"" | string
+        	// +usage=The project's environment to use, in place of a namespace
+        	environment?: string
         	cmd?: [...string]
         }
 

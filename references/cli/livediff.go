@@ -108,10 +108,11 @@ func NewLiveDiffCommand(c common.Args, order string, ioStreams cmdutil.IOStreams
 func LiveDiffApplication(cmdOption *LiveDiffCmdOptions, c common.Args) (bytes.Buffer, error) {
 	buff := bytes.Buffer{}
 
-	newClient, err := c.GetClient()
+	rawClient, err := c.GetClient()
 	if err != nil {
 		return buff, err
 	}
+	newClient := newRevisionReader(c, rawClient)
 	var objs []*unstructured.Unstructured
 	if cmdOption.DefinitionFile != "" {
 		objs, err = ReadDefinitionsFromFile(cmdOption.DefinitionFile, cmdOption.IOStreams)
@@ -123,7 +124,7 @@ func LiveDiffApplication(cmdOption *LiveDiffCmdOptions, c common.Args) (bytes.Bu
 	if err != nil {
 		return buff, err
 	}
-	liveDiffOption := dryrun.NewLiveDiffOption(newClient, config, objs)
+	liveDiffOption := dryrun.NewLiveDiffOption(rawClient, config, objs)
 	if cmdOption.ApplicationFile == "" {
 		return cmdOption.renderlessDiff(newClient, liveDiffOption)
 	}
@@ -163,6 +164,9 @@ func LiveDiffApplication(cmdOption *LiveDiffCmdOptions, c common.Args) (bytes.Bu
 		}
 	}
 
+	if newClient.withoutCode {
+		return cmdOption.applicationDiff(liveDiffOption, dryrun.LiveDiffObject{Application: app}, dryrun.LiveDiffObject{ApplicationRevision: appRevision})
+	}
 	diffResult, err := liveDiffOption.Diff(context.Background(), app, appRevision)
 	if err != nil {
 		return buff, errors.WithMessage(err, "cannot calculate diff")
@@ -201,7 +205,20 @@ func (o *LiveDiffCmdOptions) loadAndValidate(args []string) error {
 	return nil
 }
 
-func (o *LiveDiffCmdOptions) renderlessDiff(cli client.Client, option *dryrun.LiveDiffOption) (bytes.Buffer, error) {
+// applicationDiff compares the Applications alone, and says so.
+func (o *LiveDiffCmdOptions) applicationDiff(option *dryrun.LiveDiffOption, base, comparor dryrun.LiveDiffObject) (bytes.Buffer, error) {
+	var buf bytes.Buffer
+	option.ApplicationOnly = true
+	diffResult, err := option.RenderlessDiff(context.Background(), base, comparor)
+	if err != nil {
+		return buf, errors.WithMessage(err, "cannot calculate diff")
+	}
+	buf.WriteString("Comparing the Applications only: comparing what they render needs access to the definitions.\n")
+	dryrun.NewReportDiffOption(o.Context, &buf).PrintDiffReport(diffResult)
+	return buf, nil
+}
+
+func (o *LiveDiffCmdOptions) renderlessDiff(cli *revisionReader, option *dryrun.LiveDiffOption) (bytes.Buffer, error) {
 	var base, comparor dryrun.LiveDiffObject
 	ctx := context.Background()
 	var buf bytes.Buffer
@@ -239,6 +256,9 @@ func (o *LiveDiffCmdOptions) renderlessDiff(cli client.Client, option *dryrun.Li
 		}
 		base = dryrun.LiveDiffObject{ApplicationRevision: rev}
 		comparor = dryrun.LiveDiffObject{ApplicationRevision: secondaryRev}
+	}
+	if cli.withoutCode {
+		return o.applicationDiff(option, base, comparor)
 	}
 	diffResult, err := option.RenderlessDiff(ctx, base, comparor)
 	if err != nil {
