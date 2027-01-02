@@ -1,6 +1,6 @@
 # KEP-2.15 changes that wait for an Operation
 
-How each controller holds a change for a hook, in code: a component's new type, a removal, an upgrade. [The KEP](README.md#hooks) says what each does and why, and [Building it](implementation.md#changes-that-wait) has the shape they share. The code is the prototype's, at `7685cf62a` of `feat/cluster-operations`.
+How each controller holds a change for a hook, in code: a component's new type, a removal, an upgrade. [The KEP](README.md#hooks) says what each does and why, and [Building it](implementation.md#changes-that-wait) has the shape they share. The code is the prototype's, at `65df55234` of `feat/cluster-operations`.
 
 - [What wakes each controller](#what-wakes-each-controller)
 - [The step that lets go](#the-step-that-lets-go)

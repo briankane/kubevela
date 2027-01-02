@@ -1,6 +1,6 @@
 # KEP-2.15 inside a run
 
-The parts of the Operation controller that are easy to guess wrong: who a request is made as, when a run is held, how a child is told apart from an older one, and what is kept for a restart. [Building it](implementation.md) has the order things happen in, and this page has the code behind each part of it. As there, the code is the prototype's, at `7685cf62a` of `feat/cluster-operations`.
+The parts of the Operation controller that are easy to guess wrong: who a request is made as, when a run is held, how a child is told apart from an older one, and what is kept for a restart. [Building it](implementation.md) has the order things happen in, and this page has the code behind each part of it. As there, the code is the prototype's, at `65df55234` of `feat/cluster-operations`.
 
 - [Who a request is made as](#who-a-request-is-made-as)
 - [Who may ask what of a run](#who-may-ask-what-of-a-run)
@@ -524,7 +524,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	asked, pending := op.Status.Request, old.Status.Request
 	was, is := old.Status.DeepCopy(), op.Status.DeepCopy()
 	was.Request, is.Request = nil, nil
-	at := field.NewPath("status", "request")
+	at := requestPath
 	switch {
 	case !equality.Semantic.DeepEqual(was, is):
 		return admission.Denied("status: Forbidden: KubeVela writes it; to act on the Operation set status.request")
@@ -532,8 +532,8 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		return admission.Allowed("")
 	case asked == nil:
 		return admission.Denied(field.Forbidden(at, "KubeVela clears it once done").Error())
-	case pending != nil && (pending.Action == v2alpha1.OperationActionTerminate || asked.Action != v2alpha1.OperationActionTerminate):
-		return admission.Denied(field.Forbidden(at, fmt.Sprintf("%s asked to %s and KubeVela has not done it yet", pending.By, pending.Action)).Error())
+	case waits(asked, pending):
+		return admission.Denied(field.Forbidden(at, notDone(pending)).Error())
 	case asked.By != req.UserInfo.Username || asked.Time == nil:
 		return admission.Denied(field.Forbidden(at, "KubeVela's mutating webhook did not record who asked").Error())
 	}
@@ -550,12 +550,25 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	if asked.StepSession != "" {
 		return admission.Denied(field.Forbidden(at.Child("stepSession"), "KubeVela writes it, when an Operation restarts one it dispatched").Error())
 	}
-	tmpl, reached, err := v.templatesOf(ctx, req.Namespace, op)
-	if apierrors.IsNotFound(err) {
-		return admission.Denied(noTemplate(req.Namespace, op).Error())
-	}
+	answer, err := v.decide(ctx, req, op)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
+	}
+	if len(answer.refusals) > 0 {
+		return denied(answer.refusals, answer.causes).WithWarnings(answer.warnings...)
+	}
+	return admission.Allowed("").WithWarnings(answer.warnings...)
+}
+
+// decide is what KubeVela says to op.Status.Request, which says who asked, and is made by whoever made req.
+func (v *Validator) decide(ctx context.Context, req admission.Request, op *v2alpha1.Operation) (*decision, error) {
+	asked, at := op.Status.Request, requestPath
+	tmpl, reached, err := v.templatesOf(ctx, req.Namespace, op)
+	if apierrors.IsNotFound(err) {
+		return &decision{refusals: field.ErrorList{noTemplate(req.Namespace, op)}}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	asks := op
 	if asked.Cluster != "" {
@@ -573,7 +586,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 		refusals, err = v.refusals(ctx, req, asks, tmpl, reached)
 	}
 	if err != nil {
-		return admission.Errored(http.StatusInternalServerError, err)
+		return nil, err
 	}
 	for i, r := range refusals {
 		if r.Type == field.ErrorTypeNotFound {
@@ -587,7 +600,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 	if len(refusals) == 0 {
 		steps, err := oamoperation.Assess(op.Status.Template, op.Status.ChildTemplates)
 		if err != nil {
-			return admission.Errored(http.StatusInternalServerError, err)
+			return nil, err
 		}
 		if err := workflowoperation.Check(op, asked, steps); err != nil {
 			refusals, causes = field.ErrorList{field.Forbidden(at, err.Error())}, oamoperation.Causes(err)
@@ -597,7 +610,7 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 			case v2alpha1.OperationActionApprove:
 				links, lerr := people.LoadLinks(ctx, v.Live)
 				if lerr != nil {
-					return admission.Errored(http.StatusInternalServerError, lerr)
+					return nil, lerr
 				}
 				if cerr := workflowoperation.CheckApprover(op, asked, links); cerr != nil {
 					why = cerr.Error()
@@ -610,17 +623,19 @@ func (v *Validator) status(ctx context.Context, req admission.Request, op, old *
 				}
 			}
 			if err != nil {
-				return admission.Errored(http.StatusInternalServerError, err)
+				return nil, err
 			}
 			if why != "" {
 				refusals = field.ErrorList{field.Forbidden(at, why)}
 			}
 		}
 	}
-	if len(refusals) > 0 {
-		return denied(refusals, causes).WithWarnings(warnings...)
-	}
-	return admission.Allowed("").WithWarnings(warnings...)
+	return &decision{refusals: refusals, causes: causes, warnings: warnings}, nil
+}
+
+// waits is whether asked has to wait for pending, which KubeVela has yet to do. Only a terminate goes ahead of another request.
+func waits(asked, pending *v2alpha1.OperationRequest) bool {
+	return pending != nil && (pending.Action == v2alpha1.OperationActionTerminate || asked.Action != v2alpha1.OperationActionTerminate)
 }
 
 // restarterLacks is what whoever restarts op may not do of what tmpl requires, where its steps run as them, or "".

@@ -1,6 +1,6 @@
 # KEP-2.15 messages
 
-What a person is told, word for word, by file. It is what the prototype says at commit `7685cf62a` of `feat/cluster-operations`, taken from its code: refusals, warnings, conditions and what a run says of itself. `%s` and its like are filled in as it is written. [Building it](implementation.md) says when each comes up.
+What a person is told, word for word, by file. It is what the prototype says at commit `65df55234` of `feat/cluster-operations`, taken from its code: refusals, warnings, conditions and what a run says of itself. `%s` and its like are filled in as it is written. [Building it](implementation.md) says when each comes up.
 
 The rules they keep to: say what is wrong and then what to do about it; name the object, with its kind; say nothing of the target to somebody who may not see it; and where a program has to tell cases apart, give it a [cause](implementation.md#conditions-and-reasons) rather than have it read the words.
 
@@ -574,6 +574,12 @@ operation %q has not resolved a template yet
 step %s not found
 ```
 
+**`pkg/workflow/operation/review.go`**
+
+```text
+the hub did not say what may be asked of an Operation
+```
+
 **`pkg/workflow/operation/rollback_plan.go`**
 
 ```text
@@ -709,11 +715,11 @@ status.request.person: Forbidden: KubeVela writes who is behind a role; leave it
 status.request.invoker: Forbidden: KubeVela writes who a restarted run goes on for; leave it out
 status: Forbidden: KubeVela writes it; to act on the Operation set status.request
 KubeVela clears it once done
-%s asked to %s and KubeVela has not done it yet
 KubeVela's mutating webhook did not record who asked
 KubeVela's mutating webhook did not record who is behind the role
 KubeVela's mutating webhook did not record who the restarted run goes on for
 KubeVela writes it, when an Operation restarts one it dispatched
+%s asked to %s and KubeVela has not done it yet
 %s may not %s Operation %s: no role they hold lets them
 operation %s would go on as %s, which may not in %s: %s
 "the Operation that dispatched " + at.Name + " is gone"
@@ -965,7 +971,7 @@ Run operations, such as a backup or a failover, against Applications and their c
 operation %q not found in namespace %q
 get operation
 another request took its place, see `vela operation status %s`
-why.Error() + "\nRestart it all the same?"
+why + "\nRestart it all the same?"
 End an Operation's run.
 End an Operation's run where it stands. The Operation is Cancelled, and what its steps have done stays done.
 vela operation terminate restart-abc123

@@ -1,6 +1,6 @@
 # KEP-2.15 tests
 
-What proves the prototype, at commit `7685cf62a` of `feat/cluster-operations`. A test's name says the behaviour it covers.
+What proves the prototype, at commit `65df55234` of `feat/cluster-operations`. A test's name says the behaviour it covers.
 
 - [Against a live hub](#against-a-live-hub)
 - [Running the live tests](#running-the-live-tests)
@@ -54,6 +54,10 @@ What proves the prototype, at commit `7685cf62a` of `feat/cluster-operations`. A
 | runs an Operation for whoever is in the role, and a restart for whoever makes it | `operation-sessions.yaml` |
 
 `base.yaml` and `projects.yaml` are applied first for all of them: the Tenants, their Projects, the people and the definitions.
+
+### What somebody may do with a run
+
+Tried by hand on a hub with Tenants and its audit log on. Eleven people with different roles asked about 13 runs, and all 780 answers were what a dry run of the same request got. Asking left no refusal in the log, and the dry runs left 885. In VelaUX, three people had a run that waits for approval open: none left a refusal until one of them, who may not approve, asked to. With KubeVela's API server stopped the same buttons were shown.
 
 ### Clusters
 
@@ -581,6 +585,10 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 
 - `TestRestartingAStepRestartsTheStepsThatReadIt`
 
+**`pkg/workflow/operation/review_test.go`**
+
+- `TestAReviewTheHubCannotAnswerIsNoAnswer`
+
 **`pkg/workflow/operation/rollback_decode_test.go`**
 
 - `TestPublishedRollbackRefusesAnUndecodableRevision`
@@ -608,6 +616,10 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestTriggerOperatorTerminatesARunningWorkflow`
 - `TestTriggerOperatorResumesASuspendedStep`
 - `TestTriggerOperatorSuspendsARunningWorkflow`
+
+**`pkg/webhook/core.oam.dev/v2alpha1/operation/answer_test.go`**
+
+- `TestTheAnswerIsWhatTheWebhookSays`
 
 **`pkg/webhook/core.oam.dev/v2alpha1/operation/child_test.go`**
 
@@ -951,6 +963,10 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestApproveRoles`
 - `TestOperationRoles`
 
+**`pkg/apiserver/views/operationreviews_test.go`**
+
+- `TestAnOperationReviewSaysWhatSomebodyMayAsk`
+
 **`pkg/apiserver/views/operationtemplates_steps_test.go`**
 
 - `TestATemplateSaysWhatRunsAtTheSameTime`
@@ -1049,6 +1065,7 @@ SPOKE_KUBECONFIG=<the joined cluster's> KUBECONFIG=<the hub's> go test ./test/e2
 - `TestRestartingOnlyTakesAStep`
 - `TestAskOperationReportsARefusal`
 - `TestAForcedRestartIsConfirmedWithKubeVelasReason`
+- `TestAForcedRestartIsConfirmedWithoutATrialRunWhereTheHubSays`
 - `TestAnOperationsStatusNamesWhoWasInARole`
 
 **`references/cli/tenancy_removal_test.go`**

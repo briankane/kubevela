@@ -1,6 +1,6 @@
 # KEP-2.15 API reference
 
-Every field of `OperationTemplate` and `Operation`, and what this KEP adds to the kinds that already exist. The types are the prototype's own, at commit `7685cf62a` of `feat/cluster-operations`, with their defaults, their validation and their comments: write these files and `make manifests` gives the two CRDs. What the fields do together is in the [KEP](README.md), and how KubeVela acts on them is in [Building it](implementation.md).
+Every field of `OperationTemplate` and `Operation`, and what this KEP adds to the kinds that already exist. The types are the prototype's own, at commit `65df55234` of `feat/cluster-operations`, with their defaults, their validation and their comments: write these files and `make manifests` gives the two CRDs. What the fields do together is in the [KEP](README.md), and how KubeVela acts on them is in [Building it](implementation.md).
 
 - Group and version: `core.oam.dev/v2alpha1`, served and stored. Both kinds are namespaced, and `Operation` has a status subresource.
 - Who sets what: a person writes `spec` of both. KubeVela's webhook writes `spec.invoker`, `spec.clusters` where it is left out, the scope label, and who asked in `status.request`. KubeVela's controllers write the rest of `status`, and `spec.migration`, `spec.removal`, `spec.upgrade` and `spec.pool` belong to them alone.
@@ -1801,3 +1801,89 @@ type StepImpact string
 ### SpokeCluster, Tenant and Project
 
 They gain conditions, not fields: `RemovalHeld` and `UpgradeHeld`, with the reasons [here](implementation.md#conditions-and-reasons).
+
+## OperationReview
+
+What the caller may ask of an Operation as it stands. It is in `vela.oam.dev/v1alpha1`, served by KubeVela's API server where Tenants and Operations are both on. You create one and get the answer: nothing is stored, and the answer lets nobody do anything. Everybody signed in may create one, and it only ever answers for whoever does.
+
+```yaml
+apiVersion: vela.oam.dev/v1alpha1
+kind: OperationReview
+metadata: {namespace: shop}
+spec:
+  operation: move-store
+  request: {action: restart, step: copy}   # leave it out to ask about every action
+status:
+  actions:
+    - action: restart
+      allowed: true
+      needsForce: true
+      reason: "restarting operation move-store needs force: this runs copy again, and no definition says that is safe (idempotent: true)"
+      causes: [{type: OperationStepNotRepeatable, cluster: local, step: copy, message: "no definition says step copy is safe to run again"}]
+```
+
+| Case | Answer |
+|---|---|
+| the caller can't read the Operation, or it isn't there | `404`, the same for both |
+| they may read it and not write its status | every action, not allowed |
+| `--access-mode=audit` | what enforcing would refuse is allowed, with `warnings` |
+| an admission policy of the hub's own would refuse it | not known, so it may say allowed |
+
+```go
+// pkg/apiserver/apis/v1alpha1/types.go
+// OperationReview asks what the caller may ask of an Operation as it stands. Nothing is asked of it and nothing is written,
+// and the answer lets nobody do anything: admission decides on a request when it is made.
+type OperationReview struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              OperationReviewSpec   `json:"spec"`
+	Status            OperationReviewStatus `json:"status,omitempty"`
+}
+
+// OperationReviewSpec is what to ask about.
+type OperationReviewSpec struct {
+	// Operation is its name.
+	Operation string `json:"operation"`
+	// Request is one to ask about by itself. Without it every action is asked about, each of the whole Operation.
+	Request *OperationReviewRequest `json:"request,omitempty"`
+}
+
+// OperationReviewRequest is a request of an Operation, as its status.request would have it. Force is left out: the answer
+// says whether a restart takes it.
+type OperationReviewRequest struct {
+	// Action is approve, skip, restart, resume, suspend or terminate.
+	Action        string `json:"action"`
+	Cluster       string `json:"cluster,omitempty"`
+	Step          string `json:"step,omitempty"`
+	FailedOnly    bool   `json:"failedOnly,omitempty"`
+	Only          bool   `json:"only,omitempty"`
+	RefreshInputs bool   `json:"refreshInputs,omitempty"`
+}
+
+// OperationReviewStatus is the answer. It can't say what an admission policy of the hub's own would.
+type OperationReviewStatus struct {
+	Actions []OperationReviewAction `json:"actions,omitempty"`
+}
+
+// OperationReviewAction is whether the caller may ask for an action now.
+type OperationReviewAction struct {
+	Action  string `json:"action"`
+	Allowed bool   `json:"allowed"`
+	// NeedsForce is set on a restart that is allowed only with force.
+	NeedsForce bool `json:"needsForce,omitempty"`
+	// Reason is why it is not allowed, or why it takes force.
+	Reason string `json:"reason,omitempty"`
+	// Causes are what Reason comes down to, where that is more than one thing.
+	Causes []OperationReviewCause `json:"causes,omitempty"`
+	// Warnings are what KubeVela would say while allowing it.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// OperationReviewCause is one thing in the way of a request, and the step or cluster it is about, if it is about one.
+type OperationReviewCause struct {
+	Type    string `json:"type,omitempty"`
+	Cluster string `json:"cluster,omitempty"`
+	Step    string `json:"step,omitempty"`
+	Message string `json:"message"`
+}
+```

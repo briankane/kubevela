@@ -2,7 +2,7 @@
 
 How the prototype is put together, for whoever builds it again. The [KEP](README.md) says what it does and why, the [API reference](api.md) has every field, [Inside a run](controller.md), [Changes that wait](changes.md) and [VelaUX](velaux.md) go further into three parts of it, [Messages](messages.md) has the exact words a person sees, and [Tests](tests.md) says what proves it. The manifests those tests run are in [examples](examples/).
 
-Every snippet here is the prototype's own, at commit `7685cf62a` of `feat/cluster-operations`, which is upstream `d3e52d8f1` with the Permissions and Cluster KEPs' prototypes under it. Each says which file it is from.
+Every snippet here is the prototype's own, at commit `65df55234` of `feat/cluster-operations`, which is upstream `d3e52d8f1` with the Permissions and Cluster KEPs' prototypes under it. Each says which file it is from.
 
 - [What it is built on](#what-it-is-built-on)
 - [The files](#the-files)
@@ -1616,7 +1616,7 @@ sequenceDiagram
     C->>C: goes on with the run
 ```
 
-One request at a time, but for `terminate`, which may replace any other. The same `Check` runs in the webhook, in the CLI's and VelaUX's dry run, and in the controller, where a refusal goes on record as an attempt with `refused`.
+One request at a time, but for `terminate`, which may replace any other. The same `Check` runs in the webhook, in the answer to [what somebody may ask](#asking-what-you-may-do), and in the controller, where a refusal goes on record as an attempt with `refused`.
 
 ```go
 // pkg/workflow/operation/operation_v2alpha1.go
@@ -2003,6 +2003,177 @@ func resetSteps(steps []oamv1alpha1.WorkflowStep, ws *v2alpha1.OperationWorkflow
 A restart asks whoever makes it, not who started the run, and for all that starting it would take, on the run's own copy of the template. So do suspend, resume and terminate. [Which action takes what](controller.md#who-may-ask-what-of-a-run) is on its own page. From then on the run is theirs, `op.CurrentInvoker()`.
 
 The last 50 attempts are kept, with `status.droppedAttempts` counting the rest.
+
+### Asking what you may do
+
+An `OperationReview` ([the API](api.md#operationreview)) is answered by the webhook's own code. `decide` is what KubeVela says to one request, and it has two callers: the webhook, once it has checked that the request is stamped with who made it, and `Answers`, which stamps one itself and throws it away.
+
+```mermaid
+flowchart TB
+    R[OperationReview] --> K{May they read the Operation,<br/>and write its status?}
+    K -->|can't read it| N[Not found]
+    K -->|can't write its status| No[Every action: no]
+    K -->|yes| A[Answers: as if they had asked]
+    A --> F[decide: roles, state,<br/>who may approve, restarts]
+    W[A real request] --> S[Webhook: who asked,<br/>and nothing else changed] --> F
+```
+
+```go
+// pkg/webhook/core.oam.dev/v2alpha1/operation/answer.go
+// Answer is what Validator would say to a request of an Operation, were it made now.
+type Answer struct {
+	Allowed bool
+	// NeedsForce is set on a restart that is allowed only with force. Reason and Causes then say why it takes it.
+	NeedsForce bool
+	Reason     string
+	Causes     []metav1.StatusCause
+	Warnings   []string
+}
+
+// Answers are what v would say to each of requests, made of op by who. None of them is made. A restart is answered with and
+// without force, whichever it has. What Kubernetes' RBAC and other admission say is not in them.
+func (v *Validator) Answers(ctx context.Context, who authnv1.UserInfo, op *v2alpha1.Operation, requests []v2alpha1.OperationRequest) ([]Answer, error) {
+	person, err := people.Behind(ctx, v.Live, who)
+	if err != nil {
+		return nil, err
+	}
+	once := *v
+	once.Decider = &remembering{Decider: v.Decider, said: map[string]access.Decision{}}
+	out := make([]Answer, len(requests))
+	for i, request := range requests {
+		now := metav1.Now()
+		request.By, request.Person, request.Time = who.Username, person, &now
+		request.Invoker, request.StepSession = restarts(&request, who, person), ""
+		if out[i], err = once.answer(ctx, who, op, request); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (v *Validator) answer(ctx context.Context, who authnv1.UserInfo, op *v2alpha1.Operation, request v2alpha1.OperationRequest) (Answer, error) {
+	if pending := op.Status.Request; waits(&request, pending) {
+		return Answer{Reason: notDone(pending)}, nil
+	}
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: admissionv1.Update, SubResource: statusSubresource,
+		Namespace: op.Namespace, Name: op.Name, UserInfo: who}}
+	decide := func(force bool) (Answer, error) {
+		asked, made := op.DeepCopy(), request
+		made.Force = force
+		asked.Status.Request = &made
+		d, err := v.decide(ctx, req, asked)
+		if err != nil {
+			return Answer{}, err
+		}
+		return Answer{Allowed: len(d.refusals) == 0, Reason: reasonOf(d.refusals), Causes: d.causes, Warnings: d.warnings}, nil
+	}
+	if request.Action != v2alpha1.OperationActionRestart {
+		return decide(request.Force)
+	}
+	plain, err := decide(false)
+	if err != nil || plain.Allowed {
+		return plain, err
+	}
+	forced, err := decide(true)
+	if err != nil || !forced.Allowed {
+		return forced, err
+	}
+	plain.Allowed, plain.NeedsForce = true, true
+	return plain, nil
+}
+```
+
+Kubernetes' own RBAC stands ahead of the webhook, so the reviewer asks that first. A person who can't read the Operation is told it isn't there.
+
+```go
+// pkg/apiserver/views/operationreviews.go
+// OperationReviewer says what somebody may ask of an Operation, by the rules its webhook holds them to.
+type OperationReviewer struct {
+	Client client.Client
+	// Live reads past the cache.
+	Live    client.Reader
+	Decider access.Decider
+}
+
+// Answer fills in o for user.
+func (r *OperationReviewer) Answer(ctx context.Context, ns string, o *views.OperationReview, user authenticationv1.UserInfo) (*views.OperationReview, error) {
+	requests, err := requestsOf(o.Spec)
+	if err != nil {
+		return nil, err
+	}
+	missing := apierrors.NewNotFound(v2alpha1.Resource("operations"), o.Spec.Operation)
+	if ok, err := r.may(ctx, user, "get", "operations", ns, o.Spec.Operation); err != nil {
+		return nil, apierrors.NewInternalError(err)
+	} else if !ok {
+		return nil, missing
+	}
+	op := &v2alpha1.Operation{}
+	if err := r.Live.Get(ctx, client.ObjectKey{Namespace: ns, Name: o.Spec.Operation}, op); apierrors.IsNotFound(err) {
+		return nil, missing
+	} else if err != nil {
+		return nil, apierrors.NewInternalError(err)
+	}
+	out := o.DeepCopyObject().(*views.OperationReview)
+	out.Status = views.OperationReviewStatus{}
+	writes, err := r.may(ctx, user, "patch", "operations/status", ns, op.Name)
+	if err != nil {
+		return nil, apierrors.NewInternalError(err)
+	}
+	if !writes {
+		why := fmt.Sprintf("%s may not ask anything of Operation %s: no role they hold grants patch on operations/status in %s", user.Username, op.Name, ns)
+		for _, request := range requests {
+			out.Status.Actions = append(out.Status.Actions, views.OperationReviewAction{Action: string(request.Action), Reason: why})
+		}
+		return out, nil
+	}
+	answers, err := (&operation.Validator{Client: r.Client, Live: r.Live, Decider: r.Decider}).Answers(ctx, user, op, requests)
+	if err != nil {
+		return nil, apierrors.NewInternalError(err)
+	}
+	for i, a := range answers {
+		out.Status.Actions = append(out.Status.Actions, views.OperationReviewAction{Action: string(requests[i].Action), Allowed: a.Allowed,
+			NeedsForce: a.NeedsForce, Reason: a.Reason, Causes: reviewCauses(a.Causes), Warnings: a.Warnings})
+	}
+	return out, nil
+}
+```
+
+A client asks with `workflowoperation.Review`, which says when there was nobody to ask. That is a hub without Tenants, where KubeVela's API server isn't installed, an older KubeVela, or one whose API server is down.
+
+```go
+// pkg/workflow/operation/review.go
+// Review is what whoever cli acts as may ask of op: everything, or only request where there is one. It asks for none of it.
+//
+// answered is false where the hub has nothing to answer with: it serves no OperationReviews, or can't just now. What they may
+// ask is then found only by asking with a dry run, which leaves a refusal in the hub's audit log.
+func Review(ctx context.Context, cli client.Client, op *v2alpha1.Operation, request *v2alpha1.OperationRequest) (actions []views.OperationReviewAction, answered bool, err error) {
+	review := &views.OperationReview{Spec: views.OperationReviewSpec{Operation: op.Name}}
+	review.Namespace = op.Namespace
+	if request != nil {
+		review.Spec.Request = &views.OperationReviewRequest{Action: string(request.Action), Cluster: request.Cluster, Step: request.Step,
+			FailedOnly: request.FailedOnly, Only: request.Only, RefreshInputs: request.RefreshInputs}
+	}
+	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(review)
+	if err != nil {
+		return nil, false, err
+	}
+	u := &unstructured.Unstructured{Object: raw}
+	u.SetGroupVersionKind(views.SchemeGroupVersion.WithKind("OperationReview"))
+	switch err := cli.Create(ctx, u); {
+	case err == nil:
+	case ctx.Err() != nil, errors.IsBadRequest(err), isGone(err):
+		return nil, false, err
+	default:
+		klog.V(4).InfoS("the hub did not say what may be asked of an Operation", "operation", klog.KObj(op), "err", err)
+		return nil, false, nil
+	}
+	got := &views.OperationReview{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, got); err != nil {
+		return nil, false, err
+	}
+	return got.Status.Actions, true, nil
+}
+```
 
 ## Dispatching children
 

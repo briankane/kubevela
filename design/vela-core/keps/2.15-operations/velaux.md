@@ -75,11 +75,7 @@ func (o *operationServiceImpl) lent(by removalAccess, op *v2alpha1.Operation) bo
 // askLent asks as the person themselves, and where the hub refuses them, a restart or a skip on an addon as an Administrator.
 func (o *operationServiceImpl) askLent(by removalAccess, op *v2alpha1.Operation, request v2alpha1.OperationRequest, opts ...client.SubResourcePatchOption) error {
 	addon := actsOnAddon(op)
-	only := "an Administrator may only read it"
-	if addon {
-		only = "an Administrator may only restart or skip it"
-	}
-	err := error(apierrors.NewForbidden(v2alpha1.SchemeGroupVersion.WithResource("operations").GroupResource(), op.Name, errors.New(only)))
+	err := error(apierrors.NewForbidden(v2alpha1.SchemeGroupVersion.WithResource("operations").GroupResource(), op.Name, errors.New(lentOnly(op))))
 	if by.themselves != nil {
 		err = o.ask(by.themselves, op, request, opts...)
 	}
@@ -773,12 +769,12 @@ func (s *Store) heldUpgrade(ctx context.Context, t *v1alpha1.Tenant, to func() s
 
 ## What a person may do now
 
-`may` on a run is what the buttons go by. Each action is asked about three ways, the cheapest first: do KubeVela's rules allow it as the run stands (the same `Check` the webhook uses), do VelaUX's roles, and does a **dry run as the person**. Nobody is shown a button they'd be refused.
+`may` on a run is what the buttons go by. Each action is asked about three ways, the cheapest first: do KubeVela's rules allow it as the run stands (the same `Check` the webhook uses), do VelaUX's roles, and does **the hub**, which is asked once for all of them with an [`OperationReview`](api.md#operationreview). Nobody is shown a button KubeVela would refuse. The hub's own admission policies are not in the answer, so a click may still be refused by one, in that policy's words.
 
 ```go
 // pkg/server/domain/service/operation.go
 // fillMay sets what the person may ask of base now: what KubeVela's rules allow as it stands, less what VelaUX's roles leave
-// out, less what a dry run as the person refuses.
+// out, less what the hub says it would refuse them.
 func (o *operationServiceImpl) fillMay(ctx context.Context, base *apisv1.OperationBase) {
 	op := &base.Operation
 	base.You, _ = ctx.Value(&apisv1.CtxKeyUser).(string)
@@ -806,31 +802,43 @@ func (o *operationServiceImpl) fillMay(ctx context.Context, base *apisv1.Operati
 			may = append(may, action)
 		}
 	}
-	// KubeVela decides an approval and a skip each apart from the other actions, which go together, save that an Administrator
-	// may restart the Operation of an addon, whatever else they may do.
-	var refused, asked bool
-	for _, action := range may {
-		request := v2alpha1.OperationRequest{Action: action, Force: action == v2alpha1.OperationActionRestart}
-		switch action { //nolint:exhaustive // the rest go together
-		case v2alpha1.OperationActionApprove:
-			if err := o.ask(ctx, op, request, client.DryRunAll); err != nil {
-				base.ApprovalRefused = refusalOf(err)
-				continue
-			}
-		case v2alpha1.OperationActionSkip, v2alpha1.OperationActionRestart:
-			if o.ask(ctx, op, request, client.DryRunAll) != nil {
-				continue
-			}
-		default:
-			if !asked {
-				refused, asked = o.ask(ctx, op, request, client.DryRunAll) != nil, true
-			}
-			if refused {
-				continue
-			}
-		}
-		base.May = append(base.May, action)
+	if len(may) == 0 {
+		return
 	}
+	said, answered, err := o.review(ctx, op, nil)
+	if err != nil {
+		klog.Warningf("failed to find what %s may ask of the operation %s: %s", base.You, op.Name, err.Error())
+		return
+	}
+	if !answered {
+		o.tryEach(ctx, base, may)
+		return
+	}
+	for _, action := range may {
+		switch answer := said[action]; {
+		case answer.Allowed:
+			base.May = append(base.May, action)
+		case action == v2alpha1.OperationActionApprove:
+			base.ApprovalRefused = answer.Reason
+		}
+	}
+}
+
+// review is what the hub says whoever ctx acts as may ask of op: everything, or only request. answered is false where it
+// doesn't say, and then only a dry run tells.
+func (o *operationServiceImpl) review(ctx context.Context, op *v2alpha1.Operation, request *v2alpha1.OperationRequest) (said map[v2alpha1.OperationAction]reviewed, answered bool, err error) {
+	if by, ok := ctx.Value(lentKey{}).(removalAccess); ok {
+		return o.reviewLent(by, op, request)
+	}
+	actions, answered, err := workflowoperation.Review(ctx, o.KubeClient, op, request)
+	if err != nil || !answered {
+		return nil, false, err
+	}
+	said = map[v2alpha1.OperationAction]reviewed{}
+	for _, a := range actions {
+		said[v2alpha1.OperationAction(a.Action)] = reviewed{a}
+	}
+	return said, true, nil
 }
 
 // allows is whether VelaUX's own roles let the person take action on base. They say nothing of one that is in no
@@ -857,6 +865,42 @@ func (o *operationServiceImpl) allows(ctx context.Context, base *apisv1.Operatio
 		klog.Warningf("failed to check whether %s may %s the operation %s: %s", base.You, action, base.Name, err.Error())
 	}
 	return ok && err == nil
+}
+```
+
+A hub that can't answer is asked with a dry run of each action instead. The buttons are the same, but each one the person may not use leaves a refusal in the hub's audit log every time the page refreshes. [What to leave out when reading it](README.md#what-you-may-do-with-a-run).
+
+```go
+// pkg/server/domain/service/operation.go
+// tryEach sets which of may a dry run as the person allows, for a hub that doesn't say. Each that it refuses is in the hub's
+// audit log as a refusal.
+func (o *operationServiceImpl) tryEach(ctx context.Context, base *apisv1.OperationBase, may []v2alpha1.OperationAction) {
+	op := &base.Operation
+	// KubeVela decides an approval and a skip each apart from the other actions, which go together, save that an Administrator
+	// may restart the Operation of an addon, whatever else they may do.
+	var refused, asked bool
+	for _, action := range may {
+		request := v2alpha1.OperationRequest{Action: action, Force: action == v2alpha1.OperationActionRestart}
+		switch action { //nolint:exhaustive // the rest go together
+		case v2alpha1.OperationActionApprove:
+			if err := o.ask(ctx, op, request, client.DryRunAll); err != nil {
+				base.ApprovalRefused = refusalOf(err)
+				continue
+			}
+		case v2alpha1.OperationActionSkip, v2alpha1.OperationActionRestart:
+			if o.ask(ctx, op, request, client.DryRunAll) != nil {
+				continue
+			}
+		default:
+			if !asked {
+				refused, asked = o.ask(ctx, op, request, client.DryRunAll) != nil, true
+			}
+			if refused {
+				continue
+			}
+		}
+		base.May = append(base.May, action)
+	}
 }
 ```
 
@@ -889,6 +933,15 @@ func (o *operationServiceImpl) CheckRestart(ctx context.Context, appName, envNam
 		return nil, err
 	}
 	request.Action, request.Force = v2alpha1.OperationActionRestart, false
+	said, answered, err := o.review(ctx, &base.Operation, &request)
+	switch answer := said[request.Action]; {
+	case err != nil:
+		return nil, asRefusal(err)
+	case answered && !answer.Allowed:
+		return &apisv1.RestartCheck{Refused: answer.Reason, Causes: answer.causes()}, nil
+	case answered:
+		return &apisv1.RestartCheck{NeedsForce: answer.NeedsForce, Reason: answer.Reason, Causes: answer.causes()}, nil
+	}
 	unforced := o.ask(ctx, &base.Operation, request, client.DryRunAll)
 	if unforced == nil {
 		return &apisv1.RestartCheck{}, nil
@@ -959,7 +1012,7 @@ func refusalOf(err error) string {
 }
 ```
 
-`check_restart` tries twice: as asked, and then forced. Refused both ways, it can't be done. Refused only the first way, the dialog asks the person to tick a box.
+`check_restart` asks the hub about that one restart. Refused, it can't be done. Allowed only with force, the dialog asks the person to tick a box. Where the hub can't answer, it tries twice with a dry run: as asked, and then forced.
 
 ## What each state looks like
 

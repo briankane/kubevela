@@ -3995,6 +3995,16 @@ One that was skipped can't be restarted, or skipped again. A single cluster of s
 
 **A restart reopens the record.** It clears `completionTime` and resets the TTL clock, so a restarted operation is never collected mid-run. When each step finished before stays in the step's own attempts.
 
+### What you may do with a run
+
+**Looking at a run is not an attempt to change it.** A page that shows only the actions somebody may take has to know what the hub would say to each. Trying them with a dry run does no harm, but each no is a refusal in the hub's audit log. Somebody who leaves a waiting run open then looks like somebody who keeps trying to approve it, and a real attempt is lost among them.
+
+So a client asks, and no is an ordinary answer. An [`OperationReview`](api.md#operationreview) says which actions whoever creates it may take on a run now, why not, and whether a restart takes `--force`. VelaUX asks with one for its buttons, and `vela op restart` before it asks anybody to confirm. Nothing is stored, and the answer lets nobody do anything: [the same code](implementation.md#asking-what-you-may-do) decides again when the request is really made, and refuses it then with a 403.
+
+It can't say what an admission policy of the hub's own would make of a request. The action is offered, and refused in the policy's words.
+
+KubeVela's API server answers it, and that is installed with Tenants. On a hub without them, on an older KubeVela, and while that server is down, clients go back to dry runs. **When looking for refused attempts in the audit log of such a hub, leave out requests with `dryRun=All` in their `requestURI`.** Checking a new run's form is a dry run everywhere, as it takes the whole of admission, so the same goes for those.
+
 ## Concurrency
 
 **By default, at most one operation runs against a given target in a given cluster at a time, and the next one waits.** Two backups racing is untidy; a backup racing a failover is a corrupt restore. The unit is the target *in a cluster*, since the same component in two regions is two independent things.
