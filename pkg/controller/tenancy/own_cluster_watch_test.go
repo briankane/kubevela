@@ -45,13 +45,15 @@ func TestSetsFollowWhoseAClusterIs(t *testing.T) {
 	e := start(t)
 	_, err := envtest.InstallCRDs(e.cfg, envtest.CRDInstallOptions{Paths: []string{filepath.Join("..", "..", "..", "charts", "vela-core", "crds")}, ErrorIfPathMissing: true})
 	require.NoError(t, err)
-	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vela-system"}}, spokeClusterCRD())
+	e.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "vela-system"}})
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	sc := newSpokeCluster()
 	sc.SetNamespace("vela-system")
 	sc.SetName("kept")
 	sc.SetAnnotations(map[string]string{tenancy.AnnotationLeftBy: "gone"})
+	sc.Object["spec"] = map[string]interface{}{"mode": "connect", "credential": map[string]interface{}{
+		"type": "kubeconfig", "kubeconfig": map[string]interface{}{"secretRef": map[string]interface{}{"name": "kc", "key": "config"}}}}
 	eventually(t, "the SpokeCluster kind is served", func() error { return client.IgnoreAlreadyExists(e.admin.Create(ctx, sc.DeepCopy())) })
 	s := joined("kept")
 	s.Labels["region"], s.Annotations = "eu", map[string]string{annotationSpokeOwner: "vela-system/kept"}

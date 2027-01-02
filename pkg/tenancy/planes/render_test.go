@@ -151,7 +151,7 @@ func TestAProjectsClusterIsPlacedAndNamed(t *testing.T) {
 	}
 	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "cluster"}, Spec: v1beta1.ComponentDefinitionSpec{
 		Workload:  common.WorkloadTypeDescriptor{Type: "autodetects.core.oam.dev"},
-		Schematic: &common.Schematic{CUE: &common.CUE{Template: clusterTemplate}}, Status: &common.Status{HealthPolicy: `isHealth: context.output.status.ready`}}}
+		Schematic: &common.Schematic{CUE: &common.CUE{Template: clusterTemplate}}, Status: &common.Status{HealthPolicy: `isHealth: context.output.status.connection == "Connected"`}}}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(def).Build()
 	place := Place{Cluster: "local", Namespace: "acorn-production", SpokeClusters: true}
 	render := func(place Place, name, properties string) ([]Component, error) {
@@ -166,7 +166,7 @@ func TestAProjectsClusterIsPlacedAndNamed(t *testing.T) {
 
 	t.Run("its health is read where it is", func(t *testing.T) {
 		live := sc.DeepCopy()
-		require.NoError(t, unstructured.SetNestedField(live.Object, true, "status", "ready"))
+		require.NoError(t, unstructured.SetNestedField(live.Object, "Connected", "status", "connection"))
 		require.NoError(t, cli.Create(ctx, live))
 		require.NoError(t, cli.Create(ctx, cm.DeepCopy()))
 		healthy, msg, err := got[0].Health(ctx, cli)
