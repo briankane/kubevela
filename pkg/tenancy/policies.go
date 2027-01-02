@@ -51,6 +51,25 @@ var SystemControllers = []string{
 	"system:serviceaccount:kube-system:generic-garbage-collector",
 }
 
+// grantable matches the roles a Tenant's admins may grant: those vela-access writes that give KubeVela's own verbs on what
+// Applications are made of. Not vela:system, which stays when a hub turns vela:all off, nor those that reach a Tenant, a
+// project or a cluster, which have fields of their own.
+const grantable = "^vela:(all|all:use|(definitions|packages|operations|templates|planes):.+)$"
+
+// ownAccounts are what the usernames of ServiceAccounts in KubeVela's own namespaces start with: the Platform's, and any
+// that controllers run in.
+func ownAccounts(controllers []string) []string {
+	const sa = "system:serviceaccount:"
+	out := []string{sa + PlatformTenant() + ":"}
+	for _, c := range controllers {
+		ns, _, ok := strings.Cut(strings.TrimPrefix(c, sa), ":")
+		if own := sa + ns + ":"; ok && strings.HasPrefix(c, sa) && !slices.Contains(SystemControllers, c) && !slices.Contains(out, own) {
+			out = append(out, own)
+		}
+	}
+	return out
+}
+
 // Policies are the ValidatingAdmissionPolicies that guard what the Tenant controller owns. controllers are the
 // usernames allowed past the guards, the Tenant controller's own among them.
 func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []admissionv1.ValidatingAdmissionPolicyBinding) {
@@ -89,6 +108,14 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 	newNS := field("object", "namespace")
 	isTenants := "(request.resource.resource == 'tenants')"
 
+	meta := func(obj, f, none string) string { return obj + ".metadata.?" + f + ".orValue(" + none + ")" }
+	same := func(f, none string) string { return meta("object", f, none) + " == " + meta("oldObject", f, none) }
+	// Anybody with every right in a namespace has the one to finalizers, so it takes an account of KubeVela's own too.
+	holdsCluster := strings.Join([]string{"request.operation == 'UPDATE'", "request.resource.group == '" + SpokeClusterGVK.Group + "'", "request.resource.resource == 'spokeclusters'",
+		"['" + strings.Join(ownAccounts(controllers), "', '") + "'].exists(p, request.userInfo.username.startsWith(p))",
+		same("labels", "{}"), same("annotations", "{}"), same("ownerReferences", "[]"), "object.?spec.orValue(null) == oldObject.?spec.orValue(null)",
+		"authorizer.group('" + SpokeClusterGVK.Group + "').resource('spokeclusters').subresource('finalizers').namespace(request.namespace).name(request.name).check('update').allowed()"}, " && ")
+
 	var aboveUnchanged []string
 	for _, f := range aboveFields {
 		aboveUnchanged = append(aboveUnchanged, field("object", f)+" == "+field("oldObject", f))
@@ -111,10 +138,16 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		credential("object") + " != '' && " + credential("object") + " == request.userInfo.?extra[?'" + user.CredentialIDKey + "'][?0].orValue('') : " +
 		credential("object") + " == '')"
 	credentialMessage := "in a role, " + sessions.AnnotationCredential + " is the credential ID the API server gives the session, and otherwise it is left out: vela access sets it"
+	// mayAnswer is whether somebody holds verb on the role of the session they write to.
+	mayAnswer := func(verb string) string {
+		return "authorizer.group('access.oam.dev').resource('roles').namespace(request.namespace).name(oldObject.spec.role).check('" + verb + "').allowed()"
+	}
 	tokenFor := annotation("object", corev1.ServiceAccountNameKey)
 	type spec struct {
-		name        string
-		selector    *metav1.LabelSelector
+		name     string
+		selector *metav1.LabelSelector
+		// retired judges the write against each retired namespace, as params.
+		retired     bool
 		rules       []admissionv1.NamedRuleWithOperations
 		conditions  []admissionv1.MatchCondition
 		variables   []admissionv1.Variable
@@ -150,7 +183,10 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules: []admissionv1.NamedRuleWithOperations{rule("", "namespaces", cu)},
 			conditions: []admissionv1.MatchCondition{{Name: "label-changed",
 				Expression: changed(LabelTenant) + " || " + changed(LabelRetired) + " || " + changed(LabelManaged) + " || " + changed(LabelProject) + " || " + changed(LabelEnvironment) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ")}},
-			validations: []admissionv1.Validation{{Expression: isController,
+			// A hub admin says a removed Tenant's name may be used again. What else they may not change stays as it was.
+			validations: []admissionv1.Validation{{Expression: isController + " || (request.operation == 'UPDATE' && object.metadata.name.startsWith('" + TenantNamespacePrefix + "') && " +
+				label("oldObject", LabelRetired) + " == 'true' && " + label("object", LabelRetired) + " == '" + NameCleared + "' && !(" + changed(LabelTenant) + " || " + changed(LabelManaged) + " || " +
+				changed(LabelProject) + " || " + changed(LabelEnvironment) + " || " + strings.Join(annotationsChanged(namespaceAnnotationKeys), " || ") + ") && " + hubAdmin + ")",
 				Message: "the " + LabelTenant + ", " + LabelRetired + ", " + LabelManaged + ", " + LabelProject + " and " + LabelEnvironment + " labels are the Tenant controller's, and so are the namespace's tenant.oam.dev annotations: change the Project instead"}},
 		},
 		{
@@ -191,6 +227,8 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 					Message: "spec.namespace adopts an existing namespace, which hands the Tenant whatever runs there: a hub admin sets it, or a move (vela project move) by an admin of both Tenants"},
 				{Expression: "['" + strings.Join([]string{AnnotationEndWith, AnnotationMovedTo, AnnotationReleased}, "', '") + "'].all(k, object.?metadata.annotations[k] == (request.operation == 'UPDATE' ? oldObject.?metadata.annotations[k] : optional.none())) || variables.hubAdmin",
 					Message: "how a Project ends, and what a move left, are KubeVela's to write: its Tenant's deletionPolicy says what happens to its namespace"},
+				{Expression: "!" + inTenantNS + " || " + annotation("object", AnnotationDeleteData) + " == (request.operation == 'UPDATE' ? " + annotation("oldObject", AnnotationDeleteData) + " : '') || variables.tenantAdmin",
+					MessageExpression: "'only Tenant ' + " + tenantOf + " + \"'s admins agree to lose the data on a project's cluster (" + AnnotationDeleteData + ")\""},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("oldObject", AnnotationMovedFrom) + " == '' || " + movedFrom + " == " + annotation("oldObject", AnnotationMovedFrom) + " || variables.hubAdmin",
 					Message: "the " + AnnotationMovedFrom + " annotation goes when the move finishes: only a hub admin takes it off sooner"},
 				{Expression: "!" + inTenantNS + " || " + reaching("object") + " == (request.operation == 'UPDATE' ? " + reaching("oldObject") + " : []) || variables.hubAdmin || variables.isMove",
@@ -228,6 +266,16 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			},
 		},
 		{
+			// A Tenant is given vela-tenant-<name> and all that is in it, so a removed one's name is refused to everybody,
+			// KubeVela's own included, until a hub admin clears it.
+			name:    "vela-tenancy-tenant-name",
+			rules:   []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", ops(admissionv1.Create))},
+			retired: true,
+			validations: []admissionv1.Validation{{Expression: "params.metadata.name != '" + TenantNamespacePrefix + "' + object.metadata.name",
+				Message:           "a removed Tenant's namespace still holds what it left: a hub admin clears its name first",
+				MessageExpression: "'" + strings.ReplaceAll(NameHeld("%s"), "%s", "' + object.metadata.name + '") + "'"}},
+		},
+		{
 			// A Tenant's admins run its people; everything it may reach is decided a level up, so no Tenant widens itself.
 			name:       "vela-tenancy-tenant-fields",
 			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", ops(admissionv1.Update))},
@@ -248,6 +296,25 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 		restarts(restart{name: "vela-tenancy-restart-upgrade", annotation: AnnotationRestartUpgrade, condition: ConditionUpgradeHeld, of: "upgrade",
 			on: "!oldObject.?metadata.?deletionTimestamp.hasValue()", verb: "update", use: "vela tenant restart-upgrade"},
 			rule("core.oam.dev", "tenants", cu)),
+		{
+			// Binding a role takes holding it, or bind on it. The controller holds everything, so a grant asks the same of
+			// whoever writes one, but for the roles that only let definitions, packages and operations be used. A grant
+			// already there stays, and a selector's is asked of again when any selector changes, as that may widen it.
+			name:       "vela-tenancy-grants",
+			rules:      []admissionv1.NamedRuleWithOperations{rule("core.oam.dev", "tenants", cu), rule("core.oam.dev", "projects", cu)},
+			conditions: []admissionv1.MatchCondition{{Name: "not-the-controller", Expression: "!(" + isController + ")"}},
+			variables: []admissionv1.Variable{
+				{Name: "had", Expression: "request.operation == 'UPDATE' ? oldObject.?spec.?grants.orValue([]) : []"},
+				{Name: "added", Expression: "object.?spec.?grants.orValue([]).filter(g, !g.matches('" + grantable + "') && !(g in variables.had))"},
+				{Name: "selected", Expression: "(request.operation == 'UPDATE' && " + field("object", "selectorGrants") + " == " + field("oldObject", "selectorGrants") + ") || " +
+					"object.?spec.?selectorGrants.orValue([]).all(s, s.grants.all(g, g.matches('" + grantable + "')))"},
+			},
+			validations: []admissionv1.Validation{{
+				Expression: "(size(variables.added) == 0 && variables.selected) || authorizer.group('rbac.authorization.k8s.io').resource('clusterroles').check('bind').allowed()",
+				MessageExpression: "'only somebody who may bind any ClusterRole grants ' + (size(variables.added) == 0 ? 'the roles in these selectorGrants' : variables.added.join(', ')) + " +
+					"': a Tenant\\'s admins grant vela:all and the vela:definitions, vela:packages, vela:operations, vela:templates and vela:planes roles'",
+			}},
+		},
 		{
 			// The Platform holds the system namespace, where write access is close to cluster-admin: its people are a
 			// hub admin's to choose, it keeps its grant, and it is never deleted, nested or shared with another Project.
@@ -303,11 +370,12 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				{Expression: "request.operation != 'DELETE' || " + label("oldObject", LabelInUse) + " != 'true'", Message: "this revision is in use: move the blueprints or Tenants naming it to another first"}},
 		},
 		{
-			// What a plane makes is not the project's to change.
+			// What a plane makes is not the project's to change. The controller that joins clusters has an account of its own,
+			// and holds a SpokeCluster by its finalizers: the labels, which say whose the cluster is, are not its to write.
 			name:     "vela-tenancy-plane-objects",
 			selector: &metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: LabelPlane, Operator: metav1.LabelSelectorOpExists}}},
 			rules:    []admissionv1.NamedRuleWithOperations{rule("*", "*", cud)},
-			validations: []admissionv1.Validation{{Expression: isController,
+			validations: []admissionv1.Validation{{Expression: isController + " || (" + holdsCluster + ")",
 				Message: "the Platform set this object up for the Tenant (tenant.oam.dev/plane): change the plane or the Tenant's values, not the object"}},
 		},
 		{
@@ -328,23 +396,26 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			// The minter acts for whoever these name, so only the API server's word for the requester stands.
 			name:  "vela-access-session-requester",
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accesssessions", cud)},
+			variables: []admissionv1.Variable{
+				{Name: "tenantAdmin", Expression: label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin},
+				// A Tenant may have no admins of its own, and whoever lets somebody in can see them out.
+				{Name: "approver", Expression: mayAnswer(access.VerbApprove) + " || (oldObject.spec.?exemption.orValue(false) && " + mayAnswer(access.VerbExempt) + ")"}},
 			validations: []admissionv1.Validation{
 				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
-					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
+					annotation("object", sessions.AnnotationGroups) + " == " + sessions.JoinedGroups("request.userInfo.?groups.orValue([])") + ")",
 					Message: "a session records its requester as the API server sees them: set " + sessions.AnnotationUser + " and " +
-						sessions.AnnotationGroups + " from kubectl auth whoami, or use vela access assume"},
+						sessions.AnnotationGroups + " from kubectl auth whoami, with a comma in a group's name written %2C and a percent sign %25, or use vela access assume"},
 				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
 					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
 					Message: "a session's requester cannot change"},
 				{Expression: "request.operation != 'UPDATE' || " + annotation("object", accessv1alpha1.AnnotationEnd) + " == " + annotation("oldObject", accessv1alpha1.AnnotationEnd) +
 					" || (" + annotation("object", accessv1alpha1.AnnotationEnd) + " == request.userInfo.username && (" + annotation("oldObject", sessions.AnnotationUser) +
-					" == request.userInfo.username || (" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")))",
-					Message: "a session is ended by its requester or the project's tenant admins, who set " + accessv1alpha1.AnnotationEnd + " to their own name"},
+					" == request.userInfo.username || variables.tenantAdmin || variables.approver))", Reason: ptr.To(metav1.StatusReasonForbidden),
+					Message: "a session is ended by its requester, whoever may approve its role, or the project's tenant admins, who set " + accessv1alpha1.AnnotationEnd + " to their own name"},
 				// A session is the record its role's limits count, so its requester ends it (access.oam.dev/end) and
 				// the minter removes it once no window reaches it.
-				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || " +
-					"(" + label("namespaceObject", LabelTenant) + " != '' ? " + canUpdate(label("namespaceObject", LabelTenant)) + " : " + hubAdmin + ")",
+				{Expression: "request.operation != 'DELETE' || " + isController + " || request.userInfo.username == '" + sessions.Minter + "' || variables.tenantAdmin", Reason: ptr.To(metav1.StatusReasonForbidden),
 					Message: "a session is ended, not deleted, by its requester (set " + accessv1alpha1.AnnotationEnd + "); it is removed by the project's tenant admins"},
 			},
 		},
@@ -379,9 +450,9 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 			rules: []admissionv1.NamedRuleWithOperations{rule("access.oam.dev", "accessapprovals", cud)},
 			validations: []admissionv1.Validation{
 				{Expression: "request.operation != 'CREATE' || (" + annotation("object", sessions.AnnotationUser) + " == request.userInfo.username && " +
-					annotation("object", sessions.AnnotationGroups) + " == request.userInfo.?groups.orValue([]).join(','))",
+					annotation("object", sessions.AnnotationGroups) + " == " + sessions.JoinedGroups("request.userInfo.?groups.orValue([])") + ")",
 					Message: "an approval records its approver as the API server sees them: set " + sessions.AnnotationUser + " and " +
-						sessions.AnnotationGroups + " from kubectl auth whoami"},
+						sessions.AnnotationGroups + " from kubectl auth whoami, with a comma in a group's name written %2C and a percent sign %25"},
 				{Expression: "request.operation != 'CREATE' || " + ownCredential, Message: credentialMessage},
 				{Expression: "request.operation != 'UPDATE' || (" + annotation("object", sessions.AnnotationUser) + " == " + annotation("oldObject", sessions.AnnotationUser) +
 					" && " + credential("object") + " == " + credential("oldObject") + " && " + annotation("object", sessions.AnnotationGroups) + " == " + annotation("oldObject", sessions.AnnotationGroups) + ")",
@@ -457,15 +528,21 @@ func Policies(controllers []string) ([]admissionv1.ValidatingAdmissionPolicy, []
 				s.validations[i].Reason = ptr.To(metav1.StatusReasonForbidden)
 			}
 		}
+		var kind *admissionv1.ParamKind
+		var ref *admissionv1.ParamRef
+		if s.retired {
+			kind = &admissionv1.ParamKind{APIVersion: "v1", Kind: "Namespace"}
+			ref = &admissionv1.ParamRef{ParameterNotFoundAction: ptr.To(admissionv1.AllowAction), Selector: RetiredNamespaces()}
+		}
 		pols = append(pols, admissionv1.ValidatingAdmissionPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
-			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail,
+			Spec: admissionv1.ValidatingAdmissionPolicySpec{FailurePolicy: &fail, ParamKind: kind,
 				MatchConstraints: &admissionv1.MatchResources{ResourceRules: s.rules, ObjectSelector: s.selector},
 				MatchConditions:  append([]admissionv1.MatchCondition{notSystem}, s.conditions...), Variables: s.variables, Validations: s.validations},
 		})
 		binds = append(binds, admissionv1.ValidatingAdmissionPolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Name: s.name, Labels: map[string]string{LabelManaged: "true"}},
-			Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: s.name,
+			Spec: admissionv1.ValidatingAdmissionPolicyBindingSpec{PolicyName: s.name, ParamRef: ref,
 				ValidationActions: []admissionv1.ValidationAction{admissionv1.Deny}},
 		})
 	}

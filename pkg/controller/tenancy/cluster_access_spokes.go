@@ -27,7 +27,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/util/retry"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,18 +34,17 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/access/onclusters"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/tenancy"
 )
 
-// A hub may have no SpokeClusters, so they are read without their Go type.
-var spokeClusterGVK = schema.GroupVersionKind{Group: "core.oam.dev", Version: "v1beta1", Kind: "SpokeCluster"}
+var spokeClusterGVK = tenancy.SpokeClusterGVK
 
 const (
 	// finalizerClusterAccess is on a SpokeCluster while there is access on its cluster to take off again.
 	finalizerClusterAccess = "access.oam.dev/cluster-access"
 	// conditionPlatformAccess says whether the Platform's people have on the cluster what the hub gives them.
 	conditionPlatformAccess = "PlatformAccessReady"
-	// annotationSpokeOwner, on a credential Secret, is the <namespace>/<name> of the SpokeCluster that registered it.
-	annotationSpokeOwner = "spokecluster.core.oam.dev/owner"
+	annotationSpokeOwner    = tenancy.AnnotationSpokeOwner
 
 	spokeGoingRetry = 10 * time.Second
 )

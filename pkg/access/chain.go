@@ -65,10 +65,59 @@ const ProjectNamespaceIndex = "status.namespace"
 
 // ProjectNamespaceIndexValue is ProjectNamespaceIndex's value for a Project.
 func ProjectNamespaceIndexValue(obj client.Object) []string {
-	if p, ok := obj.(*v1alpha1.Project); ok {
-		return HubNamespaces(p)
+	p, ok := obj.(*v1alpha1.Project)
+	if !ok {
+		return nil
 	}
-	return nil
+	out := HubNamespaces(p)
+	for _, ns := range adopting(p) {
+		out = append(out, adoptingPrefix+ns)
+	}
+	return out
+}
+
+// adoptingPrefix marks, in ProjectNamespaceIndex, a namespace a Project names and does not hold. No namespace's name
+// has a slash.
+const adoptingPrefix = "adopting/"
+
+// adopting are the existing hub namespaces p names, which a hub admin alone may write, that it does not hold.
+func adopting(p *v1alpha1.Project) []string {
+	var held, out []string
+	if p.Status.Phase == v1alpha1.NamespaceReady {
+		held = HubNamespaces(p)
+	}
+	add := func(ns string) {
+		if ns != "" && !slices.Contains(held, ns) {
+			out = append(out, ns)
+		}
+	}
+	add(p.Spec.Namespace)
+	for _, e := range p.Spec.Environments {
+		add(e.Namespace)
+	}
+	return out
+}
+
+// AdoptedBy is a Project naming the hub namespace ns that does not hold it, as <tenant>/<project>, or "". The caller
+// has found no Project holding it (HolderOf).
+func AdoptedBy(ctx context.Context, r client.Reader, ns string) (string, error) {
+	var pl v1alpha1.ProjectList
+	if err := r.List(ctx, &pl, client.MatchingFields{ProjectNamespaceIndex: adoptingPrefix + ns}); err != nil {
+		// As in HolderOf.
+		if err := r.List(ctx, &pl); err != nil {
+			if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+				return "", nil
+			}
+			return "", err
+		}
+	}
+	by := ""
+	for i := range pl.Items {
+		if ref := ProjectRef(&pl.Items[i]); slices.Contains(adopting(&pl.Items[i]), ns) && (by == "" || ref < by) {
+			by = ref
+		}
+	}
+	return by, nil
 }
 
 // HubNamespaces are the hub namespaces the Tenant controller claimed for p, where its Applications may be written: its

@@ -85,9 +85,13 @@ func ValidateInheritedTemplate(ctx context.Context, name, template string, ances
 // The chain is not resolved here, so `$super` is left open. What it holds is the
 // call check's business.
 func validateOwnTemplate(ctx context.Context, name, template string) (cue.Value, error) {
-	val, err := velacuex.WorkloadCompiler.Get().CompileStringWithOptions(
+	compiler := velacuex.WorkloadCompiler.Get()
+	val, err := compiler.CompileStringWithOptions(
 		ctx, openTemplate(template)+"\n"+inherit.SuperField+": _\n",
 		cuex.DisableResolveProviderFunctions{})
+	if err == nil {
+		err = checkPackageNames(ctx, template, compiler.GetImports())
+	}
 	if err != nil {
 		return cue.Value{}, fmt.Errorf("%s: %w", name, err)
 	}

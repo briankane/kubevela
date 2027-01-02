@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
@@ -61,4 +62,12 @@ func TestWhoTheRulesAreOfferedTo(t *testing.T) {
 	require.ErrorContains(t, ChangeOffer(spaces, "namespace-rule/none", OfferChange{}), "no namespace-rule/none")
 	require.ErrorContains(t, ChangeOffer(spaces, "cluster-rule/read", OfferChange{}), "no cluster-rule/read")
 	require.ErrorContains(t, ChangeOffer(crds, "cluster-rule/old", OfferChange{AddTenants: []string{"payments"}}), "no cluster-rule/old")
+}
+
+func TestBrokenAccessSettingsAreNotReadAsNone(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(ruleConfig(roles.ConfigName, "", `{"defaultGrant":"vela:all","wildcards":{"all":false}}`)).Build()
+	_, err := Config(t.Context(), c)
+	require.ErrorContains(t, err, "access-roles")
+	_, err = Load(t.Context(), c)
+	require.ErrorContains(t, err, "access-roles")
 }

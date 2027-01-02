@@ -43,7 +43,10 @@ func (m *Members) Of(ctx context.Context, user authenticationv1.UserInfo) (*view
 	if err != nil {
 		return nil, err
 	}
-	cfg := grants.Config(hub(ctx), m.Client)
+	cfg, err := grants.Config(hub(ctx), m.Client)
+	if err != nil {
+		return nil, err
+	}
 	out := &views.Membership{TypeMeta: metav1.TypeMeta{APIVersion: views.SchemeGroupVersion.String(), Kind: "Membership"}}
 	in, of := tenancy.Belongs(user.Username, user.Groups, tenants, projects)
 	own := map[string][]string{}

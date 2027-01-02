@@ -99,8 +99,10 @@ type ProjectResult struct {
 	Destinations []string
 	// EnvironmentDestinations are where each environment is, one <cluster>/<env> a cluster, in the clusters' order.
 	EnvironmentDestinations map[string][]string
-	Targets                 []v1alpha1.TargetStatus
-	Problems                []v1alpha1.ObjectProblem
+	// EnvironmentMessages say, by environment, where it would be and is not.
+	EnvironmentMessages map[string]string
+	Targets             []v1alpha1.TargetStatus
+	Problems            []v1alpha1.ObjectProblem
 }
 
 // TenantResult is a tenant's status as the plan resolves it.
@@ -118,6 +120,8 @@ type planner struct {
 	crb map[string]*rbacv1.ClusterRoleBinding
 	rb  map[string]*rbacv1.RoleBinding
 	env map[string]map[string]*rbacv1.RoleBinding
+	// clusters are those the project being planned may be given.
+	clusters []roles.Cluster
 	// parts are the roles holding part of another under a Tenant's ceilings, by name, false where nothing is left.
 	parts map[string]bool
 	// within is why each is outside those ceilings, or "" for one they allow whole.
@@ -126,7 +130,7 @@ type planner struct {
 
 // Compute works out the plan for s.
 func Compute(s State) Plan {
-	pl := &planner{s: s, crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{}, env: map[string]map[string]*rbacv1.RoleBinding{}, parts: map[string]bool{}, within: map[string]string{},
+	pl := &planner{s: s, clusters: roles.ClustersFor(s.Clusters, "", false), crb: map[string]*rbacv1.ClusterRoleBinding{}, rb: map[string]*rbacv1.RoleBinding{}, env: map[string]map[string]*rbacv1.RoleBinding{}, parts: map[string]bool{}, within: map[string]string{},
 		p: Plan{EnvBindings: map[string][]rbacv1.RoleBinding{}, Projects: map[string]*ProjectResult{}, Tenants: map[string]*TenantResult{}}}
 	for _, name := range sortedKeys(s.Tenants) {
 		pl.p.Tenants[name] = &TenantResult{}
@@ -345,6 +349,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 	res := &ProjectResult{}
 	tenant, ns := ProjectTenant(p), ProjectNamespace(p)
 	pl.p.Projects[ns] = res
+	pl.clusters = roles.ClustersFor(pl.s.Clusters, ns, tenant == PlatformTenant())
 	problem := func(kind, name, reason string) {
 		res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: kind, Name: name, Reason: reason})
 		if t, ok := pl.p.Tenants[tenant]; ok {
@@ -514,7 +519,7 @@ func (pl *planner) project(p *v1alpha1.Project, bound []string) {
 		}
 	}
 	for _, ts := range p.Spec.AllowedDestinations {
-		for _, c := range pl.s.Clusters {
+		for _, c := range pl.clusters {
 			if !roles.SelectsCluster(ts, c) {
 				continue
 			}
@@ -666,7 +671,7 @@ type resolvedCluster struct {
 // Sets are looked up along chain.
 func (pl *planner) resolveClusters(entries []string, ceiling, chain []*v1alpha1.Tenant, problem func(kind, name, reason string)) []resolvedCluster {
 	byName := map[string]roles.Cluster{}
-	for _, c := range pl.s.Clusters {
+	for _, c := range pl.clusters {
 		byName[c.Name] = c
 	}
 	var out []resolvedCluster
@@ -691,7 +696,11 @@ func (pl *planner) resolveClusters(entries []string, ceiling, chain []*v1alpha1.
 		}
 		c, ok := byName[entry]
 		if !ok {
-			problem("Cluster", entry, fmt.Sprintf("cluster %s is not joined", entry))
+			why := fmt.Sprintf("cluster %s is not joined", entry)
+			if slices.ContainsFunc(pl.s.Clusters, func(c roles.Cluster) bool { return c.Name == entry }) {
+				why = outsideDestinations(entry)
+			}
+			problem("Cluster", entry, why)
 			continue
 		}
 		if msg := ClusterWithinCeiling(ceiling, c); msg != "" {
@@ -717,7 +726,7 @@ func (pl *planner) resolveSet(name string, chain []*v1alpha1.Tenant) (resolvedCl
 		return resolvedCluster{}, false
 	}
 	rc := resolvedCluster{role: r.Name}
-	for _, c := range pl.s.Clusters {
+	for _, c := range pl.clusters {
 		for _, rule := range r.Rules {
 			if contains(rule.ResourceNames, c.Name) {
 				rc.members = append(rc.members, c)
@@ -733,8 +742,8 @@ func (pl *planner) members(sel metav1.LabelSelector, chain []*v1alpha1.Tenant) [
 		return nil
 	}
 	var out []roles.Cluster
-	for _, c := range pl.s.Clusters {
-		if s.Matches(labelSet(c.Labels)) && roles.WithinDestinationCeiling(chain, c) {
+	for _, c := range pl.clusters {
+		if c.Project == "" && s.Matches(labelSet(c.Labels)) && roles.WithinDestinationCeiling(chain, c) {
 			out = append(out, c)
 		}
 	}

@@ -27,14 +27,25 @@ import (
 	"github.com/oam-dev/kubevela/pkg/workflow/providers"
 )
 
-// Builtins are the packages vela-core's compilers carry, each once, with every function any of them declares.
-func Builtins() []roles.Package {
-	sets := [][]cuexruntime.Package{
+// Where builtinSets has the sets a kind of definition is read with. The first is components' and traits'.
+const (
+	sourceSet       = 1
+	tenantPolicySet = 5
+	workflowSet     = 6
+)
+
+// builtinSets are the packages each of vela-core's compilers carries.
+func builtinSets() [][]cuexruntime.Package {
+	return [][]cuexruntime.Package{
 		velacuex.WorkloadPackages(), velacuex.SourcePackages(), velacuex.ConditionPackages(), velacuex.DefaultPackages(),
 		velacuex.PlatformPolicyPackages(), velacuex.TenantPolicyPackages(), providers.WorkflowPackages(),
 	}
+}
+
+// Builtins are the packages vela-core's compilers carry, each once, with every function any of them declares.
+func Builtins() []roles.Package {
 	byPath := map[string]map[string]cuexruntime.Function{}
-	for _, set := range sets {
+	for _, set := range builtinSets() {
 		for _, p := range set {
 			if byPath[p.GetPath()] == nil {
 				byPath[p.GetPath()] = map[string]cuexruntime.Function{}

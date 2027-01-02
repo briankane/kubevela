@@ -75,7 +75,7 @@ func (pl *planner) target(p *v1alpha1.Project, chain []*v1alpha1.Tenant, t v1alp
 		return nil, why
 	}
 	var out []string
-	for _, c := range pl.s.Clusters {
+	for _, c := range pl.clusters {
 		if !picked[c.Name] && !roles.SelectsCluster(v1alpha1.DestinationSelector{ClusterSelector: t.ClusterSelector}, c) {
 			continue
 		}
@@ -103,7 +103,7 @@ func (pl *planner) others(ref string, granted map[string]bool) []string {
 			if e.Name != ref[i+1:] || e.Phase != v1alpha1.NamespaceReady {
 				continue
 			}
-			for _, c := range pl.s.Clusters {
+			for _, c := range pl.clusters {
 				if d := c.Name + "/" + e.Namespace; granted[d] {
 					out = append(out, d)
 				}

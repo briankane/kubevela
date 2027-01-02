@@ -131,10 +131,12 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 	var warnings []string
 	specUnchanged := false
 	restrictAnnotationUnchanged := false
+	validateCtx := ctx
 	if req.Operation == admissionv1.Update {
 		stored := &v1beta1.WorkflowStepDefinition{}
 		if err := h.Decoder.DecodeRaw(req.OldObject, stored); err == nil {
 			specUnchanged = apiequality.Semantic.DeepEqual(obj.Spec, stored.Spec)
+			validateCtx = webhookutils.WithStoredTemplate(ctx, stored.Spec.Schematic, obj.Spec.Schematic, &warnings)
 			restrictAnnotationUnchanged = obj.Annotations[oam.AnnotationRestrictNamespaces] == stored.Annotations[oam.AnnotationRestrictNamespaces]
 		}
 	}
@@ -175,7 +177,7 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			if resp, denied := refuse(err.Error()); denied {
 				return resp
 			}
-		} else if err := webhookutils.ValidateWorkflowStepCuexTemplate(ctx, cueTemplate); err != nil {
+		} else if err := webhookutils.ValidateWorkflowStepCuexTemplate(validateCtx, cueTemplate); err != nil {
 			logger.WithStep("validate-cue").WithError(err).Error(err, "CUE template contains syntax errors or invalid constructs - template compilation failed")
 			if resp, denied := refuse(err.Error()); denied {
 				return resp
@@ -248,9 +250,9 @@ func RegisterValidatingHandler(mgr manager.Manager) {
 
 	server := mgr.GetWebhookServer()
 	server.Register(ValidationWebhookPath, &webhook.Admission{
-		Handler: &ValidatingHandler{
+		Handler: &webhookutils.FunctionAccess{Kind: "workflowstep", Client: mgr.GetClient(), Handler: &ValidatingHandler{
 			Client:  mgr.GetClient(),
 			Decoder: admission.NewDecoder(mgr.GetScheme()),
-		},
+		}},
 	})
 }

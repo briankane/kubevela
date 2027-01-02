@@ -244,6 +244,18 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		return result, nil
 	}
 
+	// A namespace whose project does not answer for it stops the Application here, after deletion is handled.
+	if reason, err := namespaceNotHeld(logCtx, r.Client, app); reason != "" {
+		r.Recorder.Event(app, event.Warning(event.Reason(reason), err))
+		cond := condition.ErrorCondition(namespaceHeldCondition, err)
+		cond.Reason = reason
+		return r.endWithNegativeCondition(logCtx, app, cond, common.ApplicationUnhealthy)
+	} else if err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationStarting)
+	}
+	if app.Status.GetCondition(namespaceHeldCondition).Status == corev1.ConditionFalse {
+		app.Status.SetConditions(condition.ReadyCondition(namespaceHeldCondition))
+	}
 	hold, err := r.holdUpgrade(logCtx, app)
 	if err != nil {
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationStarting)
@@ -1516,10 +1528,10 @@ func (r *Reconciler) recordRedirectedTypes(app *v1beta1.Application, redirects [
 }
 
 // keptOnRestart reports whether a workflow restart keeps cond: the conditions
-// of rendering, which it does not redo, and Redirected and DefinitionsActive,
-// which the reconcile set before it.
+// of rendering, which it does not redo, and Redirected, DefinitionsActive and
+// NamespaceHeld, which the reconcile set before it.
 func keptOnRestart(cond condition.Condition) bool {
-	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition {
+	if cond.Type == redirectedCondition || cond.Type == definitionsActiveCondition || cond.Type == namespaceHeldCondition {
 		return true
 	}
 	condType, err := common.ParseApplicationConditionType(string(cond.Type))

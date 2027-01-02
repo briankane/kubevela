@@ -158,7 +158,24 @@ func removeFixtures() {
 			g.Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Name: ns}, &corev1.Namespace{}))).Should(BeTrue(), ns)
 		}
 	}, 3*time.Minute).Should(Succeed())
+	freeNames("e2e-")
 	clearSpoke()
+}
+
+// freeNames deletes the namespaces of removed Tenants whose names start so, as the names are refused while they are there.
+func freeNames(prefix string) {
+	Eventually(func(g Gomega) {
+		var all corev1.NamespaceList
+		g.Expect(hub.List(ctx, &all, client.HasLabels{tenancy.LabelTenantNamespace})).Should(Succeed())
+		left := 0
+		for i := range all.Items {
+			if strings.HasPrefix(all.Items[i].Name, access.TenantNamespace(prefix)) {
+				_ = hub.Delete(ctx, &all.Items[i])
+				left++
+			}
+		}
+		g.Expect(left).Should(BeZero())
+	}, 3*time.Minute).Should(Succeed())
 }
 
 // clearSpoke removes the projects' namespaces from the spoke, which deleting them on the hub does not.
@@ -319,6 +336,22 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(err.Error()).Should(ContainSubstring("has no component type of this name that it may use"))
 	})
 
+	It("lets a Tenant's admins grant what KubeVela makes, and no role of the cluster's", func() {
+		lead := as("lead", "e2e-leads", "system:authenticated")
+		grant := func(role string) error {
+			t := &v1alpha1.Tenant{}
+			Expect(lead.Get(ctx, client.ObjectKey{Name: "e2e-pay"}, t)).Should(Succeed())
+			t.Spec.Grants = append(t.Spec.Grants, role)
+			return lead.Update(ctx, t, client.DryRunAll)
+		}
+		for _, role := range []string{"cluster-admin", "vela:system", "vela:tenant:e2e-risk:admin"} {
+			err := grant(role)
+			Expect(apierrors.IsForbidden(err)).Should(BeTrue(), "%s: %v", role, err)
+			Expect(err.Error()).Should(ContainSubstring("only somebody who may bind any ClusterRole grants " + role))
+		}
+		Expect(grant("vela:definitions:category:database")).Should(Succeed())
+	})
+
 	It("refuses a destination outside the project", func() {
 		err := hub.Create(ctx, app(webNS, "elsewhere", "e2e-db", topology(spokeName, batchNS)))
 		Expect(err).Should(HaveOccurred())
@@ -442,8 +475,7 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		edit(p, webKey, func() { p.Spec.Reads = nil })
 	})
 
-	It("checks a project's own step's calls as the project, and gives it the tenant and project", func() {
-		applyFile("testdata/touch.yaml")
+	It("checks a project's own step's calls as the project, saved and run, and gives it the tenant and project", func() {
 		touch := func(name string) *v1beta1.Application {
 			a := app(webNS, name, "e2e-db")
 			props, _ := json.Marshal(map[string]string{"name": name + "-out"})
@@ -451,21 +483,22 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 				Name: "touch", Type: "e2e-touch", Properties: &runtime.RawExtension{Raw: props}}}}}
 			return a
 		}
-		refused := touch("touch-refused")
-		Expect(hub.Create(ctx, refused)).Should(Succeed())
-		Eventually(func(g Gomega) string {
-			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(refused), refused)).Should(Succeed())
-			b, _ := json.Marshal(refused.Status.Workflow)
-			return string(b)
-		}, 2*time.Minute).Should(ContainSubstring("may not call vela/kube.#Apply"))
-		Expect(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "touch-refused-out"}, &corev1.ConfigMap{})).ShouldNot(Succeed())
+		mayApply := func() bool {
+			return allowed(web, webNS, access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
+		}
 
+		By("the definition is refused when saved, while the project may not make its calls")
+		Expect(mayApply()).Should(BeFalse())
+		for _, def := range readFile("testdata/touch.yaml") {
+			Expect(hub.Create(ctx, def)).Should(MatchError(ContainSubstring("project e2e-pay/web may not use vela/kube.#Apply")))
+		}
+
+		By("granted the calls, it is saved and runs")
 		write := "vela:packages:" + roles.PackageRoleSegment("vela/kube") + ":write"
 		p := &v1alpha1.Project{}
 		edit(p, webKey, func() { p.Spec.Grants = append(p.Spec.Grants, write) })
-		Eventually(func() bool {
-			return allowed(web, webNS, access.VerbUse, "cue.oam.dev", "packages/functions", "vela/kube.#Apply")
-		}, time.Minute).Should(BeTrue())
+		Eventually(mayApply, time.Minute).Should(BeTrue())
+		applyFile("testdata/touch.yaml")
 		Expect(hub.Create(ctx, touch("touch"))).Should(Succeed())
 		Eventually(func(g Gomega) map[string]string {
 			cm := &corev1.ConfigMap{}
@@ -473,7 +506,17 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 			return cm.Data
 		}, 2*time.Minute).Should(Equal(map[string]string{"by": "e2e-touch", "tenant": "e2e-pay", "project": "web"}), "a step renders with the tenant and the project too")
 
-		edit(p, webKey, func() { p.Spec.Grants = p.Spec.Grants[:len(p.Spec.Grants)-1] })
+		By("the grant withdrawn, the saved definition is refused when it runs")
+		edit(p, webKey, func() { p.Spec.Grants = slices.DeleteFunc(p.Spec.Grants, func(g string) bool { return g == write }) })
+		Eventually(mayApply, time.Minute).Should(BeFalse())
+		refused := touch("touch-refused")
+		Expect(hub.Create(ctx, refused)).Should(Succeed())
+		Eventually(func(g Gomega) string {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(refused), refused)).Should(Succeed())
+			b, _ := json.Marshal(refused.Status.Workflow)
+			return string(b)
+		}, 2*time.Minute).Should(ContainSubstring("may not call vela/kube.#Apply"))
+		Expect(apierrors.IsNotFound(hub.Get(ctx, client.ObjectKey{Namespace: webNS, Name: "touch-refused-out"}, &corev1.ConfigMap{}))).Should(BeTrue())
 	})
 
 	It("serves what the project may use, and renders as the project (KEP-2.38)", func() {
@@ -620,6 +663,55 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		text, err = vela("project", "destinations", "-n", webNS)
 		Expect(err).Should(Succeed(), text)
 		Expect(text).Should(ContainSubstring("local." + devNS))
+	})
+
+	It("explains its kinds to kubectl", func() {
+		for _, kind := range []string{"renders", "destinations", "definitions.vela.oam.dev", "roleoptions"} {
+			text, err := kubectlAsDev("", "explain", kind)
+			Expect(err).Should(Succeed(), "%s: %s", kind, text)
+			Expect(text).Should(ContainSubstring("GROUP:      vela.oam.dev"), kind)
+		}
+		text, err := kubectlAsDev("", "explain", "renders.status.objects")
+		Expect(err).Should(Succeed(), text)
+		Expect(text).Should(And(ContainSubstring("destinations"), ContainSubstring("topology")))
+	})
+
+	It("renders what a developer creates with kubectl, with the controller's settings, for each place it goes", func() {
+		region := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "e2e-region"}, Data: map[string]string{"region": "eu"}}
+		Expect(client.IgnoreAlreadyExists(hub.Create(ctx, region))).Should(Succeed())
+		spec := `
+  sources: [{name: where, type: e2e-shared-region}]
+  components: [{name: echo, type: e2e-echo, properties: {value: "$(source.where.region)"}}]
+  policies:
+    - {name: test, type: topology, properties: {environment: dev}}
+    - {name: live, type: topology, properties: {targets: [eu]}}
+    - {name: loud, type: override, properties: {components: [{name: echo, properties: {value: LOUD}}]}}
+  workflow:
+    steps:
+      - {name: test, type: deploy, properties: {policies: [test]}}
+      - {name: live, type: deploy, properties: {policies: [live, loud]}}
+`
+		doc := "metadata: {name: placed, namespace: " + webNS + ", annotations: {app.oam.dev/cel-expressions: \"true\"}}\nspec:" + spec
+		render := "apiVersion: vela.oam.dev/v1alpha1\nkind: Render\n" + doc
+		_, err := kubectl(render, "create", "-o", "yaml", "-f", "-")
+		Expect(err).Should(Succeed(), "kubectl checks it by the hub's schema")
+		_, err = kubectl(strings.Replace(render, "\nspec:", "\nspecs:", 1), "create", "-f", "-")
+		Expect(err).Should(MatchError(ContainSubstring("unknown field \"specs\"")))
+		// kubectl lists CRDs before it checks a kind that is only created, which a developer may not: Kubernetes' own
+		// SelfSubjectAccessReview needs the same of them.
+		text, err := kubectlAsDev(render, "create", "--validate=false", "-o", "yaml", "-f", "-")
+		Expect(err).Should(Succeed())
+		Expect(text).Should(ContainSubstring("value: eu"), "expressions are on for the controller, so they are here")
+		Expect(text).Should(And(ContainSubstring("value: LOUD"), ContainSubstring("topology: live"), ContainSubstring("/"+webNS)))
+
+		file := GinkgoT().TempDir() + "/app.yaml"
+		Expect(os.WriteFile(file, []byte("apiVersion: core.oam.dev/v1beta1\nkind: Application\n"+doc), 0o600)).Should(Succeed())
+		text, err = vela("dry-run", "-f", file, "-n", webNS)
+		Expect(err).Should(Succeed(), text)
+		Expect(text).Should(And(
+			ContainSubstring("# Application(placed with topology test) -- Component(echo)\n# Deploys to local/e2e-pay-web-dev\n"),
+			ContainSubstring("# Application(placed with topology live) -- Component(echo)\n# Deploys to "),
+			ContainSubstring("value: eu"), ContainSubstring("value: LOUD")))
 	})
 
 	It("migrates VelaUX's datastore, selector restrictions and spoke privileges (KEP-2.37, Migration)", func() {
@@ -2630,8 +2722,47 @@ var _ = Describe("Tenants, projects and the access model", Ordered, func() {
 		Expect(role.Create(ctx, app(webNS, "assumed", "e2e-db"), client.DryRunAll)).Should(Succeed())
 		Expect(apierrors.IsForbidden(role.Create(ctx, app(batchNS, "assumed", "e2e-db"), client.DryRunAll))).Should(BeTrue())
 
+		// A comma in a group's name does not make it two groups.
+		eve := as("e2e-eve", "visitors,e2e-devs", "system:authenticated")
+		theirs := s.DeepCopy()
+		theirs.ObjectMeta = metav1.ObjectMeta{Namespace: webNS, GenerateName: "developer-", Annotations: map[string]string{
+			sessions.AnnotationUser: "e2e-eve", sessions.AnnotationGroups: sessions.JoinGroups([]string{"visitors,e2e-devs", "system:authenticated"})}}
+		Expect(eve.Create(ctx, theirs)).Should(Succeed())
+		Eventually(func(g Gomega) accessv1alpha1.SessionPhase {
+			g.Expect(hub.Get(ctx, client.ObjectKeyFromObject(theirs), theirs)).Should(Succeed())
+			return theirs.Status.Phase
+		}, 2*time.Minute).Should(Equal(accessv1alpha1.SessionDenied))
+
 		Expect(ann.Delete(ctx, s)).Should(MatchError(ContainSubstring("a session is ended, not deleted")))
 		end(ann, s, role)
+
+		By("whoever let somebody in sees them out, with no Tenant admin")
+		pam := as("e2e-pam", "system:authenticated")
+		Expect(hub.Create(ctx, &accessv1alpha1.AccessRole{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "support"}, Spec: accessv1alpha1.AccessRoleSpec{
+			Role: "operator", AssumableBy: []rbacv1.Subject{{Kind: rbacv1.GroupKind, APIGroup: rbacv1.GroupName, Name: "e2e-devs"}},
+			RequireApproval: &accessv1alpha1.Approval{Count: 1, Approvers: []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "e2e-pam"}}}}})).Should(Succeed())
+		who := &authnv1.SelfSubjectReview{}
+		Expect(ann.Create(ctx, who)).Should(Succeed())
+		let := &accessv1alpha1.AccessSession{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "support-1", Annotations: map[string]string{
+			sessions.AnnotationUser: who.Status.UserInfo.Username, sessions.AnnotationGroups: sessions.JoinGroups(who.Status.UserInfo.Groups)}},
+			Spec: accessv1alpha1.AccessSessionSpec{Role: "support", Duration: metav1.Duration{Duration: 15 * time.Minute}, PublicKey: s.Spec.PublicKey}}
+		Expect(ann.Create(ctx, let)).Should(Succeed())
+		phase := func(c client.Client) func(g Gomega) accessv1alpha1.SessionPhase {
+			return func(g Gomega) accessv1alpha1.SessionPhase {
+				g.Expect(c.Get(ctx, client.ObjectKeyFromObject(let), let)).Should(Succeed())
+				return let.Status.Phase
+			}
+		}
+		Eventually(phase(ann), time.Minute).Should(Equal(accessv1alpha1.SessionPending), func() string { return let.Status.Message })
+		pamIs := &authnv1.SelfSubjectReview{}
+		Expect(pam.Create(ctx, pamIs)).Should(Succeed())
+		Expect(pam.Create(ctx, &accessv1alpha1.AccessApproval{ObjectMeta: metav1.ObjectMeta{Namespace: webNS, Name: "support-1", Annotations: sessions.Requester(pamIs.Status.UserInfo)},
+			Spec: accessv1alpha1.AccessApprovalSpec{Session: let.Name, Decision: accessv1alpha1.DecisionApprove}})).Should(Succeed())
+		Eventually(phase(pam), time.Minute).Should(Equal(accessv1alpha1.SessionOpen), func() string { return let.Status.Message })
+		seeOut := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+accessv1alpha1.AnnotationEnd+`":"e2e-pam"}}}`))
+		Expect(pam.Patch(ctx, s, seeOut)).Should(MatchError(ContainSubstring("whoever may approve its role")), "a role that asks nobody")
+		Expect(pam.Patch(ctx, let, seeOut)).Should(Succeed())
+		Eventually(phase(pam), time.Minute).Should(Equal(accessv1alpha1.SessionEnded))
 	})
 
 	It("runs an Operation for whoever is in the role, and a restart for whoever makes it", func() {

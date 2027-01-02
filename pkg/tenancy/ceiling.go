@@ -130,7 +130,11 @@ func ClusterWithinCeiling(chain []*v1alpha1.Tenant, c roles.Cluster) string {
 	if roles.NothingAllowed(chain) {
 		return nothingAllowed(chain)
 	}
-	return fmt.Sprintf("cluster %s is outside the Tenant's destinations", c.Name)
+	return outsideDestinations(c.Name)
+}
+
+func outsideDestinations(cluster string) string {
+	return fmt.Sprintf("cluster %s is outside the Tenant's destinations", cluster)
 }
 
 func nothingAllowed(chain []*v1alpha1.Tenant) string {

@@ -66,6 +66,8 @@ const (
 	// AnnotationRestartRemoval does for a removal.
 	AnnotationRestartUpgrade = "tenant.oam.dev/restart-upgrade"
 	Finalizer                = "tenant.oam.dev/finalizer"
+	// AnnotationDeleteData, "true" on a Project or a Tenant that is being deleted, agrees to lose the data on its clusters.
+	AnnotationDeleteData = "tenant.oam.dev/delete-data"
 )
 
 // MaxDepth bounds a tenant chain.
@@ -302,6 +304,22 @@ var (
 	ProjectNamespace  = access.ProjectNamespace
 	ProjectRef        = access.ProjectRef
 )
+
+// NameCleared is what a hub admin sets LabelRetired to on a removed Tenant's namespace, for its name to be used again.
+const NameCleared = "false"
+
+// NameHeld says why nobody may name a Tenant after a removed one, and what a hub admin does about it.
+func NameHeld(tenant string) string {
+	ns := TenantNamespacePrefix + tenant
+	return "namespace " + ns + " still holds what the last Tenant named " + tenant + " left: to let the name be used again, by a Tenant that then has all of it, a hub admin runs " +
+		"kubectl label namespace " + ns + " " + LabelRetired + "=" + NameCleared + " --overwrite. To start empty, they delete the namespace"
+}
+
+// RetiredNamespaces selects what removed Tenants and projects left. A Tenant's is told by its name, as anybody who may
+// label a namespace may take LabelTenantNamespace off it.
+func RetiredNamespaces() *metav1.LabelSelector {
+	return &metav1.LabelSelector{MatchLabels: map[string]string{LabelRetired: "true"}}
+}
 
 // TenantNamespaceObject is tenant's own namespace as the Tenant controller makes it. Whoever writes a Project
 // beside a new Tenant makes it first, as the controller may not have yet.

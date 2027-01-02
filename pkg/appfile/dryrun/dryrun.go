@@ -245,8 +245,25 @@ func (d *Option) PrintDryRun(buff *bytes.Buffer, appName string, comps []*types.
 	return nil
 }
 
-// ExecuteDryRunWithPolicies is similar to ExecuteDryRun func, but considers deploy workflow step and topology+override policies
-func (d *Option) ExecuteDryRunWithPolicies(ctx context.Context, application *v1beta1.Application, buff *bytes.Buffer) error {
+// Placed is what an Application renders to for one of its topology policies, with the override policies of the deploy
+// step that names it.
+type Placed struct {
+	// Topology is nil where no deploy step names one.
+	Topology *v1beta1.AppPolicy
+	// Overridden is set where a deploy step names no topology: the Application's own namespace on the hub.
+	Overridden bool
+	Components []*types.ComponentManifest
+	Policies   []*unstructured.Unstructured
+}
+
+// ExecuteDryRunByTopology renders application once for each topology policy its deploy steps name, in their order, and
+// once where there are none.
+func (d *Option) ExecuteDryRunByTopology(ctx context.Context, application *v1beta1.Application) ([]Placed, error) {
+	return d.dryRunByTopology(ctx, application, func() error { return validateComponentReads(application) })
+}
+
+// dryRunByTopology calls parsed once the whole Application has been, before any of it is rendered.
+func (d *Option) dryRunByTopology(ctx context.Context, application *v1beta1.Application, parsed func() error) ([]Placed, error) {
 	app := application.DeepCopy()
 	appNs := ctx.Value(oamutil.AppDefinitionNamespace)
 	if appNs == nil {
@@ -262,66 +279,75 @@ func (d *Option) ExecuteDryRunWithPolicies(ctx context.Context, application *v1b
 	// is rendered one step's slice at a time.
 	af, err := parser.GenerateAppFileFromApp(ctx, app)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := writeComponentReadsNotice(buff, application); err != nil {
-		return err
+	if err := parsed(); err != nil {
+		return nil, err
 	}
-	deployWorkflowCount := 0
+	var out []Placed
+	render := func(topology *v1beta1.AppPolicy, overrides []v1beta1.AppPolicy, overridden bool) error {
+		patched, err := patchApp(app, overrides)
+		if err != nil {
+			return err
+		}
+		comps, policies, err := d.executeDryRun(ctx, patched)
+		if err != nil {
+			return err
+		}
+		out = append(out, Placed{Topology: topology, Overridden: overridden, Components: comps, Policies: policies})
+		return nil
+	}
 	for _, wfs := range af.WorkflowSteps {
-		if wfs.Type == step.DeployWorkflowStep {
-			deployWorkflowCount++
-			deployWorkflowStepSpec := &step.DeployWorkflowStepSpec{}
-			if err := utils.StrictUnmarshal(wfs.Properties.Raw, deployWorkflowStepSpec); err != nil {
-				return err
+		if wfs.Type != step.DeployWorkflowStep {
+			continue
+		}
+		spec := &step.DeployWorkflowStepSpec{}
+		if wfs.Properties != nil {
+			if err := utils.StrictUnmarshal(wfs.Properties.Raw, spec); err != nil {
+				return nil, err
 			}
-
-			topologyPolicies, overridePolicies, err := filterPolicies(af.Policies, deployWorkflowStepSpec.Policies)
-			if err != nil {
-				return err
+		}
+		topologies, overrides, err := filterPolicies(af.Policies, spec.Policies)
+		if err != nil {
+			return nil, err
+		}
+		if len(topologies) == 0 {
+			if err := render(nil, overrides, true); err != nil {
+				return nil, err
 			}
-			if len(topologyPolicies) > 0 {
-				for _, tp := range topologyPolicies {
-					patchedApp, err := patchApp(app, overridePolicies)
-					if err != nil {
-						return err
-					}
-					comps, pms, err := d.executeDryRun(ctx, patchedApp)
-					if err != nil {
-						return err
-					}
-					err = d.PrintDryRun(buff, fmt.Sprintf("%s with topology %s", patchedApp.Name, tp.Name), comps, pms)
-					if err != nil {
-						return err
-					}
-				}
-			} else {
-				patchedApp, err := patchApp(app, overridePolicies)
-				if err != nil {
-					return err
-				}
-				comps, pms, err := d.executeDryRun(ctx, patchedApp)
-				if err != nil {
-					return err
-				}
-				err = d.PrintDryRun(buff, fmt.Sprintf("%s only with override policies", patchedApp.Name), comps, pms)
-				if err != nil {
-					return err
-				}
+		}
+		for i := range topologies {
+			if err := render(&topologies[i], overrides, false); err != nil {
+				return nil, err
 			}
 		}
 	}
-	if deployWorkflowCount == 0 {
-		comps, pms, err := d.executeDryRun(ctx, app)
-		if err != nil {
-			return err
+	if len(out) == 0 {
+		if err := render(nil, nil, false); err != nil {
+			return nil, err
 		}
-		err = d.PrintDryRun(buff, app.Name, comps, pms)
-		if err != nil {
+	}
+	return out, nil
+}
+
+// ExecuteDryRunWithPolicies is similar to ExecuteDryRun func, but considers deploy workflow step and topology+override policies
+func (d *Option) ExecuteDryRunWithPolicies(ctx context.Context, application *v1beta1.Application, buff *bytes.Buffer) error {
+	placed, err := d.dryRunByTopology(ctx, application, func() error { return writeComponentReadsNotice(buff, application) })
+	if err != nil {
+		return err
+	}
+	for _, p := range placed {
+		name := application.Name
+		switch {
+		case p.Topology != nil:
+			name = fmt.Sprintf("%s with topology %s", name, p.Topology.Name)
+		case p.Overridden:
+			name += " only with override policies"
+		}
+		if err := d.PrintDryRun(buff, name, p.Components, p.Policies); err != nil {
 			return err
 		}
 	}
-
 	return nil
 }
 

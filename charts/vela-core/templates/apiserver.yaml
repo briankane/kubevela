@@ -1,4 +1,12 @@
 {{- if .Values.tenancy.enabled }}
+{{- /* The controller's flags that decide what an Application renders to and whether it is admitted, copied from its
+Deployment so that the two never differ. One new to the controller goes here, or in controllerOnly in
+cmd/core/app/apiserver_settings_test.go. */}}
+{{- $shared := list "feature-gates" "access-mode" "project-mode" "spoke-enforcement" "max-session-duration" "session-minter" "platform-admin-member"
+  "system-definition-namespace" "application-re-sync-period" "application-default-.*" "allow-.*" "legacy-definition-revision-pins"
+  "legacy-(cross|cluster|workload|namespaced|package|ref|pinned|platform|flux|service|terraform|workflow)-.*" "enable-definition-cluster-scoped-types"
+  "authentication-.*" "max-workflow-.*" "max-for-each-items" "workflow-http-.*" "enable-external-.*" "enable-cue-.*" "cue-.*"
+  "helm-.*" "source-cache-.*" "max-decompressed-spec-bytes" "admission-.*" }}
 # vela.oam.dev (KEP-2.38): what each project may use, and renders as the project, served by the vela-core image in
 # a Deployment of its own, since an unavailable aggregated API breaks discovery for every client on the hub.
 apiVersion: apps/v1
@@ -23,13 +31,9 @@ spec:
           args:
             - apiserver
             - "--secure-port=9443"
-            - "--access-mode={{ .Values.tenancy.accessMode }}"
-            - "--project-mode={{ .Values.tenancy.projectMode }}"
-            - "--feature-gates=EnableTenants=true"
-            - "--feature-gates=BlockPrivateHTTPAddresses={{- .Values.featureGates.blockPrivateHTTPAddresses | toString -}}"
-            - "--max-workflow-http-timeout={{ .Values.workflow.http.maxTimeout }}"
-            - "--max-workflow-http-response-bytes={{ .Values.workflow.http.maxResponseBytes | int64 }}"
-            - "--workflow-http-deny-config-template-name={{ .Values.workflow.httpDeny.configTemplateName | default "" }}"
+            {{- range regexFindAll (printf "\"--(%s)=[^\n]*\"" (join "|" $shared)) (include (print $.Template.BasePath "/kubevela-controller.yaml") .) -1 }}
+            - {{ . }}
+            {{- end }}
           env:
             - {name: POD_NAMESPACE, valueFrom: {fieldRef: {apiVersion: v1, fieldPath: metadata.namespace}}}
           ports:

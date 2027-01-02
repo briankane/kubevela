@@ -18,16 +18,21 @@ package planes
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/kubevela/pkg/cue/cuex"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -119,4 +124,68 @@ func TestRenderSaysWhatIsWrong(t *testing.T) {
 	require.ErrorContains(t, err, "nope")
 	_, err = Render(context.Background(), cli, "vela-system", "quotas", place, []common.ApplicationComponent{{Name: "q", Type: "quota"}})
 	require.ErrorContains(t, err, "cpu")
+}
+
+const clusterTemplate = `output: {
+	apiVersion: "core.oam.dev/v1beta1"
+	kind:       "SpokeCluster"
+	metadata: {name: "mine", namespace: "elsewhere"}
+	spec: deletionPolicy: parameter.keep
+}
+if parameter.two {
+	outputs: more: {apiVersion: "core.oam.dev/v1beta1", kind: "SpokeCluster", metadata: name: "more"}
+}
+outputs: values: {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "values", namespace: "elsewhere"}}
+parameter: {keep: *"detach" | string, two: *false | bool}`
+
+func TestAProjectsClusterIsPlacedAndNamed(t *testing.T) {
+	cuex.EnableExternalPackageForDefaultCompiler = false
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, v1beta1.AddToScheme(scheme))
+	gvk := schema.GroupVersionKind{Group: "core.oam.dev", Version: "v1beta1", Kind: "SpokeCluster"}
+	if !scheme.Recognizes(gvk) {
+		scheme.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
+		scheme.AddKnownTypeWithName(gvk.GroupVersion().WithKind("SpokeClusterList"), &unstructured.UnstructuredList{})
+	}
+	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "cluster"}, Spec: v1beta1.ComponentDefinitionSpec{
+		Workload:  common.WorkloadTypeDescriptor{Type: "autodetects.core.oam.dev"},
+		Schematic: &common.Schematic{CUE: &common.CUE{Template: clusterTemplate}}, Status: &common.Status{HealthPolicy: `isHealth: context.output.status.ready`}}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(def).Build()
+	place := Place{Cluster: "local", Namespace: "acorn-production", SpokeClusters: true}
+	render := func(place Place, name, properties string) ([]Component, error) {
+		return Render(ctx, cli, "vela-system", "clusters", place, []common.ApplicationComponent{{Name: name, Type: "cluster", Properties: props(properties)}})
+	}
+	got, err := render(place, "cluster", `{}`)
+	require.NoError(t, err)
+	require.Len(t, got[0].Objects, 2)
+	sc, cm := got[0].Objects[0], got[0].Objects[1]
+	require.Equal(t, "vela-system/acorn-production-cluster", sc.GetNamespace()+"/"+sc.GetName())
+	require.Equal(t, "acorn-production/values", cm.GetNamespace()+"/"+cm.GetName(), "nothing else leaves the project's namespace")
+
+	t.Run("its health is read where it is", func(t *testing.T) {
+		live := sc.DeepCopy()
+		require.NoError(t, unstructured.SetNestedField(live.Object, true, "status", "ready"))
+		require.NoError(t, cli.Create(ctx, live))
+		require.NoError(t, cli.Create(ctx, cm.DeepCopy()))
+		healthy, msg, err := got[0].Health(ctx, cli)
+		require.NoError(t, err)
+		require.True(t, healthy, msg)
+	})
+	for name, c := range map[string]struct {
+		place                 Place
+		component, props, why string
+	}{
+		"a plane that may not make one":  {Place{Cluster: "local", Namespace: "acorn-production"}, "cluster", `{}`, "only a plane in vela-system"},
+		"one that reaches elsewhere":     {Place{Cluster: "local", Namespace: "vela-system", Elsewhere: true}, "cluster", `{}`, "only a plane in vela-system"},
+		"two in a component":             {place, "cluster", `{"two":true}`, "one SpokeCluster"},
+		"one leaving its registration":   {place, "cluster", `{"keep":"orphan"}`, "deletionPolicy"},
+		"a name longer than a cluster's": {place, strings.Repeat("c", 60), `{}`, "63"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := render(c.place, c.component, c.props)
+			require.ErrorContains(t, err, c.why)
+		})
+	}
 }

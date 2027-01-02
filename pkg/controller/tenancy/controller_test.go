@@ -218,18 +218,18 @@ func (e *env) namespace(name string) *corev1.Namespace {
 func TestTenantController(t *testing.T) {
 	e := start(t)
 	ctx := context.Background()
-	e.create(role("standard"), role("database"), role("privileged"))
+	e.create(role("vela:definitions:standard"), role("vela:definitions:category:database"), role("vela:definitions:privileged"))
 	e.create(
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: v1alpha1.TenantSpec{Admins: []v1alpha1.TenantAdmin{{Subject: group("acme-platform")}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "payments"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
 			Admins:  []v1alpha1.TenantAdmin{{Subject: group("payments-leads")}},
-			Ceiling: []string{"standard", "database"}, Grants: []string{"standard"},
+			Ceiling: []string{"vela:definitions:standard", "vela:definitions:category:database"}, Grants: []string{"vela:definitions:standard"},
 			Members: []v1alpha1.Member{{Subject: group("payments-oncall"), Role: v1alpha1.ProjectRoleViewer}}}},
 		&v1alpha1.Tenant{ObjectMeta: metav1.ObjectMeta{Name: "risk"}, Spec: v1alpha1.TenantSpec{Parent: "acme",
 			Admins: []v1alpha1.TenantAdmin{{Subject: group("risk-leads")}}}},
 		&v1alpha1.Project{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-tenant-payments", Name: "api"}, Spec: v1alpha1.ProjectSpec{
 			Members: []v1alpha1.Member{{Subject: group("api-admins"), Role: v1alpha1.ProjectRoleAdmin}, {Subject: group("api-devs"), Role: v1alpha1.ProjectRoleDeveloper}},
-			Grants:  []string{"database", "privileged"}, Envs: []string{"payments-api"}}},
+			Grants:  []string{"vela:definitions:category:database", "vela:definitions:privileged"}, Envs: []string{"payments-api"}}},
 	)
 	e.reconcile()
 
@@ -245,20 +245,20 @@ func TestTenantController(t *testing.T) {
 		got := e.bindings("payments-api")
 		for name, who := range map[string]string{
 			"vela-project-admin": "acme-platform,api-admins,payments-leads", "vela-project-developer": "api-devs",
-			"vela-project-viewer": "payments-oncall", "database": "vela-project", "vela:envs:payments-api": "vela-project",
+			"vela-project-viewer": "payments-oncall", "vela:definitions:category:database": "vela-project", "vela:envs:payments-api": "vela-project",
 		} {
 			if got[name] != who {
 				t.Errorf("binding %s: got %q, want %q", name, got[name], who)
 			}
 		}
-		if _, ok := got["privileged"]; ok {
+		if _, ok := got["vela:definitions:privileged"]; ok {
 			t.Error("a grant outside the ceiling is withheld")
 		}
 		p := e.project("payments/api")
 		if p.Status.Phase != v1alpha1.NamespaceReady || p.Status.Namespace != "payments-api" {
 			t.Errorf("status %+v", p.Status)
 		}
-		if c := findCondition(p.Status.Conditions, "OutsideCeiling"); c == nil || c.Status != metav1.ConditionTrue || !strings.Contains(c.Message, "privileged") {
+		if c := findCondition(p.Status.Conditions, "OutsideCeiling"); c == nil || c.Status != metav1.ConditionTrue || !strings.Contains(c.Message, "vela:definitions:privileged") {
 			t.Errorf("OutsideCeiling condition %+v", c)
 		}
 	})
@@ -335,12 +335,12 @@ func TestTenantController(t *testing.T) {
 		})
 		refused(t, "project admin widens the grants", "only Tenant payments's admins", func() error {
 			p := e.project("payments/api")
-			p.Spec.Grants = append(p.Spec.Grants, "standard")
+			p.Spec.Grants = append(p.Spec.Grants, "vela:definitions:standard")
 			return projectAdmin.Update(ctx, p)
 		})
 		eventually(t, "tenant admin changes the grants", func() error {
 			p := e.project("payments/api")
-			p.Spec.Grants = []string{"database"}
+			p.Spec.Grants = []string{"vela:definitions:category:database"}
 			return e.as("lee", "payments-leads").Update(ctx, p)
 		})
 	})
@@ -366,11 +366,11 @@ func TestTenantController(t *testing.T) {
 		})
 		eventually(t, "payments' admin chooses what its projects get", func() error {
 			tn := tenant("payments")
-			tn.Spec.Grants = []string{"standard", "database", "privileged"}
+			tn.Spec.Grants = []string{"vela:definitions:standard", "vela:definitions:category:database", "vela:definitions:privileged"}
 			return lee.Update(ctx, tn)
 		})
 		e.reconcile()
-		for role, want := range map[string]bool{"database": true, "privileged": false} {
+		for role, want := range map[string]bool{"vela:definitions:category:database": true, "vela:definitions:privileged": false} {
 			err := e.admin.Get(ctx, client.ObjectKey{Name: tenancy.TenantGrantBinding("payments", role)}, &rbacv1.ClusterRoleBinding{})
 			if (err == nil) != want {
 				t.Errorf("%s bound: %v, want %v, as payments' ceiling holds it", role, err == nil, want)
@@ -378,7 +378,7 @@ func TestTenantController(t *testing.T) {
 		}
 		refused(t, "payments' admin raises its own ceiling", "acme's admins", func() error {
 			tn := tenant("payments")
-			tn.Spec.Ceiling = append(tn.Spec.Ceiling, "privileged")
+			tn.Spec.Ceiling = append(tn.Spec.Ceiling, "vela:definitions:privileged")
 			return lee.Update(ctx, tn)
 		})
 		refused(t, "payments' admin loosens its own session rules", "acme's admins", func() error {
@@ -388,12 +388,12 @@ func TestTenantController(t *testing.T) {
 		})
 		eventually(t, "acme's admin changes payments' grants", func() error {
 			tn := tenant("payments")
-			tn.Spec.Grants = []string{"standard", "database"}
+			tn.Spec.Grants = []string{"vela:definitions:standard", "vela:definitions:category:database"}
 			return e.as("ada", "acme-platform").Update(ctx, tn)
 		})
 		refused(t, "acme's admin changes acme's own ceiling", "only a hub admin", func() error {
 			tn := tenant("acme")
-			tn.Spec.Ceiling = []string{"privileged"}
+			tn.Spec.Ceiling = []string{"vela:definitions:privileged"}
 			return e.as("ada", "acme-platform").Update(ctx, tn)
 		})
 	})
@@ -488,7 +488,7 @@ func TestTenantController(t *testing.T) {
 		})
 		refused(t, "binding the project's identity by hand", "come from its Tenant", func() error {
 			return hub.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "payments-api", Name: "sneaky"},
-				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "privileged"},
+				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "vela:definitions:privileged"},
 				Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Namespace: "payments-api", Name: "vela-project"}}})
 		})
 		refused(t, "a tenant admin creating a top-level tenant", "hub admin", func() error {
@@ -578,8 +578,8 @@ func TestTenantController(t *testing.T) {
 		if _, ok := got["vela-project-viewer"]; ok {
 			t.Error("payments' viewers no longer reach it")
 		}
-		if got["database"] != "vela-project" {
-			t.Errorf("the project's own grant stays: %q", got["database"])
+		if got["vela:definitions:category:database"] != "vela-project" {
+			t.Errorf("the project's own grant stays: %q", got["vela:definitions:category:database"])
 		}
 		if p := e.project("risk/api"); p.Status.Namespace != "payments-api" || p.Status.Phase != v1alpha1.NamespaceReady {
 			t.Errorf("the new Project holds the namespace: %+v", p.Status)

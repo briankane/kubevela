@@ -124,7 +124,13 @@ type Definition struct {
 type Cluster struct {
 	Name   string
 	Labels map[string]string
+	// Project is the hub namespace of the one project the cluster is for, NoProject where it is for none but the
+	// Platform's, and empty where whoever is allowed it may use it.
+	Project string
 }
+
+// NoProject is the Project of a cluster that no Tenant's project may use.
+const NoProject = "-"
 
 // Inputs is everything the roles are computed from.
 type Inputs struct {
@@ -413,7 +419,7 @@ func (b *builder) match(sel metav1.LabelSelector, keep func(Cluster) bool) []str
 	}
 	var out []string
 	for _, c := range b.in.Clusters {
-		if s.Matches(labels.Set(c.Labels)) && (keep == nil || keep(c)) {
+		if c.Project == "" && s.Matches(labels.Set(c.Labels)) && (keep == nil || keep(c)) {
 			out = append(out, c.Name)
 		}
 	}
@@ -444,6 +450,21 @@ func Chain(name string, tenants map[string]*v1alpha1.Tenant) []*v1alpha1.Tenant 
 	return out
 }
 
+// ClustersFor are the clusters that may be considered for a project: every one that is no other project's. The Platform's own
+// projects have those too, as any other cluster.
+func ClustersFor(clusters []Cluster, project string, platform bool) []Cluster {
+	out := make([]Cluster, 0, len(clusters))
+	for _, c := range clusters {
+		if platform {
+			c.Project = ""
+		}
+		if c.Project == "" || c.Project == project {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // NothingAllowed reports whether the Platform has allowed the Tenants of chain no destinations: their projects then
 // have the hub alone. The Platform itself, and an empty chain, stand above such limits.
 func NothingAllowed(chain []*v1alpha1.Tenant) bool {
@@ -458,6 +479,10 @@ func NothingAllowed(chain []*v1alpha1.Tenant) bool {
 // WithinDestinationCeiling reports whether every tenant in chain that writes a destination ceiling lets a cluster in,
 // the hub alone where none does.
 func WithinDestinationCeiling(chain []*v1alpha1.Tenant, c Cluster) bool {
+	if c.Project != "" {
+		// Its own project has it with nothing listed: see ClustersFor.
+		return true
+	}
 	if NothingAllowed(chain) {
 		return c.Name == multicluster.ClusterLocalName
 	}
@@ -500,7 +525,7 @@ func (b *builder) projects() {
 			}
 		}
 		for _, ts := range p.Spec.AllowedDestinations {
-			for _, c := range b.in.Clusters {
+			for _, c := range ClustersFor(b.in.Clusters, ns, access.ProjectTenant(&p) == oam.SystemDefinitionNamespace) {
 				if !SelectsCluster(ts, c) {
 					continue
 				}

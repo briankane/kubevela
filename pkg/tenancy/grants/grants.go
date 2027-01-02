@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
@@ -241,8 +242,11 @@ func Load(ctx context.Context, reader client.Reader) (*Catalogue, error) { //nol
 		return nil, err
 	}
 	c.Default = b.RoleRef.Name
-	c.Operations = Config(ctx, reader).DefaultOperations
-	if c.Operations == "none" {
+	cfg, err := Config(ctx, reader)
+	if err != nil {
+		return nil, err
+	}
+	if c.Operations = cfg.DefaultOperations; c.Operations == "none" {
 		c.Operations = ""
 	}
 	return c, nil
@@ -493,20 +497,18 @@ func Names(nodes []Node) map[string]string {
 }
 
 // Config is the access-roles Config, or what holds with none.
-func Config(ctx context.Context, reader client.Reader) roles.Config {
+func Config(ctx context.Context, reader client.Reader) (roles.Config, error) {
 	cfg := &configv1alpha1.Config{}
-	if err := reader.Get(ctx, client.ObjectKey{Namespace: tenancy.PlatformTenant(), Name: roles.ConfigName}, cfg); err != nil {
-		return roles.Parity()
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: tenancy.PlatformTenant(), Name: roles.ConfigName}, cfg); apierrors.IsNotFound(err) {
+		return roles.Parity(), nil
+	} else if err != nil {
+		return roles.Config{}, fmt.Errorf("reading the access-roles Config: %w", err)
 	}
 	var raw []byte
 	if cfg.Spec.Properties != nil {
 		raw = cfg.Spec.Properties.Raw
 	}
-	out, err := roles.ParseConfig(raw)
-	if err != nil {
-		return roles.Parity()
-	}
-	return out
+	return roles.ParseConfig(raw)
 }
 
 // Source is what a level above gives already, and who gives it: a Tenant's alias, or the hub.

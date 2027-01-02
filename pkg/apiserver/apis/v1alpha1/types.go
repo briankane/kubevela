@@ -338,13 +338,17 @@ type Render struct {
 // RenderStatus is what the render produced.
 type RenderStatus struct {
 	Objects []RenderedObject `json:"objects,omitempty"`
-	// Warnings are what --access-mode=enforce would refuse, under audit.
+	// Warnings are what --access-mode=enforce would refuse, under audit, and any topology whose clusters are not found.
 	Warnings []string `json:"warnings,omitempty"`
 }
 
 // RenderedObject is one object a component, trait or policy rendered.
 type RenderedObject struct {
 	Component string `json:"component,omitempty"`
+	// Topology is the topology policy it was rendered for, with the overrides of the deploy step that names it.
+	Topology string `json:"topology,omitempty"`
+	// Destinations are where a deploy step puts it, each <cluster>/<namespace>. Left out where no deploy step does.
+	Destinations []string `json:"destinations,omitempty"`
 	// From is output, outputs or a trait, or policy.
 	From   string               `json:"from"`
 	Object runtime.RawExtension `json:"object"`

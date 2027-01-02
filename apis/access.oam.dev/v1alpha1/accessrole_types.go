@@ -133,8 +133,8 @@ const (
 	SessionDenied  SessionPhase = "Denied"
 )
 
-// AnnotationEnd on a session asks the minter to end it, naming who ends it: its requester or the project's tenant
-// admins. A session is ended rather than deleted, so it still counts against the role's limits.
+// AnnotationEnd on a session asks the minter to end it, naming who ends it: its requester, whoever may approve its
+// role, or the project's tenant admins. A session is ended rather than deleted, so it still counts against the role's limits.
 const AnnotationEnd = "access.oam.dev/end"
 
 // AccessSessionSpec asks to hold a role for a while.

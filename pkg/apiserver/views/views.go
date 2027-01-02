@@ -82,7 +82,7 @@ func (v *Views) scope(ctx context.Context, ns string) (scope, error) {
 		return scope{}, err
 	}
 	// What a Tenant lets its projects author is checked where use is: under --access-mode.
-	s.nothing = !m.IsProject() && access.AccessMode != access.ModeOff && (m.Retired || n.Labels[tenancy.LabelProject] != "")
+	s.nothing = !m.IsProject() && access.AccessMode != access.ModeOff && (m.Retired || m.Unheld)
 	if l, ok := v.Decider.(access.Local); ok && s.checked {
 		if s.decider, err = l.Holding(hub(ctx), m.Subject(), tenancy.ProjectNamespace(m.Project)); err != nil {
 			return scope{}, err

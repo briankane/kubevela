@@ -17,8 +17,10 @@ limitations under the License.
 package views
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -33,6 +35,7 @@ import (
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
+	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	appwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
@@ -71,7 +74,7 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 		rctx = tenancyctx.With(rctx, m.Info())
 	}
 	rctx = calls.ReadOnly(rctx)
-	comps, policies, err := dryrun.NewDryRunOption(as.Client(), rr.Config, nil, false).ExecuteDryRun(rctx, app)
+	placed, err := dryrun.NewDryRunOption(as.Client(), rr.Config, nil, false).ExecuteDryRunByTopology(rctx, app)
 	if err != nil {
 		if strings.Contains(err.Error(), "may not") || strings.Contains(err.Error(), "writes nothing") {
 			return nil, apierrors.NewForbidden(renderResource, app.Name, err)
@@ -83,19 +86,50 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 	out.Name = app.Name
 	out.APIVersion, out.Kind = views.SchemeGroupVersion.String(), "Render"
 	out.Status = views.RenderStatus{Warnings: as.Warnings}
-	add := func(component, from string, u *unstructured.Unstructured) {
-		if u != nil {
-			out.Status.Objects = append(out.Status.Objects, views.RenderedObject{Component: component, From: from, Object: runtime.RawExtension{Object: u}})
+	for _, p := range placed {
+		var topology string
+		if p.Topology != nil {
+			topology = p.Topology.Name
+		}
+		destinations, err := rr.destinations(rctx, app, p)
+		if err != nil {
+			out.Status.Warnings = append(out.Status.Warnings, fmt.Sprintf("where topology %s deploys to is not known: %v", topology, err))
+		}
+		add := func(component, from string, u *unstructured.Unstructured) {
+			if u != nil {
+				out.Status.Objects = append(out.Status.Objects, views.RenderedObject{Component: component, Topology: topology,
+					Destinations: destinations, From: from, Object: runtime.RawExtension{Object: u}})
+			}
+		}
+		for _, c := range p.Components {
+			add(c.Name, "output", c.ComponentOutput)
+			for _, o := range c.ComponentOutputsAndTraits {
+				add(c.Name, "outputs or trait", o)
+			}
+		}
+		for _, u := range p.Policies {
+			add("", "policy", u)
 		}
 	}
-	for _, c := range comps {
-		add(c.Name, "output", c.ComponentOutput)
-		for _, o := range c.ComponentOutputsAndTraits {
-			add(c.Name, "outputs or trait", o)
-		}
+	return out, nil
+}
+
+// destinations are where a deploy step puts what p holds, each <cluster>/<namespace>. None where no deploy step does:
+// another step may put it anywhere.
+func (rr *Renderer) destinations(ctx context.Context, app *v1beta1.Application, p dryrun.Placed) ([]string, error) {
+	var policies []v1beta1.AppPolicy
+	if p.Topology != nil {
+		policies = []v1beta1.AppPolicy{*p.Topology}
+	} else if !p.Overridden {
+		return nil, nil
 	}
-	for _, p := range policies {
-		add("", "policy", p)
+	placements, err := policy.GetPlacementsFromTopologyPolicies(ctx, rr.Client, app.Namespace, policies, true)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(placements))
+	for _, p := range placements {
+		out = append(out, p.Cluster+"/"+cmp.Or(p.Namespace, app.Namespace))
 	}
 	return out, nil
 }

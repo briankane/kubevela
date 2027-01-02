@@ -144,6 +144,16 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 			defer func() { <-working }()
 			sctx, cancel := context.WithTimeout(cctx, clusterSync)
 			defer cancel()
+			own, err := tenancy.RunsItsOwnTenants(sctx, r.Client)
+			switch {
+			case err != nil:
+				out[i].err = fmt.Errorf("finding whether it runs its own Tenants: %w", err)
+				return
+			case own:
+				// Its bindings and policies are its own controller's, and look the same as those written from here.
+				out[i].refused = ownTenants(st, plan, c, want[c.Name])
+				return
+			}
 			out[i].refused, out[i].err = r.bringInStep(sctx, c.Name, st, plan, want[c.Name])
 			if out[i].err != nil && ctx.Err() == nil && sctx.Err() != nil {
 				out[i].err = fmt.Errorf("not finished within %s: %w", clusterSync, out[i].err)
@@ -161,8 +171,17 @@ func (r *Reconciler) syncSpokes(ctx context.Context, st *loaded, plan tenancy.Pl
 		for _, f := range out[i].refused {
 			withheld = true
 			res := plan.Projects[f.project]
+			if f.environment != "" && f.elsewhere {
+				if res.EnvironmentMessages == nil {
+					res.EnvironmentMessages = map[string]string{}
+				}
+				res.EnvironmentMessages[f.environment] = joinReasons(res.EnvironmentMessages[f.environment], f.why)
+			}
 			res.Destinations = slices.DeleteFunc(slices.Clone(res.Destinations), func(p string) bool { return p == c.Name+"/"+f.namespace })
 			withhold(res, c.Name+"/"+f.namespace, f.why)
+			if f.unasked {
+				continue
+			}
 			res.Problems = append(res.Problems, v1alpha1.ObjectProblem{Kind: "Environment", Name: f.environment, Reason: f.why})
 		}
 	}

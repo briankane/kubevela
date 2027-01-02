@@ -89,11 +89,27 @@ type Access struct {
 	As *ValidatingHandler
 }
 
+// validateProjectStays refuses a new Application in a project that is being removed, which removes those it has.
+func (h *ValidatingHandler) validateProjectStays(ctx context.Context, app *v1beta1.Application) field.ErrorList {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableTenants) {
+		return nil
+	}
+	path := field.NewPath("metadata", "namespace")
+	m, err := tenancy.Lookup(ctx, h.Client, app.Namespace)
+	if err != nil {
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("reading the namespace's project: %w", err))}
+	}
+	if !m.IsProject() || m.Project.DeletionTimestamp == nil || tenancy.ProjectTenant(m.Project) == tenancy.PlatformTenant() {
+		return nil
+	}
+	return field.ErrorList{field.Forbidden(path, fmt.Sprintf("project %s is being removed, and takes no new Applications", tenancy.ProjectRef(m.Project)))}
+}
+
 // Client reads as As does.
 func (a Access) Client() client.Client { return a.As.Client }
 
 // ValidateAccess checks an Application as its project (KEP-2.36, KEP-2.37): the namespace is a project where the
-// hub requires one and is not retired; under --access-mode, every definition it names is one the project may use;
+// hub requires one, is not retired, and is held by its project if it is one's; under --access-mode, every definition it names is one the project may use;
 // under --project-mode, every destination its topology resolves to is one of the project's destinations. Under
 // --access-mode=audit the definition refusals are warnings.
 //
@@ -115,6 +131,16 @@ func (h *ValidatingHandler) ValidateAccess(ctx context.Context, app *v1beta1.App
 			"namespace %s is retired: its project was removed, and nothing is placed from it until a hub admin adopts or releases it", app.Namespace)))
 	}
 	if !m.IsProject() {
+		if tenancy.Mode != tenancy.ProjectModeOff || access.AccessMode != access.ModeOff {
+			switch {
+			case m.Unheld:
+				return refuse(field.Forbidden(nsPath, fmt.Sprintf(
+					"namespace %s is a project's that does not hold it: write Applications in the project's own namespace, once its Project is Ready", app.Namespace)))
+			case m.Adopting != "":
+				return refuse(field.Forbidden(nsPath, fmt.Sprintf(
+					"project %s is adopting namespace %s: write Applications here once its Project is Ready", m.Adopting, app.Namespace)))
+			}
+		}
 		if tenancy.Mode == tenancy.ProjectModeRequired {
 			return refuse(field.Forbidden(nsPath, fmt.Sprintf(
 				"namespace %s belongs to no tenant, and this hub admits Applications only in project namespaces", app.Namespace)))
@@ -355,12 +381,24 @@ func (h *ValidatingHandler) destinationRefusals(ctx context.Context, app *v1beta
 				own := multicluster.ClusterLocalName + "/" + app.Namespace
 				allowed := append([]string{own}, slices.DeleteFunc(slices.Clone(reach), func(d string) bool { return d == own })...)
 				errs = append(errs, field.Forbidden(path, fmt.Sprintf(
-					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)",
-					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "))))
+					"topology %s places the Application in namespace %s on cluster %s, which project %s may not deploy to (allowed: %s)%s",
+					p.Name, env, pl.Cluster, tenancy.ProjectRef(m.Project), strings.Join(allowed, ", "), whyNot(m.Project, env, pl.Cluster))))
 			}
 		}
 	}
 	return errs
+}
+
+// whyNot is what the project's status says of cluster for its environment in namespace, as the end of a refusal.
+func whyNot(p *v1alpha1.Project, namespace, cluster string) string {
+	for _, e := range p.Status.Environments {
+		for _, why := range strings.Split(e.Message, "; ") {
+			if e.Namespace == namespace && strings.HasPrefix(why, "cluster "+cluster+" ") {
+				return ": " + why
+			}
+		}
+	}
+	return ""
 }
 
 func sortedTypes(m map[string][]*field.Path) []string {
