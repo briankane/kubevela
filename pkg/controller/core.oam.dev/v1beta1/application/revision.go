@@ -346,7 +346,7 @@ func ComputeAppRevisionHash(appRevision *v1beta1.ApplicationRevision) (string, e
 		PolicyHash:                 make(map[string]string),
 	}
 	var err error
-	revHash.ApplicationSpecHash, err = utils.ComputeSpecHash(appRevision.Spec.Application.Spec)
+	revHash.ApplicationSpecHash, err = utils.ComputeSpecHash(revisionedSpec(appRevision.Spec.Application.Spec))
 	if err != nil {
 		return "", err
 	}
@@ -559,7 +559,15 @@ func deepEqualAppSpec(old, new *v1beta1.Application) bool {
 			newSpec.Workflow = nil
 		}
 	}
+	oldSpec.Triggers, newSpec.Triggers = nil, nil
 	return apiequality.Semantic.DeepEqual(oldSpec, newSpec)
+}
+
+// revisionedSpec is the part of an Application's spec a revision records: all of it but its triggers, which say what
+// fires, not what is deployed, so a trigger change never makes a revision or reruns the workflow.
+func revisionedSpec(spec v1beta1.ApplicationSpec) v1beta1.ApplicationSpec {
+	spec.Triggers = nil
+	return spec
 }
 
 func deepEqualAppInRevision(old, new *v1beta1.ApplicationRevision) bool {

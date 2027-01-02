@@ -1,0 +1,50 @@
+apiVersion: core.oam.dev/v1alpha1
+kind: TriggerDefinition
+metadata:
+  annotations:
+    definition.oam.dev/description: Fires when a definition in vela-system it names gets a new revision, so update-revision can pick it up. The trigger sees the definition's name, type and revision only. DefinitionRevision must be an allowed trigger kind.
+  name: definition-update
+  namespace: vela-system
+spec:
+  templates:
+    main.cue: |
+      import "list"
+
+      parameter: close({
+        // +usage=Definitions in vela-system, of any type, such as webservice or scaler
+        definitions: [...string] & list.MinItems(1)
+      })
+
+      watch: {
+        apiVersion: "core.oam.dev/v1beta1"
+        kind:       "DefinitionRevision"
+        namespace:  "vela-system"
+        events: ["create"]
+      }
+
+      schema: {
+        name:     string
+        type:     string
+        revision: int
+      }
+
+      _fields: {
+        Component:    "componentDefinition"
+        Trait:        "traitDefinition"
+        Policy:       "policyDefinition"
+        WorkflowStep: "workflowStepDefinition"
+        Source:       "sourceDefinition"
+      }
+      _type: context.data.spec.definitionType
+      _name: [
+        if _fields[_type] != _|_ && context.data.spec[_fields[_type]].metadata.name != _|_ {context.data.spec[_fields[_type]].metadata.name},
+        "",
+      ][0]
+
+      fire: list.Contains(parameter.definitions, _name)
+
+      output: {
+        name:     _name
+        type:     _type
+        revision: context.data.spec.revision
+      }

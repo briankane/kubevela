@@ -82,6 +82,25 @@ var _ = Describe("RollbackApplicationWithRevision", func() {
 		Expect(v3.Spec.Application.Spec).To(Equal(spec("c")), "an existing revision is never overwritten")
 	})
 
+	It("keeps the Application's current triggers, which are not part of a revision", func() {
+		trigger := func(name string) v1beta1.ApplicationTrigger {
+			return v1beta1.ApplicationTrigger{Name: name, Source: v1beta1.ApplicationTriggerSource{Type: "cronjob"},
+				Action: v1beta1.ApplicationTriggerAction{Type: "restart-workflow"}}
+		}
+		app := appAtV1()
+		app.Spec.Triggers = []v1beta1.ApplicationTrigger{trigger("undo"), trigger("nightly")}
+		old := spec("b")
+		old.Triggers = []v1beta1.ApplicationTrigger{trigger("old")}
+		cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(app, revision(1, spec("a")), revision(2, old)).WithStatusSubresource(&v1beta1.Application{}).Build()
+		_, _, err := apputil.RollbackApplicationWithRevision(ctx, cli, "myapp", ns, "myapp-v2", "rollback-1")
+		Expect(err).NotTo(HaveOccurred())
+
+		got := &v1beta1.Application{}
+		Expect(cli.Get(ctx, client.ObjectKey{Namespace: ns, Name: "myapp"}, got)).To(Succeed())
+		Expect(got.Spec.Policies).To(Equal(old.Policies), "the spec rolls back")
+		Expect(got.Spec.Triggers).To(Equal(app.Spec.Triggers), "the triggers stay as they are")
+	})
+
 	It("refuses a revision whose compressed spec could not be decoded instead of rolling back to an empty spec", func() {
 		// Read as is, such a revision has no components; rolling back to it would empty the
 		// Application and delete everything it runs.

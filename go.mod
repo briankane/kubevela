@@ -360,3 +360,4 @@ replace (
 replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261229183050-c0f5b1988314
 
 replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261224075101-e1578c551de7
+

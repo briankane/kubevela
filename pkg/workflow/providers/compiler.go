@@ -19,6 +19,7 @@ package providers
 import (
 	"context"
 
+	"github.com/kubevela/pkg/cue/cuex/providers/semver"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/composition"
 
 	"github.com/kubevela/pkg/cue/cuex"
@@ -106,6 +107,7 @@ func WorkflowPackages() []cuexruntime.Package {
 		// vela def render and dry-run compile compositions here, with calls
 		// disabled.
 		composition.Package,
+		semver.Package,
 	}
 }
 
