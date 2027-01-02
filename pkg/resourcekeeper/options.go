@@ -91,6 +91,13 @@ func (option MovedGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.moved = option 
 // ApplyToGCConfig apply change to gc config
 func (option WaitGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.wait = option }
 
+// OnlyAskGCOption has a pass only mark the trackers that are to go, and ask its WaitGCOption, so that the owner knows what waits
+// before it deletes something itself. It deletes nothing.
+type OnlyAskGCOption struct{}
+
+// ApplyToGCConfig apply change to gc config
+func (option OnlyAskGCOption) ApplyToGCConfig(cfg *gcConfig) { cfg.onlyAsk = true }
+
 // PassiveGCOption disable the active gc for outdated versions. Old versioned resourcetracker will not be recycled
 // except all of their managed resources have already been deleted or controlled by later resourcetrackers.
 type PassiveGCOption struct{}

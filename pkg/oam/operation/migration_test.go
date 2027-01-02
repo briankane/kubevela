@@ -28,6 +28,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
@@ -35,6 +36,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/oam"
 )
 
 func migrationNamed(name, from, to string, steps ...oamv1alpha1.WorkflowStep) *v2alpha1.OperationTemplate {
@@ -298,7 +300,34 @@ func TestWhoChangedTheTypeIsOnRecord(t *testing.T) {
 			require.Equal(t, tc.record != "", has)
 		})
 	}
-	op := NewMigration(app(`{"db":"ann"}`, "db", "b"), "move", "db", "local", v2alpha1.OperationMove{From: "a", To: "b"}, &v2alpha1.OperationTemplate{})
-	require.Equal(t, "ann", op.Spec.Migration.ChangedBy)
+	require.Equal(t, "ann", TypeChangedBy(app(`{"db":"ann"}`, "db", "b"), "db"))
 	require.Empty(t, TypeChangedBy(app("", "db", "b"), "db"))
+}
+
+func TestWhoChangedAComponentIsOnRecord(t *testing.T) {
+	app := func(properties string, more ...func(c *common.ApplicationComponent)) *v1beta1.Application {
+		c := common.ApplicationComponent{Name: "db", Type: "a", Properties: &runtime.RawExtension{Raw: []byte(properties)}}
+		for _, with := range more {
+			with(&c)
+		}
+		out := &v1beta1.Application{Spec: v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{c}}}
+		out.Annotations = map[string]string{oam.AnnotationComponentChangedBy: `{"db":"bob"}`}
+		return out
+	}
+	was := app(`{"size":1,"zone":"a"}`)
+	for name, tc := range map[string]struct {
+		is  *v1beta1.Application
+		who string
+	}{
+		"as it was, written otherwise": {app(`{ "zone": "a", "size": 1 }`), "bob"},
+		"a property":                   {app(`{"size":2,"zone":"a"}`), "ann"},
+		"its version":                  {app(`{"size":1,"zone":"a"}`, func(c *common.ApplicationComponent) { c.Type = "a@v2" }), "ann"},
+		"a trait":                      {app(`{"size":1,"zone":"a"}`, func(c *common.ApplicationComponent) { c.Traits = []common.ApplicationTrait{{Type: "scaler"}} }), "ann"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			RecordChanges(was, tc.is, "ann")
+			require.Equal(t, tc.who, ChangedBy(tc.is, "db"))
+			require.Empty(t, TypeChangedBy(tc.is, "db"))
+		})
+	}
 }

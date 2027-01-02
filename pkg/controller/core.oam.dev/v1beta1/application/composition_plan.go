@@ -20,18 +20,25 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/kubevela/pkg/cue/cuex"
 	"github.com/pkg/errors"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/composition"
 	velacuex "github.com/oam-dev/kubevela/pkg/cue/cuex"
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // PlanOptions are PlanApplication's options.
@@ -100,6 +107,8 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	ctx = velaconfig.WithConsumerNamespace(ctx, app.Namespace)
 	var out []ComponentPlan
 	kept := map[string]bool{}
+	templates := &plannedTemplates{cli: cli}
+	migrates := utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision
 	for _, comp := range app.Spec.Components {
 		def, err := defs.Get(ctx, comp.Type)
 		if errors.Is(err, errNotHonoured) {
@@ -120,33 +129,168 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		}
 		engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 			App: composition.App{Name: app.Name, Namespace: app.Namespace}, Drift: drift,
-			ReadInterval: composition.DefaultReadInterval, RunScope: h.compositionScope}
-		for _, cluster := range clustersOf(store, comp.Name) {
+			ReadInterval: composition.DefaultReadInterval, RunScope: h.compositionScope, SameType: h.sameType}
+		if migrates {
+			engine.Retires = h.retires
+		}
+		left := &plannedLeftovers{plannedTemplates: templates, h: h, known: map[string]bool{}}
+		var plans []*composition.PlanResult
+		for _, cluster := range rootClustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
+			moves := &plannedMoves{plannedTemplates: templates}
+			if migrates {
+				engine.Migrations = moves
+			}
 			plan, err := engine.Plan(ctx, comp.Name, comp.Type, props,
 				composition.Placement{Cluster: cluster, Namespace: app.Namespace})
 			if err != nil {
 				return nil, fmt.Errorf("planning %s at %s: %w", comp.Name, cluster, err)
 			}
+			plan.Migrations = moves.of
 			out = append(out, ComponentPlan{Component: comp.Name, Cluster: cluster, Plan: plan})
+			plans = append(plans, plan)
+		}
+		was, err := engine.PlanRetired(ctx, comp.Name, plans, func(e v1beta1.CompositionEntry) bool {
+			if resourcetracker.IsPart(e) {
+				return templates.keep(ctx, e)
+			}
+			return left.kept(ctx, comp, e.Retired)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("planning what %s was: %w", comp.Name, err)
+		}
+		left.report(was)
+		if len(was.Changes) > 0 {
+			out = append(out, ComponentPlan{Component: comp.Name, Plan: was})
 		}
 	}
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
-		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope}
+		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope, SameType: h.sameType}
+	left := &plannedLeftovers{plannedTemplates: templates, h: h, known: map[string]bool{}}
 	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
 		return kept[rootOf(e.Path)+"@"+e.Cluster]
+	}, func(e v1beta1.CompositionEntry) bool {
+		if !migrates {
+			return false
+		}
+		i := slices.IndexFunc(app.Spec.Components, func(c common.ApplicationComponent) bool { return c.Name == e.Path })
+		return i >= 0 && left.kept(ctx, app.Spec.Components[i], e.Type)
 	})
 	if err != nil {
 		return nil, err
 	}
+	left.report(removed)
 	if len(removed.Changes) > 0 {
 		out = append(out, ComponentPlan{Plan: removed})
 	}
 	return out, nil
 }
 
-// clustersOf are the clusters store has comp's root entry at, or the hub.
-func clustersOf(store composition.Store, comp string) []string {
+// plannedLeftovers is what migrations do with what components were. What
+// decides that is said to be unknown where whoever asks may not read it.
+type plannedLeftovers struct {
+	*plannedTemplates
+	h        *AppHandler
+	known    map[string]bool
+	problems []string
+}
+
+// plannedTemplates are the OperationTemplates that migrate, read once they are asked for.
+type plannedTemplates struct {
+	cli    client.Client
+	read   bool
+	unread error
+	all    []*v2alpha1.OperationTemplate
+}
+
+// pick is the one that migrates from one type to another, or nil. l.unread is set where they could not be read.
+func (l *plannedTemplates) pick(ctx context.Context, from, to string) (*v2alpha1.OperationTemplate, error) {
+	if !l.read {
+		l.all, l.unread = operation.Migrations(ctx, l.cli)
+		l.read = true
+	}
+	return operation.PickMigration(l.all, from, to)
+}
+
+// keep reports whether what a part made as e stays once it has been migrated.
+func (l *plannedTemplates) keep(ctx context.Context, e v1beta1.CompositionEntry) bool {
+	if e.Migrating == nil {
+		return false
+	}
+	tmpl, err := l.pick(ctx, e.Migrating.From, e.Migrating.To)
+	return err == nil && tmpl != nil && tmpl.Spec.Attach.Migration().Leftovers == v2alpha1.OperationLeftoversKeep
+}
+
+// plannedMoves has a preview show each part that is migrated as it is once that is over, and says which those are.
+type plannedMoves struct {
+	*plannedTemplates
+	of []composition.PlannedMigration
+}
+
+var _ composition.Migrations = (*plannedMoves)(nil)
+
+// Plan implements composition.Migrations.
+func (p *plannedMoves) Plan(ctx context.Context, m *composition.Move) (bool, error) {
+	tmpl, err := p.pick(ctx, m.From, m.To)
+	if p.unread != nil {
+		return false, fmt.Errorf("whether a migration covers it is not known: %w", p.unread)
+	}
+	return tmpl != nil, err
+}
+
+// Stand implements composition.Migrations.
+func (p *plannedMoves) Stand(ctx context.Context, m composition.Move) (*composition.Stand, error) {
+	move := composition.PlannedMigration{Path: m.Path, Cluster: m.Cluster, From: m.From, To: m.To}
+	if tmpl, err := p.pick(ctx, m.From, m.To); err == nil && tmpl != nil {
+		move.Template = tmpl.Name
+	}
+	if !slices.Contains(p.of, move) {
+		p.of = append(p.of, move)
+	}
+	return &composition.Stand{Done: true}, nil
+}
+
+// Tell implements composition.Migrations.
+func (p *plannedMoves) Tell(context.Context, composition.Move, bool, string) error { return nil }
+
+// End implements composition.Migrations.
+func (p *plannedMoves) End(context.Context, composition.Move) (string, error) { return "", nil }
+
+// kept reports whether what comp made as was stays once it is of its type.
+func (l *plannedLeftovers) kept(ctx context.Context, comp common.ApplicationComponent, was string) bool {
+	was = operation.WithoutVersion(was)
+	key := comp.Name + "@" + was
+	if keeps, asked := l.known[key]; asked {
+		return keeps
+	}
+	l.known[key] = false
+	if changes, err := l.h.retires(ctx, was, comp.Type); err != nil || !changes {
+		if err != nil {
+			l.problems = append(l.problems, comp.Name+": "+err.Error())
+		}
+		return false
+	}
+	tmpl, err := l.pick(ctx, was, bare(comp.Type))
+	switch {
+	case l.unread != nil:
+		l.problems = append(l.problems, fmt.Sprintf("%s: whether what it made as %s is deleted or kept is not known: %s", comp.Name, was, l.unread))
+	case err != nil:
+		l.problems = append(l.problems, comp.Name+": "+err.Error())
+	case tmpl == nil && !operation.ChangesTypeFreely(l.h.app):
+		l.problems = append(l.problems, comp.Name+": "+operation.NoMigration(was, bare(comp.Type)))
+	}
+	l.known[key] = tmpl != nil && tmpl.Spec.Attach.Migration().Leftovers == v2alpha1.OperationLeftoversKeep
+	return l.known[key]
+}
+
+// report has res say what could not be told.
+func (l *plannedLeftovers) report(res *composition.PlanResult) {
+	res.Errors = append(l.problems, res.Errors...)
+	res.Waiting = append(res.Waiting, res.Errors...)
+}
+
+// rootClustersOf are the clusters store has comp's root entry at, or the hub.
+func rootClustersOf(store composition.Store, comp string) []string {
 	var clusters []string
 	for _, e := range store.List() {
 		if e.Path == comp {

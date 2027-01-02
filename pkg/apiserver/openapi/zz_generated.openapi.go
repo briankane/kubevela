@@ -58,6 +58,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec":                    schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall":                    schema_pkg_apiserver_apis_v1alpha1_PlannedCall(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange":                  schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedMigration":               schema_pkg_apiserver_apis_v1alpha1_PlannedMigration(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership":              schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Render":                         schema_pkg_apiserver_apis_v1alpha1_Render(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus":                   schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
@@ -348,11 +349,24 @@ func schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref common.ReferenceCall
 							},
 						},
 					},
+					"migrations": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Migrations are the parts that change type, each migrated by an Operation first.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedMigration"),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange"},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedMigration"},
 	}
 }
 
@@ -1566,6 +1580,54 @@ func schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref common.ReferenceCallba
 		},
 		Dependencies: []string{
 			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_PlannedMigration(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PlannedMigration is a part that an Operation migrates to another type.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"from": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"to": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"template": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Template is the OperationTemplate that migrates it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"path", "from", "to"},
+			},
+		},
 	}
 }
 

@@ -89,6 +89,12 @@ func (a *things) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (a *things) drop(down bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.down = down
+}
+
 func (a *things) take() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -517,6 +523,31 @@ func (p *fakePlain) Apply(_ context.Context, c PlainComponent) (*PlainResult, er
 func (p *fakePlain) Check(_ context.Context, c PlainComponent, _ []common.ClusterObjectReference) (*PlainResult, error) {
 	p.checked = append(p.checked, c.Path)
 	return p.answer(c, &PlainResult{Healthy: p.healthy, Message: "ready"}), nil
+}
+
+func TestLetGoRunsNoDelete(t *testing.T) {
+	f := &fixture{store: NewMemoryStore(), plain: &fakePlain{}}
+	ctx := context.Background()
+	object := common.ClusterObjectReference{Cluster: "east"}
+	object.Name = "db-cm"
+	for _, e := range []v1beta1.CompositionEntry{
+		{Path: "db", Cluster: "east", Children: []v1beta1.CompositionChild{{Name: "bucket"}, {Name: "cm"}}},
+		{Path: "db/bucket", Cluster: "east", Records: []v1beta1.CompositionRecord{{Kind: "bucket"}}},
+		{Path: "db/cm", Cluster: "east", Objects: []common.ClusterObjectReference{object}},
+		{Path: "db", Cluster: "west"},
+	} {
+		require.NoError(t, f.store.Save(ctx, &e))
+	}
+	e := &Engine{Store: f.store, Plain: f.plain}
+	var letGo []common.ClusterObjectReference
+	require.NoError(t, e.LetGo(ctx, "db", "east", func(_ context.Context, objects []common.ClusterObjectReference) error {
+		letGo = append(letGo, objects...)
+		return nil
+	}))
+	require.Equal(t, []common.ClusterObjectReference{object}, letGo)
+	require.Empty(t, f.plain.deleted)
+	require.Len(t, f.store.List(), 1)
+	require.NotNil(t, f.store.Get("db", "west"))
 }
 
 func (p *fakePlain) Delete(_ context.Context, objects []common.ClusterObjectReference) error {

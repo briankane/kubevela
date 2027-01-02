@@ -161,7 +161,7 @@ func keepIdentity(oldApp, app *v1beta1.Application) bool {
 	return modified
 }
 
-// recordTypeChanges has app say who last changed the type of each component, which decides who may approve a migration.
+// recordTypeChanges has app say who last changed each component, and its type, which decides who may approve a migration.
 // vela-core's own writes keep what they carry: it writes for others, and who that is stays on record. A new Application
 // has nothing to migrate, so it says nothing.
 func (h *MutatingHandler) recordTypeChanges(ctx context.Context, req admission.Request, oldApp, app *v1beta1.Application) (bool, error) {
@@ -169,8 +169,12 @@ func (h *MutatingHandler) recordTypeChanges(ctx context.Context, req admission.R
 		return false, nil
 	}
 	if req.Operation != admissionv1.Update {
-		_, claimed := app.Annotations[oam.AnnotationComponentTypeChangedBy]
-		delete(app.Annotations, oam.AnnotationComponentTypeChangedBy)
+		claimed := false
+		for _, key := range []string{oam.AnnotationComponentTypeChangedBy, oam.AnnotationComponentChangedBy} {
+			_, has := app.Annotations[key]
+			delete(app.Annotations, key)
+			claimed = claimed || has
+		}
 		return claimed, nil
 	}
 	who, err := people.Behind(ctx, h.Live, req.UserInfo)
@@ -180,7 +184,8 @@ func (h *MutatingHandler) recordTypeChanges(ctx context.Context, req admission.R
 	if who == "" {
 		who = req.UserInfo.Username
 	}
-	return operation.RecordTypeChanges(oldApp, app, who), nil
+	types := operation.RecordTypeChanges(oldApp, app, who)
+	return operation.RecordChanges(oldApp, app, who) || types, nil
 }
 
 func (h *MutatingHandler) handleWorkflow(_ context.Context, _ admission.Request, _ *v1beta1.Application, app *v1beta1.Application) (modified bool, err error) {

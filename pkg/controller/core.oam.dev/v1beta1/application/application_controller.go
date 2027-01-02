@@ -461,7 +461,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	r.checkWorkflowRestart(logCtx, app, handler)
 	handler.keepStepSourceReads()
 
-	if handler.migrations, err = handler.findMigrations(logCtx); err != nil {
+	if handler.partMigrations, err = handler.findPartMigrations(logCtx); err == nil {
+		handler.migrations, err = handler.findMigrations(logCtx)
+	}
+	if err != nil {
 		logCtx.Error(err, "Failed to find the components changing type")
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), common.ApplicationRunningWorkflow)
 	}
@@ -656,8 +659,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	lookAgain := handler.lookForData(logCtx, appFile, &app.Status)
 	r.handoverAndStateKeep(logCtx, handler, appParser, appFile, app)
 
-	// A composition the Application no longer asks for runs its #delete
-	// before anything else is collected.
+	// A composition the Application no longer asks for runs its #delete,
+	// unless it waits for an Operation, before anything else is collected.
+	if err := r.askForCompositions(logCtx, handler); err != nil {
+		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
+	}
 	pruned, err := handler.pruneCompositions(logCtx, false)
 	if err != nil {
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
@@ -1099,7 +1105,7 @@ func (r *Reconciler) stateKeep(logCtx monitorContext.Context, handler *AppHandle
 	}()
 	paused, err := handler.findPauses(logCtx)
 	if err == nil {
-		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has, handler.movedAway)
+		err = handler.resourceKeeper.StateKeep(logCtx, handler.migrations.has, paused.has, handler.movedAway, handler.partHeld())
 	}
 	if err != nil {
 		logCtx.Error(err, "Failed to run prevent-configuration-drift")
@@ -1307,6 +1313,9 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 			}
 			// Compositions run their #delete first; one that keeps failing
 			// holds the finalizer and its service names the failing call.
+			if err := r.askForCompositions(ctx, handler); err != nil {
+				return r.result(err).end(true)
+			}
 			pruned, err := handler.pruneCompositions(ctx, true)
 			if err != nil {
 				return r.result(err).end(true)

@@ -66,6 +66,8 @@ type gcConfig struct {
 	wait WaitGCOption
 	// moved is what goes though its tracker stays, or nil.
 	moved MovedGCOption
+	// onlyAsk is whether wait is asked and nothing is deleted.
+	onlyAsk bool
 }
 
 func newGCConfig(options ...GCOption) *gcConfig {
@@ -156,6 +158,9 @@ func (h *resourceKeeper) garbageCollect(ctx context.Context, cfg *gcConfig) (fin
 		if err = gc.Mark(ctx); err != nil {
 			return false, waiting, errors.Wrapf(err, "failed to mark inactive resourcetrackers")
 		}
+	}
+	if cfg.onlyAsk {
+		return false, nil, errors.Wrapf(gc.onlyAsk(ctx), "failed to find what is to wait before it is deleted")
 	}
 	// Sweep Stage
 	if !cfg.disableSweep {
@@ -322,6 +327,10 @@ func (h *gcHandler) Mark(ctx context.Context) error {
 
 // checkAndRemoveResourceTrackerFinalizer return (all resource recycled, error)
 func (h *gcHandler) checkAndRemoveResourceTrackerFinalizer(ctx context.Context, rt *v1beta1.ResourceTracker) (bool, v1beta1.ManagedResource, error) {
+	// Only the tracker says what a composition made, so it stays until the last one's #delete has run.
+	if len(rt.Spec.Compositions) > 0 {
+		return false, resourcetracker.CompositionResource(rt.Spec.Compositions[0]), nil
+	}
 	for _, mr := range rt.Spec.ManagedResources {
 		entry := h.cache.get(h.asReaderOf(ctx, mr), mr)
 		if entry.err != nil {
@@ -608,6 +617,20 @@ func (h *gcHandler) askWhatWaits(ctx context.Context) error {
 	var err error
 	h.waits, err = h.cfg.wait(resourcetracker.Trackers{Root: h._rootRT, Current: h._currentRT, History: h._historyRTs, ComponentRevision: h._crRT}, doomed)
 	return err
+}
+
+// onlyAsk asks what waits. What it read is read again by the next pass, since the owner deletes some of it in between.
+func (h *gcHandler) onlyAsk(ctx context.Context) error {
+	if h.cfg.wait == nil {
+		return nil
+	}
+	if err := h.askWhatWaits(ctx); err != nil {
+		return err
+	}
+	for _, entry := range h.cache.m.Data() {
+		entry.refreshBeforeSweep = true
+	}
+	return nil
 }
 
 // deletes reports whether collecting obj, which rt records as mr, deletes it, rather than leaves it to those who share it or

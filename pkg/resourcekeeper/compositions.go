@@ -18,6 +18,7 @@ package resourcekeeper
 
 import (
 	"context"
+	"slices"
 
 	pkgmulticluster "github.com/kubevela/pkg/multicluster"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
@@ -43,7 +44,7 @@ func (s compositionStore) Get(path, cluster string) *v1beta1.CompositionEntry {
 		return nil
 	}
 	for i := range s.h._rootRT.Spec.Compositions {
-		if e := &s.h._rootRT.Spec.Compositions[i]; e.Path == path && entryCluster(e.Cluster) == entryCluster(cluster) {
+		if e := &s.h._rootRT.Spec.Compositions[i]; e.Retired == "" && e.Path == path && entryCluster(e.Cluster) == entryCluster(cluster) {
 			out := e.DeepCopy()
 			out.Cluster = entryCluster(out.Cluster)
 			return out
@@ -52,7 +53,11 @@ func (s compositionStore) Get(path, cluster string) *v1beta1.CompositionEntry {
 	return nil
 }
 
-func (s compositionStore) List() []v1beta1.CompositionEntry {
+func (s compositionStore) List() []v1beta1.CompositionEntry { return s.list(false) }
+
+func (s compositionStore) Retired() []v1beta1.CompositionEntry { return s.list(true) }
+
+func (s compositionStore) list(retired bool) []v1beta1.CompositionEntry {
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
 	if s.h._rootRT == nil {
@@ -60,6 +65,9 @@ func (s compositionStore) List() []v1beta1.CompositionEntry {
 	}
 	out := make([]v1beta1.CompositionEntry, 0, len(s.h._rootRT.Spec.Compositions))
 	for _, e := range s.h._rootRT.Spec.Compositions {
+		if (e.Retired != "") != retired {
+			continue
+		}
 		c := *e.DeepCopy()
 		c.Cluster = entryCluster(c.Cluster)
 		out = append(out, c)
@@ -68,17 +76,42 @@ func (s compositionStore) List() []v1beta1.CompositionEntry {
 }
 
 func (s compositionStore) Save(ctx context.Context, entry *v1beta1.CompositionEntry) error {
-	return s.write(ctx, entry.Path, entry.Cluster, entry, true)
+	return s.write(ctx, putEntry(entry), true)
 }
 
 func (s compositionStore) Remove(ctx context.Context, path, cluster string) error {
-	return s.write(ctx, path, cluster, nil, false)
+	return s.Drop(ctx, &v1beta1.CompositionEntry{Path: path, Cluster: cluster})
 }
 
-// write replaces or drops one entry with a merge patch of the root tracker,
+func (s compositionStore) Drop(ctx context.Context, entry *v1beta1.CompositionEntry) error {
+	return s.write(ctx, func(entries []v1beta1.CompositionEntry) []v1beta1.CompositionEntry {
+		return slices.DeleteFunc(entries, func(e v1beta1.CompositionEntry) bool { return resourcetracker.SameEntry(&e, entry) })
+	}, false)
+}
+
+func (s compositionStore) Retire(ctx context.Context, component, cluster, from, to string) error {
+	return s.write(ctx, func(entries []v1beta1.CompositionEntry) []v1beta1.CompositionEntry {
+		return resourcetracker.RetireCompositions(entries, component, cluster, from, to)
+	}, false)
+}
+
+// putEntry puts entry in the place of the one it is, or after the others.
+func putEntry(entry *v1beta1.CompositionEntry) func([]v1beta1.CompositionEntry) []v1beta1.CompositionEntry {
+	return func(entries []v1beta1.CompositionEntry) []v1beta1.CompositionEntry {
+		w := *entry.DeepCopy()
+		w.Cluster = entryCluster(w.Cluster)
+		if i := slices.IndexFunc(entries, func(e v1beta1.CompositionEntry) bool { return resourcetracker.SameEntry(&e, entry) }); i >= 0 {
+			entries[i] = w
+			return entries
+		}
+		return append(entries, w)
+	}
+}
+
+// write changes the entries with a merge patch of the root tracker,
 // under the keeper's lock, so parallel components' writes do not race the
 // keeper's own, and as the keeper: whoever the Application acts for may not write trackers.
-func (s compositionStore) write(ctx context.Context, path, cluster string, entry *v1beta1.CompositionEntry, create bool) error {
+func (s compositionStore) write(ctx context.Context, change func([]v1beta1.CompositionEntry) []v1beta1.CompositionEntry, create bool) error {
 	h := s.h
 	ctx = asSelf(ctx)
 	h.mu.Lock()
@@ -92,29 +125,10 @@ func (s compositionStore) write(ctx context.Context, path, cluster string, entry
 		}
 	}
 	rt := h._rootRT.DeepCopy()
-	var kept []v1beta1.CompositionEntry
-	found := false
-	for _, e := range rt.Spec.Compositions {
-		if e.Path == path && entryCluster(e.Cluster) == entryCluster(cluster) {
-			found = true
-			if entry != nil {
-				w := *entry.DeepCopy()
-				w.Cluster = entryCluster(w.Cluster)
-				kept = append(kept, w)
-			}
-			continue
-		}
-		kept = append(kept, e)
+	rt.Spec.Compositions = change(rt.Spec.Compositions)
+	if apiequality.Semantic.DeepEqual(rt.Spec.Compositions, h._rootRT.Spec.Compositions) {
+		return nil
 	}
-	if !found {
-		if entry == nil {
-			return nil
-		}
-		w := *entry.DeepCopy()
-		w.Cluster = entryCluster(w.Cluster)
-		kept = append(kept, w)
-	}
-	rt.Spec.Compositions = kept
 	if err := resourcetracker.Patch(localCluster(ctx), h.Client, rt, client.MergeFrom(h._rootRT)); err != nil {
 		return err
 	}
@@ -165,6 +179,7 @@ func (s compositionStore) PruneDefinitions(ctx context.Context, keep func(v1beta
 // the root tracker, under the keeper's lock, as write does for entries.
 func (s compositionStore) writeDefinitions(ctx context.Context, create bool, change func([]v1beta1.CompositionDefinition) []v1beta1.CompositionDefinition) error {
 	h := s.h
+	ctx = asSelf(ctx)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h._rootRT == nil {

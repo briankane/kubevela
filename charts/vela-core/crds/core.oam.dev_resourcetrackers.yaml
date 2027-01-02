@@ -291,6 +291,34 @@ spec:
                       description: Message is the status rules' message, or why the
                         run is waiting.
                       type: string
+                    migrating:
+                      description: |-
+                        Migrating is the migration of this part to another type, for as long as
+                        that holds it. Type says how far it is: To once the part is of that.
+                      properties:
+                        from:
+                          description: From and To are the types, without a version.
+                          type: string
+                        operation:
+                          description: Operation is the name of the one that migrates
+                            it.
+                          type: string
+                        revision:
+                          description: Revision is the ApplicationRevision that had
+                            it as From.
+                          type: string
+                        since:
+                          description: Since is when the change was first seen.
+                          format: date-time
+                          type: string
+                        to:
+                          type: string
+                      required:
+                      - from
+                      - operation
+                      - since
+                      - to
+                      type: object
                     namespace:
                       description: Namespace is the placement's namespace.
                       type: string
@@ -412,6 +440,17 @@ spec:
                         - kind
                         type: object
                       type: array
+                    replaced:
+                      description: |-
+                        Replaced is whether Retired is the type this part itself had, rather
+                        than the type of the component it is in.
+                      type: boolean
+                    retired:
+                      description: |-
+                        Retired is the type the component had, without a version, once it was
+                        migrated from that to another composition. The entry and its parts are
+                        kept beside those of the new type until their #delete has run.
+                      type: string
                     secrets:
                       description: |-
                         Secrets are the Secrets #WriteSecret wrote for the run, in its

@@ -371,6 +371,10 @@ const (
 	// named may not approve the migration the change led to.
 	AnnotationComponentTypeChangedBy = "app.oam.dev/component-type-changed-by"
 
+	// AnnotationComponentChangedBy is who last changed each component of the Application in any way, as
+	// AnnotationComponentTypeChangedBy is for its type. Whoever is named may not approve the migration of a part of it.
+	AnnotationComponentChangedBy = "app.oam.dev/component-changed-by"
+
 	// AnnotationAppSharedBy records who share the application
 	AnnotationAppSharedBy = "app.oam.dev/shared-by"
 

@@ -152,3 +152,14 @@ func TestOnlyCopiesInUseAreKept(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"a-v1", "a-v3"}, left, "the copy a part was made by, and the current revision's")
 }
+
+func TestTheCopyOfARetiredTypeIsKept(t *testing.T) {
+	d := newDefinitionsTest(nil)
+	old := d.lookup(t, "a-v1", "inner")
+	require.NoError(t, d.store.Save(context.Background(), &v1beta1.CompositionEntry{Path: "c", Cluster: "local", Type: "inner",
+		Retired: "inner", Definition: "vela-system/inner", DefinitionRevision: old.Revision}))
+	h := &AppHandler{resourceKeeper: keptKeeper{store: d.store},
+		currentAppRev: &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "a-v2"}}}
+	require.NoError(t, h.pruneCompositionDefinitions(context.Background()))
+	require.Len(t, d.store.defs, 1, "its #delete has yet to run")
+}

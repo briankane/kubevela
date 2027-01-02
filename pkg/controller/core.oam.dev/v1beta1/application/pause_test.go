@@ -39,6 +39,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/composition"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/resourcekeeper"
@@ -137,6 +138,11 @@ type drift struct {
 	recorded []v1beta1.ManagedResource
 	left     []string
 	asked    bool
+}
+
+// Compositions holds none.
+func (d *drift) Compositions() resourcekeeper.CompositionStore {
+	return composition.NewMemoryStore()
 }
 
 func (d *drift) StateKeep(_ context.Context, except ...func(v1beta1.ManagedResource) bool) error {

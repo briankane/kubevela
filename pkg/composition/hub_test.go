@@ -18,6 +18,7 @@ package composition
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -338,7 +339,7 @@ func TestPlacementsAskingAndLeavingAtOnceKeepEveryAsk(t *testing.T) {
 	require.ElementsMatch(t, append([]string{"seed"}, clusters...), askers(f.store.Get("x/cat", hubCluster)))
 
 	atOnce(func(e *Engine, i int) {
-		require.NoError(t, e.leaveHub(ctx, "x/cat", clusters[i], &DeleteResult{}))
+		require.NoError(t, e.leaveHub(ctx, "x/cat", clusters[i], func(*Engine) error { return errors.New("seed asks still") }))
 	})
 	require.Equal(t, []string{"seed"}, askers(f.store.Get("x/cat", hubCluster)))
 }

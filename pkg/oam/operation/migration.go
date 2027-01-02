@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/utils/ptr"
@@ -37,10 +38,13 @@ import (
 
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // MigrateStepType is the step of a migration that applies the component as its new type renders it.
@@ -248,12 +252,17 @@ func MigrationName(app *v1beta1.Application, component, cluster string, move *v2
 
 // TypeChangedBy is who last changed the type of component in app, or "" where nobody is on record.
 func TypeChangedBy(app *v1beta1.Application, component string) string {
-	return typeChanges(app)[component]
+	return changes(app, oam.AnnotationComponentTypeChangedBy)[component]
 }
 
-func typeChanges(app *v1beta1.Application) map[string]string {
+// ChangedBy is who last changed component in app in any way, or "" where nobody is on record.
+func ChangedBy(app *v1beta1.Application, component string) string {
+	return changes(app, oam.AnnotationComponentChangedBy)[component]
+}
+
+func changes(app *v1beta1.Application, annotation string) map[string]string {
 	by := map[string]string{}
-	if err := json.Unmarshal([]byte(app.Annotations[oam.AnnotationComponentTypeChangedBy]), &by); err != nil {
+	if err := json.Unmarshal([]byte(app.Annotations[annotation]), &by); err != nil {
 		return nil
 	}
 	return by
@@ -263,34 +272,54 @@ func typeChanges(app *v1beta1.Application) map[string]string {
 // whose type differs or that were not there, and whoever was already on record for the others. Whatever app says of it
 // itself counts for nothing. It reports whether it changed app.
 func RecordTypeChanges(was, app *v1beta1.Application, who string) bool {
-	types := map[string]string{}
+	return recordChanges(was, app, who, oam.AnnotationComponentTypeChangedBy, func(a, b common.ApplicationComponent) bool {
+		typ, _, _ := strings.Cut(a.Type, "@")
+		return SameType(typ, b.Type)
+	})
+}
+
+// RecordChanges is RecordTypeChanges for any change of a component.
+func RecordChanges(was, app *v1beta1.Application, who string) bool {
+	return recordChanges(was, app, who, oam.AnnotationComponentChangedBy, SameComponent)
+}
+
+// SameComponent reports whether a and b say the same of a component, however its properties are written.
+func SameComponent(a, b common.ApplicationComponent) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	var of, is any
+	return errX == nil && errY == nil && json.Unmarshal(x, &of) == nil && json.Unmarshal(y, &is) == nil && equality.Semantic.DeepEqual(of, is)
+}
+
+func recordChanges(was, app *v1beta1.Application, who, annotation string, same func(a, b common.ApplicationComponent) bool) bool {
+	had := map[string]common.ApplicationComponent{}
 	for _, c := range was.Spec.Components {
-		types[c.Name], _, _ = strings.Cut(c.Type, "@")
+		had[c.Name] = c
 	}
-	on, by := typeChanges(was), map[string]string{}
+	on, by := changes(was, annotation), map[string]string{}
 	for _, c := range app.Spec.Components {
-		if typ, there := types[c.Name]; !there || !SameType(typ, c.Type) {
+		if old, there := had[c.Name]; !there || !same(old, c) {
 			by[c.Name] = who
 		} else if on[c.Name] != "" {
 			by[c.Name] = on[c.Name]
 		}
 	}
-	is, has := app.Annotations[oam.AnnotationComponentTypeChangedBy]
+	is, has := app.Annotations[annotation]
 	if len(by) == 0 {
-		delete(app.Annotations, oam.AnnotationComponentTypeChangedBy)
+		delete(app.Annotations, annotation)
 		return has
 	}
 	record, err := json.Marshal(by)
 	if err != nil || has && is == string(record) {
 		return false
 	}
-	metav1.SetMetaDataAnnotation(&app.ObjectMeta, oam.AnnotationComponentTypeChangedBy, string(record))
+	metav1.SetMetaDataAnnotation(&app.ObjectMeta, annotation, string(record))
 	return true
 }
 
-// NewMigration is the Operation, called name, that migrates app's component in cluster through move with tmpl.
+// NewMigration is the Operation, called name, that migrates app's component, or the part of it that move names, in cluster
+// through move with tmpl.
 func NewMigration(app *v1beta1.Application, name, component, cluster string, move v2alpha1.OperationMove, tmpl *v2alpha1.OperationTemplate) *v2alpha1.Operation {
-	move.ChangedBy = TypeChangedBy(app, component)
 	return &v2alpha1.Operation{
 		ObjectMeta: metav1.ObjectMeta{Namespace: app.Namespace, Name: name,
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(app, v1beta1.ApplicationKindVersionKind)}},
@@ -362,11 +391,54 @@ func MigrationOf(op *v2alpha1.Operation, app *v1beta1.Application) bool {
 	return op.Spec.Migration != nil && op.Spec.Target != nil && op.Spec.Target.ApplicationName() == app.Name && metav1.IsControlledBy(op, app)
 }
 
+// Migrant is what op, a migration, migrates: a component, or the path of a part of one.
+func Migrant(op *v2alpha1.Operation) string {
+	if part := op.Spec.Migration.Part; part != "" {
+		return part
+	}
+	return op.Spec.Target.Name
+}
+
+// PartOf is the entry of the part that op migrates, as the type it has now or, where was is set, as the one it is migrated
+// from. It is nil where there is none, or where op is not the migration the part is in.
+func PartOf(ctx context.Context, cli client.Client, app *v1beta1.Application, op *v2alpha1.Operation, was bool) (*v1beta1.CompositionEntry, error) {
+	trackers, err := appkeeper.NewAppResourceTracker(app).LoadTrackers(ctx, cli)
+	if err != nil {
+		return nil, fmt.Errorf("find what Application %s has recorded of %s: %w", app.Name, op.Spec.Migration.Part, err)
+	}
+	if trackers.Root == nil || len(op.Spec.Clusters) != 1 {
+		return nil, nil
+	}
+	find := func(retired string) *v1beta1.CompositionEntry {
+		key := &v1beta1.CompositionEntry{Path: op.Spec.Migration.Part, Cluster: op.Spec.Clusters[0], Retired: retired}
+		for i := range trackers.Root.Spec.Compositions {
+			if e := &trackers.Root.Spec.Compositions[i]; resourcetracker.SameEntry(e, key) {
+				return e
+			}
+		}
+		return nil
+	}
+	now := find("")
+	if now == nil || now.Migrating == nil || now.Migrating.Operation != op.Name {
+		return nil, nil
+	}
+	if was && !SameType(now.Type, op.Spec.Migration.From) {
+		return find(op.Spec.Migration.From), nil
+	}
+	return now, nil
+}
+
 // Abandoned is why op is no longer wanted: the revision app rolls out does not give the component the type op migrates it to, or
 // has the component that op removes where it was. It is "" for one that is still wanted, and for one that is for neither.
 func Abandoned(ctx context.Context, cli client.Client, op *v2alpha1.Operation, app *v1beta1.Application) (string, error) {
 	if op.Spec.Migration == nil && !IsLeaving(op) || app.Status.LatestRevision == nil || IsLeaving(op) && app.DeletionTimestamp != nil {
 		return "", nil
+	}
+	if m := op.Spec.Migration; m != nil && m.Part != "" {
+		if e, err := PartOf(ctx, cli, app, op, false); err != nil || e != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s is no longer to be migrated to %s", m.Part, m.To), nil
 	}
 	rev := &v1beta1.ApplicationRevision{}
 	if err := cli.Get(ctx, client.ObjectKey{Namespace: app.Namespace, Name: app.Status.LatestRevision.Name}, rev); err != nil {

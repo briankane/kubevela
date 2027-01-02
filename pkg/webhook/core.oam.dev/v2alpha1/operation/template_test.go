@@ -292,6 +292,9 @@ func TestAMigrationIsCheckedWhenItIsWritten(t *testing.T) {
 	reads.Spec.Workflow.Steps[0].If = "$(context.migration.from == 'aws/v1/bucket')"
 	resp = ask(reads)
 	require.True(t, resp.Allowed, "%+v", resp.Result)
+	reads.Spec.Workflow.Steps[0].If = "$(context.migration.part != '')"
+	resp = ask(reads)
+	require.True(t, resp.Allowed, "%+v", resp.Result)
 	reads.Spec.Workflow.Steps[0].If = "$(context.migration.why == 'cost')"
 	require.Contains(t, ask(reads).Result.Message, "why")
 }

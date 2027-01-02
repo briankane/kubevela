@@ -186,6 +186,16 @@ type CompositionEntry struct {
 	Namespace string `json:"namespace,omitempty"`
 	// Type is the ComponentDefinition the run used.
 	Type string `json:"type"`
+	// Retired is the type the component had, without a version, once it was
+	// migrated from that to another composition. The entry and its parts are
+	// kept beside those of the new type until their #delete has run.
+	Retired string `json:"retired,omitempty"`
+	// Replaced is whether Retired is the type this part itself had, rather
+	// than the type of the component it is in.
+	Replaced bool `json:"replaced,omitempty"`
+	// Migrating is the migration of this part to another type, for as long as
+	// that holds it. Type says how far it is: To once the part is of that.
+	Migrating *CompositionMigration `json:"migrating,omitempty"`
 	// Definition is where Type was read from, namespace/name, and
 	// DefinitionRevision which copy of it, so #delete runs the definition
 	// that made the entry.
@@ -247,6 +257,20 @@ type CompositionEntry struct {
 	// PlacementsHash is the hash of context.placements as the part's last
 	// #apply read it, so a change in another placement runs #apply again.
 	PlacementsHash string `json:"placementsHash,omitempty"`
+}
+
+// CompositionMigration is a part's change from one type to another, which an
+// Operation carries out.
+type CompositionMigration struct {
+	// From and To are the types, without a version.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Operation is the name of the one that migrates it.
+	Operation string `json:"operation"`
+	// Revision is the ApplicationRevision that had it as From.
+	Revision string `json:"revision,omitempty"`
+	// Since is when the change was first seen.
+	Since metav1.Time `json:"since"`
 }
 
 // CompositionAsk is one placement asking for a hub-only part.

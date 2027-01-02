@@ -162,3 +162,50 @@ func TestWhatIsMovedIsAskedAboutAndNotCollected(t *testing.T) {
 	require.Equal(t, []string{"db"}, asked(MovedGCOption(func(mr v1beta1.ManagedResource) bool { return mr.Name != "web" })))
 	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "team", Name: "db"}, &corev1.ConfigMap{}), "its owner deletes it")
 }
+
+// The owner runs a composition's #delete itself. It asks first, and its tracker stays until that has run.
+func TestATrackerStaysWhileItHasACompositionToDelete(t *testing.T) {
+	ctx, now := context.Background(), metav1.Now()
+	rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "shop-team", DeletionTimestamp: &now, Finalizers: []string{resourcetracker.Finalizer}}}
+	rt.Spec.Type = v1beta1.ResourceTrackerTypeRoot
+	mr := v1beta1.ManagedResource{}
+	mr.APIVersion, mr.Kind, mr.Namespace, mr.Name, mr.Component = "v1", "ConfigMap", "team", "web", "web"
+	rt.Spec.ManagedResources = []v1beta1.ManagedResource{mr}
+	rt.Spec.Compositions = []v1beta1.CompositionEntry{{Path: "db", Cluster: "east", Namespace: "team"}}
+	web := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "web", Labels: map[string]string{oam.LabelAppName: "shop", oam.LabelAppNamespace: "team"}}}
+	cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(rt, web).Build()
+	owner := newAppOwner(&v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "team", DeletionTimestamp: &now}})
+	h := &resourceKeeper{Client: cli, owner: owner, cache: newResourceCache(cli, owner), _rootRT: rt}
+	asked := 0
+	wait := WaitGCOption(func(_ resourcetracker.Trackers, doomed []Doomed) (func(v1beta1.ManagedResource) bool, error) {
+		asked += len(doomed)
+		return func(v1beta1.ManagedResource) bool { return false }, nil
+	})
+	there := func(obj client.Object) bool {
+		err := cli.Get(ctx, client.ObjectKeyFromObject(obj), obj)
+		require.NoError(t, client.IgnoreNotFound(err))
+		return err == nil
+	}
+
+	finished, _, err := h.garbageCollect(ctx, newGCConfig(wait, OnlyAskGCOption{}))
+	require.NoError(t, err)
+	require.False(t, finished)
+	require.Equal(t, 1, asked)
+	require.True(t, there(web), "asking deletes nothing")
+
+	for range 3 {
+		var waiting []v1beta1.ManagedResource
+		finished, waiting, err = h.garbageCollect(ctx, newGCConfig(wait, DisableLegacyGCOption{}))
+		require.NoError(t, err)
+		require.False(t, finished)
+		require.Equal(t, "Composition db (Cluster: east, Namespace: team)", waiting[0].DisplayName())
+	}
+	require.False(t, there(web))
+	require.True(t, there(rt.DeepCopy()))
+
+	rt.Spec.Compositions = nil
+	finished, _, err = h.garbageCollect(ctx, newGCConfig(wait, DisableLegacyGCOption{}))
+	require.NoError(t, err)
+	require.True(t, finished)
+	require.False(t, there(rt.DeepCopy()))
+}

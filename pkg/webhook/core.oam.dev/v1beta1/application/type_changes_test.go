@@ -29,10 +29,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -48,7 +51,7 @@ func TestOnlyTheWebhookSaysWhoChangedAType(t *testing.T) {
 			Spec:       v1beta1.ApplicationSpec{Components: []common.ApplicationComponent{{Name: "db", Type: typ}}}}
 	}
 	by := func(who string) map[string]string {
-		return map[string]string{oam.AnnotationComponentTypeChangedBy: `{"db":"` + who + `"}`}
+		return map[string]string{oam.AnnotationComponentTypeChangedBy: `{"db":"` + who + `"}`, oam.AnnotationComponentChangedBy: `{"db":"` + who + `"}`}
 	}
 	for name, tc := range map[string]struct {
 		who     string
@@ -66,6 +69,7 @@ func TestOnlyTheWebhookSaysWhoChangedAType(t *testing.T) {
 			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, !tc.off)
 			_, got := mutated(t, h, tc.who, tc.was, tc.is)
 			require.Equal(t, tc.changed, operation.TypeChangedBy(got, "db"))
+			require.Equal(t, tc.changed, operation.ChangedBy(got, "db"))
 		})
 	}
 
@@ -106,4 +110,82 @@ func mutated(t *testing.T, h *MutatingHandler, who string, was, is *v1beta1.Appl
 	got := &v1beta1.Application{}
 	require.NoError(t, json.Unmarshal(raw, got))
 	return resp, got
+}
+
+func TestAChangeOfTypeNeedsAMigration(t *testing.T) {
+	const old, now = "aws/v1/bucket", "aws/v2/bucket"
+	app := func(typ string) *v1beta1.Application {
+		a := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Namespace: "prod", Name: "shop", UID: "shop"}}
+		if typ != "" {
+			a.Spec.Components = []common.ApplicationComponent{{Name: "web", Type: "webservice"}, {Name: "files", Type: typ}}
+		}
+		return a
+	}
+	rev := func(name, typ string, done bool) client.Object {
+		r := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Namespace: "prod", Name: name, Labels: map[string]string{oam.LabelAppName: "shop"}}}
+		r.Spec.Application = *app(typ)
+		if done {
+			r.Status.Succeeded = true
+			r.Status.Workflow = &common.WorkflowStatus{EndTime: metav1.Now()}
+		}
+		return r
+	}
+	root := func() *v1beta1.ResourceTracker {
+		rt := &v1beta1.ResourceTracker{ObjectMeta: metav1.ObjectMeta{Name: "root", Labels: map[string]string{
+			oam.LabelAppName: "shop", oam.LabelAppNamespace: "prod", oam.LabelAppUID: "shop"}}}
+		rt.Spec.Type = v1beta1.ResourceTrackerTypeRoot
+		return rt
+	}
+	deployed := root()
+	mr := v1beta1.ManagedResource{OAMObjectReference: common.OAMObjectReference{Component: "files"}}
+	mr.APIVersion, mr.Kind, mr.Namespace, mr.Name = "v1", "ConfigMap", "prod", "files"
+	deployed.Spec.ManagedResources = []v1beta1.ManagedResource{mr}
+	composed := root()
+	composed.Spec.Compositions = []v1beta1.CompositionEntry{{Path: "files", Type: old, Cluster: "local"}}
+	moves := &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "move"}}
+	moves.Spec.Attach.Hook = &v2alpha1.OperationHook{Migrate: &v2alpha1.OperationMigration{From: "aws/v1/*", To: now, Leftovers: v2alpha1.OperationLeftoversKeep}}
+	addon := app(old)
+	addon.Namespace, addon.Labels = "vela-system", map[string]string{oam.LabelAddonName: "shop"}
+
+	const refused = "a component can't change from aws/v1/bucket to aws/v2/bucket, as no migration covers it"
+	for name, tc := range map[string]struct {
+		was, is     *v1beta1.Application
+		objs        []client.Object
+		off, noRevs bool
+		says        string
+	}{
+		"nothing covers it":                {was: app(old), is: app(now), objs: []client.Object{deployed}, says: refused},
+		"nothing covers it, pinned":        {was: app(old + "@v1"), is: app(now + "@v3"), objs: []client.Object{deployed}, says: refused},
+		"nothing covers it, a composition": {was: app(old), is: app(now), objs: []client.Object{composed}, says: refused},
+		"a template covers it":             {was: app(old), is: app(now), objs: []client.Object{deployed, moves}},
+		"another version of the same":      {was: app(old + "@v1"), is: app(old + "@v2"), objs: []client.Object{deployed}},
+		"nothing of it is deployed":        {was: app(old), is: app(now)},
+		"a new component":                  {was: app(""), is: app(now), objs: []client.Object{root()}},
+		"removed and back before it went":  {was: app(""), is: app(now), objs: []client.Object{deployed, rev("shop-v1", old, true)}, says: refused},
+		"back half way":                    {was: app(now), is: app(old), objs: []client.Object{deployed, rev("shop-v1", old, true), rev("shop-v2", now, false)}},
+		"past it half way":                 {was: app("x"), is: app(now), objs: []client.Object{deployed, rev("shop-v1", old, true), rev("shop-v2", "x", false)}, says: refused},
+		"Operations are off":               {was: app(old), is: app(now), objs: []client.Object{deployed}, off: true},
+		"the hub keeps no revisions":       {was: app(old), is: app(now), objs: []client.Object{deployed}, noRevs: true},
+		"an addon's":                       {was: addon, is: app(now), objs: []client.Object{deployed}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultMutableFeatureGate, features.EnableOperations, !tc.off)
+			s := runtime.NewScheme()
+			require.NoError(t, v1beta1.AddToScheme(s))
+			require.NoError(t, v2alpha1.AddToScheme(s))
+			var objs []client.Object
+			for _, o := range tc.objs {
+				objs = append(objs, o.DeepCopyObject().(client.Object))
+			}
+			h := &ValidatingHandler{Client: fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).Build(), KeepsNoRevisions: tc.noRevs}
+			errs := h.validateTypeChanges(context.Background(), tc.is, tc.was)
+			if tc.says == "" {
+				require.Empty(t, errs)
+				return
+			}
+			require.Len(t, errs, 1)
+			require.Equal(t, "spec.components[1].type", errs[0].Field)
+			require.Contains(t, errs[0].Detail, tc.says)
+		})
+	}
 }

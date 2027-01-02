@@ -111,7 +111,7 @@ func StepContext(spec *v2alpha1.OperationTemplateSpec) propexpr.ContextSchema {
 	}
 	offers = offers.WithField(velaprocess.ContextOperationParams, schema)
 	if spec.Attach.Migration() != nil {
-		offers = offers.WithField(velaprocess.ContextMigration, cuecontext.New().CompileString("close({from: string, to: string})"))
+		offers = offers.WithField(velaprocess.ContextMigration, cuecontext.New().CompileString("close({from: string, to: string, part: string})"))
 	}
 	if spec.Attach.Removal() {
 		offers = offers.WithField(velaprocess.ContextRemoval, cuecontext.New().CompileString(RemovalContextSchema(Scope(&spec.Attach))))

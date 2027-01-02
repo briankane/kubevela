@@ -24,9 +24,12 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
 
 // OnTimeoutOrphan gives up on a failing #delete once its timeout has passed:
@@ -43,23 +46,27 @@ type DeleteResult struct {
 // Held is a delete that keeps failing; it is run again next reconcile.
 type Held struct {
 	Path, Cluster string
-	Errs          []string
-	Since         time.Time
+	// As is the type it was, for one that is retired.
+	As    string
+	Errs  []string
+	Since time.Time
 }
 
 // Message names the part and the failing call.
 func (h Held) Message() string {
-	return fmt.Sprintf("deleting %s: %s", h.Path, strings.Join(h.Errs, "; "))
+	return fmt.Sprintf("deleting %s: %s", lead(h.Path, h.As), strings.Join(h.Errs, "; "))
 }
 
 // Orphaned is a part whose records were dropped and what they named left
 // behind: its delete timed out with onTimeout: orphan, or ByPolicy, the
-// drift policy it last ran under keeps what it made.
+// drift policy it last ran under keeps what it made, or ClusterGone, the
+// cluster it was for is no longer there.
 type Orphaned struct {
 	Path, Cluster string
 	Records       []v1beta1.CompositionRecord
 	Errs          []string
 	ByPolicy      bool
+	ClusterGone   bool
 }
 
 // Message names what was left behind.
@@ -68,6 +75,9 @@ func (o Orphaned) Message() string {
 	for _, r := range o.Records {
 		id, _ := json.Marshal(mapOf(r.ID))
 		kinds = append(kinds, fmt.Sprintf("%s %s", r.Kind, id))
+	}
+	if o.ClusterGone {
+		return fmt.Sprintf("%s left %s: its cluster %s is no longer there", o.Path, strings.Join(kinds, ", "), o.Cluster)
 	}
 	if o.ByPolicy {
 		return fmt.Sprintf("%s left %s: the drift policy keeps what it made", o.Path, strings.Join(kinds, ", "))
@@ -107,6 +117,12 @@ func (e *Engine) Prune(ctx context.Context, wanted func(entry v1beta1.Compositio
 func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteResult) error {
 	entry := e.Store.Get(path, cluster)
 	if entry == nil {
+		return nil
+	}
+	if waits, err := e.endMove(ctx, entry); err != nil {
+		return err
+	} else if waits != "" {
+		res.Held = append(res.Held, Held{Path: path, Cluster: cluster, Errs: []string{waits}, Since: e.now()})
 		return nil
 	}
 	for i := len(entry.Children) - 1; i >= 0; i-- {
@@ -150,11 +166,43 @@ func (e *Engine) delete(ctx context.Context, path, cluster string, res *DeleteRe
 	return e.Store.Save(ctx, entry)
 }
 
+// LetGo drops a component's entry at one placement, and its parts', and leaves
+// all they made where it is. No #delete runs. The Secrets their runs wrote stay
+// as well, and from then on are nobody's, as the rest is. A hub-only part goes
+// with the last placement asking for it. release is given what plain parts
+// dispatched.
+func (e *Engine) LetGo(ctx context.Context, path, cluster string, release func(context.Context, []common.ClusterObjectReference) error) error {
+	entry := e.Store.Get(path, cluster)
+	if entry == nil {
+		return nil
+	}
+	for i := len(entry.Children) - 1; i >= 0; i-- {
+		c := entry.Children[i]
+		at := path + "/" + c.Name
+		var err error
+		if c.HubOnly {
+			err = e.leaveHub(ctx, at, cluster, func(hub *Engine) error { return hub.LetGo(ctx, at, hubCluster, release) })
+		} else {
+			err = e.LetGo(ctx, at, cluster, release)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if objects := e.objectsOf(entry); len(objects) > 0 {
+		if err := release(ctx, objects); err != nil {
+			return err
+		}
+	}
+	return e.Store.Remove(ctx, path, cluster)
+}
+
 // deleteChild deletes entry's child c, or, for a hub-only part, stops
 // entry's placement asking for it.
 func (e *Engine) deleteChild(ctx context.Context, entry *v1beta1.CompositionEntry, c v1beta1.CompositionChild, res *DeleteResult) error {
 	if c.HubOnly {
-		return e.leaveHub(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
+		path := entry.Path + "/" + c.Name
+		return e.leaveHub(ctx, path, entry.Cluster, func(hub *Engine) error { return hub.delete(ctx, path, hubCluster, res) })
 	}
 	return e.delete(ctx, entry.Path+"/"+c.Name, entry.Cluster, res)
 }
@@ -187,17 +235,21 @@ type deletePolicy struct {
 // dispatched, returning what failed.
 func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry) ([]string, deletePolicy, error) {
 	def, err := e.definitionOf(ctx, entry)
+	if apierrors.IsNotFound(err) {
+		return []string{fmt.Sprintf("ComponentDefinition %s is gone, so what it made can't be deleted: put it back", entry.Type)}, deletePolicy{}, nil
+	}
 	if err != nil {
 		return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 	}
 	if !def.Composition {
-		if len(entry.Objects) == 0 {
+		objects := e.objectsOf(entry)
+		if len(objects) == 0 {
 			return nil, deletePolicy{}, nil
 		}
 		if e.Plain == nil {
 			return []string{"plain components cannot be deleted here"}, deletePolicy{}, nil
 		}
-		if err := e.Plain.Delete(ctx, entry.Objects); err != nil {
+		if err := e.Plain.Delete(ctx, objects); err != nil {
 			return []string{err.Error()}, deletePolicy{}, nil //nolint:nilerr // reported in the result: only a Store failure fails the reconcile
 		}
 		return nil, deletePolicy{}, nil
@@ -227,13 +279,14 @@ func (e *Engine) runDelete(ctx context.Context, entry *v1beta1.CompositionEntry)
 	return decodeErrs(v), policy, nil
 }
 
-// unshared is entry with only the records no other placement of the same
-// part also holds, which are the objects this placement alone made.
+// unshared is entry with only the records that no other placement of the same
+// part holds, nor any part of another run of the component: the objects that are
+// this placement's alone.
 func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionEntry {
 	if len(entry.Records) == 0 {
 		return entry
 	}
-	others := e.Store.List()
+	others := append(e.Store.List(), e.Store.Retired()...)
 	own := *entry
 	own.Records = nil
 	for _, mine := range entry.Records {
@@ -244,11 +297,12 @@ func (e *Engine) unshared(entry *v1beta1.CompositionEntry) *v1beta1.CompositionE
 	return &own
 }
 
-// heldElsewhere reports whether another placement of entry's part records
-// the same object as rec.
+// heldElsewhere reports whether another placement of entry's part, or any part
+// of another run of its component, records the same object as rec.
 func heldElsewhere(others []v1beta1.CompositionEntry, entry *v1beta1.CompositionEntry, rec v1beta1.CompositionRecord) bool {
-	for _, other := range others {
-		if other.Path != entry.Path || other.Cluster == entry.Cluster {
+	for i := range others {
+		other := &others[i]
+		if !anotherRun(others, other, entry) && (other.Path != entry.Path || resourcetracker.SameEntry(other, entry)) {
 			continue
 		}
 		for _, theirs := range other.Records {
