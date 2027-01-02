@@ -56,7 +56,13 @@ var BuiltinEffects = map[string]map[string]string{
 	"vela/kube":       merged(effect(cuexruntime.EffectRead, "#Get", "#Read"), effect(cuexruntime.EffectList, "#List")),
 	"vela/config":     merged(effect(cuexruntime.EffectRead, "#ReadConfig"), effect(cuexruntime.EffectList, "#ListConfig")),
 	"vela/velaconfig": effect(cuexruntime.EffectRead, "#Read"),
-	"vela/registry":   effect(cuexruntime.EffectRead, "#ReadFile"),
+	"vela/semver":     effect(cuexruntime.EffectNone, "#Highest", "#Satisfies"),
+	"vela/registry": merged(effect(cuexruntime.EffectRead, "#ReadFile", "#Digest", "#PathCommit"),
+		effect(cuexruntime.EffectList, "#ChartVersions", "#Tags", "#Refs", "#CrateVersions", "#AddonVersions")),
+	"vela/application": merged(effect(cuexruntime.EffectRead, "#Get"), effect(cuexruntime.EffectList, "#List", "#Revisions")),
+	"vela/cluster":     merged(effect(cuexruntime.EffectRead, "#Get"), effect(cuexruntime.EffectList, "#List")),
+	"vela/platform": merged(effect(cuexruntime.EffectRead, "#Info", "#Definition", "#Addon"),
+		effect(cuexruntime.EffectList, "#Definitions", "#Addons", "#Crates")),
 	// What a composition does within its own component; the type of a part it asks for is checked as it is found.
 	"vela/composition": effect(cuexruntime.EffectNone, "#Diff", "#Record", "#Forget", "#Claim", "#Component", "#Wait"),
 	"vela/terraform":   effect(cuexruntime.EffectRead, "#GetConnectionStatus"),
@@ -109,11 +115,8 @@ var groupsByFunction = map[string]string{
 
 // builtinGroup is the group of a built-in function, or "" for one that reaches nothing.
 func builtinGroup(path, name string) string {
-	switch path {
-	case "vela/velaconfig":
-		return "configs"
-	case "vela/fleet":
-		return "clusters"
+	if g, ok := groupsByPackage[path]; ok {
+		return g
 	}
 	return groupsByFunction[name]
 }

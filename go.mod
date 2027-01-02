@@ -267,6 +267,7 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/mxk/go-flowrate v0.0.0-20140419014527-cca7078d478f // indirect
+	github.com/oam-dev/cluster-gateway/credential-providers v0.0.0-00010101000000-000000000000 // indirect
 	github.com/openshift/api v0.0.0-20261002101753-2d7b24ada488 // indirect
 	github.com/openshift/library-go v0.0.0-20261008081759-c51f6ebeb7cb // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
@@ -357,7 +358,10 @@ replace (
 	sigs.k8s.io/apiserver-network-proxy/konnectivity-client => sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.0.36
 )
 
-replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261229183050-c0f5b1988314
+replace github.com/kubevela/pkg => github.com/briankane/pkg v0.0.0-20261230121407-7768563e05f5
 
-replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261224075101-e1578c551de7
+replace github.com/kubevela/kube-trigger => github.com/briankane/kube-trigger v0.0.0-20261224082619-a38f2310bf2f
 
+replace github.com/oam-dev/cluster-gateway => github.com/briankane/cluster-gateway v1.9.2-0.20261231200645-26eb026349e7
+
+replace github.com/oam-dev/cluster-gateway/credential-providers => github.com/briankane/cluster-gateway/credential-providers v0.0.0-20261231200645-26eb026349e7
