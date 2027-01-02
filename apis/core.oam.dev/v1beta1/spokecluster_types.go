@@ -87,8 +87,8 @@ const (
 	SpokeClusterConditionPlatformAccessReady = "PlatformAccessReady"
 )
 
-// SpokeClusterRemovalFinalizer is on a SpokeCluster where Operations are enabled. vela-core takes it off once no Operation holds
-// the removal, and until then the cluster stays connected, with all that is on it.
+// SpokeClusterRemovalFinalizer is on a SpokeCluster that an OperationTemplate is for the removal of. vela-core takes it off once
+// no Operation holds the removal, and until then the cluster stays connected, with all that is on it.
 const SpokeClusterRemovalFinalizer = "cluster.oam.dev/removal"
 
 // SpokeClusterAccessFinalizer is on a SpokeCluster while KubeVela keeps access for the platform's people on the spoke. Once the
@@ -383,6 +383,10 @@ type SpokeClusterStatus struct {
 	// spoke. Health and planes are of this revision.
 	// +optional
 	DispatchedRevision string `json:"dispatchedRevision,omitempty"`
+
+	// DispatchedAt is when the hub first dispatched that revision, since the spoke was last on another.
+	// +optional
+	DispatchedAt *metav1.Time `json:"dispatchedAt,omitempty"`
 
 	// NeedsReplacement says what the cluster can't be given without a new one being made for it, which a pool does. The
 	// cluster keeps what it has.

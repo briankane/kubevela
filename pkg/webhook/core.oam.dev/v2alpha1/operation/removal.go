@@ -30,6 +30,8 @@ import (
 	"github.com/kubevela/pkg/multicluster"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
+	"github.com/oam-dev/kubevela/pkg/access/roles"
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
@@ -107,6 +109,11 @@ func (v *Validator) removal(ctx context.Context, req admission.Request, op *v2al
 	if !oamoperation.Removes(&tmpl.Spec.Attach, target) {
 		return refuse(field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s is not for the removal of %s %s", tmpl.Name, target.Kind, target.Name)))
 	}
+	if ok, err := v.forCluster(ctx, op, tmpl); err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	} else if !ok {
+		return refuse(field.Forbidden(field.NewPath("spec", "template"), fmt.Sprintf("OperationTemplate %s is not for cluster %s", tmpl.Name, target.Name)))
+	}
 	// What it requires is asked where the target is, since that is what its steps are for.
 	refusals, causes, err := v.identity(ctx, op.Spec.Removal.Namespace, op, tmpl)
 	if err != nil {
@@ -125,6 +132,11 @@ func (v *Validator) changerRefusals(ctx context.Context, req admission.Request, 
 	key, gvr := oamoperation.TargetKey(op.Namespace, target), oamoperation.TargetResource(target)
 	ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{Verb: verb, Group: gvr.Group, Version: gvr.Version,
 		Resource: gvr.Resource, Namespace: key.Namespace, Name: key.Name})
+	if err == nil && !ok && verb == "update" && target.Kind == v2alpha1.OperationTargetCluster {
+		// Who may operate a cluster may roll a blueprint out to it.
+		ok, err = auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{Verb: access.VerbOperate, Group: roles.GroupCluster,
+			Resource: "virtualclusters", Namespace: key.Namespace, Name: key.Name})
+	}
 	if err != nil || ok {
 		return nil, err
 	}

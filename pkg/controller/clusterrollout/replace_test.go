@@ -141,6 +141,26 @@ func TestAClusterIsReplacedByItsPool(t *testing.T) {
 	}
 }
 
+// The old cluster stays for as long as what its removal waits for takes, and the rollout doesn't wait for that. It gets no upgrade.
+func TestAReplacementWhileTheOldClusterIsHeld(t *testing.T) {
+	w := making(t, nil)
+	w.drains("drain", "canary")
+	w.change("c1", func(sc *v1beta1.SpokeCluster) { sc.Finalizers = []string{v1beta1.SpokeClusterRemovalFinalizer} })
+	ro := w.begin("r", twoWaves)
+	w.pass(ro, 3)
+	w.replaces("c1", "c2")
+	w.goes("c1")
+	w.pass(ro, 2)
+	require.NotNil(t, w.get("c1").DeletionTimestamp)
+	require.Equal(t, "c2", cluster(ro, "c1").Replacement)
+	w.comes("c2")
+	w.until(ro)
+	require.Equal(t, v1beta1.RolloutSucceeded, ro.Status.Phase, ro.Status.Message)
+	require.Equal(t, v1beta1.RolloutClusterMoved, cluster(ro, "c1").Status)
+	require.Equal(t, "standard-v1.0.0", w.get("c1").Assigned())
+	require.Empty(t, w.upgrades())
+}
+
 func TestAClusterThatCanBeUpdatedInPlace(t *testing.T) {
 	w := making(t, &v1beta1.ClusterPlaneInPlace{From: "^1.0"})
 	ro := w.begin("r", twoWaves)

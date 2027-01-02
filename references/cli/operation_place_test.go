@@ -80,6 +80,8 @@ func newPlacesHub(t *testing.T) *placesHub {
 	in("ap-only", "", v2alpha1.OperationAttach{Scope: none, ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "ap"}}})
 	in("on-hub", "", v2alpha1.OperationAttach{Scope: none})
 	in("backup", "", v2alpha1.OperationAttach{})
+	in("rotate", "", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster, ClusterSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"region": "eu"}}})
+	in("export", "", v2alpha1.OperationAttach{Scope: v2alpha1.OperationAttachScopeCluster, Hook: &v2alpha1.OperationHook{Remove: &v2alpha1.OperationRemoval{}}})
 	h.Client = interceptor.NewClient(h.Client.(client.WithWatch), interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
 			op, ok := o.(*v2alpha1.Operation)
@@ -145,6 +147,19 @@ func TestAnOperationRunsOnClusters(t *testing.T) {
 	}
 }
 
+func TestAnOperationOfAClusterHasItForItsTarget(t *testing.T) {
+	h := newPlacesHub(t)
+	_, errOut, err := h.op(t, "run", "rotate", "--cluster-target", "gpus-a")
+	require.NoError(t, err, errOut)
+	require.Len(t, h.made, 1)
+	op := h.made[0]
+	require.Equal(t, &v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: "gpus-a"}, op.Spec.Target)
+	require.Equal(t, []string{"gpus-a"}, op.Spec.Clusters)
+	for _, n := range operationNeeds(op, "vela-system", "irreversible") {
+		require.NotEqual(t, "applications", n.Resource)
+	}
+}
+
 func TestWhatDoesNotGoWithAPlaceIsRefused(t *testing.T) {
 	h := newPlacesHub(t)
 	for args, want := range map[string]struct {
@@ -157,6 +172,10 @@ func TestWhatDoesNotGoWithAPlaceIsRefused(t *testing.T) {
 		"diagnose --cluster-target gpus-a --clusters gpus-b": {ui.CodeUsage, "leave it out with --cluster-target"},
 		"backup --pool gpus":                                 {ui.CodeUsage, "backup runs against a component of an Application, not on pool"},
 		"on-hub --cluster-target gpus-a":                     {ui.CodeUsage, "on-hub does not say which clusters it is for"},
+		"rotate --pool gpus":                                 {ui.CodeUsage, "rotate runs against one cluster: name it with --cluster-target"},
+		"rotate --shared vpc-ops":                            {ui.CodeUsage, "rotate runs against one cluster: name it with --cluster-target"},
+		"rotate":                                             {ui.CodeFailed, "rotate runs against one cluster: name it with --cluster-target"},
+		"export --cluster-target gpus-a":                     {ui.CodeFailed, "export is not run by hand: KubeVela runs it when a cluster is deleted or its blueprint upgraded"},
 		"diagnose --pool nope":                               {ui.CodeFailed, "there is no pool nope in namespace vela-system"},
 		"diagnose --cluster-target nope":                     {ui.CodeFailed, "there is no cluster nope in namespace vela-system"},
 		"diagnose --shared nope":                             {ui.CodeFailed, "there is no shared infrastructure nope in namespace vela-system"},
@@ -177,7 +196,7 @@ func TestWhatDoesNotGoWithAPlaceIsRefused(t *testing.T) {
 func TestWhatMayBeRunOnAPlaceIsListed(t *testing.T) {
 	h := newPlacesHub(t)
 	for args, want := range map[string][]string{
-		"--cluster-target gpus-a": {"diagnose", "eu-only"},
+		"--cluster-target gpus-a": {"diagnose", "eu-only", "rotate"},
 		"--cluster-target gpus-b": {"diagnose"},
 		"--pool gpus":             {"diagnose", "eu-only"},
 		"--shared vpc-ops":        {"diagnose", "on-hub"},

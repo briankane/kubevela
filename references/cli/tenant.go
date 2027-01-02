@@ -50,11 +50,13 @@ import (
 
 // tenantView is a Tenant as the CLI prints it.
 type tenantView struct {
-	Name           string   `json:"name"`
-	Alias          string   `json:"alias,omitempty"`
-	Parent         string   `json:"parent,omitempty"`
-	Status         string   `json:"status"`
-	Message        string   `json:"message,omitempty"`
+	Name    string `json:"name"`
+	Alias   string `json:"alias,omitempty"`
+	Parent  string `json:"parent,omitempty"`
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+	// Upgrade is what a new version of its blueprint waits for.
+	Upgrade        string   `json:"upgrade,omitempty"`
 	Projects       []string `json:"projects,omitempty"`
 	Tenants        []string `json:"tenants,omitempty"`
 	StandingRoles  *bool    `json:"standingRoles,omitempty"`
@@ -77,6 +79,12 @@ func viewTenant(t *v1alpha1.Tenant) tenantView {
 	// Ready is of the Tenant's people and access. What the Platform sets up for it is told apart.
 	if c := meta.FindStatusCondition(t.Status.Conditions, "BlueprintReady"); v.Status == "Ready" && c != nil && c.Status != metav1.ConditionTrue {
 		v.Status, v.Message = c.Reason, c.Message
+	}
+	if c := meta.FindStatusCondition(t.Status.Conditions, tenancy.ConditionRemovalHeld); v.Status == "Deleting" && c != nil && c.Status == metav1.ConditionTrue {
+		v.Message = c.Message
+	}
+	if c := meta.FindStatusCondition(t.Status.Conditions, tenancy.ConditionUpgradeHeld); v.Status != "Deleting" && c != nil && c.Status == metav1.ConditionTrue {
+		v.Upgrade = c.Message
 	}
 	v.Attributes = t.Spec.Attributes
 	for _, k := range t.Spec.LocalDefinitions {
@@ -179,7 +187,7 @@ func newTenantShowCommand(f clientFactory, streams util.IOStreams) *cobra.Comman
 			var rows [][]string
 			for _, r := range [][]string{{"Tenant", v.Name}, {"Alias", v.Alias}, {"Below", v.Parent}, {"Status", strings.TrimSuffix(v.Status+": "+v.Message, ": ")}, {"Projects", strings.Join(v.Projects, ", ")}, {"Tenants below", strings.Join(v.Tenants, ", ")},
 				{"Members' roles", standing}, {"When deleted", "namespaces are " + map[string]string{"Delete": "deleted", "Retain": "kept"}[v.DeletionPolicy]}, {"Attributes", strings.Join(attributes, ", ")},
-				{"Its own definitions", strings.Join(v.LocalDefinitions, ", ")}, {"Destinations", strings.Join(destinations, "; ")}, {"Blueprint", v.Blueprint}, {"Blueprint from", from}} {
+				{"Its own definitions", strings.Join(v.LocalDefinitions, ", ")}, {"Destinations", strings.Join(destinations, "; ")}, {"Blueprint", v.Blueprint}, {"Blueprint from", from}, {"Upgrade", v.Upgrade}} {
 				if r[1] != "" {
 					rows = append(rows, r)
 				}

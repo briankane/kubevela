@@ -71,8 +71,8 @@
 	$params: {}
 }
 
-// Rolls out the new version of the addon or the Tenant's blueprint this Operation upgrades, and waits until that has finished. In a
-// step of an Operation whose template has attach.hook.upgrade only.
+// Rolls out the new version of the addon, or of the blueprint of the Tenant or the cluster, this Operation upgrades, and waits
+// until that has finished. In a step of an Operation whose template has attach.hook.upgrade only.
 #UpgradeTarget: {
 	#provider: "operation"
 	#do:       "upgrade"

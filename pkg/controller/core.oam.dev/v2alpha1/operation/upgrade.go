@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
@@ -48,6 +49,9 @@ func (r *Reconciler) upgrade(own context.Context, op *v2alpha1.Operation) oampro
 		}
 		if up.Tenant != nil {
 			return r.upgradeTenant(own, op)
+		}
+		if up.Cluster != nil {
+			return r.upgradeCluster(own, op)
 		}
 		addon, app := op.Spec.Target.Name, &v1beta1.Application{}
 		err := r.APIReader.Get(own, opoperation.TargetKey(op.Namespace, op.Spec.Target), app)
@@ -96,4 +100,37 @@ func (r *Reconciler) upgradeTenant(own context.Context, op *v2alpha1.Operation) 
 		why = ": " + ready.Message
 	}
 	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for version %s of blueprint %s to be set up for Tenant %s%s", up.To, is.Name, name, why)}, nil
+}
+
+// upgradeCluster is how the move of a cluster to the version op upgrades it to stands. It is over once every plane of the version
+// is healthy there.
+func (r *Reconciler) upgradeCluster(own context.Context, op *v2alpha1.Operation) (oamprovidertypes.Outcome, error) {
+	up, name, sc := op.Spec.Upgrade, op.Spec.Target.Name, &v1beta1.SpokeCluster{}
+	fail := func(format string, args ...interface{}) (oamprovidertypes.Outcome, error) {
+		return oamprovidertypes.Outcome{Failed: true, Message: fmt.Sprintf(format, args...)}, nil
+	}
+	err := r.APIReader.Get(own, client.ObjectKey{Namespace: op.Namespace, Name: name}, sc)
+	ref, to := sc.Spec.BlueprintRef, fleet.RevisionOf(up)
+	switch {
+	case client.IgnoreNotFound(err) != nil:
+		return oamprovidertypes.Outcome{}, fmt.Errorf("look for cluster %s: %w", name, err)
+	case err != nil || sc.UID != up.UID || sc.DeletionTimestamp != nil:
+		return fail("cluster %s is being removed, or was", name)
+	case ref == nil || ref.Name != up.Cluster.Blueprint:
+		return fail("cluster %s is on blueprint %s no more", name, up.Cluster.Blueprint)
+	case !fleet.GoesTo(sc, to):
+		return fail("cluster %s is not to be on version %s now", name, up.To)
+	case sc.Status.DispatchedRevision != to:
+		return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for cluster %s to be sent version %s of blueprint %s", name, up.To, ref.Name)}, nil
+	}
+	why := ""
+	if h := sc.Status.Health; h != nil {
+		if h.Status == v1beta1.SpokeHealthy {
+			return oamprovidertypes.Outcome{}, nil
+		}
+		if h.Message != "" {
+			why = ": " + h.Message
+		}
+	}
+	return oamprovidertypes.Outcome{Waiting: true, Message: fmt.Sprintf("waits for version %s of blueprint %s to be healthy on cluster %s%s", up.To, ref.Name, name, why)}, nil
 }
