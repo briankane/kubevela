@@ -77,8 +77,11 @@ func (in ApplicationSpec) WrittenPath(path string) string {
 
 // fromTemplate is how many of a list the template makes, and whether the author adds to it.
 func (in ApplicationSpec) fromTemplate(list string) (theirs int, shared bool) {
-	if list == "policies" {
+	switch list {
+	case "policies":
 		return len(in.Policies) - len(in.AsWritten().Policies), true
+	case "triggers":
+		return len(in.Triggers) - len(in.AsWritten().Triggers), true
 	}
 	return 0, false
 }

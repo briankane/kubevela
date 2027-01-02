@@ -101,6 +101,18 @@ func TestBuildRefuses(t *testing.T) {
 	}
 }
 
+// A project's own trigger is named at the index it is written at, not after the template's.
+func TestARefusedTriggersStatusPointsAtWhatIsWritten(t *testing.T) {
+	made := watch("theirs", `{"apiVersion":"v1","kind":"ConfigMap"}`)
+	made.FromTemplate = true
+	bad := watch("ours", `{"apiVersion":"v1","kind":"ConfigMap"}`)
+	bad.Filter = "$("
+	a := app(made, bad)
+	a.Spec.Template = &v1beta1.ApplicationTemplateRef{Name: "store", Version: "1.0.0"}
+	st := Status(a, nil, Build(context.Background(), a, DefaultSettings(), noop, nil))
+	require.Contains(t, st[1].Message, "spec.triggers[0]: ")
+}
+
 func TestBuildRefusesATwiceUsedName(t *testing.T) {
 	b := Build(context.Background(), app(watch("x", `{"apiVersion":"v1","kind":"Secret"}`), watch("x", `{"apiVersion":"v1","kind":"ConfigMap"}`)), DefaultSettings(), noop, nil)
 	require.Len(t, b.Triggers, 1)

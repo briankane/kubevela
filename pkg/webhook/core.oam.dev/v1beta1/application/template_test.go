@@ -163,7 +163,8 @@ func TestTriggerPermissionsAreForTheTriggersAdded(t *testing.T) {
 		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error { return nil }}) // every review is refused
 	errs := (&ValidatingHandler{Client: cli}).ValidateDefinitionPermissions(context.Background(), app, admission.Request{})
 	require.Len(t, errs, 2)
-	require.Equal(t, []string{"spec.triggers[1].action.type", "spec.triggers[1].source.type"}, []string{errs[0].Field, errs[1].Field})
+	errs, _ = atWritten(app, append(errs, field.Invalid(field.NewPath("spec", "triggers").Index(0).Child("action"), "", "wrong")), nil)
+	require.Equal(t, []string{"spec.triggers[0].action.type", "spec.triggers[0].source.type", "spec.template.triggers[0].action"}, []string{errs[0].Field, errs[1].Field, errs[2].Field})
 }
 
 func TestAnUnchangedInstallIsNotHeldToALostTemplate(t *testing.T) {

@@ -338,7 +338,7 @@ func Status(app *v1beta1.Application, engineStatus []engine.TriggerStatus, b Bui
 	for i, at := range app.Spec.Triggers {
 		st := common.ApplicationTriggerStatus{Name: at.Name, Suspended: at.Suspend}
 		if e, ok := b.Refused[i]; ok {
-			st.Message = e.Error()
+			st.Message = app.Spec.WrittenPath(e.Error())
 		} else if w, ok := b.Waiting[i]; ok {
 			st.Message = w
 			// What it found before its properties changed is kept until it polls
