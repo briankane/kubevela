@@ -31,12 +31,13 @@ import (
 
 // notRepeatable are the shipped steps that do something more each time they run.
 var notRepeatable = map[string]string{
-	"build-push-image": "builds and pushes the image again, from whatever the source is by then",
-	"notification":     "sends the message again",
-	"request":          "makes the HTTP request again, whatever its method",
-	"restart-workflow": "restarts the workflow again",
-	"vela-cli":         "runs a command nobody has vouched for again",
-	"webhook":          "calls the webhook again",
+	"build-push-image":      "builds and pushes the image again, from whatever the source is by then",
+	"notification":          "sends the message again",
+	"request":               "makes the HTTP request again, whatever its method",
+	"restart-workflow":      "restarts the workflow again",
+	"start-cluster-rollout": "starts another ClusterRollout, to whatever revision is the newest by then",
+	"vela-cli":              "runs a command nobody has vouched for again",
+	"webhook":               "calls the webhook again",
 }
 
 // actsAfresh matches what a step that is safe to repeat cannot hold: a call that leaves the cluster, or an object named

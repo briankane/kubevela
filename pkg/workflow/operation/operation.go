@@ -24,21 +24,18 @@ import (
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	oamv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	workflowv1alpha1 "github.com/kubevela/workflow/api/v1alpha1"
 	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
-	wfTypes "github.com/kubevela/workflow/pkg/types"
 	wfUtils "github.com/kubevela/workflow/pkg/utils"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
-	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/controller/utils"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -46,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/sources"
 	kubevelaapp "github.com/oam-dev/kubevela/pkg/utils/app"
 	errors3 "github.com/oam-dev/kubevela/pkg/utils/errors"
+	wfsteps "github.com/oam-dev/kubevela/pkg/workflow/operation/steps"
 )
 
 // NewApplicationWorkflowOperator get an workflow operator with k8sClient, ioWriter(optional, useful for cli) and application
@@ -245,24 +243,13 @@ func ResumeWorkflow(ctx context.Context, kubecli client.Client, app *v1beta1.App
 // nolint
 func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 	app := wo.application
-	if app.Status.Workflow != nil && !app.Status.Workflow.Terminated && !app.Status.Workflow.Suspend && !app.Status.Workflow.Finished {
-		return fmt.Errorf("can not rollback a running workflow")
+	plan, err := PlanRollback(ctx, wo.cli, app)
+	if err != nil {
+		return err
 	}
+	rev, outdatedRev := plan.To, plan.Deletes
 	if oam.GetPublishVersion(app) == "" {
-		if app.Status.LatestRevision == nil || app.Status.LatestRevision.Name == "" {
-			return fmt.Errorf("the latest revision is not set: %s", app.Name)
-		}
-		// get the last revision
-		revision := &v1beta1.ApplicationRevision{}
-		if err := wo.cli.Get(ctx, types.NamespacedName{Name: app.Status.LatestRevision.Name, Namespace: app.Namespace}, revision); err != nil {
-			return fmt.Errorf("failed to get the latest revision: %w", err)
-		}
-		// Its empty decoded spec would otherwise replace the Application's.
-		if err := revision.Spec.DecodeError(); err != nil {
-			return fmt.Errorf("the latest revision %s: %w", revision.Name, err)
-		}
-
-		app.Spec = revision.Spec.Application.Spec
+		app.Spec = rev.Spec.Application.Spec
 		if err := wo.cli.Update(ctx, app); err != nil {
 			return err
 		}
@@ -270,32 +257,6 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 		return writeOutputF(wo.outputWriter, "Successfully rollback workflow to the latest revision: %s\n", app.Name)
 	}
 
-	appRevs, err := application.GetSortedAppRevisions(ctx, wo.cli, app.Name, app.Namespace)
-	if err != nil {
-		return errors.Wrapf(err, "failed to list revisions for application %s/%s", app.Namespace, app.Name)
-	}
-
-	// find succeeded revision to rollback
-	var rev *v1beta1.ApplicationRevision
-	var outdatedRev []*v1beta1.ApplicationRevision
-	for i := range appRevs {
-		candidate := appRevs[len(appRevs)-i-1]
-		_rev := candidate.DeepCopy()
-		if !candidate.Status.Succeeded || oam.GetPublishVersion(_rev) == "" {
-			outdatedRev = append(outdatedRev, _rev)
-			continue
-		}
-		rev = _rev
-		break
-	}
-	if rev == nil {
-		return errors.Errorf("failed to find previous succeeded revision for application %s/%s", app.Namespace, app.Name)
-	}
-	// Its empty decoded spec would otherwise replace the Application's. Refuse rather than pick an
-	// older revision, which would roll back further than asked.
-	if err := rev.Spec.DecodeError(); err != nil {
-		return errors.Wrapf(err, "cannot roll back to revision %s", rev.Name)
-	}
 	publishVersion := oam.GetPublishVersion(rev)
 	revisionNumber, err := utils.ExtractRevision(rev.Name)
 	if err != nil {
@@ -321,7 +282,7 @@ func (wo appWorkflowOperator) Rollback(ctx context.Context) error {
 	if matchRT.DeletionTimestamp != nil {
 		return errors.Errorf("previous revision %s is being recycled, unable to rollback", rev.Name)
 	}
-	err = wo.writeOutput("Find succeeded application revision %s (PublishVersion: %s) to rollback.\n")
+	err = writeOutputF(wo.outputWriter, "Find succeeded application revision %s (PublishVersion: %s) to rollback.\n", rev.Name, publishVersion)
 	if err != nil {
 		return err
 	}
@@ -491,41 +452,9 @@ func TerminateWorkflow(ctx context.Context, kubecli client.Client, app *v1beta1.
 	app.Status.Workflow.Terminated = true
 	// set the workflow suspend to false
 	app.Status.Workflow.Suspend = false
-	steps := app.Status.Workflow.Steps
-	for i, step := range steps {
-		switch step.Phase {
-		case workflowv1alpha1.WorkflowStepPhaseFailed:
-			if step.Reason != wfTypes.StatusReasonFailedAfterRetries && step.Reason != wfTypes.StatusReasonTimeout {
-				steps[i].Reason = wfTypes.StatusReasonTerminate
-			}
-		case workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseSuspending:
-			steps[i].Phase = workflowv1alpha1.WorkflowStepPhaseFailed
-			steps[i].Reason = wfTypes.StatusReasonTerminate
-		default:
-		}
-		for j, sub := range step.SubStepsStatus {
-			switch sub.Phase {
-			case workflowv1alpha1.WorkflowStepPhaseFailed:
-				if sub.Reason != wfTypes.StatusReasonFailedAfterRetries && sub.Reason != wfTypes.StatusReasonTimeout {
-					steps[i].SubStepsStatus[j].Reason = wfTypes.StatusReasonTerminate
-				}
-			case workflowv1alpha1.WorkflowStepPhaseRunning, workflowv1alpha1.WorkflowStepPhaseSuspending:
-				steps[i].SubStepsStatus[j].Phase = workflowv1alpha1.WorkflowStepPhaseFailed
-				steps[i].SubStepsStatus[j].Reason = wfTypes.StatusReasonTerminate
-			default:
-			}
-		}
-	}
+	wfsteps.Terminate(app.Status.Workflow.Steps)
 
 	return kubecli.Status().Patch(ctx, app, client.Merge)
-}
-
-func (wo appWorkflowOperator) writeOutput(str string) error {
-	if wo.outputWriter == nil {
-		return nil
-	}
-	_, err := wo.outputWriter.Write([]byte(str))
-	return err
 }
 
 func writeOutputF(outputWriter io.Writer, format string, a ...interface{}) error {

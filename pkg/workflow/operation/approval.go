@@ -133,6 +133,9 @@ func Cancel(op *v2alpha1.Operation, why string) {
 // StatusReasonTargetDeleted is the reason of a step whose Operation's target went while it ran.
 const StatusReasonTargetDeleted = "TargetDeleted"
 
+// StatusReasonDisconnected is why what ran in a cluster ended before it began, as the cluster was known to be down.
+const StatusReasonDisconnected = "ClusterDisconnected"
+
 // LoseTarget ends what was running in op, whose target is gone.
 func LoseTarget(op *v2alpha1.Operation, why string) {
 	for i := range op.Status.Workflows {

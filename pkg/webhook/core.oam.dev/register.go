@@ -24,8 +24,13 @@ import (
 	appcontroller "github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/applicationrevision"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterpool"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/componentdefinition"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/planerequest"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/policydefinition"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/sharedinfrastructure"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/sourcedefinition"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/traitdefinition"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/workflowstepdefinition"
@@ -45,6 +50,11 @@ func Register(mgr manager.Manager, args controller.Args) {
 	applicationrevision.RegisterValidatingHandler(mgr)
 	operation.RegisterValidatingHandler(mgr, appcontroller.DisableAllApplicationRevision)
 	operation.RegisterMutatingHandler(mgr)
+	clusterplane.Register(mgr)
+	clusterrollout.Register(mgr)
+	planerequest.Register(mgr)
+	sharedinfrastructure.Register(mgr)
+	clusterpool.Register(mgr)
 	server := mgr.GetWebhookServer()
 	server.Register("/convert", conversion.NewWebhookHandler(mgr.GetScheme(), conversion.NewRegistry()))
 }

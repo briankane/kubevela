@@ -24,11 +24,13 @@ import (
 	"github.com/stretchr/testify/require"
 	authnv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
+	velacmd "github.com/oam-dev/kubevela/pkg/cmd"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/oam-dev/kubevela/pkg/utils/util"
@@ -132,7 +134,7 @@ func TestRestartRemoval(t *testing.T) {
 					return cmd.Execute()
 				}},
 				{"project acme/api", project, func() error {
-					cmd := ProjectCommandGroup(oneClient{c}, common.Args{}, "", streams)
+					cmd := ProjectCommandGroup(velacmd.NewTestFactory(&rest.Config{}, c), common.Args{}, "", streams)
 					cmd.SetArgs([]string{"restart-removal", "acme/api"})
 					return cmd.Execute()
 				}},

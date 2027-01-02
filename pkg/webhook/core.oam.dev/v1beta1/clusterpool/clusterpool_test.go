@@ -1,0 +1,154 @@
+/*
+Copyright 2026 The KubeVela Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package clusterpool
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	admissionv1 "k8s.io/api/admission/v1"
+	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/oam/fleet"
+	velacommon "github.com/oam-dev/kubevela/pkg/utils/common"
+)
+
+// web is a pool of 2, with one of its clusters there.
+func web() (*v1beta1.ClusterPool, *v1beta1.SpokeCluster) {
+	pool := &v1beta1.ClusterPool{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "web", UID: "web"}, Spec: v1beta1.ClusterPoolSpec{Replicas: ptr.To(int32(2))}}
+	pool.Spec.Template.Spec.BlueprintRef = &v1beta1.BlueprintReference{Name: "std"}
+	sc := &v1beta1.SpokeCluster{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "web-a",
+		OwnerReferences: []metav1.OwnerReference{{APIVersion: v1beta1.SchemeGroupVersion.String(), Kind: fleet.PoolKind, Name: "web", UID: "web", Controller: ptr.To(true)}}}}
+	return pool, sc
+}
+
+func TestWhoDeletesClustersThroughAPoolMayDeleteThem(t *testing.T) {
+	scale := func(n int32) func(*v1beta1.ClusterPool) {
+		return func(p *v1beta1.ClusterPool) { p.Spec.Replicas = ptr.To(n) }
+	}
+	for name, tc := range map[string]struct {
+		op      admissionv1.Operation
+		change  func(*v1beta1.ClusterPool)
+		empty   bool
+		deletes bool
+	}{
+		"create":                   {op: admissionv1.Create},
+		"more":                     {op: admissionv1.Update, change: scale(3)},
+		"fewer":                    {op: admissionv1.Update, change: scale(1), deletes: true},
+		"another blueprint":        {op: admissionv1.Update, change: func(p *v1beta1.ClusterPool) { p.Spec.Template.Spec.BlueprintRef.Name = "gpu" }, deletes: true},
+		"a finalizer":              {op: admissionv1.Update, change: func(p *v1beta1.ClusterPool) { p.Finalizers = []string{"a/b"} }},
+		"delete":                   {op: admissionv1.Delete, deletes: true},
+		"delete with none of them": {op: admissionv1.Delete, empty: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			was, sc := web()
+			var there []client.Object
+			if !tc.empty {
+				there = append(there, sc)
+			}
+			next := was.DeepCopy()
+			if tc.change != nil {
+				tc.change(next)
+			}
+			for _, who := range []string{"ann", "bea"} {
+				answer := ask(t, tc.op, who, was, next, nil, there...)
+				if who == "ann" || !tc.deletes {
+					require.True(t, answer.Allowed, answer.Result)
+					continue
+				}
+				require.False(t, answer.Allowed)
+				require.Equal(t, int32(http.StatusForbidden), answer.Result.Code)
+				require.Contains(t, answer.Result.Message, "bea may not delete spokeclusters in infra")
+			}
+		})
+	}
+}
+
+// The scale subresource sends the pool's Scale, not the pool.
+func TestAPoolScaledDownThroughItsScaleIsAskedToo(t *testing.T) {
+	pool, sc := web()
+	for who, replicas := range map[string][]int32{"ann": {1, 2, 3}, "bea": {2, 3}} {
+		for _, n := range replicas {
+			require.True(t, askScale(t, who, n, pool, sc).Allowed, "%s to %d", who, n)
+		}
+	}
+	answer := askScale(t, "bea", 1, pool, sc)
+	require.False(t, answer.Allowed)
+	require.Contains(t, answer.Result.Message, "bea may not delete spokeclusters in infra")
+}
+
+func TestWhatCannotBeAskedIsRefused(t *testing.T) {
+	was, sc := web()
+	next := was.DeepCopy()
+	next.Spec.Replicas = ptr.To(int32(1))
+	require.False(t, ask(t, admissionv1.Update, "ann", was, next, errors.New("down"), sc).Allowed)
+}
+
+func ask(t *testing.T, op admissionv1.Operation, who string, was, next *v1beta1.ClusterPool, fails error, there ...client.Object) admission.Response {
+	t.Helper()
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: op, Namespace: "infra", UserInfo: authnv1.UserInfo{Username: who}}}
+	var err error
+	if op != admissionv1.Create {
+		req.OldObject.Raw, err = json.Marshal(was)
+		require.NoError(t, err)
+	}
+	if op != admissionv1.Delete {
+		req.Object.Raw, err = json.Marshal(next)
+		require.NoError(t, err)
+	}
+	cli := answering(t, fails, there...)
+	return Validator{Client: cli, Reader: cli}.Handle(context.Background(), req)
+}
+
+func askScale(t *testing.T, who string, replicas int32, there ...client.Object) admission.Response {
+	t.Helper()
+	scale := func(n int32) (out runtime.RawExtension) {
+		var err error
+		out.Raw, err = json.Marshal(&autoscalingv1.Scale{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: "web"}, Spec: autoscalingv1.ScaleSpec{Replicas: n}})
+		require.NoError(t, err)
+		return out
+	}
+	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: admissionv1.Update, Namespace: "infra", Name: "web", SubResource: "scale",
+		UserInfo: authnv1.UserInfo{Username: who}, OldObject: scale(2), Object: scale(replicas)}}
+	cli := answering(t, nil, there...)
+	return Validator{Client: cli, Reader: cli}.Handle(context.Background(), req)
+}
+
+// answering is a hub where ann may delete clusters in infra and nobody else may. A review fails with fails.
+func answering(t *testing.T, fails error, there ...client.Object) client.Client {
+	return interceptor.NewClient(fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(there...).Build(), interceptor.Funcs{
+		Create: func(_ context.Context, _ client.WithWatch, o client.Object, _ ...client.CreateOption) error {
+			r := o.(*authzv1.SubjectAccessReview)
+			require.Equal(t, authzv1.ResourceAttributes{Verb: "delete", Group: "core.oam.dev", Resource: "spokeclusters", Namespace: "infra"}, *r.Spec.ResourceAttributes)
+			r.Status.Allowed = r.Spec.User == "ann"
+			return fails
+		}})
+}

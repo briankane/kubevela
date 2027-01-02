@@ -38,6 +38,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
 	"github.com/oam-dev/kubevela/pkg/appkeeper"
+	opoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
 )
 
 const readStep = `
@@ -211,7 +212,7 @@ func TestAClusterThatCannotBeLookedUpIsWaitedFor(t *testing.T) {
 		return c.Get(ctx, key, obj, opts...)
 	}}), "east")
 	require.ErrorContains(t, err, "find what component media is in cluster east")
-	require.True(t, passing(err), "%v", err)
+	require.True(t, opoperation.Passing(err), "%v", err)
 }
 
 // contextIn is what the steps of an Operation on media read in cluster, looked up with c.

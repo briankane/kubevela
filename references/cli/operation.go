@@ -69,7 +69,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 		Aliases: []string{"op"},
 		Short:   "Run operations, such as a backup or a failover, against Applications and their components.",
 		Long: "Run operations against Applications and their components, and follow them. An OperationTemplate says what is " +
-			"done; an Operation is one run of it. `vela op list` says which you may run.",
+			"done; an Operation is one run of it. `vela op list` says which you may run, and `vela op history` which have.",
 		Annotations: map[string]string{
 			types.TagCommandType:  types.TypeCD,
 			types.TagCommandOrder: order,
@@ -78,6 +78,7 @@ func NewOperationCommand(c common.Args, order string, ioStreams cmdutil.IOStream
 	cmd.SetOut(ioStreams.Out)
 	cmd.AddCommand(
 		NewOperationListCommand(c, ioStreams),
+		NewOperationHistoryCommand(c, ioStreams),
 		NewOperationRunCommand(c, ioStreams),
 		NewOperationRenderCommand(c, ioStreams),
 		NewOperationStatusCommand(c, ioStreams),
