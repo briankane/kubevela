@@ -637,7 +637,7 @@ func (r *Reconciler) updateStatus(ctx context.Context, sc *v1beta1.SpokeCluster,
 		latest.Status.Requirements, latest.Status.Shared, latest.Status.Triggers = was.Requirements, was.Shared, was.Triggers
 		latest.Status.Conditions = othersConditions(was.Conditions, status.Conditions)
 		latest.Status.PlaneRequest, latest.Status.PlaneRequests, latest.Status.NeedsReplacement = was.PlaneRequest, was.PlaneRequests, was.NeedsReplacement
-		latest.Status.PoolOperations = was.PoolOperations
+		latest.Status.PoolOperations, latest.Status.DispatchedAt = was.PoolOperations, was.DispatchedAt
 		return r.Status().Update(ctx, latest)
 	})
 }

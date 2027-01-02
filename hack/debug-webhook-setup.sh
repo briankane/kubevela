@@ -388,6 +388,21 @@ webhooks:
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail
+- name: clusterremovals.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-clusterremovals
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["v1beta1"]
+    resources: ["spokeclusters"]
+    operations: ["UPDATE"]
+  matchConditions:
+  - name: lets-a-removal-go
+    expression: "has(oldObject.metadata.finalizers) && 'cluster.oam.dev/removal' in oldObject.metadata.finalizers && !(has(object.metadata.finalizers) && 'cluster.oam.dev/removal' in object.metadata.finalizers)"
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
 - name: clusterplanes.core.oam.dev
   clientConfig:
     url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-clusterplanes

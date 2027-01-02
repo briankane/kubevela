@@ -57,6 +57,20 @@ func AskerFor(ctx context.Context, cli client.Client, decider access.Decider, ns
 	}, nil
 }
 
+// MayNotSkip is the first of holders, which hold something in ns, that who may not skip, or nil.
+func MayNotSkip(ctx context.Context, cli client.Client, decider access.Decider, ns string, who access.Subject, holders []*v2alpha1.OperationTemplate) (*v2alpha1.OperationTemplate, error) {
+	ask, err := AskerFor(ctx, cli, decider, ns, who)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range holders {
+		if ok, err := ask(access.VerbSkip, "operationtemplates", access.QualifiedName(t.Namespace, t.Name)); err != nil || !ok {
+			return t, err
+		}
+	}
+	return nil, nil
+}
+
 func groupOf(resource string) string {
 	if resource == ClusterResource {
 		return "cluster.core.oam.dev"

@@ -124,12 +124,27 @@ func HoldersOf(ctx context.Context, cli client.Reader, app *v1beta1.Application)
 	if app.Namespace == oam.SystemDefinitionNamespace {
 		target = v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetAddon, Name: addonutil.AppName2Addon(app.Name)}
 	}
-	op := NewRemoval("", target, v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace})
-	switch err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); {
-	case apierrors.IsNotFound(err) && target.Kind == v2alpha1.OperationTargetAddon:
-		return removals(ctx, cli, v2alpha1.OperationAttachScopeAddon, target.Name)
-	case apierrors.IsNotFound(err):
+	return holdersOf(ctx, cli, NewRemoval("", target, v2alpha1.OperationRemoved{UID: app.UID, Namespace: app.Namespace}), func() ([]*v2alpha1.OperationTemplate, error) {
+		if target.Kind == v2alpha1.OperationTargetAddon {
+			return removals(ctx, cli, v2alpha1.OperationAttachScopeAddon, target.Name)
+		}
 		return ApplicationRemovals(ctx, cli, app)
+	})
+}
+
+// ClusterHoldersOf are the templates that hold the removal of sc, as HoldersOf has them.
+func ClusterHoldersOf(ctx context.Context, cli client.Reader, sc *v1beta1.SpokeCluster) ([]*v2alpha1.OperationTemplate, error) {
+	target := v2alpha1.OperationTarget{Kind: v2alpha1.OperationTargetCluster, Name: sc.Name}
+	return holdersOf(ctx, cli, NewRemoval("", target, v2alpha1.OperationRemoved{UID: sc.UID, Namespace: sc.Namespace}), func() ([]*v2alpha1.OperationTemplate, error) {
+		return ClusterRemovals(ctx, cli, sc)
+	})
+}
+
+// holdersOf is the template of op, a removal, or where there is no such Operation yet what matching finds.
+func holdersOf(ctx context.Context, cli client.Reader, op *v2alpha1.Operation, matching func() ([]*v2alpha1.OperationTemplate, error)) ([]*v2alpha1.OperationTemplate, error) {
+	switch err := cli.Get(ctx, client.ObjectKeyFromObject(op), op); {
+	case apierrors.IsNotFound(err):
+		return matching()
 	case err != nil:
 		return nil, err
 	case RemovalLetGo(op):
