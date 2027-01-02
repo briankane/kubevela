@@ -44,7 +44,9 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/helm"
 	"github.com/oam-dev/kubevela/pkg/cue/definition"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
+	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/policy/envbinding"
 	"github.com/oam-dev/kubevela/pkg/sources"
 	"github.com/oam-dev/kubevela/pkg/utils"
@@ -159,7 +161,8 @@ func (d *Option) ExecuteDryRun(ctx context.Context, application *v1beta1.Applica
 	if err := validateComponentReads(application); err != nil {
 		return nil, nil, err
 	}
-	return d.executeDryRun(ctx, application)
+	comps, policies, _, err := d.executeDryRun(ctx, application)
+	return comps, policies, err
 }
 
 // executeDryRun renders an Application whose component reads were validated
@@ -169,7 +172,9 @@ func (d *Option) ExecuteDryRun(ctx context.Context, application *v1beta1.Applica
 // There are no live producers to read, so each component read renders as a
 // placeholder where it stands in text and is left unchecked otherwise; see
 // withPlaceholders.
-func (d *Option) executeDryRun(ctx context.Context, application *v1beta1.Application) ([]*types.ComponentManifest, []*unstructured.Unstructured, error) {
+//
+// needs are the planes that each component needs of a cluster.
+func (d *Option) executeDryRun(ctx context.Context, application *v1beta1.Application) (comps []*types.ComponentManifest, policyManifests []*unstructured.Unstructured, needs map[string][]planeneeds.Need, err error) {
 	ctx = withPlaceholders(ctx, application)
 	// A chart is rendered client-side, as admission renders it, rather than installed.
 	ctx = helm.WithDryRun(ctx)
@@ -179,29 +184,34 @@ func (d *Option) executeDryRun(ctx context.Context, application *v1beta1.Applica
 	}
 	appFile, err := d.GenerateAppFile(ctx, app)
 	if err != nil {
-		return nil, nil, errors.WithMessage(err, "cannot generate appFile from application")
+		return nil, nil, nil, errors.WithMessage(err, "cannot generate appFile from application")
 	}
 	if appFile.Namespace == "" {
 		appFile.Namespace = corev1.NamespaceDefault
 	}
 
+	needs = map[string][]planeneeds.Need{}
+	for _, c := range appFile.ParsedComponents {
+		needs[c.Name] = c.PlaneNeeds()
+	}
+
 	// A composition has no manifest: its calls are written by Compositions.
 	appFile.ParsedComponents = withoutCompositions(appFile.ParsedComponents)
-	comps, err := appFile.GenerateComponentManifests()
+	comps, err = appFile.GenerateComponentManifests()
 	if err != nil {
-		return nil, nil, errors.WithMessage(err, "cannot generate manifests from components and traits")
+		return nil, nil, nil, errors.WithMessage(err, "cannot generate manifests from components and traits")
 	}
-	policyManifests, err := appFile.GeneratePolicyManifests(ctx, d.Client)
+	policyManifests, err = appFile.GeneratePolicyManifests(ctx, d.Client)
 	if err != nil {
-		return nil, nil, errors.WithMessage(err, "cannot generate manifests from policies")
+		return nil, nil, nil, errors.WithMessage(err, "cannot generate manifests from policies")
 	}
 	if d.serverSideDryRun {
 		applyUtil := apply.NewAPIApplicator(d.Client)
 		if err := applyUtil.Apply(ctx, app, apply.DryRunAll()); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
-	return comps, policyManifests, nil
+	return comps, policyManifests, needs, nil
 }
 
 // PrintDryRun will print the result of dry-run
@@ -260,6 +270,8 @@ type Placed struct {
 	Topology *v1beta1.AppPolicy
 	// Overridden is set where a deploy step names no topology: the Application's own namespace on the hub.
 	Overridden bool
+	// Step is what the deploy step has to place, which those of its other topologies share. Nil where no deploy step does.
+	Step       *policy.Step
 	Components []*types.ComponentManifest
 	Policies   []*unstructured.Unstructured
 }
@@ -293,16 +305,19 @@ func (d *Option) dryRunByTopology(ctx context.Context, application *v1beta1.Appl
 		return nil, err
 	}
 	var out []Placed
-	render := func(topology *v1beta1.AppPolicy, overrides []v1beta1.AppPolicy, overridden bool) error {
+	render := func(topology *v1beta1.AppPolicy, overrides []v1beta1.AppPolicy, placing *policy.Step) error {
 		patched, err := patchApp(app, overrides)
 		if err != nil {
 			return err
 		}
-		comps, policies, err := d.executeDryRun(ctx, patched)
+		comps, policies, needs, err := d.executeDryRun(ctx, patched)
 		if err != nil {
 			return err
 		}
-		out = append(out, Placed{Topology: topology, Overridden: overridden, Components: comps, Policies: policies})
+		if placing != nil {
+			placing.Components, placing.Needs = patched.Spec.Components, needs
+		}
+		out = append(out, Placed{Topology: topology, Overridden: placing != nil && topology == nil, Step: placing, Components: comps, Policies: policies})
 		return nil
 	}
 	for _, wfs := range af.WorkflowSteps {
@@ -319,19 +334,20 @@ func (d *Option) dryRunByTopology(ctx context.Context, application *v1beta1.Appl
 		if err != nil {
 			return nil, err
 		}
+		placing := &policy.Step{App: app.Name, Policies: topologies, Dependencies: af.Dependencies}
 		if len(topologies) == 0 {
-			if err := render(nil, overrides, true); err != nil {
+			if err := render(nil, overrides, placing); err != nil {
 				return nil, err
 			}
 		}
 		for i := range topologies {
-			if err := render(&topologies[i], overrides, false); err != nil {
+			if err := render(&topologies[i], overrides, placing); err != nil {
 				return nil, err
 			}
 		}
 	}
 	if len(out) == 0 {
-		if err := render(nil, nil, false); err != nil {
+		if err := render(nil, nil, nil); err != nil {
 			return nil, err
 		}
 	}

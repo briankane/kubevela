@@ -45,12 +45,15 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	velaconfigreader "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig/reader"
 	"github.com/oam-dev/kubevela/pkg/features"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
 	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
 	appwebhook "github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/application"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
 // Renderer renders Applications as their project, with the controller's rendering code.
@@ -106,29 +109,32 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 	out.Name = app.Name
 	out.APIVersion, out.Kind = views.SchemeGroupVersion.String(), "Render"
 	out.Status = views.RenderStatus{Warnings: as.Warnings}
-	for _, p := range placed {
+	goes, unknown := rr.places(rctx, app, placed)
+	out.Status.Warnings = append(out.Status.Warnings, unknown...)
+	for i, p := range placed {
 		var topology string
 		if p.Topology != nil {
 			topology = p.Topology.Name
 		}
-		destinations, err := rr.destinations(rctx, app, p)
-		if err != nil {
-			out.Status.Warnings = append(out.Status.Warnings, fmt.Sprintf("where topology %s deploys to is not known: %v", topology, err))
-		}
-		add := func(component, from string, u *unstructured.Unstructured) {
+		add := func(component, from string, destinations []string, u *unstructured.Unstructured) {
 			if u != nil {
 				out.Status.Objects = append(out.Status.Objects, views.RenderedObject{Component: component, Topology: topology,
 					Destinations: destinations, From: from, Object: runtime.RawExtension{Object: u}})
 			}
 		}
 		for _, c := range p.Components {
-			add(c.Name, "output", c.ComponentOutput)
+			add(c.Name, "output", goes[i][c.Name], c.ComponentOutput)
 			for _, o := range c.ComponentOutputsAndTraits {
-				add(c.Name, "outputs or trait", o)
+				add(c.Name, "outputs or trait", goes[i][c.Name], o)
 			}
 		}
 		for _, u := range p.Policies {
-			add("", "policy", u)
+			var hub []string
+			if p.Step != nil {
+				// No topology places what a policy renders.
+				hub = []string{cmp.Or(oam.GetCluster(u), multicluster.ClusterLocalName) + "/" + cmp.Or(u.GetNamespace(), app.Namespace)}
+			}
+			add("", "policy", hub, u)
 		}
 	}
 	if out.Status.Compositions, err = rr.compositions(rctx, as.Client(), app); err != nil {
@@ -137,24 +143,79 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 	return out, nil
 }
 
-// destinations are where a deploy step puts what p holds, each <cluster>/<namespace>. None where no deploy step does:
-// another step may put it anywhere.
-func (rr *Renderer) destinations(ctx context.Context, app *v1beta1.Application, p dryrun.Placed) ([]string, error) {
-	var policies []v1beta1.AppPolicy
-	if p.Topology != nil {
-		policies = []v1beta1.AppPolicy{*p.Topology}
-	} else if !p.Overridden {
-		return nil, nil
+// places are where the deploy steps would put each component of each of placed, as <cluster>/<namespace>, chosen as they choose
+// with what the hub has of app now, and why for those of which that is not known. There are none where no deploy step puts
+// them: another step may put them anywhere.
+func (rr *Renderer) places(ctx context.Context, app *v1beta1.Application, placed []dryrun.Placed) (goes []map[string][]string, unknown []string) {
+	goes = make([]map[string][]string, len(placed))
+	before, notRead := application.PlacementsOf(ctx, rr.Client, app)
+	at := map[*policy.Step]*policy.Placed{}
+	for i, p := range placed {
+		if p.Step == nil {
+			continue
+		}
+		got, done := at[p.Step]
+		if !done {
+			err := notRead
+			if err == nil {
+				got, err = rr.place(ctx, app.Namespace, *p.Step, before)
+			}
+			if err != nil {
+				got = nil
+				unknown = append(unknown, fmt.Sprintf("where %s is not known: %v", deploysTo(p.Step.Policies), err))
+			}
+			at[p.Step] = got
+		}
+		if got == nil {
+			continue
+		}
+		var topology string
+		if p.Topology != nil {
+			topology = p.Topology.Name
+		}
+		goes[i] = map[string][]string{}
+		for component, all := range got.By[topology] {
+			for _, d := range all {
+				goes[i][component] = append(goes[i][component], d.Cluster+"/"+cmp.Or(d.Namespace, app.Namespace))
+			}
+		}
 	}
-	placements, err := policy.GetPlacementsFromTopologyPolicies(ctx, rr.Client, app.Namespace, policies, true)
+	return goes, unknown
+}
+
+// place decides where a deploy step has its components go, and records it in before for the steps after it.
+func (rr *Renderer) place(ctx context.Context, ns string, step policy.Step, before oamprovidertypes.Placements) (*policy.Placed, error) {
+	step.Before = before
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableClusterInfrastructure) {
+		step.Follows = true
+	} else {
+		step.Needs = nil
+	}
+	got, err := policy.PlaceComponents(ctx, rr.Client, ns, true, step)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(placements))
-	for _, p := range placements {
-		out = append(out, p.Cluster+"/"+cmp.Or(p.Namespace, app.Namespace))
+	names := make([]string, len(step.Components))
+	for i, c := range step.Components {
+		names[i] = c.Name
 	}
-	return out, nil
+	before.Record(got.Topologies, names, got.Recorded)
+	return got, nil
+}
+
+// deploysTo names topologies as what deploys.
+func deploysTo(topologies []v1beta1.AppPolicy) string {
+	names := make([]string, len(topologies))
+	for i, t := range topologies {
+		names[i] = t.Name
+	}
+	switch len(names) {
+	case 0:
+		return "the Application deploys to"
+	case 1:
+		return "topology " + names[0] + " deploys to"
+	}
+	return "topologies " + strings.Join(names, ", ") + " deploy to"
 }
 
 // planTimeout is how long the APIs a render's compositions read may take between them, within an API request's own.

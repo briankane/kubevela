@@ -83,6 +83,8 @@ type MoveOff struct {
 type Placed struct {
 	// At are the placements of each component, by its name.
 	At map[string][]v1alpha1.PlacementDecision
+	// By are those of each of the step's topologies, by its name, for what goes by one of them alone.
+	By map[string]map[string][]v1alpha1.PlacementDecision
 	// Topologies are the names of the step's topologies.
 	Topologies []string
 	// Came is where those of the Application's topologies come to that find clusters by themselves, where it follows them.
@@ -143,7 +145,7 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 		p.needsPlanes = p.needsPlanes || len(needs) > 0
 	}
 
-	out := &Placed{At: map[string][]v1alpha1.PlacementDecision{}}
+	out := &Placed{At: map[string][]v1alpha1.PlacementDecision{}, By: map[string]map[string][]v1alpha1.PlacementDecision{}}
 	for _, t := range p.topologies {
 		if t.name != "" {
 			out.Topologies = append(out.Topologies, t.name)
@@ -161,11 +163,13 @@ func PlaceComponents(ctx context.Context, cli client.Client, appNs string, allow
 		out.At[c.Name] = at
 	}
 	for _, t := range p.topologies {
+		out.By[t.name] = map[string][]v1alpha1.PlacementDecision{}
 		for _, c := range step.Components {
 			got, err := p.place(t, c.Name)
 			if err != nil {
 				return came, err
 			}
+			out.By[t.name][c.Name] = got.at
 			lead := t.leader(c.Name)
 			least := minClusters(&t.spec, lead)
 			if t.name == "" || !p.follows(t) && least == 0 && maxClusters(&t.spec, lead) == 0 && lead == c.Name && len(entryOf(&t.spec, lead).ClusterLabelSelector) == 0 && len(got.at) == len(t.at) {

@@ -40,11 +40,13 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/appkeeper"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterdata"
 	"github.com/oam-dev/kubevela/pkg/oam/planeneeds"
 	pkgpolicy "github.com/oam-dev/kubevela/pkg/policy"
+	oamprovidertypes "github.com/oam-dev/kubevela/pkg/workflow/providers/types"
 )
 
 // enoughClustersCondition is False while a component goes to fewer clusters than its topology's minClusters. It holds nothing
@@ -74,6 +76,22 @@ type recordedPlacement struct {
 // applicationPlacements are where the topologies of h's Application have its components go.
 type applicationPlacements struct{ h *AppHandler }
 
+// PlacementsOf are where the hub has the components of app now, for finding out where app, as given, would have them go. What is
+// recorded in them stays with the caller.
+func PlacementsOf(ctx context.Context, cli client.Client, app *v1beta1.Application) (oamprovidertypes.Placements, error) {
+	h := &AppHandler{Client: cli, app: &v1beta1.Application{}}
+	switch err := cli.Get(ctx, client.ObjectKeyFromObject(app), h.app); {
+	case err == nil:
+		if h.resourceKeeper, err = appkeeper.New(ctx, cli, h.app); err != nil {
+			return nil, err
+		}
+	case client.IgnoreNotFound(err) != nil:
+		return nil, err
+	}
+	h.app.SetAnnotations(app.GetAnnotations())
+	return applicationPlacements{h}, nil
+}
+
 // Was implements policy.Before, with what this reconcile has recorded so far.
 func (a applicationPlacements) Was() []common.ComponentPlacement {
 	a.h.placements.mu.Lock()
@@ -83,6 +101,9 @@ func (a applicationPlacements) Was() []common.ComponentPlacement {
 
 // Runs implements policy.Before.
 func (a applicationPlacements) Runs(component string) []string {
+	if a.h.resourceKeeper == nil {
+		return nil
+	}
 	var out []string
 	for _, mr := range a.h.resourceKeeper.RecordedComponentResources(component) {
 		if c := cmp.Or(mr.Cluster, multicluster.ClusterLocalName); !slices.Contains(out, c) {
