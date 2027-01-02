@@ -160,13 +160,16 @@ func RollbackTo(ctx context.Context, cli client.Client, app *v1beta1.Application
 		return "", errors.Wrapf(err, "cannot roll back to revision %s", name)
 	}
 	// Before its workflow is looked at, which a rollback just made has running.
-	if equality.Semantic.DeepEqual(app.Spec, rev.Spec.Application.Spec) {
+	written := rev.Spec.Application.Spec.AsWritten()
+	// Triggers are not part of a revision, so the Application's own stay.
+	written.Triggers = app.Spec.Triggers
+	if equality.Semantic.DeepEqual(app.Spec, written) {
 		return "", already
 	}
 	if err := checkRollback(app); err != nil {
 		return "", err
 	}
-	app.Spec = rev.Spec.Application.Spec
+	app.Spec = written
 	return name, cli.Update(ctx, app)
 }
 

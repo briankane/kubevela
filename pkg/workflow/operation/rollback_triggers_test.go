@@ -86,3 +86,36 @@ func TestARollbackKeepsTheCurrentTriggers(t *testing.T) {
 		require.Equal(t, now, got.Spec.Triggers, "the triggers stay as they are")
 	})
 }
+
+// A rollback to a revision somebody names keeps them too, whether or not the Application is published.
+func TestARollbackToARevisionKeepsTheCurrentTriggers(t *testing.T) {
+	now := []v1beta1.ApplicationTrigger{trigger("undo"), trigger("nightly")}
+	for name, published := range map[string]string{"unpublished": "", "published": "v2"} {
+		t.Run(name, func(t *testing.T) {
+			app := &v1beta1.Application{ObjectMeta: metav1.ObjectMeta{Name: "myapp", Namespace: "default", UID: "1"},
+				Spec: v1beta1.ApplicationSpec{Components: []apicommon.ApplicationComponent{{Name: "web", Type: "worker"}}, Triggers: now}}
+			rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "myapp-v1", Namespace: "default", Labels: map[string]string{oam.LabelAppName: "myapp"}}}
+			if published != "" {
+				oam.SetPublishVersion(app, published)
+				oam.SetPublishVersion(rev, "v1")
+			}
+			app.Status.Workflow = &apicommon.WorkflowStatus{Finished: true}
+			rev.Spec.Application.Spec = v1beta1.ApplicationSpec{Components: []apicommon.ApplicationComponent{{Name: "web", Type: "webservice"}},
+				Triggers: []v1beta1.ApplicationTrigger{trigger("old")}}
+			rev.Status.Succeeded = true
+			cli := fake.NewClientBuilder().WithScheme(common.Scheme).WithObjects(app, rev).WithStatusSubresource(&v1beta1.Application{}).Build()
+
+			_, err := RollbackTo(context.Background(), cli, app.DeepCopy(), "v1", "rollback-1")
+			require.NoError(t, err)
+			got := &v1beta1.Application{}
+			require.NoError(t, cli.Get(context.Background(), client.ObjectKeyFromObject(app), got))
+			require.Equal(t, "webservice", got.Spec.Components[0].Type, "the spec rolls back")
+			require.Equal(t, now, got.Spec.Triggers, "the triggers stay as they are")
+
+			if published == "" {
+				_, err = RollbackTo(context.Background(), cli, got, "v1", "rollback-2")
+				require.ErrorContains(t, err, "already", "other triggers are no difference to a revision")
+			}
+		})
+	}
+}
