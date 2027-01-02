@@ -38,8 +38,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
+	"github.com/oam-dev/kubevela/pkg/access"
 	"github.com/oam-dev/kubevela/pkg/oam/fleet"
 	velacommon "github.com/oam-dev/kubevela/pkg/utils/common"
+	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v1beta1/clusterplane"
 )
 
 // web is a pool of 2, with one of its clusters there.
@@ -145,7 +148,7 @@ func ask(t *testing.T, op admissionv1.Operation, who string, was, next *v1beta1.
 		require.NoError(t, err)
 	}
 	cli := answering(t, fails, there...)
-	return Validator{Client: cli, Reader: cli}.Handle(context.Background(), req)
+	return Validator{Client: cli, Reader: cli, Runs: &clusterplane.Validator{Client: cli, Decider: annInvokes{}}}.Handle(context.Background(), req)
 }
 
 func askScale(t *testing.T, who string, replicas int32, there ...client.Object) admission.Response {
@@ -159,7 +162,7 @@ func askScale(t *testing.T, who string, replicas int32, there ...client.Object) 
 	req := admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{Operation: admissionv1.Update, Namespace: "infra", Name: "web", SubResource: "scale",
 		UserInfo: authnv1.UserInfo{Username: who}, OldObject: scale(2), Object: scale(replicas)}}
 	cli := answering(t, nil, there...)
-	return Validator{Client: cli, Reader: cli}.Handle(context.Background(), req)
+	return Validator{Client: cli, Reader: cli, Runs: &clusterplane.Validator{Client: cli, Decider: annInvokes{}}}.Handle(context.Background(), req)
 }
 
 // answering is a hub where ann may delete clusters in infra and nobody else may. A review fails with fails.
@@ -167,8 +170,65 @@ func answering(t *testing.T, fails error, there ...client.Object) client.Client 
 	return interceptor.NewClient(fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(there...).Build(), interceptor.Funcs{
 		Create: func(_ context.Context, _ client.WithWatch, o client.Object, _ ...client.CreateOption) error {
 			r := o.(*authzv1.SubjectAccessReview)
+			if r.Spec.ResourceAttributes.Verb == access.VerbUse {
+				require.Equal(t, authzv1.ResourceAttributes{Verb: "use", Version: "v1", Resource: "serviceaccounts", Namespace: "infra", Name: "ops"}, *r.Spec.ResourceAttributes)
+				r.Status.Allowed = r.Spec.User == "ann" || r.Spec.User == "cat"
+				return fails
+			}
 			require.Equal(t, authzv1.ResourceAttributes{Verb: "delete", Group: "core.oam.dev", Resource: "spokeclusters", Namespace: "infra"}, *r.Spec.ResourceAttributes)
 			r.Status.Allowed = r.Spec.User == "ann"
 			return fails
 		}})
+}
+
+// annInvokes lets ann invoke every template, and nobody else.
+type annInvokes struct{}
+
+func (annInvokes) Decide(_ context.Context, r access.Request) (access.Decision, error) {
+	return access.Decision{Allowed: r.Subject.User == "ann" && r.Verb == access.VerbInvoke}, nil
+}
+
+func TestWhoHasAPoolRunAnOperationMayRunItThemselves(t *testing.T) {
+	tmpl := func(name string, scope v2alpha1.OperationAttachScope) client.Object {
+		return &v2alpha1.OperationTemplate{ObjectMeta: metav1.ObjectMeta{Namespace: "infra", Name: name}, Spec: v2alpha1.OperationTemplateSpec{Attach: v2alpha1.OperationAttach{Scope: scope}}}
+	}
+	there := []client.Object{tmpl("smoke", v2alpha1.OperationAttachScopeNone), tmpl("of-app", v2alpha1.OperationAttachScopeApplication)}
+	with := func(names ...string) *v1beta1.ClusterPool {
+		pool, _ := web()
+		for _, n := range names {
+			pool.Spec.Operations = append(pool.Spec.Operations, v1beta1.ClusterPoolOperation{When: v1beta1.PoolJoin, Template: n, ServiceAccountName: "ops"})
+		}
+		return pool
+	}
+	bigger := with("smoke")
+	bigger.Spec.Replicas = ptr.To(int32(9))
+	later := with("smoke")
+	later.Spec.Operations[0].When = v1beta1.PoolBeforeRemove
+	for name, tc := range map[string]struct {
+		who, refused string
+		was, next    *v1beta1.ClusterPool
+	}{
+		"who may do both":                 {who: "ann", next: with("smoke")},
+		"who may not invoke it":           {who: "cat", next: with("smoke"), refused: "spec.operations[0].template: Forbidden: cat may not invoke OperationTemplate infra/smoke"},
+		"who may not use the account":     {who: "bea", next: with("smoke"), refused: "bea may not use ServiceAccount infra/ops"},
+		"one added":                       {who: "bea", was: with(), next: with("smoke"), refused: "may not use"},
+		"one run at another point":        {who: "bea", was: with("smoke"), next: later, refused: "may not use"},
+		"more clusters":                   {who: "bea", was: with("smoke"), next: bigger},
+		"one taken out":                   {who: "bea", was: with("smoke"), next: with()},
+		"a template that is not there":    {who: "ann", next: with("gone"), refused: "Not found"},
+		"a template for Applications":     {who: "ann", next: with("of-app"), refused: "attach.scope None"},
+		"another, beside one it had then": {who: "ann", was: with("smoke"), next: with("smoke", "of-app"), refused: "spec.operations[1].template"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			op := admissionv1.Create
+			if tc.was != nil {
+				op = admissionv1.Update
+			}
+			answer := ask(t, op, tc.who, tc.was, tc.next, nil, there...)
+			require.Equal(t, tc.refused == "", answer.Allowed, answer.Result)
+			if tc.refused != "" {
+				require.Contains(t, answer.Result.Message, tc.refused)
+			}
+		})
+	}
 }

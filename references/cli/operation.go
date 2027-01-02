@@ -524,6 +524,9 @@ func printOperationStatus(cmd *cobra.Command, op *v2alpha1.Operation) {
 	if i := op.Spec.Invoker; i != nil {
 		cmd.Printf("Started by: %s\n", operationAsker(i.User, i.Person))
 	}
+	if p := op.Spec.Pool; p != nil {
+		cmd.Printf("Pool: %s, %s of %s\n", p.Name, p.When, p.Cluster)
+	}
 	cmd.Printf("Phase: %s\n", op.Status.Phase)
 	if op.Status.Message != "" {
 		cmd.Printf("Message: %s\n", op.Status.Message)

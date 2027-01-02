@@ -33,6 +33,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -145,4 +147,24 @@ func TestWhoMayGiveItATrigger(t *testing.T) {
 	changed := nightly.DeepCopy()
 	changed.Spec.DeletionPolicy = v1beta1.SharedDeletionPolicyOrphan
 	require.True(t, ask(t, admissionv1.Update, "bob", nightly, changed, backup).Allowed, "the triggers are as they were")
+}
+
+func TestAStepAlwaysSkippedIsRefused(t *testing.T) {
+	tells := func(cond string, change ...func(si *v1beta1.SharedInfrastructure)) *v1beta1.SharedInfrastructure {
+		return vpc(append(change, func(si *v1beta1.SharedInfrastructure) {
+			si.Spec.Plane.Workflow = &v1beta1.Workflow{Steps: []wfv1alpha1.WorkflowStep{
+				{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "make", Type: "apply-component"}},
+				{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "tell", Type: "notification", If: cond}}}}
+		})...)
+	}
+	require.True(t, ask(t, admissionv1.Create, "ann", nil, tells(`status.make.failed && "$(context.infrastructure.name)" == "vpc"`)).Allowed)
+	resp := ask(t, admissionv1.Create, "ann", nil, tells("failure()"))
+	require.False(t, resp.Allowed)
+	require.Contains(t, resp.Result.Message, "spec.plane.workflow.steps[1].if: Invalid value")
+	require.Contains(t, resp.Result.Message, "write status.make.failed")
+	require.False(t, ask(t, admissionv1.Update, "ann", tells("always"), tells("failure()")).Allowed)
+	require.True(t, ask(t, admissionv1.Update, "ann", tells("failure()"), tells("failure()", func(si *v1beta1.SharedInfrastructure) {
+		si.Spec.DeletionPolicy = "retain"
+	})).Allowed, "one stored before the check can have something else changed")
+	require.True(t, ask(t, admissionv1.Delete, "ann", tells("failure()"), nil).Allowed)
 }

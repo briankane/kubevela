@@ -563,7 +563,9 @@ func (r *fleetRun) writeTrigger(ctx context.Context, t *v1beta1.ClusterPlaneTrig
 	if !asks && len(f.values.Sets)+len(f.values.Files) == 0 && t.Operation.Template == before.Operation.Template {
 		return nil
 	}
-	return r.setTemplate(ctx, t, f, edit)
+	var err error
+	f.asks, err = r.setParameters(ctx, t.Operation.Template, &t.Operation.Parameters, &f.values, edit)
+	return err
 }
 
 // missingOf is an error where t has not what every trigger needs.
@@ -697,32 +699,32 @@ func (r *fleetRun) accounts(ctx context.Context) []string {
 	return out
 }
 
-// setTemplate gives t's template its parameters.
-func (r *fleetRun) setTemplate(ctx context.Context, t *v1beta1.ClusterPlaneTrigger, f *triggerFlags, edit bool) error {
-	of, err := opoperation.FindTemplate(ctx, r.hub, r.ns, t.Operation.Template)
+// setParameters gives a template its parameters: those of the flags, and what the person says. It returns what the template asks for.
+func (r *fleetRun) setParameters(ctx context.Context, template string, into **runtime.RawExtension, flags *params.Flags, edit bool) (asks uischema.UISchema, err error) {
+	of, err := opoperation.FindTemplate(ctx, r.hub, r.ns, template)
 	if err != nil {
-		return errors.Wrapf(err, "OperationTemplate %s can't be read", t.Operation.Template)
+		return nil, errors.Wrapf(err, "OperationTemplate %s can't be read", template)
 	}
 	if of.Spec.Parameters != nil {
 		schemas, err := schema.GenerateParameterSchemas(ctx, of.Spec.Parameters.CUE)
 		if err != nil {
-			return errors.Wrapf(err, "the parameters of OperationTemplate %s can't be read", of.Name)
+			return nil, errors.Wrapf(err, "the parameters of OperationTemplate %s can't be read", of.Name)
 		}
-		f.asks = schemas.UI
+		asks = schemas.UI
 	}
-	given, err := f.values.Read(f.asks, r.In)
+	given, err := flags.Read(asks, r.In)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	mode := form.ModeNew
-	if edit && t.Operation.Parameters != nil {
+	if edit && *into != nil {
 		mode = form.ModeEdit
 	}
-	set, err := (params.Form{Schema: f.asks, Mode: mode, Stored: propsOf(t.Operation.Parameters)}).Fill(ctx, r.UI, given)
+	set, err := (params.Form{Schema: asks, Mode: mode, Stored: propsOf(*into)}).Fill(ctx, r.UI, given)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return putProps(&t.Operation.Parameters, set)
+	return asks, putProps(into, set)
 }
 
 // triggerArgs are the flags that say t, whose template asks for these parameters.

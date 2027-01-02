@@ -50,19 +50,21 @@ import (
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
 
-// Where the API server sends ClusterRollouts.
+// Where the API server sends ClusterRollouts and ClusterRolloutStrategies.
 const (
 	MutatingPath   = "/mutating-core-oam-dev-v1beta1-clusterrollouts"
 	ValidatingPath = "/validating-core-oam-dev-v1beta1-clusterrollouts"
+	StrategyPath   = "/validating-core-oam-dev-v1beta1-clusterrolloutstrategies"
 )
 
 const statusSubresource = "status"
 
-// Register serves MutatingPath and ValidatingPath.
+// Register serves MutatingPath, ValidatingPath and StrategyPath.
 func Register(mgr manager.Manager) {
 	self := &operation.Self{Client: mgr.GetClient()}
 	mgr.GetWebhookServer().Register(MutatingPath, &webhook.Admission{Handler: Stamper{Self: self, Reader: mgr.GetAPIReader()}})
 	mgr.GetWebhookServer().Register(ValidatingPath, &webhook.Admission{Handler: Validator{Self: self, Reader: mgr.GetAPIReader()}})
+	mgr.GetWebhookServer().Register(StrategyPath, &webhook.Admission{Handler: StrategyValidator{}})
 }
 
 // Stamper records who creates a ClusterRollout in spec.invoker, and who asks something of one in status.request.
@@ -111,8 +113,8 @@ func (h Stamper) Handle(ctx context.Context, req admission.Request) admission.Re
 	return patched(req, &v1beta1.ClusterRolloutRequest{Action: asked.Action, Step: asked.Step, By: req.UserInfo.Username, Person: person, Time: &metav1.Time{Time: time.Now()}}, "status", "request")
 }
 
-// Validator refuses a ClusterRollout in somebody else's name, one that would break what
-// clusters require of each other, a change to one but for spec.paused, and a status that KubeVela did not write.
+// Validator refuses a ClusterRollout in somebody else's name, one with a step whose if would always have it skipped, one that
+// would break what clusters require of each other, a change to one but for spec.paused, and a status that KubeVela did not write.
 type Validator struct {
 	Self *operation.Self
 	// Reader reads past the cache.
@@ -169,6 +171,9 @@ func (h Validator) created(ctx context.Context, ro *v1beta1.ClusterRollout, who 
 	}
 	if _, err := metav1.LabelSelectorAsSelector(ro.Spec.ClusterSelector); err != nil {
 		return "spec.clusterSelector: Invalid value: " + err.Error(), nil //nolint:nilerr // it is the requester's to fix
+	}
+	if why, err := h.skips(ctx, ro); err != nil || why != "" {
+		return why, err
 	}
 	if child {
 		// Its steps say why it cannot start, for the rollout that started it to go by.

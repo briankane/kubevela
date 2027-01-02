@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"slices"
 	"strings"
 	"sync"
@@ -33,7 +32,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
@@ -53,7 +51,7 @@ import (
 
 // The labels on an Operation that a trigger started: what it is for, by kind, and the plane and name of the trigger.
 const (
-	LabelTriggerCluster        = "cluster.oam.dev/cluster"
+	LabelTriggerCluster        = fleet.LabelOperationCluster
 	LabelTriggerInfrastructure = fleet.LabelOperationInfrastructure
 	LabelTrigger               = fleet.LabelOperationTrigger
 )
@@ -434,13 +432,7 @@ func (t *Triggers) start(ctx context.Context, o engine.Owner, plane, trigger, at
 
 // operationName is the same each time for one event, so that it starts one Operation whoever handles it.
 func operationName(sc *v1beta1.SpokeCluster, plane, trigger string, ev engine.Event) string {
-	h := fnv.New64a()
-	fmt.Fprintf(h, "%s/%s/%s/%s", sc.UID, plane, trigger, eventKey(ev))
-	// A SpokeCluster's name may have dots, which some of what an Operation makes can't.
-	base := strings.ReplaceAll(sc.Name, ".", "-") + "-" + trigger
-	hash := rand.SafeEncodeString(fmt.Sprintf("%x", h.Sum64()))
-	hash = hash[:min(len(hash), 10)]
-	return strings.TrimRight(base[:min(len(base), longestName-1-len(hash))], "-") + "-" + hash
+	return fleet.OperationName(sc.Name, trigger, fmt.Sprintf("%s/%s/%s/%s", sc.UID, plane, trigger, eventKey(ev)))
 }
 
 // eventKey tells one event from another: the minute of a schedule, or the version of an object.

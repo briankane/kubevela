@@ -14,7 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package clusterplane holds whoever writes a ClusterPlane with triggers to what they may start themselves.
+// Package clusterplane holds whoever writes a ClusterPlane with triggers to what they may start themselves, and refuses a
+// workflow with a step that would always be skipped.
 package clusterplane
 
 import (
@@ -42,6 +43,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/auth"
 	"github.com/oam-dev/kubevela/pkg/features"
 	oamoperation "github.com/oam-dev/kubevela/pkg/oam/operation"
+	"github.com/oam-dev/kubevela/pkg/oam/stepif"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/webhook/core.oam.dev/v2alpha1/operation"
 )
@@ -62,8 +64,8 @@ func New(cli client.Client) *Validator {
 }
 
 // Validator refuses triggers from somebody who may not use the ServiceAccount each names or invoke its template, since those
-// decide what is done and as whom. A plane is checked where its triggers or the version it is published at change, and a
-// revision that KubeVela did not write as it is made.
+// decide what is done and as whom. It refuses a workflow with a step whose if would always have it skipped. Each is checked
+// where it or the version the plane is published at changes, and in a revision that KubeVela did not write as it is made.
 type Validator struct {
 	Client  client.Client
 	Decider access.Decider
@@ -75,29 +77,46 @@ func (v *Validator) Handle(ctx context.Context, req admission.Request) admission
 	if req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return admission.Allowed("")
 	}
-	triggers, err := v.changed(ctx, req)
+	at, changed, err := v.changed(ctx, req)
 	if err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	return v.Triggers(ctx, req, field.NewPath("spec", "triggers"), triggers)
+	if err := stepif.CheckFilled(at.Child("workflow"), changed.Workflow).ToAggregate(); err != nil {
+		return admission.Denied(err.Error())
+	}
+	return v.Triggers(ctx, req, at.Child("triggers"), changed.Triggers)
 }
 
 // Triggers refuses those of triggers, which are at path, that whoever made req may not have.
 func (v *Validator) Triggers(ctx context.Context, req admission.Request, path *field.Path, triggers []v1beta1.ClusterPlaneTrigger) admission.Response {
+	runs := make([]Run, len(triggers))
+	for i, t := range triggers {
+		runs[i] = Run{At: path.Index(i).Child("operation"), Template: t.Operation.Template, ServiceAccountName: t.Operation.ServiceAccountName}
+	}
+	return v.Runs(ctx, req, runs)
+}
+
+// Run is a template that KubeVela is to run as a ServiceAccount, and where that is said.
+type Run struct {
+	At                           *field.Path
+	Template, ServiceAccountName string
+}
+
+// Runs refuses those of runs that whoever made req may not have.
+func (v *Validator) Runs(ctx context.Context, req admission.Request, runs []Run) admission.Response {
 	var errs field.ErrorList
 	var warnings []string
-	for i, t := range triggers {
-		at := path.Index(i).Child("operation")
+	for _, run := range runs {
 		ok, err := auth.UserCan(ctx, v.Client, req.UserInfo, authzv1.ResourceAttributes{
-			Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: req.Namespace, Name: t.Operation.ServiceAccountName})
+			Verb: access.VerbUse, Version: "v1", Resource: "serviceaccounts", Namespace: req.Namespace, Name: run.ServiceAccountName})
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
 		if !ok {
-			errs = append(errs, field.Forbidden(at.Child("serviceAccountName"),
-				fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", req.UserInfo.Username, req.Namespace, t.Operation.ServiceAccountName)))
+			errs = append(errs, field.Forbidden(run.At.Child("serviceAccountName"),
+				fmt.Sprintf("%s may not use ServiceAccount %s/%s: no role they hold grants use on it", req.UserInfo.Username, req.Namespace, run.ServiceAccountName)))
 		}
-		refused, err := v.template(ctx, req, at.Child("template"), t.Operation.Template)
+		refused, err := v.template(ctx, req, run.At.Child("template"), run.Template)
 		if err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
@@ -118,35 +137,42 @@ func (v *Validator) Triggers(ctx context.Context, req admission.Request, path *f
 	return admission.Allowed("").WithWarnings(warnings...)
 }
 
-// changed are the triggers that req has to be checked for.
-func (v *Validator) changed(ctx context.Context, req admission.Request) ([]v1beta1.ClusterPlaneTrigger, error) {
+// changed has the triggers and the workflow that req has to be checked for, and where the plane they are of is.
+func (v *Validator) changed(ctx context.Context, req admission.Request) (at *field.Path, of v1beta1.ClusterPlaneSpec, err error) {
+	at = field.NewPath("spec")
 	if req.Kind.Kind == revisionKind {
 		rev := &v1beta1.ClusterPlaneRevision{}
-		if err := json.Unmarshal(req.Object.Raw, rev); err != nil || req.Operation != admissionv1.Create || len(rev.Spec.Plane.Triggers) == 0 {
-			return nil, err
+		if err := json.Unmarshal(req.Object.Raw, rev); err != nil || req.Operation != admissionv1.Create || len(rev.Spec.Plane.Triggers) == 0 && rev.Spec.Plane.Workflow == nil {
+			return at, of, err
 		}
 		if self, err := v.Self.Is(ctx, req.UserInfo); err != nil || self {
-			return nil, err
+			return at, of, err
 		}
-		return rev.Spec.Plane.Triggers, nil
+		return at.Child("plane"), rev.Spec.Plane, nil
 	}
 	next, was := &v1beta1.ClusterPlane{}, &v1beta1.ClusterPlane{}
 	if err := json.Unmarshal(req.Object.Raw, next); err != nil {
-		return nil, err
+		return at, of, err
 	}
+	of = next.Spec
 	if req.Operation == admissionv1.Update {
 		if err := json.Unmarshal(req.OldObject.Raw, was); err != nil {
-			return nil, err
+			return at, of, err
 		}
-		version := v1alpha1.AnnotationPlaneVersion
-		if equality.Semantic.DeepEqual(was.Spec.Triggers, next.Spec.Triggers) && was.Annotations[version] == next.Annotations[version] {
-			return nil, nil
+		if version := v1alpha1.AnnotationPlaneVersion; was.Annotations[version] != next.Annotations[version] {
+			return at, of, nil
+		}
+		if equality.Semantic.DeepEqual(was.Spec.Triggers, of.Triggers) {
+			of.Triggers = nil
+		}
+		if equality.Semantic.DeepEqual(was.Spec.Workflow, of.Workflow) {
+			of.Workflow = nil
 		}
 	}
-	return next.Spec.Triggers, nil
+	return at, of, nil
 }
 
-// template is why whoever made req may not have a trigger start name, or why no trigger can.
+// template is why whoever made req may not have name run for a cluster, or why nobody can.
 func (v *Validator) template(ctx context.Context, req admission.Request, at *field.Path, name string) (*field.Error, error) {
 	tmpl, err := oamoperation.FindTemplate(ctx, v.Client, req.Namespace, name)
 	if apierrors.IsNotFound(err) {
@@ -170,7 +196,7 @@ func (v *Validator) template(ctx context.Context, req admission.Request, at *fie
 		return field.Forbidden(at, fmt.Sprintf("%s may not invoke OperationTemplate %s/%s", req.UserInfo.Username, tmpl.Namespace, tmpl.Name)), nil
 	}
 	if tmpl.Spec.Attach.Hook != nil || oamoperation.Scope(&tmpl.Spec.Attach) != v2alpha1.OperationAttachScopeNone {
-		return field.Invalid(at, name, "a trigger has no target: its template needs attach.scope None, and no hook"), nil
+		return field.Invalid(at, name, "what is run for a cluster has no target: its template needs attach.scope None, and no hook"), nil
 	}
 	return nil, nil
 }

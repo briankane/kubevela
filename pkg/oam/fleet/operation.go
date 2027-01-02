@@ -18,10 +18,14 @@ package fleet
 
 import (
 	"context"
+	"fmt"
+	"hash/fnv"
 	"slices"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/rand"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -35,8 +39,13 @@ const (
 	LabelOperationPool = "cluster.oam.dev/pool"
 	// LabelOperationInfrastructure is the shared infrastructure an Operation was run for.
 	LabelOperationInfrastructure = "cluster.oam.dev/infrastructure"
+	// LabelOperationCluster is the cluster that KubeVela ran an Operation for.
+	LabelOperationCluster = "cluster.oam.dev/cluster"
 	// LabelOperationTrigger is the trigger that started an Operation.
 	LabelOperationTrigger = "cluster.oam.dev/trigger"
+
+	// longestName is the longest an Operation's name is, as a label holds no more.
+	longestName = 63
 )
 
 // Place is a cluster, a pool or shared infrastructure that Operations run on. An Operation there has no target: its
@@ -142,4 +151,16 @@ func FitsClusters(attach *v2alpha1.OperationAttach, clusters map[string]labels.S
 	}
 	slices.Sort(fits)
 	return fits, nil
+}
+
+// OperationName names the Operation that KubeVela runs on a cluster for what, the same each time for one key, so that it is
+// started once whoever starts it.
+func OperationName(cluster, what, key string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+	// A SpokeCluster's name may have dots, which some of what an Operation makes can't.
+	base := strings.ReplaceAll(cluster, ".", "-") + "-" + strings.ReplaceAll(what, ".", "-")
+	hash := rand.SafeEncodeString(fmt.Sprintf("%x", h.Sum64()))
+	hash = hash[:min(len(hash), 10)]
+	return strings.TrimRight(base[:min(len(base), longestName-1-len(hash))], "-") + "-" + hash
 }

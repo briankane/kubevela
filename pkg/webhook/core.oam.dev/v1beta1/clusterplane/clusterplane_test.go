@@ -32,6 +32,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	wfv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
+
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v2alpha1"
@@ -101,6 +103,15 @@ func TestWhoMayPublishATrigger(t *testing.T) {
 	}
 	edited := plane("1.0.0", "backup")
 	edited.Spec.Description = "The database"
+	tells := func(version, cond string) *v1beta1.ClusterPlane {
+		p := plane(version, "")
+		p.Spec.Workflow = &v1beta1.Workflow{Steps: []wfv1alpha1.WorkflowStep{
+			{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "check", Type: "apply-component"}},
+			{WorkflowStepBase: wfv1alpha1.WorkflowStepBase{Name: "tell", Type: "notification", If: cond}}}}
+		return p
+	}
+	stored := tells("1.0.0", "failure()")
+	stored.Spec.Description = "The database"
 	for name, c := range map[string]struct {
 		who       string
 		was, next client.Object
@@ -117,6 +128,13 @@ func TestWhoMayPublishATrigger(t *testing.T) {
 		"a template that is not there":      {who: "ann", next: plane("1.0.0", "gone"), refused: "Not found"},
 		"a template for Applications":       {who: "ann", next: plane("1.0.0", "of-app"), refused: "attach.scope None"},
 		"a revision written past the plane": {who: "bob", next: revision(plane("1.0.0", "backup")), refused: "may not use"},
+		"a step that may run":               {who: "bob", next: tells("1.0.0", `status.check.failed && "$(context.cluster.labels.tier)" == "gold"`)},
+		"a step always skipped":             {who: "bob", next: tells("1.0.0", "failure()"), refused: "spec.workflow.steps[1].if: Invalid value"},
+		"one made always skipped":           {who: "bob", was: tells("1.0.0", "always"), next: tells("1.0.0", "failure()"), refused: "write status.check.failed"},
+		"one stored so, not published":      {who: "bob", was: tells("1.0.0", "failure()"), next: stored},
+		"one stored so, published again":    {who: "bob", was: tells("1.0.0", "failure()"), next: tells("1.1.0", "failure()"), refused: "spec.workflow.steps[1].if"},
+		"one in a revision":                 {who: "bob", next: revision(tells("1.0.0", "failure()")), refused: "spec.plane.workflow.steps[1].if"},
+		"one in a revision KubeVela writes": {who: vela, next: revision(tells("1.0.0", "failure()"))},
 		"a revision KubeVela writes":        {who: vela, next: revision(plane("1.0.0", "backup"))},
 	} {
 		t.Run(name, func(t *testing.T) {

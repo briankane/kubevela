@@ -142,6 +142,51 @@ spec:
                 format: int32
                 minimum: 0
                 type: integer
+              operations:
+                description: |-
+                  Operations are run on a member at a point in its life, which waits for them. Those of one point run one after another,
+                  in this order.
+                items:
+                  description: ClusterPoolOperation is an Operation run on a member.
+                  properties:
+                    parameters:
+                      description: Parameters are the template's. They may read context.cluster
+                        (name, index, labels) and context.pool.name.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    serviceAccountName:
+                      description: |-
+                        ServiceAccountName is the ServiceAccount, in the pool's namespace, that creates the Operation and is its invoker. It
+                        needs what a person doing so would. Whoever sets it has to hold use on it, and invoke on the template.
+                      minLength: 1
+                      type: string
+                    template:
+                      description: Template is an OperationTemplate with attach.scope
+                        None and no hook, in the pool's namespace or vela-system.
+                      minLength: 1
+                      type: string
+                    timeout:
+                      description: |-
+                        Timeout is how long the Operation has to succeed. It is ended then, and the member waits for somebody to restart or
+                        skip it. Left out, it has as long as it takes.
+                      type: string
+                      x-kubernetes-validations:
+                      - message: must be longer than 0s
+                        rule: duration(self) > duration('0s')
+                    when:
+                      description: When is the point that waits for it.
+                      enum:
+                      - join
+                      - beforeUpdate
+                      - afterUpdate
+                      - beforeRemove
+                      type: string
+                  required:
+                  - serviceAccountName
+                  - template
+                  - when
+                  type: object
+                type: array
               replicas:
                 description: Replicas is how many members there are.
                 format: int32

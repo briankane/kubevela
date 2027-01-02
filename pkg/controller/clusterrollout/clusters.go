@@ -452,7 +452,13 @@ func (f *fleet) send(w *wave, c *v1beta1.ClusterRolloutCluster, sc *v1beta1.Spok
 		c.Step, c.HealthySince, c.HeldSince = step, nil, nil
 		return true, nil
 	}
+	if ok, err := f.beforeUpdate(w, c, sc); err != nil || !ok {
+		return false, err
+	}
 	if err := f.move(sc, step, c.To, false); err != nil {
+		return false, err
+	}
+	if err := f.updated(sc); err != nil {
 		return false, err
 	}
 	c.Step, c.HealthySince, c.HeldSince = step, nil, nil
@@ -525,7 +531,10 @@ func (f *fleet) Wait(names []string, good oamprovidertypes.RolloutGood) (answere
 		switch f.stand(w, c, live[c.Name]) {
 		case isOut:
 		case isMoved:
-			w.look(c, live[c.Name], c.To)
+			if err := f.look(w, c, live[c.Name]); err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
 		case isAwaited:
 			w.await(c)
 		case toMove:
@@ -550,7 +559,10 @@ func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize i
 		switch f.stand(w, c, live[c.Name]) {
 		case isOut:
 		case isMoved:
-			w.look(c, live[c.Name], c.To)
+			if err := f.look(w, c, live[c.Name]); err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
 		case isAwaited:
 			w.await(c)
 		case toMove:
@@ -571,7 +583,10 @@ func (f *fleet) Roll(step string, pick oamprovidertypes.RolloutPick, batchSize i
 		case sent && f.awaits[c.Name]:
 			w.await(c)
 		case sent:
-			w.look(c, live[c.Name], c.To)
+			if err := f.look(w, c, live[c.Name]); err != nil {
+				got, err := retried(err)
+				return result(got, of), err
+			}
 		}
 	}
 	return result(w.outcome("on "+f.ro.Status.TargetRevision), of), nil
@@ -658,6 +673,10 @@ func (f *fleet) Undo(step string, names []string, timeout time.Duration) (answer
 				c.HealthySince = nil
 				w.await(c)
 				continue
+			}
+			if err := f.runner().Forget(f.ctx, sc); err != nil {
+				got, err := retried(err)
+				return result(got, of), err
 			}
 			if err := f.move(sc, in.Step, in.From, true); err != nil {
 				got, err := retried(err)

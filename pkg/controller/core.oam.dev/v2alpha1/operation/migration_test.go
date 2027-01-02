@@ -391,3 +391,19 @@ func TestASkipOfAFailedRunIsOverWhenItIsAskedFor(t *testing.T) {
 	m.askAs(t, m.op, "ann", v2alpha1.OperationActionSkip, false)
 	require.WithinDuration(t, time.Now(), lastAttempt(m.op).EndTime.Time, time.Minute)
 }
+
+func TestWhatAPoolWaitsForHasTheTimeThePoolGivesIt(t *testing.T) {
+	op := &v2alpha1.Operation{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Hour))}}
+	op.Spec.Pool = &v2alpha1.OperationPool{Name: "web", Cluster: "web-0", When: "join"}
+	hook, err := (&Reconciler{}).hookOf(context.Background(), op)
+	require.NoError(t, err)
+	require.Nil(t, deadline(op, hook))
+	op.Spec.Pool.Timeout = &metav1.Duration{Duration: time.Minute}
+	hook, err = (&Reconciler{}).hookOf(context.Background(), op)
+	require.NoError(t, err)
+	require.Equal(t, op.CreationTimestamp.Add(time.Minute), *deadline(op, hook))
+	require.True(t, due(op, hook))
+	expire(op, hook)
+	require.Equal(t, v2alpha1.OperationPhaseCancelled, op.Status.Phase)
+	require.False(t, op.LetsGo(), "the pool still waits")
+}

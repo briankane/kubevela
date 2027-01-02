@@ -29,6 +29,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/controller/clusterrollout"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterplane"
 	"github.com/oam-dev/kubevela/pkg/oam/clusterrequires"
+	"github.com/oam-dev/kubevela/pkg/oam/poolops"
 )
 
 // change is what a member is given to be of the template as it is now.
@@ -97,7 +98,7 @@ func (r *Reconciler) needsNew(ctx context.Context, sc *v1beta1.SpokeCluster) (st
 
 // bring brings one of members to the template as it is, once all that are of it already are good, and says what that waits for.
 // One that is not ready goes first: nothing is lost by it, and the template may be what puts it right.
-func (r *Reconciler) bring(ctx context.Context, members []*member) ([]string, error) {
+func (r *Reconciler) bring(ctx context.Context, pool *v1beta1.ClusterPool, members []*member) ([]string, error) {
 	var next *member
 	var waits []string
 	for _, m := range members {
@@ -107,7 +108,15 @@ func (r *Reconciler) bring(ctx context.Context, members []*member) ([]string, er
 			}
 			continue
 		}
-		if ok, why := settled(m.spoke); !ok {
+		ok, why := settled(m.spoke)
+		if ok {
+			is, err := r.afterUpdate(ctx, pool, m)
+			if err != nil {
+				return nil, err
+			}
+			ok, why = is.Over, is.Says
+		}
+		if !ok {
 			waits = append(waits, m.name+": "+why)
 		}
 	}
@@ -124,7 +133,17 @@ func (r *Reconciler) bring(ctx context.Context, members []*member) ([]string, er
 	if len(waits) > 0 {
 		return []string{"updating to the new template: " + strings.Join(waits, "; ")}, nil
 	}
+	is, err := r.operations().BeforeUpdate(ctx, pool, next.spoke, next.inPlace.template+next.inPlace.mark)
+	if err != nil {
+		return nil, client.IgnoreNotFound(err)
+	}
+	if !is.Over {
+		next.message = "to be updated, but " + is.Says
+		return []string{"updating to the new template: " + next.name + ": " + is.Says}, nil
+	}
 	was, c := next.spoke.DeepCopy(), next.inPlace
+	delete(next.spoke.Annotations, v1beta1.AnnotationPoolMemberUpdating)
+	poolops.Updated(pool, next.spoke)
 	next.spoke.Spec = c.spec
 	metav1.SetMetaDataAnnotation(&next.spoke.ObjectMeta, v1beta1.AnnotationPoolMemberTemplate, c.template)
 	metav1.SetMetaDataAnnotation(&next.spoke.ObjectMeta, v1beta1.AnnotationPoolMemberChanged, r.clock().UTC().Format(time.RFC3339))
@@ -137,6 +156,25 @@ func (r *Reconciler) bring(ctx context.Context, members []*member) ([]string, er
 	}
 	next.outdated, next.inPlace = false, nil
 	return nil, nil
+}
+
+// afterUpdate runs what comes after m was changed in place, unless the rollout that changed it does.
+func (r *Reconciler) afterUpdate(ctx context.Context, pool *v1beta1.ClusterPool, m *member) (poolops.State, error) {
+	if m.spoke.Annotations[v1beta1.AnnotationPoolMemberUpdated] == "" {
+		return poolops.State{Over: true}, nil
+	}
+	in, err := clusterrollout.InRollout(ctx, r.APIReader, m.spoke)
+	if err != nil {
+		return poolops.State{}, err
+	}
+	if in {
+		return poolops.State{Says: "in a rollout"}, nil
+	}
+	is, err := r.operations().AfterUpdate(ctx, pool, m.spoke)
+	if !is.Over && is.Says != "" {
+		m.message = "updated, but " + is.Says
+	}
+	return is, err
 }
 
 // settled is whether sc is ready, and was looked at since it was last changed.

@@ -56,7 +56,7 @@ func NewClusterPoolCommand(c common.Args, ioStreams util.IOStreams) *cobra.Comma
 		Args:    usageArgs(cobra.NoArgs),
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(p.list(), p.show(), p.create(), p.edit(), p.scale(), p.remove())
+	cmd.AddCommand(p.list(), p.show(), p.create(), p.edit(), p.scale(), p.operation(), p.remove())
 	return cmd
 }
 
@@ -177,6 +177,7 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 		{"Adds more after", upAfter}, {"Removes one after", after}, {"Blueprint", blueprint}, {"A changed template", updates}, {"Waits to drain", drain}, {"Held by applications", held}, {"Clusters with data", data}, {"Name prefix", t.NamePrefix}, {"Labels", labelText(t.Labels)},
 		{"Placement labels", labelText(t.PlacementLabels)}, {"Message", p.Status.Message}})
 	members := ui.Table{Columns: []string{"CLUSTER", "STATUS", "VERSION", "TEMPLATE", "MESSAGE"}}
+	ran := map[string][]fleet.PoolRun{}
 	for _, m := range p.Status.Members {
 		template := "current"
 		if m.Outdated {
@@ -186,13 +187,19 @@ func (r *fleetRun) showPool(p *fleet.Pool) error {
 		if ref := t.Spec.BlueprintRef; ref != nil {
 			version = versionOf(ref.Name, m.Revision)
 		}
+		ran[m.Name] = m.Operations
 		members.Rows = append(members.Rows, []string{m.Name, string(m.Phase), version, template, m.Message})
 	}
 	sets := ui.Table{Columns: []string{"PLANE", "SETS"}}
 	for _, plane := range slices.Sorted(maps.Keys(t.Spec.Properties)) {
 		sets.Rows = append(sets.Rows, []string{plane, strings.Join(t.Spec.Properties[plane], ", ")})
 	}
-	return r.sections([]section{{"Clusters", members}, {"Sets", sets}, {"Requires", requirementRows(p.Status.Requirements)}, {"Shared infrastructure", sharedRows(t.Spec.Shared, p.Shared)}})
+	runs, failed := poolRuns(ran, true)
+	if err := r.sections([]section{{"Clusters", members}, {"Operations", poolOperationTable(p.Spec.Operations)}, {"What they came to", runs}, {"Sets", sets}, {"Requires", requirementRows(p.Status.Requirements)}, {"Shared infrastructure", sharedRows(t.Spec.Shared, p.Shared)}}); err != nil {
+		return err
+	}
+	r.sayFailed(failed)
+	return nil
 }
 
 func labelText(of map[string]string) string {
@@ -222,6 +229,8 @@ func labelsOf(flag string, pairs []string) (map[string]string, error) {
 // newPool is what the flags of `vela cluster pool create` say.
 type newPool struct {
 	file, prefix              string
+	operations                []string
+	runs                      []v1beta1.ClusterPoolOperation
 	labels, placementLabels   []string
 	size                      poolFlags
 	of                        newCluster
@@ -245,6 +254,7 @@ func (c poolCommands) create() *cobra.Command {
 	own.StringVar(&n.prefix, "name-prefix", "", "what the name of each cluster starts with; the pool's name if left out")
 	own.StringArrayVar(&n.labels, "label", nil, "a label of each cluster as key=value; may be repeated")
 	own.StringArrayVar(&n.placementLabels, "placement-label", nil, "a label that each cluster has only while applications may be placed on it, as key=value; may be repeated")
+	own.StringArrayVar(&n.operations, "operation", nil, "an Operation to run on each cluster, as when=join,template=smoke-test,service-account=ops,timeout=10m; may be repeated. Its parameters take -f")
 	file := addFileFlag(cmd, "the whole ClusterPool")
 	cmd.Flags().AddFlagSet(own)
 	return c.ready(cmd, func(ctx context.Context, r *fleetRun, args []string) error {
@@ -283,6 +293,9 @@ func (n *newPool) check(args []string, interactive bool) error {
 		return err
 	}
 	if n.templatePlacing, err = labelsOf("placement-label", n.placementLabels); err != nil {
+		return err
+	}
+	if n.runs, err = operationsOf(n.operations); err != nil {
 		return err
 	}
 	if !interactive {
@@ -344,12 +357,13 @@ func (r *fleetRun) createPool(ctx context.Context, args []string, n *newPool) er
 	for _, of := range []struct {
 		flag string
 		all  []string
-	}{{"--label", n.labels}, {"--placement-label", n.placementLabels}} {
+	}{{"--label", n.labels}, {"--placement-label", n.placementLabels}, {"--operation", n.operations}} {
 		for _, pair := range of.all {
 			again = append(again, ui.Arg{Flag: of.flag, Value: pair})
 		}
 	}
 	spec.Template = v1beta1.ClusterPoolTemplate{NamePrefix: n.prefix, Labels: n.template, PlacementLabels: n.templatePlacing, Spec: sc.Spec}
+	spec.Operations = n.runs
 	return r.makePool(ctx, metav1.ObjectMeta{Name: name}, spec, again)
 }
 
