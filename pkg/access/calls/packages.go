@@ -32,6 +32,7 @@ const (
 	sourceSet       = 1
 	tenantPolicySet = 5
 	workflowSet     = 6
+	compositionSet  = 7
 )
 
 // builtinSets are the packages each of vela-core's compilers carries.
@@ -39,6 +40,7 @@ func builtinSets() [][]cuexruntime.Package {
 	return [][]cuexruntime.Package{
 		velacuex.WorkloadPackages(), velacuex.SourcePackages(), velacuex.ConditionPackages(), velacuex.DefaultPackages(),
 		velacuex.PlatformPolicyPackages(), velacuex.TenantPolicyPackages(), providers.WorkflowPackages(),
+		velacuex.CompositionPackages(),
 	}
 }
 

@@ -21,7 +21,6 @@ limitations under the License.
 package openapi
 
 import (
-	v1alpha1 "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 	version "k8s.io/apimachinery/pkg/version"
@@ -31,105 +30,114 @@ import (
 
 func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenAPIDefinition {
 	return map[string]common.OpenAPIDefinition{
-		v1alpha1.ApplicationResourceTracker{}.OpenAPIModelName():     schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTracker(ref),
-		v1alpha1.ApplicationResourceTrackerList{}.OpenAPIModelName(): schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerList(ref),
-		v1alpha1.ApplicationResourceTrackerSpec{}.OpenAPIModelName(): schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref),
-		v1alpha1.Config{}.OpenAPIModelName():                         schema_pkg_apiserver_apis_v1alpha1_Config(ref),
-		v1alpha1.ConfigSpec{}.OpenAPIModelName():                     schema_pkg_apiserver_apis_v1alpha1_ConfigSpec(ref),
-		v1alpha1.ConfigTemplate{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_ConfigTemplate(ref),
-		v1alpha1.ConfigTemplateList{}.OpenAPIModelName():             schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateList(ref),
-		v1alpha1.ConfigTemplateSpec{}.OpenAPIModelName():             schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateSpec(ref),
-		v1alpha1.Definition{}.OpenAPIModelName():                     schema_pkg_apiserver_apis_v1alpha1_Definition(ref),
-		v1alpha1.DefinitionList{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_DefinitionList(ref),
-		v1alpha1.DefinitionSpec{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref),
-		v1alpha1.Destination{}.OpenAPIModelName():                    schema_pkg_apiserver_apis_v1alpha1_Destination(ref),
-		v1alpha1.DestinationList{}.OpenAPIModelName():                schema_pkg_apiserver_apis_v1alpha1_DestinationList(ref),
-		v1alpha1.DestinationSpec{}.OpenAPIModelName():                schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref),
-		v1alpha1.Function{}.OpenAPIModelName():                       schema_pkg_apiserver_apis_v1alpha1_Function(ref),
-		v1alpha1.GrantLists{}.OpenAPIModelName():                     schema_pkg_apiserver_apis_v1alpha1_GrantLists(ref),
-		v1alpha1.GrantOption{}.OpenAPIModelName():                    schema_pkg_apiserver_apis_v1alpha1_GrantOption(ref),
-		v1alpha1.GrantOptions{}.OpenAPIModelName():                   schema_pkg_apiserver_apis_v1alpha1_GrantOptions(ref),
-		v1alpha1.GrantOptionsSpec{}.OpenAPIModelName():               schema_pkg_apiserver_apis_v1alpha1_GrantOptionsSpec(ref),
-		v1alpha1.GrantOptionsStatus{}.OpenAPIModelName():             schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref),
-		v1alpha1.Membership{}.OpenAPIModelName():                     schema_pkg_apiserver_apis_v1alpha1_Membership(ref),
-		v1alpha1.MembershipStatus{}.OpenAPIModelName():               schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref),
-		v1alpha1.Package{}.OpenAPIModelName():                        schema_pkg_apiserver_apis_v1alpha1_Package(ref),
-		v1alpha1.PackageList{}.OpenAPIModelName():                    schema_pkg_apiserver_apis_v1alpha1_PackageList(ref),
-		v1alpha1.PackageSpec{}.OpenAPIModelName():                    schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref),
-		v1alpha1.ProjectMembership{}.OpenAPIModelName():              schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref),
-		v1alpha1.Render{}.OpenAPIModelName():                         schema_pkg_apiserver_apis_v1alpha1_Render(ref),
-		v1alpha1.RenderStatus{}.OpenAPIModelName():                   schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
-		v1alpha1.RenderedObject{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_RenderedObject(ref),
-		v1alpha1.Revision{}.OpenAPIModelName():                       schema_pkg_apiserver_apis_v1alpha1_Revision(ref),
-		v1alpha1.RevisionList{}.OpenAPIModelName():                   schema_pkg_apiserver_apis_v1alpha1_RevisionList(ref),
-		v1alpha1.RevisionSpec{}.OpenAPIModelName():                   schema_pkg_apiserver_apis_v1alpha1_RevisionSpec(ref),
-		v1alpha1.RevisionStatus{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_RevisionStatus(ref),
-		v1alpha1.RoleNeed{}.OpenAPIModelName():                       schema_pkg_apiserver_apis_v1alpha1_RoleNeed(ref),
-		v1alpha1.RoleOption{}.OpenAPIModelName():                     schema_pkg_apiserver_apis_v1alpha1_RoleOption(ref),
-		v1alpha1.RoleOptions{}.OpenAPIModelName():                    schema_pkg_apiserver_apis_v1alpha1_RoleOptions(ref),
-		v1alpha1.RoleOptionsSpec{}.OpenAPIModelName():                schema_pkg_apiserver_apis_v1alpha1_RoleOptionsSpec(ref),
-		v1alpha1.RoleOptionsStatus{}.OpenAPIModelName():              schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref),
-		v1alpha1.TenantConnection{}.OpenAPIModelName():               schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref),
-		v1alpha1.TenantConnectionRule{}.OpenAPIModelName():           schema_pkg_apiserver_apis_v1alpha1_TenantConnectionRule(ref),
-		v1alpha1.TenantMembership{}.OpenAPIModelName():               schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref),
-		v1alpha1.TenantOperator{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref),
-		v1alpha1.TrackedResource{}.OpenAPIModelName():                schema_pkg_apiserver_apis_v1alpha1_TrackedResource(ref),
-		v1alpha1.UsedDefinition{}.OpenAPIModelName():                 schema_pkg_apiserver_apis_v1alpha1_UsedDefinition(ref),
-		v1alpha1.Workload{}.OpenAPIModelName():                       schema_pkg_apiserver_apis_v1alpha1_Workload(ref),
-		v1.APIGroup{}.OpenAPIModelName():                             schema_pkg_apis_meta_v1_APIGroup(ref),
-		v1.APIGroupList{}.OpenAPIModelName():                         schema_pkg_apis_meta_v1_APIGroupList(ref),
-		v1.APIResource{}.OpenAPIModelName():                          schema_pkg_apis_meta_v1_APIResource(ref),
-		v1.APIResourceList{}.OpenAPIModelName():                      schema_pkg_apis_meta_v1_APIResourceList(ref),
-		v1.APIVersions{}.OpenAPIModelName():                          schema_pkg_apis_meta_v1_APIVersions(ref),
-		v1.ApplyOptions{}.OpenAPIModelName():                         schema_pkg_apis_meta_v1_ApplyOptions(ref),
-		v1.Condition{}.OpenAPIModelName():                            schema_pkg_apis_meta_v1_Condition(ref),
-		v1.CreateOptions{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_CreateOptions(ref),
-		v1.DeleteOptions{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_DeleteOptions(ref),
-		v1.Duration{}.OpenAPIModelName():                             schema_pkg_apis_meta_v1_Duration(ref),
-		v1.FieldSelectorRequirement{}.OpenAPIModelName():             schema_pkg_apis_meta_v1_FieldSelectorRequirement(ref),
-		v1.FieldsV1{}.OpenAPIModelName():                             schema_pkg_apis_meta_v1_FieldsV1(ref),
-		v1.GetOptions{}.OpenAPIModelName():                           schema_pkg_apis_meta_v1_GetOptions(ref),
-		v1.GroupKind{}.OpenAPIModelName():                            schema_pkg_apis_meta_v1_GroupKind(ref),
-		v1.GroupResource{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_GroupResource(ref),
-		v1.GroupVersion{}.OpenAPIModelName():                         schema_pkg_apis_meta_v1_GroupVersion(ref),
-		v1.GroupVersionForDiscovery{}.OpenAPIModelName():             schema_pkg_apis_meta_v1_GroupVersionForDiscovery(ref),
-		v1.GroupVersionKind{}.OpenAPIModelName():                     schema_pkg_apis_meta_v1_GroupVersionKind(ref),
-		v1.GroupVersionResource{}.OpenAPIModelName():                 schema_pkg_apis_meta_v1_GroupVersionResource(ref),
-		v1.InternalEvent{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_InternalEvent(ref),
-		v1.LabelSelector{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_LabelSelector(ref),
-		v1.LabelSelectorRequirement{}.OpenAPIModelName():             schema_pkg_apis_meta_v1_LabelSelectorRequirement(ref),
-		v1.List{}.OpenAPIModelName():                                 schema_pkg_apis_meta_v1_List(ref),
-		v1.ListMeta{}.OpenAPIModelName():                             schema_pkg_apis_meta_v1_ListMeta(ref),
-		v1.ListOptions{}.OpenAPIModelName():                          schema_pkg_apis_meta_v1_ListOptions(ref),
-		v1.ManagedFieldsEntry{}.OpenAPIModelName():                   schema_pkg_apis_meta_v1_ManagedFieldsEntry(ref),
-		v1.MicroTime{}.OpenAPIModelName():                            schema_pkg_apis_meta_v1_MicroTime(ref),
-		v1.ObjectMeta{}.OpenAPIModelName():                           schema_pkg_apis_meta_v1_ObjectMeta(ref),
-		v1.OwnerReference{}.OpenAPIModelName():                       schema_pkg_apis_meta_v1_OwnerReference(ref),
-		v1.PartialObjectMetadata{}.OpenAPIModelName():                schema_pkg_apis_meta_v1_PartialObjectMetadata(ref),
-		v1.PartialObjectMetadataList{}.OpenAPIModelName():            schema_pkg_apis_meta_v1_PartialObjectMetadataList(ref),
-		v1.Patch{}.OpenAPIModelName():                                schema_pkg_apis_meta_v1_Patch(ref),
-		v1.PatchOptions{}.OpenAPIModelName():                         schema_pkg_apis_meta_v1_PatchOptions(ref),
-		v1.Preconditions{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_Preconditions(ref),
-		v1.RootPaths{}.OpenAPIModelName():                            schema_pkg_apis_meta_v1_RootPaths(ref),
-		v1.ServerAddressByClientCIDR{}.OpenAPIModelName():            schema_pkg_apis_meta_v1_ServerAddressByClientCIDR(ref),
-		v1.ShardInfo{}.OpenAPIModelName():                            schema_pkg_apis_meta_v1_ShardInfo(ref),
-		v1.Status{}.OpenAPIModelName():                               schema_pkg_apis_meta_v1_Status(ref),
-		v1.StatusCause{}.OpenAPIModelName():                          schema_pkg_apis_meta_v1_StatusCause(ref),
-		v1.StatusDetails{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_StatusDetails(ref),
-		v1.Table{}.OpenAPIModelName():                                schema_pkg_apis_meta_v1_Table(ref),
-		v1.TableColumnDefinition{}.OpenAPIModelName():                schema_pkg_apis_meta_v1_TableColumnDefinition(ref),
-		v1.TableOptions{}.OpenAPIModelName():                         schema_pkg_apis_meta_v1_TableOptions(ref),
-		v1.TableRow{}.OpenAPIModelName():                             schema_pkg_apis_meta_v1_TableRow(ref),
-		v1.TableRowCondition{}.OpenAPIModelName():                    schema_pkg_apis_meta_v1_TableRowCondition(ref),
-		v1.Time{}.OpenAPIModelName():                                 schema_pkg_apis_meta_v1_Time(ref),
-		v1.Timestamp{}.OpenAPIModelName():                            schema_pkg_apis_meta_v1_Timestamp(ref),
-		v1.TypeMeta{}.OpenAPIModelName():                             schema_pkg_apis_meta_v1_TypeMeta(ref),
-		v1.UpdateOptions{}.OpenAPIModelName():                        schema_pkg_apis_meta_v1_UpdateOptions(ref),
-		v1.WatchEvent{}.OpenAPIModelName():                           schema_pkg_apis_meta_v1_WatchEvent(ref),
-		runtime.RawExtension{}.OpenAPIModelName():                    schema_k8sio_apimachinery_pkg_runtime_RawExtension(ref),
-		runtime.TypeMeta{}.OpenAPIModelName():                        schema_k8sio_apimachinery_pkg_runtime_TypeMeta(ref),
-		runtime.Unknown{}.OpenAPIModelName():                         schema_k8sio_apimachinery_pkg_runtime_Unknown(ref),
-		version.Info{}.OpenAPIModelName():                            schema_k8sio_apimachinery_pkg_version_Info(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTracker":     schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTracker(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerList": schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerList(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerSpec": schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.CompositionPlan":                schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Config":                         schema_pkg_apiserver_apis_v1alpha1_Config(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec":                     schema_pkg_apiserver_apis_v1alpha1_ConfigSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplate":                 schema_pkg_apiserver_apis_v1alpha1_ConfigTemplate(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplateList":             schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateList(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplateSpec":             schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Definition":                     schema_pkg_apiserver_apis_v1alpha1_Definition(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DefinitionList":                 schema_pkg_apiserver_apis_v1alpha1_DefinitionList(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DefinitionSpec":                 schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Destination":                    schema_pkg_apiserver_apis_v1alpha1_Destination(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationList":                schema_pkg_apiserver_apis_v1alpha1_DestinationList(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationSpec":                schema_pkg_apiserver_apis_v1alpha1_DestinationSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Function":                       schema_pkg_apiserver_apis_v1alpha1_Function(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists":                     schema_pkg_apiserver_apis_v1alpha1_GrantLists(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOption":                    schema_pkg_apiserver_apis_v1alpha1_GrantOption(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptions":                   schema_pkg_apiserver_apis_v1alpha1_GrantOptions(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsSpec":               schema_pkg_apiserver_apis_v1alpha1_GrantOptionsSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsStatus":             schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Membership":                     schema_pkg_apiserver_apis_v1alpha1_Membership(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus":               schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package":                        schema_pkg_apiserver_apis_v1alpha1_Package(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageList":                    schema_pkg_apiserver_apis_v1alpha1_PackageList(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec":                    schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall":                    schema_pkg_apiserver_apis_v1alpha1_PlannedCall(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange":                  schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership":              schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Render":                         schema_pkg_apiserver_apis_v1alpha1_Render(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus":                   schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject":                 schema_pkg_apiserver_apis_v1alpha1_RenderedObject(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Revision":                       schema_pkg_apiserver_apis_v1alpha1_Revision(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionList":                   schema_pkg_apiserver_apis_v1alpha1_RevisionList(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionSpec":                   schema_pkg_apiserver_apis_v1alpha1_RevisionSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionStatus":                 schema_pkg_apiserver_apis_v1alpha1_RevisionStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleNeed":                       schema_pkg_apiserver_apis_v1alpha1_RoleNeed(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOption":                     schema_pkg_apiserver_apis_v1alpha1_RoleOption(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptions":                    schema_pkg_apiserver_apis_v1alpha1_RoleOptions(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsSpec":                schema_pkg_apiserver_apis_v1alpha1_RoleOptionsSpec(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsStatus":              schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection":               schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule":           schema_pkg_apiserver_apis_v1alpha1_TenantConnectionRule(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership":               schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator":                 schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedChild":                   schema_pkg_apiserver_apis_v1alpha1_TrackedChild(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedDriftHold":               schema_pkg_apiserver_apis_v1alpha1_TrackedDriftHold(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObject":                  schema_pkg_apiserver_apis_v1alpha1_TrackedObject(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObservation":             schema_pkg_apiserver_apis_v1alpha1_TrackedObservation(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart":                    schema_pkg_apiserver_apis_v1alpha1_TrackedPart(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedRecord":                  schema_pkg_apiserver_apis_v1alpha1_TrackedRecord(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource":                schema_pkg_apiserver_apis_v1alpha1_TrackedResource(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition":                 schema_pkg_apiserver_apis_v1alpha1_UsedDefinition(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload":                       schema_pkg_apiserver_apis_v1alpha1_Workload(ref),
+		v1.APIGroup{}.OpenAPIModelName():                                                         schema_pkg_apis_meta_v1_APIGroup(ref),
+		v1.APIGroupList{}.OpenAPIModelName():                                                     schema_pkg_apis_meta_v1_APIGroupList(ref),
+		v1.APIResource{}.OpenAPIModelName():                                                      schema_pkg_apis_meta_v1_APIResource(ref),
+		v1.APIResourceList{}.OpenAPIModelName():                                                  schema_pkg_apis_meta_v1_APIResourceList(ref),
+		v1.APIVersions{}.OpenAPIModelName():                                                      schema_pkg_apis_meta_v1_APIVersions(ref),
+		v1.ApplyOptions{}.OpenAPIModelName():                                                     schema_pkg_apis_meta_v1_ApplyOptions(ref),
+		v1.Condition{}.OpenAPIModelName():                                                        schema_pkg_apis_meta_v1_Condition(ref),
+		v1.CreateOptions{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_CreateOptions(ref),
+		v1.DeleteOptions{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_DeleteOptions(ref),
+		v1.Duration{}.OpenAPIModelName():                                                         schema_pkg_apis_meta_v1_Duration(ref),
+		v1.FieldSelectorRequirement{}.OpenAPIModelName():                                         schema_pkg_apis_meta_v1_FieldSelectorRequirement(ref),
+		v1.FieldsV1{}.OpenAPIModelName():                                                         schema_pkg_apis_meta_v1_FieldsV1(ref),
+		v1.GetOptions{}.OpenAPIModelName():                                                       schema_pkg_apis_meta_v1_GetOptions(ref),
+		v1.GroupKind{}.OpenAPIModelName():                                                        schema_pkg_apis_meta_v1_GroupKind(ref),
+		v1.GroupResource{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_GroupResource(ref),
+		v1.GroupVersion{}.OpenAPIModelName():                                                     schema_pkg_apis_meta_v1_GroupVersion(ref),
+		v1.GroupVersionForDiscovery{}.OpenAPIModelName():                                         schema_pkg_apis_meta_v1_GroupVersionForDiscovery(ref),
+		v1.GroupVersionKind{}.OpenAPIModelName():                                                 schema_pkg_apis_meta_v1_GroupVersionKind(ref),
+		v1.GroupVersionResource{}.OpenAPIModelName():                                             schema_pkg_apis_meta_v1_GroupVersionResource(ref),
+		v1.InternalEvent{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_InternalEvent(ref),
+		v1.LabelSelector{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_LabelSelector(ref),
+		v1.LabelSelectorRequirement{}.OpenAPIModelName():                                         schema_pkg_apis_meta_v1_LabelSelectorRequirement(ref),
+		v1.List{}.OpenAPIModelName():                                                             schema_pkg_apis_meta_v1_List(ref),
+		v1.ListMeta{}.OpenAPIModelName():                                                         schema_pkg_apis_meta_v1_ListMeta(ref),
+		v1.ListOptions{}.OpenAPIModelName():                                                      schema_pkg_apis_meta_v1_ListOptions(ref),
+		v1.ManagedFieldsEntry{}.OpenAPIModelName():                                               schema_pkg_apis_meta_v1_ManagedFieldsEntry(ref),
+		v1.MicroTime{}.OpenAPIModelName():                                                        schema_pkg_apis_meta_v1_MicroTime(ref),
+		v1.ObjectMeta{}.OpenAPIModelName():                                                       schema_pkg_apis_meta_v1_ObjectMeta(ref),
+		v1.OwnerReference{}.OpenAPIModelName():                                                   schema_pkg_apis_meta_v1_OwnerReference(ref),
+		v1.PartialObjectMetadata{}.OpenAPIModelName():                                            schema_pkg_apis_meta_v1_PartialObjectMetadata(ref),
+		v1.PartialObjectMetadataList{}.OpenAPIModelName():                                        schema_pkg_apis_meta_v1_PartialObjectMetadataList(ref),
+		v1.Patch{}.OpenAPIModelName():                                                            schema_pkg_apis_meta_v1_Patch(ref),
+		v1.PatchOptions{}.OpenAPIModelName():                                                     schema_pkg_apis_meta_v1_PatchOptions(ref),
+		v1.Preconditions{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_Preconditions(ref),
+		v1.RootPaths{}.OpenAPIModelName():                                                        schema_pkg_apis_meta_v1_RootPaths(ref),
+		v1.ServerAddressByClientCIDR{}.OpenAPIModelName():                                        schema_pkg_apis_meta_v1_ServerAddressByClientCIDR(ref),
+		v1.ShardInfo{}.OpenAPIModelName():                                                        schema_pkg_apis_meta_v1_ShardInfo(ref),
+		v1.Status{}.OpenAPIModelName():                                                           schema_pkg_apis_meta_v1_Status(ref),
+		v1.StatusCause{}.OpenAPIModelName():                                                      schema_pkg_apis_meta_v1_StatusCause(ref),
+		v1.StatusDetails{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_StatusDetails(ref),
+		v1.Table{}.OpenAPIModelName():                                                            schema_pkg_apis_meta_v1_Table(ref),
+		v1.TableColumnDefinition{}.OpenAPIModelName():                                            schema_pkg_apis_meta_v1_TableColumnDefinition(ref),
+		v1.TableOptions{}.OpenAPIModelName():                                                     schema_pkg_apis_meta_v1_TableOptions(ref),
+		v1.TableRow{}.OpenAPIModelName():                                                         schema_pkg_apis_meta_v1_TableRow(ref),
+		v1.TableRowCondition{}.OpenAPIModelName():                                                schema_pkg_apis_meta_v1_TableRowCondition(ref),
+		v1.Time{}.OpenAPIModelName():                                                             schema_pkg_apis_meta_v1_Time(ref),
+		v1.Timestamp{}.OpenAPIModelName():                                                        schema_pkg_apis_meta_v1_Timestamp(ref),
+		v1.TypeMeta{}.OpenAPIModelName():                                                         schema_pkg_apis_meta_v1_TypeMeta(ref),
+		v1.UpdateOptions{}.OpenAPIModelName():                                                    schema_pkg_apis_meta_v1_UpdateOptions(ref),
+		v1.WatchEvent{}.OpenAPIModelName():                                                       schema_pkg_apis_meta_v1_WatchEvent(ref),
+		runtime.RawExtension{}.OpenAPIModelName():                                                schema_k8sio_apimachinery_pkg_runtime_RawExtension(ref),
+		runtime.TypeMeta{}.OpenAPIModelName():                                                    schema_k8sio_apimachinery_pkg_runtime_TypeMeta(ref),
+		runtime.Unknown{}.OpenAPIModelName():                                                     schema_k8sio_apimachinery_pkg_runtime_Unknown(ref),
+		version.Info{}.OpenAPIModelName():                                                        schema_k8sio_apimachinery_pkg_version_Info(ref),
 	}
 }
 
@@ -163,7 +171,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTracker(ref common.Re
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.ApplicationResourceTrackerSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerSpec"),
 						},
 					},
 				},
@@ -171,7 +179,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTracker(ref common.Re
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ApplicationResourceTrackerSpec{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTrackerSpec", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -208,7 +216,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerList(ref commo
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.ApplicationResourceTracker{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTracker"),
 									},
 								},
 							},
@@ -219,7 +227,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerList(ref commo
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ApplicationResourceTracker{}.OpenAPIModelName(), v1.ListMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ApplicationResourceTracker", v1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -250,7 +258,20 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref commo
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.TrackedResource{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource"),
+									},
+								},
+							},
+						},
+					},
+					"compositions": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Compositions are the parts of its compositions, without what they were given, passed on or keep.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart"),
 									},
 								},
 							},
@@ -261,7 +282,74 @@ func schema_pkg_apiserver_apis_v1alpha1_ApplicationResourceTrackerSpec(ref commo
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.TrackedResource{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedPart", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedResource"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "CompositionPlan is what a composition would do at a cluster, or, with no component, what removing those the Application no longer has would. Only its reads were sent.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"component": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"changes": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange"),
+									},
+								},
+							},
+						},
+					},
+					"waiting": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Waiting names the parts the plan could not see past, and why.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"errors": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Errors names the parts that failed, and why, which applying would not answer.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange"},
 	}
 }
 
@@ -295,7 +383,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Config(ref common.ReferenceCallback) com
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.ConfigSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec"),
 						},
 					},
 				},
@@ -303,7 +391,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Config(ref common.ReferenceCallback) com
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ConfigSpec{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigSpec", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -378,7 +466,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ConfigTemplate(ref common.ReferenceCallb
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.ConfigTemplateSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplateSpec"),
 						},
 					},
 				},
@@ -386,7 +474,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ConfigTemplate(ref common.ReferenceCallb
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ConfigTemplateSpec{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplateSpec", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -423,7 +511,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateList(ref common.ReferenceC
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.ConfigTemplate{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplate"),
 									},
 								},
 							},
@@ -434,7 +522,7 @@ func schema_pkg_apiserver_apis_v1alpha1_ConfigTemplateList(ref common.ReferenceC
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ConfigTemplate{}.OpenAPIModelName(), v1.ListMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ConfigTemplate", v1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -545,7 +633,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Definition(ref common.ReferenceCallback)
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.DefinitionSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DefinitionSpec"),
 						},
 					},
 				},
@@ -553,7 +641,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Definition(ref common.ReferenceCallback)
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.DefinitionSpec{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DefinitionSpec", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -590,7 +678,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionList(ref common.ReferenceCallb
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.Definition{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Definition"),
 									},
 								},
 							},
@@ -601,7 +689,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionList(ref common.ReferenceCallb
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.Definition{}.OpenAPIModelName(), v1.ListMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Definition", v1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -683,7 +771,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref common.ReferenceCallb
 					"workload": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Workload is what a component runs.",
-							Ref:         ref(v1alpha1.Workload{}.OpenAPIModelName()),
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload"),
 						},
 					},
 					"appliesTo": {
@@ -718,7 +806,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DefinitionSpec(ref common.ReferenceCallb
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.Workload{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Workload", runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 
@@ -752,7 +840,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Destination(ref common.ReferenceCallback
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.DestinationSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationSpec"),
 						},
 					},
 				},
@@ -760,7 +848,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Destination(ref common.ReferenceCallback
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.DestinationSpec{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.DestinationSpec", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -797,7 +885,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DestinationList(ref common.ReferenceCall
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.Destination{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Destination"),
 									},
 								},
 							},
@@ -808,7 +896,7 @@ func schema_pkg_apiserver_apis_v1alpha1_DestinationList(ref common.ReferenceCall
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.Destination{}.OpenAPIModelName(), v1.ListMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Destination", v1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1058,20 +1146,20 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantOptions(ref common.ReferenceCallbac
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.GrantOptionsSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsSpec"),
 						},
 					},
 					"status": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.GrantOptionsStatus{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsStatus"),
 						},
 					},
 				},
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.GrantOptionsSpec{}.OpenAPIModelName(), v1alpha1.GrantOptionsStatus{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsSpec", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOptionsStatus", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1134,7 +1222,7 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref common.ReferenceC
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.GrantOption{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOption"),
 									},
 								},
 							},
@@ -1151,13 +1239,13 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref common.ReferenceC
 						SchemaProps: spec.SchemaProps{
 							Description: "Now is what is written, and Next what to write for the change asked.",
 							Default:     map[string]interface{}{},
-							Ref:         ref(v1alpha1.GrantLists{}.OpenAPIModelName()),
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists"),
 						},
 					},
 					"next": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.GrantLists{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists"),
 						},
 					},
 				},
@@ -1165,7 +1253,7 @@ func schema_pkg_apiserver_apis_v1alpha1_GrantOptionsStatus(ref common.ReferenceC
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.GrantLists{}.OpenAPIModelName(), v1alpha1.GrantOption{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantLists", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.GrantOption"},
 	}
 }
 
@@ -1199,14 +1287,14 @@ func schema_pkg_apiserver_apis_v1alpha1_Membership(ref common.ReferenceCallback)
 					"status": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.MembershipStatus{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus"),
 						},
 					},
 				},
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.MembershipStatus{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.MembershipStatus", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1223,7 +1311,7 @@ func schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref common.ReferenceCal
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.TenantMembership{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership"),
 									},
 								},
 							},
@@ -1235,7 +1323,7 @@ func schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref common.ReferenceCal
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.ProjectMembership{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership"),
 									},
 								},
 							},
@@ -1245,7 +1333,7 @@ func schema_pkg_apiserver_apis_v1alpha1_MembershipStatus(ref common.ReferenceCal
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.ProjectMembership{}.OpenAPIModelName(), v1alpha1.TenantMembership{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantMembership"},
 	}
 }
 
@@ -1279,7 +1367,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Package(ref common.ReferenceCallback) co
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.PackageSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec"),
 						},
 					},
 				},
@@ -1287,7 +1375,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Package(ref common.ReferenceCallback) co
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.PackageSpec{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PackageSpec", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1324,7 +1412,7 @@ func schema_pkg_apiserver_apis_v1alpha1_PackageList(ref common.ReferenceCallback
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.Package{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package"),
 									},
 								},
 							},
@@ -1335,7 +1423,7 @@ func schema_pkg_apiserver_apis_v1alpha1_PackageList(ref common.ReferenceCallback
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.Package{}.OpenAPIModelName(), v1.ListMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Package", v1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1359,7 +1447,7 @@ func schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref common.ReferenceCallback
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.Function{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Function"),
 									},
 								},
 							},
@@ -1370,7 +1458,105 @@ func schema_pkg_apiserver_apis_v1alpha1_PackageSpec(ref common.ReferenceCallback
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.Function{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Function"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_PlannedCall(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PlannedCall is a call a part would make, without what it would send.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"method": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"url": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"method", "url"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PlannedChange is what one part would do.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"action": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Action is create, update, delete or forget.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"fields": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Fields name the parameters an update changes.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"calls": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall"),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"path", "type", "action"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall"},
 	}
 }
 
@@ -1524,7 +1710,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Render(ref common.ReferenceCallback) com
 					"status": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.RenderStatus{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus"),
 						},
 					},
 				},
@@ -1532,7 +1718,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Render(ref common.ReferenceCallback) com
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.RenderStatus{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus", v1.ObjectMeta{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 
@@ -1549,7 +1735,20 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref common.ReferenceCallbac
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.RenderedObject{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject"),
+									},
+								},
+							},
+						},
+					},
+					"compositions": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Compositions are what each composition would do at each cluster, one with no changes included.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.CompositionPlan"),
 									},
 								},
 							},
@@ -1557,7 +1756,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref common.ReferenceCallbac
 					},
 					"warnings": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Warnings are what --access-mode=enforce would refuse, under audit, and any topology whose clusters are not found.",
+							Description: "Warnings are what --access-mode=enforce would refuse, under audit.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -1573,7 +1772,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref common.ReferenceCallbac
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.RenderedObject{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.CompositionPlan", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderedObject"},
 	}
 }
 
@@ -1588,27 +1787,6 @@ func schema_pkg_apiserver_apis_v1alpha1_RenderedObject(ref common.ReferenceCallb
 						SchemaProps: spec.SchemaProps{
 							Type:   []string{"string"},
 							Format: "",
-						},
-					},
-					"topology": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Topology is the topology policy it was rendered for, with the overrides of the deploy step that names it.",
-							Type:        []string{"string"},
-							Format:      "",
-						},
-					},
-					"destinations": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Destinations are where a deploy step puts it, each <cluster>/<namespace>. Left out where no deploy step does.",
-							Type:        []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Type:   []string{"string"},
-										Format: "",
-									},
-								},
-							},
 						},
 					},
 					"from": {
@@ -1663,13 +1841,13 @@ func schema_pkg_apiserver_apis_v1alpha1_Revision(ref common.ReferenceCallback) c
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.RevisionSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionSpec"),
 						},
 					},
 					"status": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.RevisionStatus{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionStatus"),
 						},
 					},
 				},
@@ -1677,7 +1855,7 @@ func schema_pkg_apiserver_apis_v1alpha1_Revision(ref common.ReferenceCallback) c
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.RevisionSpec{}.OpenAPIModelName(), v1alpha1.RevisionStatus{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionSpec", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RevisionStatus", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1714,7 +1892,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RevisionList(ref common.ReferenceCallbac
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.Revision{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Revision"),
 									},
 								},
 							},
@@ -1725,7 +1903,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RevisionList(ref common.ReferenceCallbac
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.Revision{}.OpenAPIModelName(), v1.ListMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Revision", v1.ListMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1776,7 +1954,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RevisionSpec(ref common.ReferenceCallbac
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.UsedDefinition{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition"),
 									},
 								},
 							},
@@ -1787,7 +1965,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RevisionSpec(ref common.ReferenceCallbac
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.UsedDefinition{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.UsedDefinition", runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 
@@ -1948,13 +2126,13 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptions(ref common.ReferenceCallback
 					"spec": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.RoleOptionsSpec{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsSpec"),
 						},
 					},
 					"status": {
 						SchemaProps: spec.SchemaProps{
 							Default: map[string]interface{}{},
-							Ref:     ref(v1alpha1.RoleOptionsStatus{}.OpenAPIModelName()),
+							Ref:     ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsStatus"),
 						},
 					},
 				},
@@ -1962,7 +2140,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptions(ref common.ReferenceCallback
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.RoleOptionsSpec{}.OpenAPIModelName(), v1alpha1.RoleOptionsStatus{}.OpenAPIModelName(), v1.ObjectMeta{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsSpec", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOptionsStatus", v1.ObjectMeta{}.OpenAPIModelName()},
 	}
 }
 
@@ -1979,7 +2157,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptionsSpec(ref common.ReferenceCall
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.RoleNeed{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleNeed"),
 									},
 								},
 							},
@@ -1990,7 +2168,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptionsSpec(ref common.ReferenceCall
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.RoleNeed{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleNeed"},
 	}
 }
 
@@ -2007,7 +2185,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref common.ReferenceCa
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.RoleOption{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOption"),
 									},
 								},
 							},
@@ -2017,7 +2195,7 @@ func schema_pkg_apiserver_apis_v1alpha1_RoleOptionsStatus(ref common.ReferenceCa
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.RoleOption{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RoleOption"},
 	}
 }
 
@@ -2065,7 +2243,7 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref common.ReferenceCal
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.TenantConnectionRule{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule"),
 									},
 								},
 							},
@@ -2075,7 +2253,7 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantConnection(ref common.ReferenceCal
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.TenantConnectionRule{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnectionRule"},
 	}
 }
 
@@ -2205,7 +2383,7 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCal
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.TenantConnection{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection"),
 									},
 								},
 							},
@@ -2218,7 +2396,7 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCal
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
 									SchemaProps: spec.SchemaProps{
-										Ref: ref(v1alpha1.TenantOperator{}.OpenAPIModelName()),
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator"),
 									},
 								},
 							},
@@ -2229,7 +2407,7 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantMembership(ref common.ReferenceCal
 			},
 		},
 		Dependencies: []string{
-			v1alpha1.TenantConnection{}.OpenAPIModelName(), v1alpha1.TenantOperator{}.OpenAPIModelName()},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantConnection", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TenantOperator"},
 	}
 }
 
@@ -2277,6 +2455,308 @@ func schema_pkg_apiserver_apis_v1alpha1_TenantOperator(ref common.ReferenceCallb
 				Required: []string{"role"},
 			},
 		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedChild(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedChild is an inner part a composition asked for.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+				},
+				Required: []string{"name", "type"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedDriftHold(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedDriftHold is why a part's drift is no longer corrected.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"fields": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"since": {
+						SchemaProps: spec.SchemaProps{
+							Ref: ref(v1.Time{}.OpenAPIModelName()),
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			v1.Time{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedObject(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedObject is an object a part applied.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"namespace": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedObservation(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedObservation is what was last read of a part's object.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"observedAt": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"exists": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"drift": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Drift names the fields found changed.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedPart(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedPart is one part of a composition, in a ResourceTracker's shape. A value it was given, passed on or keeps can be a credential, so none is here.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Path is the component's name, then each inner part's, joined by \"/\".",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"namespace": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Type is the ComponentDefinition it is made from.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"settled": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"healthy": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"failed": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"boolean"},
+							Format: "",
+						},
+					},
+					"message": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"records": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Records are the objects outside the cluster it made or adopted.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedRecord"),
+									},
+								},
+							},
+						},
+					},
+					"observed": {
+						SchemaProps: spec.SchemaProps{
+							Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObservation"),
+						},
+					},
+					"children": {
+						SchemaProps: spec.SchemaProps{
+							Type: []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedChild"),
+									},
+								},
+							},
+						},
+					},
+					"objects": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Objects are what it applied to a cluster.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObject"),
+									},
+								},
+							},
+						},
+					},
+					"driftHold": {
+						SchemaProps: spec.SchemaProps{
+							Description: "DriftHold is there while its drift is reported and no longer corrected.",
+							Ref:         ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedDriftHold"),
+						},
+					},
+					"orphan": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Orphan is whether what it made stays when it goes.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"path", "type"},
+			},
+		},
+		Dependencies: []string{
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedChild", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedDriftHold", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObject", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedObservation", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.TrackedRecord"},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_TrackedRecord(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "TrackedRecord is one object outside the cluster.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"id": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ID is what names it there, and At where it is read from.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
+					"at": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+				},
+				Required: []string{"kind"},
+			},
+		},
+		Dependencies: []string{
+			runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 

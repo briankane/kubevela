@@ -189,10 +189,16 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			}
 		}
 
+		// The type picks the packages the template is rendered with.
+		validateCtx := ctx
+		if old != nil && old.Spec.Type == obj.Spec.Type {
+			validateCtx = webhookutils.WithStoredTemplate(ctx, old.Spec.Schematic, obj.Spec.Schematic, &warnings)
+		}
+
 		// A composition is judged against its type; a definition of no type
 		// with #apply, #read or #delete is refused.
 		if !specUnchanged {
-			if err := webhookutils.ValidateComposition(ctx, obj); err != nil {
+			if err := webhookutils.ValidateComposition(validateCtx, obj); err != nil {
 				logger.WithStep("validate-composition").WithError(err).Error(err, "ComponentDefinition refused as a composition")
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
 			}
@@ -217,11 +223,6 @@ func (h *ValidatingHandler) Handle(ctx context.Context, req admission.Request) a
 			if err := webhookutils.ValidateFinalPlacement(obj.Name, cueTemplate, inherit.ComponentSurface); err != nil {
 				logger.WithStep("validate-final").WithError(err).Error(err, "ComponentDefinition marks +final where it cannot be enforced")
 				return admission.Denied(fmt.Sprintf("%s (requestUID=%s)", err.Error(), req.UID))
-			}
-
-			validateCtx := ctx
-			if old != nil {
-				validateCtx = webhookutils.WithStoredTemplate(ctx, old.Spec.Schematic, obj.Spec.Schematic, &warnings)
 			}
 
 			// A definition that extends another is judged against what it

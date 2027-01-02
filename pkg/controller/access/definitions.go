@@ -71,7 +71,7 @@ type localDefinition struct {
 func read(o client.Object) (localDefinition, bool) {
 	switch d := o.(type) {
 	case *v1beta1.ComponentDefinition:
-		return localDefinition{"component", d.Spec.Schematic, &d.Status.ConditionedStatus}, true
+		return localDefinition{calls.KindOf("component", string(d.Spec.Type)), d.Spec.Schematic, &d.Status.ConditionedStatus}, true
 	case *v1beta1.TraitDefinition:
 		return localDefinition{"trait", d.Spec.Schematic, &d.Status.ConditionedStatus}, true
 	case *v1beta1.PolicyDefinition:

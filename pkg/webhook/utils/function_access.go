@@ -56,12 +56,12 @@ func (h *FunctionAccess) Handle(ctx context.Context, req admission.Request) admi
 		req.Operation != admissionv1.Create && req.Operation != admissionv1.Update {
 		return resp
 	}
-	now, err := cueTemplate(req.Object.Raw)
+	now, typ, err := cueTemplate(req.Object.Raw)
 	if err != nil {
 		return admission.Denied(fmt.Sprintf("reading its template: %v (requestUID=%s)", err, req.UID))
 	}
 	if req.Operation == admissionv1.Update {
-		if old, err := cueTemplate(req.OldObject.Raw); err == nil && old == now {
+		if old, was, err := cueTemplate(req.OldObject.Raw); err == nil && old == now && was == typ {
 			return resp
 		}
 	}
@@ -73,7 +73,7 @@ func (h *FunctionAccess) Handle(ctx context.Context, req admission.Request) admi
 	if decider == nil {
 		decider = access.Logged(access.Local{Reader: h.Client})
 	}
-	lacks, err := (&calls.Check{Reader: h.Client, Decider: decider}).Lacks(ctx, req.Namespace, lib.Uses(h.Kind, now))
+	lacks, err := (&calls.Check{Reader: h.Client, Decider: decider}).Lacks(ctx, req.Namespace, lib.Uses(calls.KindOf(h.Kind, typ), now))
 	switch {
 	case err != nil:
 		return admission.Denied(fmt.Sprintf("%v (requestUID=%s)", err, req.UID))
@@ -94,13 +94,14 @@ func FunctionLibrary(ctx context.Context, c client.Reader) (*calls.Library, erro
 	return calls.NewLibrary(list.Items), nil
 }
 
-// cueTemplate is the CUE template of a definition of any kind, or "".
-func cueTemplate(raw []byte) (string, error) {
+// cueTemplate is the CUE template of a definition of any kind, or "", and a component's spec.type.
+func cueTemplate(raw []byte) (template, typ string, err error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return "", nil
+		return "", "", nil
 	}
 	var d struct {
 		Spec struct {
+			Type      string `json:"type"`
 			Schematic *struct {
 				CUE *struct {
 					Template string `json:"template"`
@@ -109,10 +110,10 @@ func cueTemplate(raw []byte) (string, error) {
 		} `json:"spec"`
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if d.Spec.Schematic == nil || d.Spec.Schematic.CUE == nil {
-		return "", nil
+		return "", d.Spec.Type, nil
 	}
-	return d.Spec.Schematic.CUE.Template, nil
+	return d.Spec.Schematic.CUE.Template, d.Spec.Type, nil
 }

@@ -22,19 +22,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/access/calls"
 	views "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1"
+	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/controller/core.oam.dev/v1beta1/application"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/guardedhttp"
+	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
+	velaconfigreader "github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig/reader"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam/renderscope"
+	oamutil "github.com/oam-dev/kubevela/pkg/oam/util"
 	"github.com/oam-dev/kubevela/pkg/policy"
 	"github.com/oam-dev/kubevela/pkg/tenancy"
 	"github.com/oam-dev/kubevela/pkg/tenancy/tenancyctx"
@@ -69,7 +79,8 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 	if len(as.Errs) > 0 {
 		return nil, apierrors.NewForbidden(renderResource, app.Name, as.Errs.ToAggregate())
 	}
-	rctx := renderscope.WithAppNamespace(hub(ctx), ns)
+	// A Config is read for the project, held to what is shared with it: a read for nobody is the hub's own.
+	rctx := velaconfig.WithConsumerNamespace(renderscope.WithAppNamespace(hub(ctx), ns), ns)
 	if m, err := tenancy.Lookup(rctx, rr.Client, ns); err == nil && m.IsProject() {
 		rctx = tenancyctx.With(rctx, m.Info())
 	}
@@ -111,6 +122,9 @@ func (rr *Renderer) Render(ctx context.Context, ns string, r *views.Render) (*vi
 			add("", "policy", u)
 		}
 	}
+	if out.Status.Compositions, err = rr.compositions(rctx, as.Client(), app); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -130,6 +144,45 @@ func (rr *Renderer) destinations(ctx context.Context, app *v1beta1.Application, 
 	out := make([]string, 0, len(placements))
 	for _, p := range placements {
 		out = append(out, p.Cluster+"/"+cmp.Or(p.Namespace, app.Namespace))
+	}
+	return out, nil
+}
+
+// planTimeout is how long the APIs a render's compositions read may take between them, within an API request's own.
+const planTimeout = 30 * time.Second
+
+// compositions is what app's compositions would do, none when it has and had none. cli reads what the project is told
+// of; the ResourceTrackers, and the Configs its calls name, are read as the hub, as on a reconcile.
+func (rr *Renderer) compositions(ctx context.Context, cli client.Client, app *v1beta1.Application) ([]views.CompositionPlan, error) {
+	if !utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableCompositions) {
+		dctx := oamutil.SetNamespaceInCtx(ctx, app.Namespace)
+		for _, c := range app.Spec.Components {
+			tmpl, err := appfile.LoadTemplate(dctx, cli, c.Type, types.TypeComponentDefinition, app.Annotations)
+			if err == nil && tmpl.CapabilityCategory == types.CompositionCategory {
+				return nil, apierrors.NewBadRequest("render: component " + c.Name + ": compositions need the EnableCompositions feature gate")
+			}
+		}
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, planTimeout)
+	defer cancel()
+	// A plan holds its writes back itself, and needs calls a read-only render refuses: vela/http's one function both reads and writes.
+	ctx = guardedhttp.WithCredentialResolver(calls.Planning(ctx), velaconfigreader.Credentials{Client: rr.Client})
+	plans, err := application.PlanApplication(ctx, cli, app, nil, application.PlanOptions{Trackers: rr.Client})
+	if err != nil {
+		return nil, apierrors.NewBadRequest("render: " + err.Error())
+	}
+	out := make([]views.CompositionPlan, 0, len(plans))
+	for _, p := range plans {
+		v := views.CompositionPlan{Component: p.Component, Cluster: p.Cluster, Waiting: p.Plan.Waiting, Errors: p.Plan.Errors}
+		for _, c := range p.Plan.Changes {
+			change := views.PlannedChange{Path: c.Path, Cluster: c.Cluster, Type: c.Type, Action: c.Action, Fields: c.Fields}
+			for _, call := range c.Calls {
+				change.Calls = append(change.Calls, views.PlannedCall{Method: call.Method, URL: call.URL})
+			}
+			v.Changes = append(v.Changes, change)
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }
