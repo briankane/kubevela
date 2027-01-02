@@ -71,6 +71,7 @@ func (r *Setup) follows(ctx context.Context, st *hubState, t *v1alpha1.Tenant, f
 		return rev.Name, hold, restart(ctx, r.Client, t, nil, tenancy.AnnotationRestartUpgrade)
 	}
 	up := describeUpgrade(st, t, rev)
+	up.ChangedBy = movedBy(st.tenants[f.From], f, rev)
 	if t.Annotations[tenancy.AnnotationRestartUpgrade] != "" {
 		op, err := operation.CurrentUpgrade(ctx, r.Client, t, &up)
 		if err != nil {
@@ -96,6 +97,19 @@ func (r *Setup) follows(ctx context.Context, st *hubState, t *v1alpha1.Tenant, f
 		return is.Revision, hold, nil
 	}
 	return rev.Name, hold, nil
+}
+
+// movedBy is who had the Tenants that follow f go to rev: whoever had from, the Tenant that names the blueprint, go to that version,
+// or else whoever published it. It is nil where nobody is on record.
+func movedBy(from *v1alpha1.Tenant, f *tenancy.Following, rev *v1alpha1.TenantBlueprintRevision) *v2alpha1.OperationActor {
+	var moved *v2alpha1.OperationActor
+	if from != nil {
+		moved = operation.VersionChangedBy(from)
+	}
+	if f.Ref.Revision != "" || moved != nil && moved.Time != nil && rev.CreationTimestamp.Before(moved.Time) {
+		return moved
+	}
+	return operation.VersionChangedBy(rev)
 }
 
 // ofBlueprint reports whether t was set up with a revision of the blueprint that ref names.

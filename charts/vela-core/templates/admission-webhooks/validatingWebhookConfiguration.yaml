@@ -523,6 +523,34 @@ clusters as far as whoever this records may. */}}
           - clusterplanerevisions
     timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
 {{- end }}
+{{- if (.Values.operations | default dict).enabled }}
+  - clientConfig:
+      {{- include "kubevela.webhookCABundle" (dict "root" $ "hooks" $hooks "name" "validating.core.oam.dev.v1beta1.deletions") | nindent 6 }}
+      service:
+        name: {{ template "kubevela.name" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validating-core-oam-dev-v1beta1-deletions
+    {{- /* It only records who deletes, and refuses nothing. */}}
+    failurePolicy: Ignore
+    name: validating.core.oam.dev.v1beta1.deletions
+    sideEffects: NoneOnDryRun
+    admissionReviewVersions:
+      - v1beta1
+      - v1
+    rules:
+      - apiGroups:
+          - core.oam.dev
+        apiVersions:
+          - "*"
+        operations:
+          - DELETE
+        resources:
+          - applications
+          - tenants
+          - projects
+          - spokeclusters
+    timeoutSeconds: {{ .Values.admissionWebhookTimeout }}
+{{- end }}
 {{- if or .Values.tenancy.enabled (.Values.operations | default dict).enabled }}
 {{- /* Fail from the start, whatever the other webhooks do while vela-core makes its serving cert: an Operation is
 never admitted unchecked, and the chart creates none. */}}

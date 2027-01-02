@@ -177,6 +177,7 @@ func TestAClusterIsMovedOnceItsUpgradesOperationLetsItGo(t *testing.T) {
 	require.Equal(t, v1beta1.RolloutClusterWaiting, cluster(ro, "p1").Status)
 	require.Equal(t, "waits for Operation infra/"+ops["p1"][0].Name, cluster(ro, "p1").Message)
 	require.True(t, w.upgradeHeld("p1"))
+	require.Equal(t, "ann", ops["p1"][0].Spec.Upgrade.ChangedBy.User)
 
 	w.late()
 	w.pass(ro, 4)

@@ -388,6 +388,18 @@ webhooks:
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail
+- name: deletions.core.oam.dev
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-deletions
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["*"]
+    resources: ["applications", "tenants", "projects", "spokeclusters"]
+    operations: ["DELETE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: NoneOnDryRun
+  failurePolicy: Ignore
 - name: clusterremovals.core.oam.dev
   clientConfig:
     url: https://${HOST_IP}:${WEBHOOK_PORT}/validating-core-oam-dev-v1beta1-clusterremovals
@@ -585,6 +597,18 @@ webhooks:
     apiVersions: ["v1beta1"]
     resources: ["spokeclusters/status", "sharedinfrastructures/status"]
     operations: ["UPDATE"]
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: None
+  failurePolicy: Fail
+- name: mutating.core.oam.dev.v1beta1.versionchanges
+  clientConfig:
+    url: https://${HOST_IP}:${WEBHOOK_PORT}/mutating-core-oam-dev-v1beta1-versionchanges
+    caBundle: ${CA_BUNDLE}
+  rules:
+  - apiGroups: ["core.oam.dev"]
+    apiVersions: ["*"]
+    resources: ["tenants", "tenantblueprints", "spokeclusters"]
+    operations: ["CREATE", "UPDATE"]
   admissionReviewVersions: ["v1", "v1beta1"]
   sideEffects: None
   failurePolicy: Fail

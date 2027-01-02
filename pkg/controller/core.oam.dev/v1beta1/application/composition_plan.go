@@ -37,6 +37,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/cue/cuex/providers/velaconfig"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/operation"
 	"github.com/oam-dev/kubevela/pkg/resourcetracker"
 )
@@ -108,6 +109,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	var out []ComponentPlan
 	kept := map[string]bool{}
 	templates := &plannedTemplates{cli: cli}
+	removals := &plannedRemovalTemplates{cli: cli}
 	migrates := utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision
 	for _, comp := range app.Spec.Components {
 		def, err := defs.Get(ctx, comp.Type)
@@ -138,6 +140,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		for _, cluster := range rootClustersOf(store, comp.Name) {
 			kept[comp.Name+"@"+cluster] = true
 			moves := &plannedMoves{plannedTemplates: templates}
+			goes := removals.start(engine)
 			if migrates {
 				engine.Migrations = moves
 			}
@@ -146,7 +149,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 			if err != nil {
 				return nil, fmt.Errorf("planning %s at %s: %w", comp.Name, cluster, err)
 			}
-			plan.Migrations = moves.of
+			plan.Migrations, plan.Removals = moves.of, goes.of
 			out = append(out, ComponentPlan{Component: comp.Name, Cluster: cluster, Plan: plan})
 			plans = append(plans, plan)
 		}
@@ -167,6 +170,7 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 	engine := &composition.Engine{Compiler: compiler, Definitions: defs, Store: store,
 		App: composition.App{Name: app.Name, Namespace: app.Namespace}, RunScope: h.compositionScope, SameType: h.sameType}
 	left := &plannedLeftovers{plannedTemplates: templates, h: h, known: map[string]bool{}}
+	goes := removals.start(engine)
 	removed, err := engine.PlanPrune(ctx, func(e v1beta1.CompositionEntry) bool {
 		return kept[rootOf(e.Path)+"@"+e.Cluster]
 	}, func(e v1beta1.CompositionEntry) bool {
@@ -180,7 +184,8 @@ func PlanApplication(ctx context.Context, cli client.Client, app *v1beta1.Applic
 		return nil, err
 	}
 	left.report(removed)
-	if len(removed.Changes) > 0 {
+	removed.Removals = goes.of
+	if len(removed.Changes)+len(removed.Removals) > 0 {
 		out = append(out, ComponentPlan{Plan: removed})
 	}
 	return out, nil
@@ -255,6 +260,73 @@ func (p *plannedMoves) Tell(context.Context, composition.Move, bool, string) err
 
 // End implements composition.Migrations.
 func (p *plannedMoves) End(context.Context, composition.Move) (string, error) { return "", nil }
+
+// plannedRemovalTemplates are the OperationTemplates that run before a component is removed, read once they are asked for.
+type plannedRemovalTemplates struct {
+	cli  client.Client
+	read bool
+	all  []*v2alpha1.OperationTemplate
+	err  error
+}
+
+// start has engine hold no part, and say which an Operation runs for.
+func (t *plannedRemovalTemplates) start(engine *composition.Engine) *plannedRemovals {
+	p := &plannedRemovals{plannedRemovalTemplates: t}
+	if utilfeature.DefaultMutableFeatureGate.Enabled(features.EnableOperations) && !DisableAllApplicationRevision && engine.App.Namespace != oam.SystemDefinitionNamespace {
+		engine.Removals = p
+	}
+	return p
+}
+
+// pick is the one for a part of type typ, or nil.
+func (t *plannedRemovalTemplates) pick(ctx context.Context, typ string) (*v2alpha1.OperationTemplate, error) {
+	if !t.read {
+		t.all, t.err = operation.ComponentRemovals(ctx, t.cli)
+		t.read = true
+	}
+	if t.err != nil {
+		return nil, fmt.Errorf("whether an Operation runs before it goes is not known: %w", t.err)
+	}
+	return operation.PickComponentRemoval(t.all, typ)
+}
+
+// plannedRemovals has a preview show each part that an Operation runs for as gone, and says which those are.
+type plannedRemovals struct {
+	*plannedRemovalTemplates
+	of []composition.PlannedRemoval
+}
+
+var _ composition.Removals = (*plannedRemovals)(nil)
+
+// Plan implements composition.Removals.
+func (p *plannedRemovals) Plan(ctx context.Context, l *composition.Leave) (bool, error) {
+	tmpl, err := p.pick(ctx, l.Type)
+	if l.Operation == "" {
+		l.Operation = "planned"
+	}
+	return tmpl != nil || err != nil, nil
+}
+
+// Stand implements composition.Removals.
+func (p *plannedRemovals) Stand(ctx context.Context, l composition.Leave) (string, error) {
+	goes := composition.PlannedRemoval{Path: l.Path, Cluster: l.Cluster, Type: l.Type}
+	tmpl, err := p.pick(ctx, l.Type)
+	switch {
+	case err != nil:
+		goes.Refused = err.Error()
+	case tmpl == nil:
+		return "", nil
+	default:
+		goes.Template = tmpl.Name
+	}
+	if !slices.Contains(p.of, goes) {
+		p.of = append(p.of, goes)
+	}
+	return goes.Refused, nil
+}
+
+// End implements composition.Removals.
+func (p *plannedRemovals) End(context.Context, composition.Leave) (string, error) { return "", nil }
 
 // kept reports whether what comp made as was stays once it is of its type.
 func (l *plannedLeftovers) kept(ctx context.Context, comp common.ApplicationComponent, was string) bool {

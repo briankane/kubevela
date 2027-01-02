@@ -362,7 +362,7 @@ func FindMove(ctx context.Context, cli client.Client, app *v1beta1.Application, 
 
 // MoveFrom is how app, an addon, moves from the version of last, the revision whose rollout finished last, to version to.
 func MoveFrom(app *v1beta1.Application, last *v1beta1.ApplicationRevision, to string) *v2alpha1.OperationUpgraded {
-	return &v2alpha1.OperationUpgraded{UID: app.UID, Namespace: app.Namespace, From: last.Labels[oam.LabelAddonVersion], To: to, Revision: last.Name}
+	return &v2alpha1.OperationUpgraded{UID: app.UID, Namespace: app.Namespace, From: last.Labels[oam.LabelAddonVersion], To: to, Revision: last.Name, ChangedBy: VersionChangedBy(app)}
 }
 
 // RolledOut reports whether the rollout of app, an addon, that finished last was of version.

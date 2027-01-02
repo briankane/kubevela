@@ -828,6 +828,11 @@ spec:
                       description: Operation is the name of the Operation, in the
                         Application's namespace. It is empty if there is none yet.
                       type: string
+                    part:
+                      description: Part is the path of the part of Component that
+                        leaves, as in shop/store. It is empty where all of Component
+                        does.
+                      type: string
                     revision:
                       description: Revision is the ApplicationRevision that dispatched
                         it there last. It is kept for as long as this is.

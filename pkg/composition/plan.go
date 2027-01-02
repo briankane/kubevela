@@ -70,6 +70,8 @@ type PlanResult struct {
 	// Migrations are the parts that change type, each migrated by an
 	// Operation before Changes has what it says of them.
 	Migrations []PlannedMigration `json:"migrations,omitempty"`
+	// Removals are the parts that go once an Operation has run.
+	Removals []PlannedRemoval `json:"removals,omitempty"`
 
 	// entries are the component's at the placement as the plan leaves them,
 	// for PlanRetired.
@@ -85,6 +87,17 @@ type PlannedMigration struct {
 	To      string `json:"to"`
 	// Template is the OperationTemplate that migrates it.
 	Template string `json:"template,omitempty"`
+}
+
+// PlannedRemoval is a part that an Operation runs for before it is deleted.
+type PlannedRemoval struct {
+	Path    string `json:"path"`
+	Cluster string `json:"cluster,omitempty"`
+	Type    string `json:"type"`
+	// Template is the OperationTemplate that holds it.
+	Template string `json:"template,omitempty"`
+	// Refused is why no Operation can run, which keeps the part.
+	Refused string `json:"refused,omitempty"`
 }
 
 func partKey(path, cluster string) string { return path + "@" + cluster }
@@ -113,6 +126,15 @@ func (e *Engine) Plan(ctx context.Context, name, typ string, properties map[stri
 		if r, err = pe.Reconcile(ctx, name, typ, properties, p); err != nil {
 			return nil, err
 		}
+	}
+	if _, err := pe.pruneDroppedOf(ctx, func(part v1beta1.CompositionEntry) bool {
+		if len(part.Asks) > 0 {
+			// PlanPrune has one that was dropped before, which is no placement's.
+			return componentOf(part.Path) == name && !isDropped(before[partKey(part.Path, part.Cluster)])
+		}
+		return componentOf(part.Path) == name && Cluster(part.Cluster) == p.Cluster
+	}); err != nil {
+		return nil, err
 	}
 	retired := pe.Store.Retired()
 	for _, entry := range retired {
@@ -244,6 +266,9 @@ func (e *Engine) PlanPrune(ctx context.Context, wanted, keep func(entry v1beta1.
 	}
 	left := keysOf(pe.Store.List())
 	if _, err := pe.Prune(ctx, wanted); err != nil {
+		return nil, err
+	}
+	if _, err := pe.pruneDroppedOf(ctx, func(part v1beta1.CompositionEntry) bool { return len(part.Asks) > 0 }); err != nil {
 		return nil, err
 	}
 	res := pe.changes(before, plan)

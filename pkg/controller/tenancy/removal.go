@@ -153,7 +153,7 @@ func (r *Reconciler) projectRemoval(ctx context.Context, st *loaded, p *v1alpha1
 // removal is how the removal of o, which is target, stands with its Operation. describe says what goes with target, and what
 // has to go before it.
 func (r *Reconciler) removal(ctx context.Context, target v2alpha1.OperationTarget, o client.Object, describe func() (*v2alpha1.OperationRemoved, string)) (operation.Hold, error) {
-	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: target, UID: o.GetUID(), Describe: describe,
+	return operation.HoldRemoval(ctx, r.Client, operation.Removal{Target: target, UID: o.GetUID(), By: operation.DeletedBy(o), Describe: describe,
 		Asked: func(op *v2alpha1.Operation) error {
 			return restart(ctx, r.Client, o, op, tenancy.AnnotationRestartRemoval)
 		}})

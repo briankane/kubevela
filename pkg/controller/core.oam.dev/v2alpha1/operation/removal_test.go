@@ -109,6 +109,8 @@ func TestARemovalIsHeldWhileItsOwnStepWaitsForApproval(t *testing.T) {
 	require.NoError(t, h.Client.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: hubTemplate().Name}, tmpl))
 	approvedBefore("remove")(tmpl)
 	require.NoError(t, h.Client.Update(ctx, tmpl))
+	op.Spec.Removal.RemovedBy = &v2alpha1.OperationActor{User: "ann"}
+	require.NoError(t, h.Client.Update(ctx, op))
 
 	h.look(t, op, 3)
 	require.Equal(t, v2alpha1.OperationPhaseSuspended, op.Status.Phase, op.Status.Message)
@@ -116,6 +118,9 @@ func TestARemovalIsHeldWhileItsOwnStepWaitsForApproval(t *testing.T) {
 	require.False(t, opoperation.RemovalLetGo(op), "nobody has approved it")
 	require.False(t, opoperation.ReachedRemoval(op))
 
+	h.askAs(t, op, "ann", v2alpha1.OperationActionApprove, false)
+	require.Contains(t, lastAttempt(op).Refused, "somebody else must approve")
+	require.False(t, opoperation.RemovalLetGo(op))
 	h.askAs(t, op, "bob", v2alpha1.OperationActionApprove, false)
 	require.True(t, opoperation.RemovalLetGo(op), op.Status.Message)
 }

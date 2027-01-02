@@ -194,6 +194,9 @@ func (rr *Renderer) compositions(ctx context.Context, cli client.Client, app *v1
 		for _, m := range p.Plan.Migrations {
 			v.Migrations = append(v.Migrations, views.PlannedMigration(m))
 		}
+		for _, r := range p.Plan.Removals {
+			v.Removals = append(v.Removals, views.PlannedRemoval(r))
+		}
 		out = append(out, v)
 	}
 	return out, nil

@@ -118,6 +118,9 @@ func (h *AppHandler) compositions() *compositionRuns {
 		if h.partMigrations != nil {
 			h.compRuns.engine.Migrations = h.partMigrations
 		}
+		if h.partRemovals != nil {
+			h.compRuns.engine.Removals = h.partRemovals
+		}
 	}
 	return h.compRuns
 }
@@ -541,7 +544,7 @@ func (r *Reconciler) askForCompositions(ctx context.Context, h *AppHandler) erro
 func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composition.DeleteResult, error) {
 	store := h.resourceKeeper.Compositions()
 	if len(store.List()) == 0 && len(store.Retired()) == 0 {
-		return &composition.DeleteResult{}, nil
+		return &composition.DeleteResult{}, h.noPartsLeave()
 	}
 	wanted := map[string]bool{}
 	for _, c := range h.app.Spec.Components {
@@ -570,7 +573,19 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 	if err != nil {
 		return nil, err
 	}
-	res.Held, res.Orphaned = append(res.Held, was.Held...), append(res.Orphaned, was.Orphaned...)
+	dropped, err := engine.PruneDropped(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res.Held, res.Orphaned = slices.Concat(res.Held, was.Held, dropped.Held), slices.Concat(res.Orphaned, was.Orphaned, dropped.Orphaned)
+	if h.partRemovals != nil {
+		if err := h.partRemovals.endStale(); err != nil {
+			return nil, err
+		}
+		if err := h.sayPartsLeaving(); err != nil {
+			return nil, err
+		}
+	}
 	if err := h.pruneCompositionDefinitions(ctx); err != nil {
 		return nil, err
 	}
@@ -579,8 +594,10 @@ func (h *AppHandler) pruneCompositions(ctx context.Context, all bool) (*composit
 		if i := strings.Index(root, "/"); i >= 0 {
 			root = root[:i]
 		}
-		h.addServiceStatus(true, common.ApplicationComponentStatus{Name: root, Cluster: held.Cluster, Namespace: h.app.Namespace,
-			Healthy: false, Message: held.Message()})
+		if !held.Waits {
+			h.addServiceStatus(true, common.ApplicationComponentStatus{Name: root, Cluster: held.Cluster, Namespace: h.app.Namespace,
+				Healthy: false, Message: held.Message()})
+		}
 		if runs.next == 0 || composition.DefaultRecheck < runs.next {
 			runs.next = composition.DefaultRecheck
 		}
@@ -649,15 +666,18 @@ func (h *AppHandler) leaveComposition(ctx context.Context, component, cluster st
 		return false, err
 	}
 	recordOrphaned(h.app, res)
+	if failed := failedDeletes(res.Held); len(failed) > 0 {
+		return false, errors.New(failed[0].Message())
+	}
 	if len(res.Held) > 0 {
-		return false, errors.New(res.Held[0].Message())
+		return false, h.sayPartsLeaving()
 	}
 	return store.Get(component, cluster) == nil, nil
 }
 
 // partHeld reports which resources are of a part of a composition that is not
 // to be kept from drifting: it or its component is being migrated, it was
-// moved, waits to go, or is of a type the component or the part had. One at the hub is, once that is so of every
+// moved, is to go, or is of a type the component or the part had. One at the hub is, once that is so of every
 // placement asking for it.
 func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 	store := h.resourceKeeper.Compositions()
@@ -688,7 +708,7 @@ func (h *AppHandler) partHeld() func(v1beta1.ManagedResource) bool {
 				return kept[placement{rootOf(e.Path), normaliseCluster(a.Cluster)}]
 			})
 		}
-		if stays && !inMove(entries, e) {
+		if stays && !inMove(entries, e) && !inLeaving(entries, e) {
 			continue
 		}
 		for _, o := range e.Objects {
@@ -725,10 +745,26 @@ func (h *AppHandler) abandonComposition(ctx context.Context, component, cluster 
 		return false, err
 	}
 	recordOrphaned(h.app, res)
+	if failed := failedDeletes(res.Held); len(failed) > 0 {
+		return false, errors.New(failed[0].Message())
+	}
 	if len(res.Held) > 0 {
-		return false, errors.New(res.Held[0].Message())
+		return false, h.sayPartsLeaving()
 	}
 	return true, nil
+}
+
+// failedDeletes are those of held that do not only wait for an Operation.
+func failedDeletes(held []composition.Held) []composition.Held {
+	return slices.DeleteFunc(slices.Clone(held), func(h composition.Held) bool { return h.Waits })
+}
+
+// firstHeld is the one of held to report: one whose delete fails, before one that waits.
+func firstHeld(held []composition.Held) composition.Held {
+	if failed := failedDeletes(held); len(failed) > 0 {
+		return failed[0]
+	}
+	return held[0]
 }
 
 func heldRoot(held []composition.Held, root string) bool {
@@ -1054,7 +1090,7 @@ func partComponent(c composition.PlainComponent) (common.ApplicationComponent, e
 	if err != nil {
 		return common.ApplicationComponent{}, err
 	}
-	return common.ApplicationComponent{Name: strings.ReplaceAll(c.Path, "/", "-"), Type: c.Type,
+	return common.ApplicationComponent{Name: operation.ComponentName(c.Path), Type: c.Type,
 		Properties: &runtime.RawExtension{Raw: raw}}, nil
 }
 

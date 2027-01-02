@@ -436,7 +436,7 @@ func RemovalContextSchema(scope v2alpha1.OperationAttachScope) string {
 		return `close({namespace: string, addon: string, version: string, clusters: [...string]})`
 	}
 	if scope == v2alpha1.OperationAttachScopeComponent {
-		return `close({namespace: string, component: string, type: string})`
+		return `close({namespace: string, component: string, type: string, part: string})`
 	}
 	if scope == v2alpha1.OperationAttachScopeApplication {
 		return `close({namespace: string, components: [...close({name: string, type: string})], clusters: [...string]})`
@@ -486,7 +486,7 @@ func RemovalContext(target *v2alpha1.OperationTarget, r *v2alpha1.OperationRemov
 		return map[string]interface{}{"namespace": r.Namespace, "addon": target.Name, "version": r.Addon.Version, "clusters": listOf(r.Addon.Clusters)}
 	}
 	if r.Component != nil {
-		return map[string]interface{}{"namespace": r.Namespace, "component": target.Name, "type": r.Component.Type}
+		return map[string]interface{}{"namespace": r.Namespace, "component": target.Name, "type": r.Component.Type, "part": r.Component.Part}
 	}
 	if r.Cluster != nil {
 		return map[string]interface{}{"namespace": r.Namespace, "destroyed": r.Cluster.Destroyed}

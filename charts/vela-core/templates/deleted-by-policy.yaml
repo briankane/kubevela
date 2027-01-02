@@ -1,0 +1,45 @@
+{{- /*
+Who deleted an Application, a Tenant, a Project or a cluster may not approve the Operation that removes
+it. vela-core's webhook writes that in an annotation, and this policy holds it to requests made as
+vela-core's ServiceAccount. It does not tell vela-core from another pod that runs as the same
+ServiceAccount: keep other workloads off it. One written as the object is created counts for nothing,
+since it does not have the object's UID.
+*/ -}}
+{{- if and (.Values.operations | default dict).enabled (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy") }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "kubevela.fullname" . }}-deleted-by
+  labels:
+    {{- include "kubevela.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["core.oam.dev"]
+        apiVersions: ["*"]
+        operations: ["UPDATE"]
+        resources: ["applications", "tenants", "projects", "spokeclusters"]
+  variables:
+    - name: was
+      expression: oldObject.metadata.?annotations[?"app.oam.dev/deleted-by"].orValue("")
+    - name: is
+      expression: object.metadata.?annotations[?"app.oam.dev/deleted-by"].orValue("")
+  validations:
+    {{- /* What a delete that did not go through left behind may be cleaned up. */}}
+    - expression: >-
+        variables.is == variables.was ||
+        (variables.is == "" && !has(oldObject.metadata.deletionTimestamp)) ||
+        request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ include "kubevela.serviceAccountName" . }}"
+      message: "only KubeVela writes app.oam.dev/deleted-by, which says who deleted this"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ include "kubevela.fullname" . }}-deleted-by
+  labels:
+    {{- include "kubevela.labels" . | nindent 4 }}
+spec:
+  policyName: {{ include "kubevela.fullname" . }}-deleted-by
+  validationActions: ["Deny"]
+{{- end }}

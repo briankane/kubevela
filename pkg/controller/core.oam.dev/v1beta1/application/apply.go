@@ -139,6 +139,8 @@ type AppHandler struct {
 	migrations *migrations
 	// partMigrations are the parts of its compositions that do, or nil where none can.
 	partMigrations *partMigrations
+	// partRemovals are the parts of its compositions that wait for an Operation before they are deleted, or nil where none do.
+	partRemovals *partRemovals
 	// leavings are the components that wait for an Operation before they leave a cluster, or nil where nothing does.
 	leavings *leavings
 	// madeDestinations are the <cluster>/<env> this reconcile has seen to (makeDestination).

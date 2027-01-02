@@ -72,6 +72,10 @@ func (e *Engine) askHub(ctx context.Context, path, typ string, properties map[st
 	}
 	defer e.lockHub(path)()
 	hub := e.Store.Get(path, hubCluster)
+	if hub != nil && hub.Leaving != nil {
+		// Nothing asked for it any more.
+		hub.Asks = nil
+	}
 	retyped := false
 	var asks []v1beta1.CompositionAsk
 	if hub != nil {

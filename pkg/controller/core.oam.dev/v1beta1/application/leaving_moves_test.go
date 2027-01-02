@@ -257,13 +257,12 @@ func TestWhatIsMovedIsThereUntilItIsGone(t *testing.T) {
 	e.moves("db", "us", "eu", 1)
 	e.pass()
 	ops := operationsIn(t, e.cli)
-	left := operation.LeftOf(&ops[0])
-	there, err := operation.StillThere(context.Background(), e.cli, e.app, left)
+	there, err := operation.StillThere(context.Background(), e.cli, e.app, &ops[0])
 	require.NoError(t, err)
 	require.NotEmpty(t, there)
 
 	e.placed(common.ComponentPlacement{Component: "db", Topology: "where", Clusters: []string{"eu"}})
-	there, err = operation.StillThere(context.Background(), e.cli, e.app, left)
+	there, err = operation.StillThere(context.Background(), e.cli, e.app, &ops[0])
 	require.NoError(t, err)
 	require.Empty(t, there)
 }

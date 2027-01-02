@@ -59,6 +59,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedCall":                    schema_pkg_apiserver_apis_v1alpha1_PlannedCall(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange":                  schema_pkg_apiserver_apis_v1alpha1_PlannedChange(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedMigration":               schema_pkg_apiserver_apis_v1alpha1_PlannedMigration(ref),
+		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedRemoval":                 schema_pkg_apiserver_apis_v1alpha1_PlannedRemoval(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.ProjectMembership":              schema_pkg_apiserver_apis_v1alpha1_ProjectMembership(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.Render":                         schema_pkg_apiserver_apis_v1alpha1_Render(ref),
 		"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.RenderStatus":                   schema_pkg_apiserver_apis_v1alpha1_RenderStatus(ref),
@@ -362,11 +363,24 @@ func schema_pkg_apiserver_apis_v1alpha1_CompositionPlan(ref common.ReferenceCall
 							},
 						},
 					},
+					"removals": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Removals are the parts that go once an Operation has run.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref("github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedRemoval"),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedMigration"},
+			"github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedChange", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedMigration", "github.com/oam-dev/kubevela/pkg/apiserver/apis/v1alpha1.PlannedRemoval"},
 	}
 }
 
@@ -1626,6 +1640,54 @@ func schema_pkg_apiserver_apis_v1alpha1_PlannedMigration(ref common.ReferenceCal
 					},
 				},
 				Required: []string{"path", "from", "to"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apiserver_apis_v1alpha1_PlannedRemoval(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PlannedRemoval is a part that an Operation runs for before it is deleted.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"path": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Type:   []string{"string"},
+							Format: "",
+						},
+					},
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"template": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Template is the OperationTemplate that holds it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"refused": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Refused is why no Operation can run, which keeps the part.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"path", "type"},
 			},
 		},
 	}

@@ -286,6 +286,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 		r.handleWorkflowRestartAnnotation(ctx, app)
 	}
 
+	handler.partRemovals = handler.findPartRemovals(ctx)
+
 	endReconcile, result, err := r.handleFinalizers(logCtx, app, handler)
 	if err != nil {
 		if app.GetDeletionTimestamp() == nil {
@@ -668,7 +670,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (res ctrl.
 	if err != nil {
 		return r.endWithNegativeCondition(logCtx, app, condition.ReconcileError(err), phase)
 	}
-	if len(pruned.Held) > 0 {
+	if len(failedDeletes(pruned.Held)) > 0 {
 		phase = common.ApplicationUnhealthy
 	}
 	recordOrphaned(app, pruned)
@@ -1323,10 +1325,15 @@ func (r *Reconciler) handleFinalizers(ctx monitorContext.Context, app *v1beta1.A
 			recordOrphaned(app, pruned)
 			if len(pruned.Held) > 0 {
 				cond := condition.Deleting()
-				cond.Message = pruned.Held[0].Message()
+				cond.Message = firstHeld(pruned.Held).Message()
 				app.Status.SetConditions(cond)
 				app.Status.Services = handler.services
-				return r.result(r.patchStatus(ctx, app, common.ApplicationDeleting)).requeue(composition.DefaultRecheck).end(true)
+				update := r.patchStatus
+				if original, ok := originalAppFrom(ctx); ok && original != nil && len(original.Status.Leaving) > 0 && len(app.Status.Leaving) == 0 {
+					// A patch leaves a list alone that is empty.
+					update = r.updateStatus
+				}
+				return r.result(update(ctx, app, common.ApplicationDeleting)).requeue(composition.DefaultRecheck).end(true)
 			}
 			result, err := r.gcResourceTrackers(ctx, handler, common.ApplicationDeleting, true, true)
 			if err != nil {
