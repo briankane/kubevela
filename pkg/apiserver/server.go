@@ -162,15 +162,15 @@ func Run(ctx context.Context, o *Options) error {
 		return err
 	}
 	group := genericapiserver.NewDefaultAPIGroupInfo(views.GroupName, views.Scheme, runtime.NewParameterCodec(views.Scheme), views.Codecs)
-	group.VersionedResourcesStorageMap[views.SchemeGroupVersion.Version] = Storage(v, renderer, &viewspkg.ConfigWriter{Views: v, Client: cli})
+	group.VersionedResourcesStorageMap[views.SchemeGroupVersion.Version] = Storage(v, renderer, &viewspkg.ConfigWriter{Views: v, Client: cli}, live)
 	if err := server.InstallAPIGroup(&group); err != nil {
 		return fmt.Errorf("installing %s: %w", views.GroupName, err)
 	}
 	return server.PrepareRun().RunWithContext(ctx)
 }
 
-// Storage is the group's resources.
-func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) map[string]rest.Storage {
+// Storage is the group's resources. live reads past the cache the others read from.
+func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter, live client.Reader) map[string]rest.Storage {
 	resources := map[string]rest.Storage{
 		"definitions": &registry.View{Resource: "definitions", Kind: "Definition",
 			Empty: func() runtime.Object { return &views.Definition{} }, EmptyList: func() runtime.Object { return &views.DefinitionList{} },
@@ -307,6 +307,11 @@ func Storage(v *viewspkg.Views, r *viewspkg.Renderer, w *viewspkg.ConfigWriter) 
 		"roleoptions":  &registry.RoleOptions{Find: (&viewspkg.RoleFinder{Client: w.Client}).Find},
 		"memberships":  &registry.Memberships{Of: (&viewspkg.Members{Client: w.Client}).Of},
 		"grantoptions": &registry.GrantOptions{Find: (&viewspkg.GrantFinder{Client: w.Client}).Find},
+	}
+	if utilfeature.DefaultFeatureGate.Enabled(features.EnableOperations) {
+		// Not logged: nobody is refused anything by a review.
+		resources["operationreviews"] = &registry.OperationReviews{Answer: (&viewspkg.OperationReviewer{Client: w.Client, Live: live,
+			Decider: access.Review{Client: w.Client}}).Answer}
 	}
 	if utilfeature.DefaultFeatureGate.Enabled(features.EnableApplicationTemplates) {
 		resources["templates"] = &registry.View{Resource: "templates", Kind: "Template",

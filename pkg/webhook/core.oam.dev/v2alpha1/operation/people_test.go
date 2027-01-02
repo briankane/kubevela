@@ -88,9 +88,13 @@ func approves(t *testing.T, by, started somebody, change func(*v2alpha1.Operatio
 	req := created(by.user, op)
 	req.UserInfo, req.Operation, req.SubResource, req.OldObject = by.info(), admissionv1.Update, "status", runtime.RawExtension{Raw: created("", was).Object.Raw}
 	resp := (&Validator{Client: hub, Live: hub, Decider: everything{}, Self: &Self{name: vela}}).Handle(ctx, req)
+	answers, err := (&Validator{Client: hub, Live: hub, Decider: everything{}}).Answers(ctx, by.info(), was, []v2alpha1.OperationRequest{{Action: v2alpha1.OperationActionApprove}})
+	require.NoError(t, err)
+	require.Equal(t, resp.Allowed, answers[0].Allowed, "asking first gives the same answer")
 	if resp.Allowed {
 		return "", op
 	}
+	require.Contains(t, resp.Result.Message, answers[0].Reason)
 	return resp.Result.Message, op
 }
 

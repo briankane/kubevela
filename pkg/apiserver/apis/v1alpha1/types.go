@@ -757,3 +757,62 @@ func (in *Template) DeepCopyObject() runtime.Object { return deepCopy(in) }
 
 // DeepCopyObject implements runtime.Object.
 func (in *TemplateList) DeepCopyObject() runtime.Object { return deepCopy(in) }
+
+// OperationReview asks what the caller may ask of an Operation as it stands. Nothing is asked of it and nothing is written,
+// and the answer lets nobody do anything: admission decides on a request when it is made.
+type OperationReview struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              OperationReviewSpec   `json:"spec"`
+	Status            OperationReviewStatus `json:"status,omitempty"`
+}
+
+// OperationReviewSpec is what to ask about.
+type OperationReviewSpec struct {
+	// Operation is its name.
+	Operation string `json:"operation"`
+	// Request is one to ask about by itself. Without it every action is asked about, each of the whole Operation.
+	Request *OperationReviewRequest `json:"request,omitempty"`
+}
+
+// OperationReviewRequest is a request of an Operation, as its status.request would have it. Force is left out: the answer
+// says whether a restart takes it.
+type OperationReviewRequest struct {
+	// Action is approve, skip, restart, resume, suspend or terminate.
+	Action        string `json:"action"`
+	Cluster       string `json:"cluster,omitempty"`
+	Step          string `json:"step,omitempty"`
+	FailedOnly    bool   `json:"failedOnly,omitempty"`
+	Only          bool   `json:"only,omitempty"`
+	RefreshInputs bool   `json:"refreshInputs,omitempty"`
+}
+
+// OperationReviewStatus is the answer. It can't say what an admission policy of the hub's own would.
+type OperationReviewStatus struct {
+	Actions []OperationReviewAction `json:"actions,omitempty"`
+}
+
+// OperationReviewAction is whether the caller may ask for an action now.
+type OperationReviewAction struct {
+	Action  string `json:"action"`
+	Allowed bool   `json:"allowed"`
+	// NeedsForce is set on a restart that is allowed only with force.
+	NeedsForce bool `json:"needsForce,omitempty"`
+	// Reason is why it is not allowed, or why it takes force.
+	Reason string `json:"reason,omitempty"`
+	// Causes are what Reason comes down to, where that is more than one thing.
+	Causes []OperationReviewCause `json:"causes,omitempty"`
+	// Warnings are what KubeVela would say while allowing it.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// OperationReviewCause is one thing in the way of a request, and the step or cluster it is about, if it is about one.
+type OperationReviewCause struct {
+	Type    string `json:"type,omitempty"`
+	Cluster string `json:"cluster,omitempty"`
+	Step    string `json:"step,omitempty"`
+	Message string `json:"message"`
+}
+
+// DeepCopyObject implements runtime.Object.
+func (in *OperationReview) DeepCopyObject() runtime.Object { return deepCopy(in) }
